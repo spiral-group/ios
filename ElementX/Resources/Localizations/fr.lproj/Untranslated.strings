@@ -1,11 +1,3 @@
-"soft_logout_clear_data_dialog_content" = "Effacer toutes les données actuellement stockées sur cet appareil ?\nReconnectez-vous pour accéder aux données et messages de votre compte.";
-"soft_logout_clear_data_dialog_title" = "Effacer les données";
-"soft_logout_clear_data_notice" = "Attention : vos données personnelles (y compris les clés de chiffrement) sont toujours stockées sur cet appareil.\n\nEffacez-les si vous avez fini d’utiliser cet appareil, ou si vous souhaitez vous connecter à un autre compte.";
-"soft_logout_clear_data_submit" = "Effacer toutes les données";
-"soft_logout_clear_data_title" = "Effacer les données personnelles";
-"soft_logout_signin_e2e_warning_notice" = "Connectez-vous pour récupérer les clés de chiffrement stockées exclusivement sur cet appareil. Vous en avez besoin pour lire tous vos messages sécurisés sur n’importe quel appareil.";
-"soft_logout_signin_notice" = "L’administrateur de votre serveur d’accueil (%1$s) vous a déconnecté de votre compte %2$s (%3$s).";
-"soft_logout_signin_title" = "Se connecter";
 "screen_home_tab_agents" = "Agents";
 "screen_agent_spaces_title" = "Agents";
 "screen_agent_spaces_kind_personal" = "Personnel";
@@ -17,6 +9,7 @@
 "screen_agent_detail_error_title" = "Impossible de charger cet agent";
 /* AGENT-PLATFORM (1.0.2 critic polish): Spiral's “Couldn't load …” for each failed read, the recovery key's unknown state, the catalogue's setting-up and update actions, and a room's name in quotes. Localazy: change %1$@ -> %1$s */
 "screen_add_tool_load_failed" = "Impossible de charger les outils";
+"screen_add_tool_agent_joining" = "L'assistant rejoint cette discussion…";
 "screen_agent_sheet_load_failed" = "Impossible de charger les agents de cette discussion";
 "screen_agent_activity_load_failed" = "Impossible de charger l’activité";
 "screen_notifications_hub_load_failed" = "Impossible de charger vos notifications";
@@ -30,7 +23,6 @@
 "screen_interactive_catalog_room_name_quoted" = "« %1$@ »";
 "screen_agent_detail_no_rooms" = "Dans aucune discussion pour l’instant. Touchez « Ajouter à une discussion » pour l’y inviter.";
 "screen_agent_detail_no_tools" = "Aucun outil";
-"screen_agent_detail_verification_banner" = "%1$d demande de vérification requiert votre attention";
 "screen_agent_in_room_section_title" = "Outils";
 "screen_agent_in_room_remove" = "Retirer l’agent de la discussion";
 "screen_agent_in_room_remove_alert_title" = "Retirer l’agent ?";
@@ -104,7 +96,17 @@
 "screen_approval_detail_action_edit" = "Modifier le brouillon";
 "screen_approval_detail_action_save" = "Enregistrer et envoyer";
 "screen_approval_detail_send_failed_title" = "Impossible de remettre le message";
-"screen_approval_detail_send_failed_subtitle" = "Votre décision a été enregistrée, mais le message n’a pas atteint le salon. Vous pouvez réessayer, ou fermer, et l’orchestrateur réessaiera automatiquement.";
+"screen_approval_detail_send_failed_message" = "Le message n'a pas été envoyé. Vous pouvez l'écrire à nouveau dans la discussion.";
+"screen_approval_detail_send_failed_message_not_in_chat" = "Le message n'a pas été envoyé.";
+"screen_approval_detail_closed_approved" = "Vous avez approuvé cette demande.";
+"screen_approval_detail_closed_edited" = "Vous l'avez approuvée avec vos modifications.";
+"screen_approval_detail_closed_rejected" = "Vous avez rejeté cette demande.";
+"screen_approval_detail_closed_not_blocked" = "Vous avez choisi de ne pas bloquer cette personne.";
+"screen_approval_detail_closed_expired" = "Cette demande est close. Rien n'a été envoyé.";
+"screen_approval_detail_closed_approved_not_sent" = "Vous avez approuvé cette demande, mais le message n'a pas été envoyé.";
+"screen_approval_detail_closed_edited_not_sent" = "Vous l'avez approuvée avec vos modifications, mais le message n'a pas été envoyé.";
+"screen_approval_detail_closed_expired_block" = "Cette demande est close. Personne n'a été bloqué.";
+"screen_approval_detail_sent_section_title" = "Message envoyé";
 "action_approval_approve" = "Approuver";
 "action_approval_reject" = "Rejeter";
 "notification_approval_action_failed_title" = "Impossible de remettre la décision";
@@ -278,7 +280,7 @@
 "screen_identity_confirmation_cannot_confirm_spiral" = "Ni appareil ni clé de récupération ?";
 "screen_identity_confirmation_sign_out_spiral" = "Se déconnecter";
 "screen_identity_confirmation_sign_out_title_spiral" = "Se déconnecter ?";
-"screen_identity_confirmation_sign_out_content_spiral" = "Cet appareil sera déconnecté de Spiral. Vous pourrez vous reconnecter avec votre phrase de connexion.";
+"screen_identity_confirmation_sign_out_content_spiral" = "Cet appareil sera déconnecté de Spiral. Vous devrez vous reconnecter pour utiliser votre compte ici.";
 "screen_identity_confirmation_sign_out_submit_spiral" = "Se déconnecter";
 "screen_recovery_key_confirm_title_spiral" = "Déverrouillez vos messages";
 "screen_recovery_key_confirm_description_spiral" = "Saisissez votre clé de récupération. Assurez-vous que personne ne voit votre écran.";
@@ -290,13 +292,10 @@
 "screen_recovery_key_confirm_success_spiral" = "Messages déverrouillés";
 "screen_recovery_key_setup_title_spiral" = "Créez votre clé de récupération";
 "screen_recovery_key_setup_description_spiral" = "Elle déverrouille l’historique de vos messages sur un nouvel appareil. Si vous la perdez, vous pourrez en créer une nouvelle dans les Paramètres.";
-"screen_recovery_key_setup_generate_key_spiral" = "Créer une clé de récupération";
 "screen_recovery_key_setup_generate_key_description_spiral" = "Ne la partagez avec personne.";
 "screen_recovery_key_change_title_spiral" = "Créer une nouvelle clé de récupération ?";
 "screen_recovery_key_change_description_spiral" = "Faites-le si vous avez perdu votre clé actuelle. Dès que vous en créez une nouvelle, l’ancienne cesse de fonctionner.";
-"screen_recovery_key_change_generate_key_spiral" = "Créer une nouvelle clé";
 "screen_recovery_key_change_generate_key_description_spiral" = "Ne la partagez avec personne.";
-"screen_recovery_key_generating_key_spiral" = "Création…";
 "screen_recovery_key_save_title_spiral" = "Gardez votre clé en lieu sûr";
 "screen_recovery_key_save_description_spiral" = "Enregistrez-la dans un gestionnaire de mots de passe ou une note chiffrée, ou notez-la et gardez-la en lieu sûr.";
 "screen_recovery_key_save_key_description_spiral" = "Copiez-la ou enregistrez-la avant de continuer.";
@@ -304,8 +303,6 @@
 "screen_recovery_key_copied_to_clipboard_spiral" = "Clé de récupération copiée";
 "screen_recovery_key_setup_confirmation_title_spiral" = "Clé enregistrée ?";
 "screen_recovery_key_setup_confirmation_description_spiral" = "Après cette étape, vous ne pourrez plus voir cette clé.";
-"screen_recovery_key_setup_success_spiral" = "Clé de récupération créée";
-"screen_recovery_key_change_success_spiral" = "Nouvelle clé de récupération créée";
 "screen_encryption_reset_title_spiral" = "Réinitialiser le chiffrement";
 "screen_encryption_reset_footer_spiral" = "Ne réinitialisez que si vous ne pouvez pas confirmer sur un autre appareil et que vous n’avez pas votre clé de récupération.";
 "screen_encryption_reset_bullet_1_spiral" = "Votre compte, vos contacts, vos paramètres et la liste de vos conversations sont conservés.";
@@ -349,7 +346,7 @@
 "confirm_recovery_key_banner_secondary_button_title_spiral" = "Clé perdue ?";
 /* AGENT-PLATFORM (Brief 0083): Settings' sign-out alert, in the identity screen's words, and the profile, call and filter labels that fell back to English. */
 "screen_signout_confirmation_dialog_title_spiral" = "Se déconnecter ?";
-"screen_signout_confirmation_dialog_content_spiral" = "Cet appareil sera déconnecté de Spiral. Vous pourrez vous reconnecter avec votre phrase de connexion.";
+"screen_signout_confirmation_dialog_content_spiral" = "Cet appareil sera déconnecté de Spiral. Vous devrez vous reconnecter pour utiliser votre compte ici.";
 "screen_signout_confirmation_dialog_submit_spiral" = "Se déconnecter";
 "screen_profile_action_call" = "Appel";
 "screen_profile_action_more" = "Plus";
@@ -418,6 +415,11 @@
 "spiral_app_open_full_screen" = "Ouvrir en plein écran";
 "a11y_spiral_app_post" = "Publication interactive, %1$@";
 "spiral_app_needs_update" = "Mettez à jour l’application pour l’ouvrir";
+/* AGENT-PLATFORM (1.0.4, lane AY; operator, 2026-12-05): a live post that fails. failed_to_start: its code didn't load or come up, with Retry; try_again_later: a temporary failure; tap_to_open: Android's waiting card only, unused on iOS. */
+"screen_post_failed_to_start" = "Impossible de lancer cette publication";
+"screen_post_tap_to_open" = "Touchez pour ouvrir";
+"screen_post_try_again_later" = "Impossible d’ouvrir cette publication pour le moment. Réessayez";
+"screen_interactive_post_move_not_counted" = "Quelqu’un a joué avant vous : votre coup n’a pas été pris en compte.";
 "screen_interactive_catalog_all_count" = "Toutes (%1$d)";
 "screen_interactive_catalog_error_title" = "Impossible de charger le catalogue";
 "screen_interactive_catalog_error_hint" = "Vérifiez votre connexion et réessayez.";
@@ -608,6 +610,7 @@
 "screen_native_call_assistants_new_translation_others" = "Votre assistant traduit %1$@. Les autres sont déjà traduits, gratuitement.";
 "screen_native_call_assistants_start_translation" = "Lancer la traduction";
 "screen_native_call_assistants_start_translation_detail" = "Utilise votre limite. Toute personne qui choisit cette langue écoute gratuitement.";
+"screen_native_call_assistants_start_translation_alone" = "Vous pourrez lancer la traduction quand quelqu'un rejoindra l'appel.";
 "screen_native_call_assistants_listen_language" = "Écouter en %1$@";
 "screen_native_call_assistants_listen_free_by" = "Gratuit : l'assistant de %1$@ traduit déjà.";
 "screen_native_call_assistants_listen_free" = "Gratuit : un autre assistant traduit déjà.";
@@ -755,6 +758,9 @@
 "screen_feed_author_block_message" = "Vous ne verrez plus les publications l’un de l’autre, et cette personne ne pourra plus vous envoyer de messages. Le blocage s’applique partout dans Spiral, pas seulement dans le fil d’actualité. Vous pouvez la débloquer dans les Paramètres.";
 "screen_feed_author_block_failed" = "Impossible de bloquer. Réessayez.";
 "screen_feed_author_chat_failed" = "Impossible d’ouvrir la conversation. Réessayez.";
+"screen_feed_author_chat_agent_paused" = "Votre agent est en pause. Reprenez-le pour discuter avec lui.";
+"screen_feed_author_chat_rate_limited" = "Trop de tentatives. Attendez une minute et réessayez.";
+"screen_feed_author_chat_setup_failed" = "Impossible de configurer la conversation avec votre agent. Écrivez à support@spiral.md.";
 "screen_feed_author_no_posts" = "Aucune publication pour le moment";
 "screen_feed_author_not_available" = "Les publications de ce compte ne sont pas disponibles.";
 "screen_feed_author_posts_load_failed" = "Impossible de charger les publications";
@@ -1024,6 +1030,8 @@
 "screen_your_data_export_failed" = "Impossible d’exporter vos données. Réessayez.";
 "screen_native_call_tile_incoming" = "Appel entrant";
 "screen_room_interactive_post_publish_new" = "Publier comme nouvelle";
+"screen_room_interactive_draft_checking" = "Vérification…";
+"screen_room_interactive_draft_live_post_unknown" = "Vérification impossible";
 "screen_approval_detail_not_found_message" = "Elle a été close et rien n’a été envoyé.";
 "screen_room_interactive_draft_by_agent" = "Générée par votre agent";
 "screen_your_data_call_ongoing" = "En cours";
@@ -1042,7 +1050,6 @@
 "notification_interactive_post_result" = "Partie terminée";
 "screen_agent_tools_list_needs_update_title" = "Mettez l’app à jour pour modifier cet outil";
 "screen_agent_activity_action_summarised_chat" = "A résumé une discussion";
-"notification_spiral_app_post" = "Interactive : %1$@";
 "notification_interactive_post_mention" = "Vous avez été mentionné";
 "screen_approval_detail_target_blocked_title" = "Non envoyé — vous avez bloqué cette personne";
 "screen_agent_detail_add_to_chat_empty_title" = "Aucune discussion où l’ajouter";
@@ -1068,6 +1075,8 @@
 "screen_room_interactive_post_pick_agent_title" = "Qui doit la créer ?";
 "screen_agent_settings_visitor_ask_first_description" = "Une nouvelle personne attend votre accord";
 "screen_ai_consent_prompt_failed" = "Impossible d’enregistrer votre choix. Vérifiez votre connexion et réessayez.";
+/* AGENT-PLATFORM (operator, 2026-12-03): the consent sheet over a room tool's arm, the line on top; %1$@ is the tool's name. English until translated. Localazy: change %1$@ -> %1$s */
+"screen_ai_consent_prompt_tool_context" = "L’outil « %1$@ » fonctionne avec l’IA. Pour l’activer, autorisez l’IA.";
 "screen_legal_information_source_request_spiral" = "Demander le code source";
 "screen_notifications_hub_visitor_missed_call" = "Appel manqué";
 "screen_native_call_status_on_hold_detail" = "Un appel téléphonique a interrompu celui-ci. Il reprend quand vous raccrochez.";
@@ -1096,6 +1105,7 @@
 "a11y_native_call_disable_speaker" = "Désactiver le haut-parleur";
 "a11y_native_call_end" = "Raccrocher";
 "screen_agent_activity_action_published_post" = "A publié une publication";
+"screen_agent_activity_action_record_call" = "Enregistrement de l’appel";
 "screen_arm_tool_turn_off_confirm_message" = "L’agent cesse de faire cela dans cette discussion pour tout le monde. Vous pouvez le réactiver à tout moment.";
 "spiral_app_card_line_by" = "De %1$@";
 "state_event_spiral_tool_language_changed_by_you" = "Vous avez modifié Traduire : %1$@ → %2$@";
@@ -1103,6 +1113,13 @@
 "screen_room_thread_list_load_failed" = "Impossible de charger les fils de discussion";
 "screen_agent_activity_action_unblocked_someone" = "A débloqué quelqu’un";
 "screen_room_interactive_post_no_origin" = "Cette publication a été créée avant de pouvoir être modifiée depuis son fil.";
+"screen_room_interactive_post_change_too_large" = "Cette publication est trop volumineuse pour être envoyée à votre assistant.";
+"screen_room_interactive_post_update_too_large" = "Cette mise à jour est trop volumineuse pour être envoyée.";
+"screen_room_interactive_post_update_deleted" = "Cette publication a été supprimée, elle ne peut donc pas être mise à jour.";
+"screen_room_interactive_post_update_not_possible" = "Cette publication ne peut pas être mise à jour.";
+"screen_room_interactive_post_publish_too_large" = "Cette publication est trop volumineuse pour être publiée.";
+"screen_room_spiral_post_moves_paused" = "Vos coups dans cette discussion sont en pause à cause d’un changement de sécurité.";
+"screen_room_spiral_post_moves_paused_review" = "Vérifier";
 "screen_native_call_tile_cancelled" = "Appel annulé";
 "screen_agent_detail_add_to_chat_failure" = "Impossible d’ajouter l’agent à cette discussion";
 "screen_agent_activity_reason_already_asked_owner" = "Vous a déjà demandé";
@@ -1115,6 +1132,7 @@
 "notice_summary_moved_body" = "Je n’ai pas pu le publier dans le salon de l’appel, le voici donc.";
 "spiral_app_viewer_subtitle" = "Publication interactive";
 "screen_native_call_agent_center_error_gone" = "Cette session d’agent est déjà terminée.";
+"screen_native_call_agent_center_error_agent_left" = "L’assistant a quitté cette discussion.";
 "a11y_native_call_agent_block_airing" = "%1$@, traduit vers %2$@";
 "state_event_spiral_tool_on_by_you" = "Vous avez activé %1$@";
 "screen_native_call_agent_block_recording" = "Enregistrement";
@@ -1122,6 +1140,11 @@
 "screen_agent_detail_pause" = "Pause";
 "screen_security_messages_section" = "Messages";
 "screen_agent_activity_reason_relationship_unavailable" = "Impossible de vérifier le contact";
+"screen_agent_activity_reason_recording_covered" = "Un autre assistant enregistre déjà l’appel";
+"screen_agent_activity_reason_e2ee_state_unknown" = "Impossible de vérifier le chiffrement de la discussion";
+"screen_agent_activity_reason_owner_dm_unreachable" = "Vous n’étiez pas dans la discussion avec votre assistant";
+"screen_agent_activity_reason_agent_not_joined" = "Votre assistant n’avait pas encore rejoint la discussion";
+"screen_agent_activity_reason_tool_member_unavailable" = "Une personne de sa liste n’est plus disponible";
 "screen_ai_consent_prompt_allow" = "Autoriser";
 "screen_arm_tool_turn_off_confirm_title" = "Désactiver cet outil ?";
 "screen_agent_activity_action_replied_in_chat" = "A répondu dans une discussion";
@@ -1146,6 +1169,7 @@
 "notice_referral_joined_hint" = "Ouvre son profil";
 "screen_agent_blocked_load_failure" = "Impossible de charger les personnes bloquées";
 "screen_room_interactive_draft_published_into" = "Publiée dans %1$@";
+"screen_room_interactive_draft_updated_into" = "Mise à jour dans %1$@";
 "state_event_spiral_tool_off_by_system" = "%1$@ a été désactivé pour %2$@";
 "a11y_native_call_swap_to_held_call" = "Passer à l’appel avec %@";
 "screen_native_call_audio_route_iphone" = "iPhone";
@@ -1220,6 +1244,8 @@
 "screen_agent_settings_visitor_off_description" = "Indique une fois qu’il vous a transmis le message, et vous le voyez dans Notifications";
 "action_add_agent_to_chat" = "Ajouter à une discussion";
 "screen_deactivate_account_spiral_failed" = "Impossible de supprimer le compte. Réessayez dans une minute.";
+"screen_deactivate_account_spiral_confirmation" = "Supprimer le compte %1$@ ? Cette action est irréversible.";
+"screen_deactivate_account_spiral_account_header" = "Sera supprimé";
 "screen_agent_activity_action_changed_call_mode" = "A changé sa façon de participer à un appel";
 "a11y_native_call_unmute_microphone" = "Réactiver le micro";
 "screen_media_viewer_position" = "%1$d sur %2$d";
@@ -1232,6 +1258,9 @@
 "screen_approval_detail_block_explainer" = "Si vous la bloquez, votre agent ignore ses messages partout. Elle n’en est pas informée.";
 "screen_start_invited" = "Vous avez été invité sur Spiral";
 "screen_agent_tools_list_unavailable_message" = "Cet outil ne s’exécute pas pour cet agent dans cette discussion. Vous pouvez le désactiver.";
+"screen_agent_tools_list_not_editable_subtitle" = "Modification impossible ici";
+"screen_agent_tools_list_not_editable_title" = "Cet outil ne peut pas être modifié ici";
+"screen_agent_tools_list_not_editable_message" = "Il a été configuré d'une manière que cet écran ne peut pas afficher. Vous pouvez le désactiver.";
 "screen_agent_in_room_tool_unavailable_message" = "Ses réglages ne peuvent être lus que depuis la discussion. Ouvrez la discussion depuis Conversations et modifiez l’outil là-bas.";
 "screen_agent_settings_visitor_ask_first" = "Me demander";
 "screen_room_interactive_post_marker_published" = "Publiée dans « %1$@ »";
@@ -1290,7 +1319,7 @@
 "screen_agent_activity_action_left_call" = "A quitté un appel";
 "screen_your_data_memory_description" = "Pour effacer ce que vos assistants savent de quelqu’un, ouvrez son profil.";
 "screen_room_interactive_generating_failed" = "Impossible de la créer";
-"screen_settings_new_phrase_message" = "Utilisez-la si vous avez perdu votre phrase de connexion. Vous choisirez 12 nouveaux mots et l’ancienne phrase ne fonctionnera plus. Les clés d’accès (passkeys) seront révoquées. Vous restez connecté sur cet appareil et vos messages ne sont pas affectés.";
+"screen_settings_new_phrase_message" = "Utilisez cette option si vous avez perdu votre phrase de connexion. Vous choisirez 12 nouveaux mots et l’ancienne phrase ne fonctionnera plus. Les clés d’accès (passkeys) seront révoquées et la connexion avec Google ou Apple sera dissociée ; vous pourrez l’ajouter à nouveau ici. Vous restez connecté sur cet appareil et vos messages ne sont pas affectés.";
 "screen_security_this_device_section" = "Cet appareil";
 "screen_room_interactive_draft_version" = "Brouillon v%1$d";
 "screen_agent_activity_action_remembered" = "S’est souvenu de quelque chose sur un contact";
@@ -1325,9 +1354,10 @@
 "screen_agent_spaces_assistant_pending" = "Votre assistant est encore en cours de configuration";
 "screen_room_member_details_erase_assistant_memory_alert_title" = "Effacer ce que vos assistants savent de %1$@ ?";
 "screen_settings_new_phrase_failed" = "Impossible de lancer le changement de phrase. Réessayez.";
+"screen_settings_new_phrase_unconfirmed" = "Impossible de confirmer le changement. Si vous avez enregistré une nouvelle phrase, utilisez-la pour vous connecter.";
 /* AGENT-PLATFORM (1.0.3): sign-in methods — the first phrase for an account made with Apple, Sign in with Apple for a phrase account. */
 "screen_settings_add_phrase_title" = "Ajouter une phrase de connexion";
-"screen_settings_add_phrase_message" = "Vous choisirez 12 mots. Ils ouvrent votre compte sur n’importe quel appareil, en plus de Se connecter avec Apple. Vous restez connecté sur cet appareil et vos messages ne sont pas affectés.";
+"screen_settings_add_phrase_message" = "Vous choisirez 12 mots. Ils ouvrent votre compte sur n’importe quel appareil, en plus de vos autres moyens de connexion. Vous restez connecté sur cet appareil et vos messages ne sont pas affectés.";
 "screen_settings_add_phrase_auth_reason" = "Confirmez que c’est vous pour ajouter une phrase de connexion";
 "screen_settings_add_phrase_done" = "Phrase de connexion ajoutée";
 "screen_settings_add_phrase_failed" = "Impossible de lancer l’ajout de la phrase. Réessayez.";
@@ -1337,8 +1367,16 @@
 "screen_settings_apple_add_title" = "Ajouter Se connecter avec Apple";
 "screen_settings_apple_auth_reason" = "Confirmez que c’est vous pour ajouter Se connecter avec Apple";
 "screen_settings_apple_linked" = "Se connecter avec Apple ajouté";
-"screen_settings_apple_taken" = "Cet identifiant Apple est déjà utilisé par un autre compte Spiral";
+"screen_settings_apple_taken" = "Cet identifiant Apple est déjà associé à un autre compte Spiral.";
 "screen_settings_apple_failed" = "Impossible de lancer l’ajout de Se connecter avec Apple. Réessayez.";
+/* AGENT-PLATFORM (1.0.4, G7): Sign in with Google for an account, shaped like the Apple keys. */
+"screen_settings_google_title" = "Se connecter avec Google";
+"screen_settings_google_connected" = "Connecté";
+"screen_settings_google_add_title" = "Ajouter Se connecter avec Google";
+"screen_settings_google_auth_reason" = "Confirmez que c’est vous pour ajouter Se connecter avec Google";
+"screen_settings_google_linked" = "Se connecter avec Google ajouté";
+"screen_settings_google_taken" = "Ce compte Google est déjà associé à un autre compte Spiral.";
+"screen_settings_google_failed" = "Impossible de lancer l’ajout de Se connecter avec Google. Réessayez.";
 "screen_deactivate_account_spiral_description" = "La suppression de votre compte est %1$@. Elle va :";
 "screen_agent_activity_action_set_reminder" = "A créé un rappel";
 "screen_agent_activity_action_cancelled_reminder" = "A annulé un rappel";
@@ -1355,18 +1393,35 @@
 "screen_native_call_agent_block_not_delivered" = "Non livré";
 "screen_native_call_participant_reconnecting" = "Reconnexion…";
 "notification_approval_action_agent_paused_body" = "Rien n’a été envoyé. Désactivez sa pause, puis approuvez à nouveau.";
+"notification_approval_action_unconfirmed_title" = "Votre décision n’est peut-être pas passée";
+"notification_approval_action_unconfirmed_body" = "Ouvrez la demande pour vérifier.";
+"notification_approval_action_send_failed_title" = "Approuvé, mais le message n’a pas été envoyé.";
+"notification_approval_action_not_sent_title" = "Votre décision n’a pas été envoyée";
+"notification_approval_action_not_sent_signed_out_body" = "Vous êtes déconnecté du compte qui a reçu ceci. Connectez-vous-y, puis ouvrez la demande.";
+"notification_approval_action_not_sent_no_account_body" = "Ouvrez la demande dans Spiral pour décider.";
+"screen_account_route_end_call_to_switch" = "Terminez l’appel pour changer de compte.";
+"screen_call_back_sign_in_to_account" = "Connectez-vous à ce compte pour rappeler.";
+"screen_call_back_open_chat" = "Ouvrez la conversation pour rappeler.";
+"screen_account_route_not_opened" = "Passez à ce compte pour le voir.";
+"screen_account_route_still_loading" = "Ce compte est encore en cours de chargement. Réessayez dans un instant.";
+"screen_account_switcher_title" = "Comptes";
+"screen_add_account_already_signed_in" = "Vous êtes déjà connecté en tant que %1$@. Choisissez un autre compte à ajouter.";
 "screen_invite_people_share_message" = "Rejoins-moi sur Spiral — %1$@";
+"screen_invite_people_share_message_with_clip" = "Rejoins-moi sur Spiral — %1$@\nSur iPhone : %2$@";
 "screen_native_call_status_everyone_left" = "Tout le monde est parti";
 "screen_approval_detail_block_action_block" = "Bloquer";
 "screen_agent_activity_action_answered_call" = "A répondu à un appel";
 "screen_agent_activity_action_said_reply_not_sent" = "A signalé qu’une réponse n’est pas partie";
 "notice_ai_consent_needed_title" = "Les réponses nécessitent l’IA";
+"notice_ai_consent_needed_allowed_title" = "L’IA est activée";
 "screen_advanced_settings_ai_consent_title" = "IA de tiers";
 "screen_native_call_camera_denied_settings" = "Ouvrir les réglages";
 "notification_approval_action_agent_paused_title" = "L’agent est en pause";
 "screen_room_thread_list_empty_title" = "Aucun fil de discussion";
 "screen_agent_edit_persona_empty" = "Obligatoire. Remplissez ce champ pour enregistrer.";
 "screen_native_call_failure_join" = "Impossible de rejoindre l’appel.";
+"screen_native_call_failure_join_connection" = "Impossible de lancer l’appel — vérifiez votre connexion.";
+"screen_native_call_failure_joining_connection" = "Impossible de rejoindre l’appel — vérifiez votre connexion.";
 "screen_native_call_control_sound" = "Son";
 "screen_native_call_status_reconnecting" = "Reconnexion…";
 "notice_phrase_changed_body" = "L’ancienne phrase ne permet plus de se connecter.";
@@ -1375,6 +1430,7 @@
 "screen_settings_new_phrase_passcode_required" = "Définissez d’abord un code de l’appareil — il protège le changement de phrase";
 "screen_deactivate_account_spiral_handle_prompt" = "Ce téléphone n’a pas de code, saisissez donc votre identifiant, %1$@, pour supprimer votre compte.";
 "screen_security_sign_in_footer" = "Votre phrase de connexion ouvre votre compte sur un nouvel appareil. Appareils et sessions ouvre la page de votre compte dans le navigateur.";
+"screen_security_sign_in_footer_no_phrase" = "Vos moyens de connexion ouvrent votre compte sur un nouvel appareil. Appareils et sessions ouvre la page de votre compte dans le navigateur.";
 "screen_agent_settings_visitor_reply" = "Répondre tout de suite";
 "screen_agent_activity_action_formatted_reply" = "A envoyé une réponse mise en forme";
 "common_terms_of_use_spiral" = "Conditions d’utilisation";
@@ -1442,9 +1498,12 @@
 "screen_arm_tool_error_agent_does_not_join_calls" = "Cet agent ne rejoint pas les appels, les outils d’appel ne sont donc pas disponibles pour lui.";
 "screen_room_interactive_generating_hint" = "En général moins d’une minute";
 "notice_phrase_changed_on_device" = "Modifiée sur « %1$@ ».";
-/* AGENT-PLATFORM (1.0.3): the owner-DM card when Sign in with Apple is added. It names no device (security review); a new phrase disconnects Apple. */
+/* AGENT-PLATFORM (1.0.3): the owner-DM card when Sign in with Apple is added. It names no device (security review); changing the phrase disconnects Apple, adding a first one doesn't (1.0.4). */
 "notice_apple_linked_title" = "Se connecter avec Apple ajouté";
-"notice_apple_linked_body" = "Si ce n’était pas vous, changez votre phrase de connexion : cela déconnecte Apple.";
+"notice_apple_linked_body" = "Si ce n’était pas vous, ouvrez Sécurité et définissez une nouvelle phrase de connexion (si vous n’en avez pas, ajoutez-en une, puis changez-la) : cela déconnecte Apple.";
+/* AGENT-PLATFORM (1.0.4, G7): the owner-DM card when Sign in with Google is added. It names no device; changing the phrase disconnects Google, adding a first one doesn't. */
+"notice_google_linked_title" = "Se connecter avec Google ajouté";
+"notice_google_linked_body" = "Si ce n’était pas vous, ouvrez Sécurité et définissez une nouvelle phrase de connexion (si vous n’en avez pas, ajoutez-en une, puis changez-la) : cela déconnecte Google.";
 "screen_ai_consent_prompt_openai" = "OpenAI : les messages que lisent les assistants, votre voix dans les appels avec eux et les enregistrements qu’ils transcrivent.";
 "screen_agent_activity_action_used_tool" = "A utilisé un outil sur un message";
 "screen_approval_detail_escalation_first_contact" = "Quelqu’un a écrit à votre agent pour la première fois, il vous demande donc avant de répondre.";
@@ -1458,6 +1517,8 @@
 "screen_agent_room_tool_audience_anyone" = "pour tout le monde";
 "screen_native_call_video_paused" = "Vidéo en pause";
 "screen_room_interactive_post_updated" = "Publication mise à jour";
+"screen_room_interactive_post_too_large" = "Cette publication dépasse 2 MB : personne ne pourrait l'ouvrir. Elle n'a pas été publiée.";
+"screen_room_interactive_post_too_large_to_send" = "Cette publication dépasse 2 MB : elle ne peut pas être envoyée.";
 "screen_native_call_camera_failed_message" = "La caméra n’a pas pu démarrer, l’appel continue donc en audio. Touchez à nouveau le bouton de la caméra dans un instant.";
 "screen_media_viewer_open" = "Ouvrir";
 "screen_agent_room_tool_audience_except_named" = "pour tout le monde sauf %1$@";
@@ -1485,6 +1546,7 @@
 "screen_room_details_agents" = "Agents";
 "state_event_spiral_tool_off_by_you" = "Vous avez désactivé %1$@";
 "screen_agent_detail_control_section" = "Contrôle";
+"screen_agent_detail_owner_dm_unreachable" = "Vous avez quitté votre discussion avec %1$@, il ne peut donc plus vous joindre. Touchez « Message » pour revenir dans la discussion.";
 "screen_agent_activity_reason_escalation_rule_match" = "Une règle demande de vous consulter d’abord";
 "screen_room_member_details_erase_assistant_memory_alert_message" = "Vos assistants suppriment définitivement ce qu’ils conservent sur %1$@ — notes, prospection, approbations et ses répliques dans vos transcriptions d’appel — et la retirent de vos outils de salon. Vos discussions avec cette personne restent. Cette action est irréversible.";
 "screen_notifications_hub_visitors_section" = "Des gens";
@@ -1548,3 +1610,9 @@
 "screen_invites_assistant_decline_warning_spiral" = "S’il s’agit de votre propre assistant, sa discussion ne pourra pas être rétablie après le refus.";
 "a11y_roomlist_remove_filter" = "Retirer le filtre : %1$@";
 "a11y_settings_share_profile" = "Partager mon profil";
+"screen_room_agents_cancel_invite_message" = "Annule l'invitation envoyée à %1$@. Son propriétaire peut l'inviter de nouveau.";
+"screen_room_agents_remove_from_chat_message" = "Retire %1$@ de cette discussion. Ses outils dans cette discussion s'arrêtent. Son propriétaire peut l'ajouter de nouveau.";
+"screen_room_timeline_not_translated" = "Non traduit";
+"crypto_identity_change_pin_violation_got_it_spiral" = "Compris";
+"screen_room_interactive_post_accept_invite_first" = "Acceptez l’invitation de votre assistant, puis refaites la publication.";
+"screen_room_header_connecting" = "Connexion…";

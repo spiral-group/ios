@@ -13,6 +13,8 @@ enum AddToolScreenViewModelAction: Equatable {
 
 enum AddToolListState: Equatable {
     case loading
+    /// 1.0.4 (dev walk 2026-12-07): the platform waits for the agent to join the chat before it says what fires here.
+    case joining
     case loaded(text: [AgentToolKind], calls: [AgentToolKind])
     /// The catalogue couldn't be read: "couldn't check", never "nothing fires here".
     case failed

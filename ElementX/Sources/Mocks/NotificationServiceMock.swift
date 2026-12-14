@@ -22,5 +22,8 @@ extension NotificationServiceMock {
         isEnabled = configuration.isEnabled
         actionsPublisher = PassthroughSubject<NotificationServiceAction, Never>().eraseToAnyPublisher()
         badgeCountPublisher = CurrentValueSubject(configuration.badgeCount).asCurrentValuePublisher()
+        // AGENT-PLATFORM (1.0.4)
+        spiralPushRegistryURL = SpiralEnvironment.current.platformURL
+        registerSpiralPushDeviceTakerClientSecretReturnValue = .registered(clientSecret: "\(configuration.userID)-spiral-push-secret")
     }
 }

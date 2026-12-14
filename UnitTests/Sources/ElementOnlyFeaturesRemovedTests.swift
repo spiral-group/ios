@@ -20,7 +20,8 @@ struct ElementOnlyFeaturesRemovedTests {
                                             encryptionKeyProvider: EncryptionKeyProvider(),
                                             clientFactory: ClientFactoryMock(configuration),
                                             appSettings: .volatile(),
-                                            appHooks: AppHooks())
+                                            appHooks: AppHooks(),
+                                            targetContext: .mock)
         
         try await service.configure(for: "matrix.org", flow: .login).get()
         

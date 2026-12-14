@@ -43,8 +43,11 @@ final class AgentCardObservation {
     
     /// The page shows again: a failed read gets another go, or it would hide the erase and the blocks for the page's life.
     func readAgainIfUnknown() {
-        guard ownership == .unknown(isReading: false) else { return }
-        store.rereadStaleShown()
+        // Only what is stale, as before R1: a failed read leaves the spaces stale in the core; an assistant being set
+        // up doesn't, and its read comes with the sync's change (review divergence). The core's own
+        // `reread_stale_shown` isn't on the FFI, so the page asks for the one resource it renders.
+        guard ownership == .unknown(isReading: false), store.isStale(.spaces) else { return }
+        store.refresh(.spaces)
     }
     
     private func deliver() {

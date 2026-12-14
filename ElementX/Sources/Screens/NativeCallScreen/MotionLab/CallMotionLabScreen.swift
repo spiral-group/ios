@@ -33,6 +33,8 @@ struct CallMotionLabScreen: View {
         case jobConfirm = "JobConfirm"
         /// Question 390: the agents' own colours; question 393: the agent badge.
         case avatars = "Avatars"
+        /// 1.0.4 (operator 2026-11-30): the account switcher on the Settings tab, a probe of the long press.
+        case accounts = "Accounts"
 
         var id: Self {
             self
@@ -222,6 +224,7 @@ struct CallMotionLabScreen: View {
         case .translationStart: CallMotionLabTranslationStartStage()
         case .jobConfirm: CallMotionLabJobConfirmStage()
         case .avatars: CallMotionLabAvatarsStage(theme: $theme)
+        case .accounts: CallMotionLabAccountsStage()
         case .group:
             CallMotionGroupStage(layout: groupLayout, count: groupCount, levels: groupLevels)
                 .onAppear { groupLevels.count = groupCount }
@@ -519,6 +522,11 @@ struct CallMotionLabScreen: View {
                 .foregroundStyle(.compound.textSecondary)
         case .avatars:
             Text("Agents without a picture, each in its own colour (question 390); the palette itself at the bottom.")
+                .font(.compound.bodySM)
+                .foregroundStyle(.compound.textSecondary)
+        case .accounts:
+            Button("Show the tabs") { isPanelShown = false }
+            Text("The account switcher on the Settings tab (1.0.4): long-press the tab. The picker at the top tries the system context menu instead; Chats logs what fired.")
                 .font(.compound.bodySM)
                 .foregroundStyle(.compound.textSecondary)
         }

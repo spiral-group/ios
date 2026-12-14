@@ -14,6 +14,7 @@ struct DeclineAndBlockScreenCoordinatorParameters {
     let roomID: String
     let clientProxy: ClientProxyProtocol
     let userIndicatorController: UserIndicatorControllerProtocol
+    let agentsStore: AgentsStore? // AGENT-PLATFORM (1.0.4)
 }
 
 enum DeclineAndBlockScreenCoordinatorAction {
@@ -34,7 +35,8 @@ final class DeclineAndBlockScreenCoordinator: CoordinatorProtocol {
         viewModel = DeclineAndBlockScreenViewModel(userID: parameters.userID,
                                                    roomID: parameters.roomID,
                                                    clientProxy: parameters.clientProxy,
-                                                   userIndicatorController: parameters.userIndicatorController)
+                                                   userIndicatorController: parameters.userIndicatorController,
+                                                   agentsStore: parameters.agentsStore)
     }
     
     func start() {

@@ -115,4 +115,120 @@ struct SpiralPushContentBuilderTests {
         #expect(block?.userInfo[NotificationConstants.UserInfoKey.agentApprovalIdentifier] as? String == "id-1")
         #expect(other?.categoryIdentifier == NotificationConstants.Category.approval)
     }
+
+    // MARK: - Notifications off (1.0.4, ios-defects-verified-2026-11-25 § 6)
+
+    /// The person turned notifications off in Spiral: an approval, a
+    /// verification or a feed push the platform still sends is dropped by the
+    /// extension before it is built, as the Matrix path drops a room's push
+    /// (`NotificationHandler.processEvent`). It was shown, with sound and the
+    /// lock screen's Approve and Reject.
+    @Test
+    func aSpiralPushForTheOneAccountWithNotificationsOffIsDiscarded() {
+        let appSettings = AppSettings.volatile()
+        appSettings.userSettings(for: Self.alice).account.enableNotifications = false
+
+        #expect(Self.delivery(cs: Self.alicesSecret, signedIn: [Self.alice], appSettings: appSettings) == .discard(.notificationsOff))
+    }
+
+    @Test
+    func aSpiralPushForTheOneAccountWithNotificationsOnIsShown() {
+        let appSettings = AppSettings.volatile()
+        appSettings.userSettings(for: Self.alice).account.enableNotifications = true
+
+        #expect(Self.delivery(cs: Self.alicesSecret, signedIn: [Self.alice], appSettings: appSettings) == .show(receiverID: Self.alice))
+    }
+
+    /// AGENT-PLATFORM (1.0.4 multi-account): the push names its account by `cs`, so with two signed in the switch
+    /// read is the one of the account it is for: off drops it, while the other account's pushes still show.
+    @Test
+    func aSpiralPushForAnAccountWithNotificationsOffIsDiscardedBesideAnother() {
+        let appSettings = AppSettings.volatile()
+        appSettings.userSettings(for: Self.alice).account.enableNotifications = false
+        appSettings.userSettings(for: Self.bob).account.enableNotifications = true
+
+        #expect(Self.delivery(cs: Self.alicesSecret, signedIn: [Self.alice, Self.bob], appSettings: appSettings) == .discard(.notificationsOff))
+        #expect(Self.delivery(cs: Self.bobsSecret, signedIn: [Self.alice, Self.bob], appSettings: appSettings) == .show(receiverID: Self.bob))
+    }
+
+    /// The switch read is that account's, not another one's left in the store.
+    @Test
+    func anotherAccountsSwitchDoesNotDiscardThePush() {
+        let appSettings = AppSettings.volatile()
+        appSettings.userSettings(for: Self.bob).account.enableNotifications = false
+
+        #expect(Self.delivery(cs: Self.alicesSecret, signedIn: [Self.alice], appSettings: appSettings) == .show(receiverID: Self.alice))
+    }
+
+    /// A `cs` no account signed in here holds, or none, is shown to nobody.
+    @Test
+    func aSpiralPushForNoAccountHereIsDiscarded() {
+        let appSettings = AppSettings.volatile()
+
+        #expect(Self.delivery(cs: "a-stranger's-secret-of-forty-two-characters", signedIn: [Self.alice], appSettings: appSettings) == .discard(.unknownAccount))
+        #expect(Self.delivery(cs: nil, signedIn: [Self.alice], appSettings: appSettings) == .discard(.unknownAccount))
+    }
+
+    /// One account is read, another stored one isn't: a push matching nobody read may be the unread account's, so it is
+    /// dropped as a keychain fault, not as a stranger's (review, 2026-11-29).
+    @Test
+    func aSpiralPushWithSomeSessionsUnreadableIsDiscardedAsAFault() {
+        #expect(Self.delivery(cs: Self.bobsSecret, signedIn: [Self.alice], storedSessionCount: 2) == .discard(.unreadableSessions))
+        #expect(Self.delivery(cs: Self.bobsSecret, signedIn: [Self.alice], storedSessionCount: nil) == .discard(.unreadableSessions))
+        #expect(Self.delivery(cs: Self.bobsSecret, signedIn: [Self.alice], storedSessionCount: 1) == .discard(.unknownAccount))
+    }
+
+    /// The keychain refused the lookup of the push's secret: a fault, logged as unreadable sessions.
+    @Test
+    func aSpiralPushWhoseLookupFailsIsDiscardedAsAFault() {
+        let userInfo: [AnyHashable: Any] = ["spiral": ["kind": "verification", "id": "v1"], "cs": Self.alicesSecret]
+
+        let delivery = SpiralPushContentBuilder.delivery(forPushWith: userInfo,
+                                                         signedInUserIDs: [Self.alice],
+                                                         storedSessionCount: 1,
+                                                         appSettings: .volatile()) { _ in throw LookupError.locked }
+
+        #expect(delivery == .discard(.unreadableSessions))
+    }
+
+    private enum LookupError: Error {
+        case locked
+    }
+
+    /// Nobody signed in on the phone: a push the registry still sends (a removal that missed) is shown to nobody.
+    @Test
+    func aSpiralPushWithNobodySignedInIsDiscarded() {
+        #expect(Self.delivery(cs: Self.alicesSecret, signedIn: [], storedSessionCount: 0) == .discard(.nobodySignedIn))
+    }
+
+    /// Sessions stored but none readable: still dropped, as whose it is can't be known, but told apart in the log.
+    @Test
+    func aSpiralPushWithUnreadableSessionsIsDiscardedAsAFault() {
+        #expect(Self.delivery(cs: Self.alicesSecret, signedIn: [], storedSessionCount: 1) == .discard(.unreadableSessions))
+    }
+
+    /// A keychain that couldn't even be counted (locked before the first unlock) is a fault too, not a signed-out phone.
+    @Test
+    func aSpiralPushWithAnUncountableKeychainIsDiscardedAsAFault() {
+        #expect(Self.delivery(cs: Self.alicesSecret, signedIn: [], storedSessionCount: nil) == .discard(.unreadableSessions))
+    }
+
+    // MARK: - Helpers
+
+    private static let alice = "@alice:example.com"
+    private static let bob = "@bob:example.com"
+    private static let alicesSecret = "alice-push-secret-aaaaaaaaaaaaaaaaaaaaaaaaa"
+    private static let bobsSecret = "bob-push-secret-bbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+
+    private static func delivery(cs: String?,
+                                 signedIn: [String],
+                                 storedSessionCount: Int? = 1,
+                                 appSettings: AppSettings = .volatile()) -> SpiralPushContentBuilder.Delivery {
+        var userInfo: [AnyHashable: Any] = ["spiral": ["kind": "verification", "id": "v1"]]
+        userInfo["cs"] = cs
+        return SpiralPushContentBuilder.delivery(forPushWith: userInfo,
+                                                 signedInUserIDs: signedIn,
+                                                 storedSessionCount: storedSessionCount,
+                                                 appSettings: appSettings) { [alicesSecret: alice, bobsSecret: bob][$0] }
+    }
 }

@@ -25,4 +25,9 @@ protocol TimelineViewModelProtocol {
     func clearMessageSelection()
     /// On leaving the room: stops what the opening has running, and moves the read receipt and `m.fully_read` to the newest row you've seen.
     func stop()
+    /// AGENT-PLATFORM (1.0.4 low defect #30): whether the chat is the screen on top, or a sheet, a pushed screen or a
+    /// full-screen cover is over it, as the room's flow knows.
+    func setChatOnTop(_ isOnTop: Bool)
+    /// AGENT-PLATFORM (1.0.4, defect #30's remainder): the last value `setChatOnTop(_:)` was told.
+    var isChatOnTopInFlow: Bool { get }
 }

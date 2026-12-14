@@ -2,6 +2,10 @@
 // Copyright 2026 the Spiral authors. AGPL-3.0-or-later.
 //
 // AGENT-PLATFORM (Brief 0066, § 5.73): «your move», as the NSE shows it.
+// AGENT-PLATFORM (1.0.4, I2 on iOS, W9 § 4.9 and § 7): read by the shared Rust
+// crate (`spiralActionNotification`): only an action every reader takes as one
+// of the post it names pushes, its mentions within the bounds (D16), the line
+// for the empty language first.
 //
 // A move is a `com.spiral.app.action`. When the app names the next player,
 // the action carries `m.mentions`, and the mention rule pushes it to that
@@ -11,64 +15,41 @@
 //
 
 import Foundation
+import MatrixRustSDK
 
 nonisolated struct SpiralActionNotification: Equatable {
-    static let eventType = "com.spiral.app.action"
-
     /// Why the app pinged — `summary.notify_kind` (§ 5.74). What the push
-    /// says before the line; a post that names no kind is a game from before
-    /// kinds existed, and «your move» is what it meant.
-    enum Kind: String, Equatable {
-        case turn, challenge, record, result, mention
-    }
+    /// says before the line; a post that names no kind, or one this app
+    /// doesn't know, is «your move».
+    let kind: SpiralNotifyKind
 
-    let kind: Kind
-
-    /// The action's `summary.line` by language; a plain string is kept under
-    /// the empty key, since it is shown as written (§ 5.68).
-    let lines: [String: String]
+    /// The action's `summary.line` for the reader (W9 § 4.9): a line written
+    /// for the empty language first, then the reader's, English, the smallest
+    /// key; cleaned, cut and trimmed. Nil when blank.
+    let line: String?
 
     /// The post the move was made in — its `m.reference`. A tap opens the room
     /// on it (§ 5.82): the move itself is hidden, the post is what to answer.
-    let postEventID: String?
+    let postEventID: String
 
     /// Nil unless `rawEvent` is an action that mentions `receiverID`: an
     /// action naming someone else is nobody's notification on this phone.
-    init?(rawEvent: String, receiverID: String) {
-        guard let event = try? JSONSerialization.jsonObject(with: Data(rawEvent.utf8)) as? [String: Any],
-              event["type"] as? String == Self.eventType,
-              let content = event["content"] as? [String: Any],
-              let mentioned = (content["m.mentions"] as? [String: Any])?["user_ids"] as? [String],
-              mentioned.contains(receiverID) else {
+    init?(rawEvent: String, receiverID: String, language: String = Self.readerLanguage) {
+        guard let notification = spiralActionNotification(rawEvent: rawEvent, receiverId: receiverID, language: language) else {
             return nil
         }
-        let relatesTo = content["m.relates_to"] as? [String: Any]
-        postEventID = relatesTo?["rel_type"] as? String == "m.reference" ? relatesTo?["event_id"] as? String : nil
-        let summary = content["summary"] as? [String: Any]
-        kind = (summary?["notify_kind"] as? String).flatMap(Kind.init) ?? .turn
-        // Any member's words, so a push carries a line, not a page (L1).
-        let line = summary?["line"]
-        if let text = line as? String {
-            lines = ["": SpiralAppActionLimits.cappedLine(text)]
-        } else {
-            lines = (line as? [String: String] ?? [:]).mapValues(SpiralAppActionLimits.cappedLine)
-        }
+        kind = notification.kind
+        line = notification.line
+        postEventID = notification.postEventId
     }
 
     /// «Your move · emm2 placed O»; the kind alone when the move wrote no
     /// line; a plain mention is its line — the title already says who.
-    func body(language: String = Self.readerLanguage) -> String {
-        let line = line(in: language)?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let written = line?.isEmpty == false ? line : nil
+    var body: String {
         guard let prefix = kind.prefix else {
-            return written ?? UntranslatedL10n.notificationInteractivePostMention
+            return line ?? UntranslatedL10n.notificationInteractivePostMention
         }
-        return written.map { "\(prefix) · \($0)" } ?? prefix
-    }
-
-    /// The reader's language, then English, then whichever the move wrote.
-    func line(in language: String) -> String? {
-        lines[""] ?? lines[language] ?? lines["en"] ?? lines.sorted { $0.key < $1.key }.first?.value
+        return line.map { "\(prefix) · \($0)" } ?? prefix
     }
 
     /// The first of the app's own languages as a primary subtag — the one
@@ -79,7 +60,7 @@ nonisolated struct SpiralActionNotification: Equatable {
     }
 }
 
-private nonisolated extension SpiralActionNotification.Kind {
+private nonisolated extension SpiralNotifyKind {
     var prefix: String? {
         switch self {
         case .turn: UntranslatedL10n.notificationInteractivePostYourMove

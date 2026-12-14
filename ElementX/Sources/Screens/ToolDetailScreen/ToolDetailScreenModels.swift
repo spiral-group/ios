@@ -5,6 +5,7 @@
 //
 
 import Compound
+import MatrixRustSDK
 import SwiftUI
 
 /// What a person may see of a tool. Built only from the safe slice (kind, trigger kind, language) and the server's
@@ -34,15 +35,15 @@ struct ToolDetail: Equatable {
     }
     
     init(tool: RoomToolView, agent: RoomToolAgentEntry, agentAvatarURL: URL?, ownerName: String?) {
-        title = ToolDisplayName.title(forKind: tool.toolKind, language: tool.targetLanguage)
-        let kind = AgentToolKind(rawValue: tool.toolKind)
-        explanation = kind?.explanation
+        let row = spiralOthersToolRow(tool: tool.rustValue)
+        title = row.title.title
+        explanation = AgentToolKind(wire: tool.toolKind)?.explanation
         icon = ToolDisplayName.icon(forKind: tool.toolKind)
         agentName = agent.displayName
         agentMatrixUserID = agent.matrixUserID
         self.agentAvatarURL = agentAvatarURL
         self.ownerName = ownerName
-        when = AgentToolTrigger.when(firing: AgentToolFiring(rawValue: tool.triggerKind))
+        when = AgentToolTrigger.line(row.subtitle)
         appliesToViewer = tool.appliesToViewer
     }
 }

@@ -287,6 +287,12 @@ struct FeedPostCard: View {
 /// Brief 0083: a target starts at its glyph, so the glyphs sit close: a count shows only above zero. The heart's 44 pt
 /// target reaches into the margin, keeping its glyph on the text's edge, and ends where the digits begin. A short count's
 /// own target is 32 × 44: the operator asked for the actions together.
+///
+/// Stable UI (operator, 2026-12-07): at regular text sizes each count keeps one digit's room whether it shows or not, so
+/// the row stays put from 0 to 9 likes, comments or shares; it moves once at 10 and at 100. At accessibility sizes no room
+/// is kept and the row is as it was before, so a post with no counts stays one row. At regular sizes the empty likes' slot
+/// likes, so a tap just past the heart doesn't open the post. Only the heart reaches into the margin: when the row stacks,
+/// Comment and Share stay inside it.
 struct FeedEngagementBar: View {
     /// What the heart's target reaches past its glyph into the margin.
     private static let leadingReach = CompoundDesignTokens.space5X
@@ -305,6 +311,11 @@ struct FeedEngagementBar: View {
         dynamicTypeSize.isAccessibilitySize ? CompoundDesignTokens.space2X : CompoundDesignTokens.space5X
     }
 
+    /// Whether a count keeps one digit's room with nothing to show (not at accessibility sizes, where room is short).
+    private var reservesDigit: Bool {
+        !dynamicTypeSize.isAccessibilitySize
+    }
+
     var body: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 0) {
@@ -314,7 +325,6 @@ struct FeedEngagementBar: View {
                 buttons
             }
         }
-        .padding(.leading, -Self.leadingReach)
         .font(.compound.bodyMD)
         .foregroundStyle(.compound.textSecondary)
         .buttonStyle(FeedPressButtonStyle())
@@ -334,23 +344,22 @@ struct FeedEngagementBar: View {
             }
             .accessibilityIdentifier(A11yIdentifiers.feedScreen.like)
 
-            // The count is its own tap (lane I5): who liked, as on Threads and Instagram.
-            if engagement.likes > 0 {
-                Button { action(showsLikers ? .openLikers : .like) } label: {
-                    Text(engagement.likes, format: .number)
-                        .monospacedDigit()
-                        .contentTransition(.numericText(value: Double(engagement.likes)))
-                        .animation(.default, value: engagement.likes)
-                        .padding(.trailing, trailingSpace)
-                        .frame(minWidth: CompoundDesignTokens.space8X, minHeight: 44, alignment: .leading)
+            // The count is its own tap (lane I5): who liked, as on Threads and Instagram. With no likes the slot's room
+            // likes, so a near miss right of the heart doesn't open the post; VoiceOver already has the heart.
+            if engagement.likes > 0 || reservesDigit {
+                Button { action(Self.likesSlotAction(likes: engagement.likes, showsLikers: showsLikers)) } label: {
+                    likesCount
                         .contentShape(.rect)
                 }
+                .accessibilityHidden(engagement.likes == 0)
                 .accessibilityIdentifier(A11yIdentifiers.feedScreen.likesCount)
             } else {
                 Spacer()
                     .frame(width: trailingSpace)
             }
         }
+        // Only the heart reaches into the margin: stacked at accessibility sizes, Comment and Share stay inside it.
+        .padding(.leading, -Self.leadingReach)
 
         if engagement.commentsEnabled {
             Button { action(.comment) } label: {
@@ -366,18 +375,54 @@ struct FeedEngagementBar: View {
         .accessibilityIdentifier(A11yIdentifiers.feedScreen.share)
     }
 
+    /// What a tap on the likes' slot sends: one like while it is empty, who liked once it counts (a like where they can't
+    /// be shown).
+    static func likesSlotAction(likes: Int, showsLikers: Bool) -> FeedPostCardAction {
+        likes > 0 && showsLikers ? .openLikers : .like
+    }
+
+    /// The likes' slot. At regular sizes it is as wide with no likes as with one, so the first like moves nothing.
+    private var likesCount: some View {
+        FeedCountSlot(count: engagement.likes, reservesDigit: reservesDigit)
+            .contentTransition(.numericText(value: Double(engagement.likes)))
+            .animation(.default, value: engagement.likes)
+            .padding(.trailing, trailingSpace)
+            .frame(minWidth: CompoundDesignTokens.space8X, minHeight: 44, alignment: .leading)
+    }
+
     private func counted(_ count: Int, icon: KeyPath<CompoundIcons, Image>) -> some View {
         HStack(spacing: CompoundDesignTokens.space1X) {
             CompoundIcon(icon, size: .small, relativeTo: .compound.bodyMD)
                 .foregroundStyle(.compound.iconSecondary)
-            if count > 0 {
-                Text(count, format: .number)
-                    .monospacedDigit()
+            if count > 0 || reservesDigit {
+                FeedCountSlot(count: count, reservesDigit: reservesDigit)
             }
         }
         .padding(.trailing, trailingSpace)
         .frame(minWidth: 44, minHeight: 44, alignment: .leading)
         .contentShape(.rect)
+    }
+}
+
+/// A count under a post, shown above zero. With `reservesDigit` it keeps one digit's room when there is nothing to show,
+/// so the row keeps its place as a count appears (stable UI); a count of 10 or more widens it. The room is a zero in the
+/// count's own format, so it is as wide as the locale's digits.
+struct FeedCountSlot: View {
+    let count: Int
+    let reservesDigit: Bool
+
+    var body: some View {
+        ZStack(alignment: .leading) {
+            if reservesDigit {
+                Text(0, format: .number)
+                    .hidden()
+                    .accessibilityHidden(true)
+            }
+            if count > 0 {
+                Text(count, format: .number)
+            }
+        }
+        .monospacedDigit()
     }
 }
 

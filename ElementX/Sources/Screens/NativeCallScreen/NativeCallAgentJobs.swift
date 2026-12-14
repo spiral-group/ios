@@ -44,6 +44,8 @@ struct NativeCallAssistantDockState: Equatable {
         let isOn: Bool
         let isEnabled: Bool
         let isBusy: Bool
+        /// A switch busy with its write still takes a tap, which replaces the write (the latest tap wins).
+        let takesTapsWhileBusy: Bool
         /// A refusal or a block met this job: red, with its reason under the buttons.
         let isRefused: Bool
         /// Asked for and not on yet — the assistant comes for it, or the sheet asks first: ringed in blue.
@@ -56,6 +58,19 @@ struct NativeCallAssistantDockState: Equatable {
         var isCovered: Bool {
             cover == .recording
         }
+
+        /// What VoiceOver reads after the job's name: in progress while busy, else the covered recording's «Записує»
+        /// or «Продовжити» (question 404), so the job keeps its name.
+        var accessibilityValue: String {
+            if isBusy { return L10n.commonPleaseWait }
+            return cover == nil ? "" : NativeCallAssistantsCopy.title(self)
+        }
+
+        /// Whether the button takes a tap: an enabled one, the covered «Записує», which is dimmed and says who records
+        /// (question 404), and a busy switch, whose tap replaces its write.
+        func takesTaps(isInteractive: Bool) -> Bool {
+            isInteractive && (isEnabled || isCovered) && (!isBusy || takesTapsWhileBusy)
+        }
     }
 
     struct Facts: Equatable {
@@ -66,6 +81,8 @@ struct NativeCallAssistantDockState: Equatable {
         /// Stopped in this call: what was captured is on its way, and a new recording can't start (EC `RecordingTab`).
         var isRecordingStopped = false
         var busy: Set<NativeCallAssistantJob> = []
+        /// The busy jobs are an assistant's switch writes, which a newer tap replaces; not an add, nor L11's switch.
+        var busyTakesTaps = false
         var refused: NativeCallAssistantJob?
         /// The job asked for and not on yet (L5 1.2, 1.5, 2.1, 3.4).
         var pending: NativeCallAssistantJob?
@@ -112,6 +129,7 @@ struct NativeCallAssistantDockState: Equatable {
                           isOn: isOn,
                           isEnabled: isEnabled && !isCovered,
                           isBusy: facts.busy.contains(job),
+                          takesTapsWhileBusy: facts.busyTakesTaps && job != .translation,
                           isRefused: (facts.refused == job || isBlocked) && !isCovered,
                           isPending: (facts.pending == job && !isOn || job == .translation && facts.isTranslationSyncing)
                               && facts.refused != job && !isBlocked && !isCovered,

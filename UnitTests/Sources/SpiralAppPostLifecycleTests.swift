@@ -373,7 +373,7 @@ struct SpiralAppPostLifecycleTests {
         let slot = world.registry.slot(for: "$post", post: world.post)
 
         #expect(slot.phase == .waiting, "the cover lifted off a post that could not be read")
-        #expect(slot.couldNotStart)
+        #expect(slot.failure == .temporary, "a read that failed is not a post that can't start")
         #expect(world.presented("$post") == nil)
         #expect(world.registry.liveHostCount == 0)
         let lostToTheFirstTry = world.room.loadSpiralAppRelationsForCallsCount
@@ -384,7 +384,7 @@ struct SpiralAppPostLifecycleTests {
         world.room.loadSpiralAppRelationsForReturnValue = .success([])
         try await Task.sleep(for: .seconds(2))
         #expect(slot.phase == .ready, "the post never tried again")
-        #expect(!slot.couldNotStart)
+        #expect(slot.failure == nil)
     }
 
     /// An evicted post comes back from what it knows, with no second read.
@@ -492,8 +492,11 @@ struct SpiralAppPostLifecycleTests {
         NotificationCenter.default.post(name: UIApplication.willEnterForegroundNotification, object: nil)
     }
 
+    /// The registry's own back-off starts afresh when the app comes back; when the post is read again is the
+    /// crate's read schedule (1.0.4, lane CD): a post never read is read again by itself once the failed read's wait
+    /// is over, while it is shown. Only the person's Retry reads at once.
     @Test
-    func comingBackGivesAPostWithAFailureAFreshStart() async throws {
+    func comingBackGivesAPostWithAFailureItsNextRead() async throws {
         let world = try World()
         world.room.loadSpiralAppRelationsForReturnValue = .failure(.sdkError(SpiralAppTestError.noSubscription))
         world.show("$post")
@@ -503,9 +506,12 @@ struct SpiralAppPostLifecycleTests {
         world.room.loadSpiralAppRelationsForReturnValue = .success([])
         NotificationCenter.default.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
         NotificationCenter.default.post(name: UIApplication.willEnterForegroundNotification, object: nil)
-        try await world.settle()
+        let deadline = ContinuousClock.now + .seconds(4)
+        while world.registry.liveHostCount == 0, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
 
-        #expect(world.registry.liveHostCount == 1, "the post sat out its wait after the app came back")
+        #expect(world.registry.liveHostCount == 1, "the post was not read again once the failed read's wait was over")
     }
 
     /// Actions can go by unheard while the app is away, so the kept session
@@ -696,6 +702,9 @@ struct SpiralAppPostLifecycleTests {
         #expect(world.mountAttempts == 2)
     }
 
+    /// A post whose session read it once starts from what it knows even when a later read fails (the crate's read
+    /// verdict, 1.0.4 lane CD): its start fails only once its session was let go and the first read of the next one
+    /// failed.
     @Test
     func aFailedStartDropsThePicture() async throws {
         let world = try World(maxLiveHosts: 1)
@@ -707,13 +716,19 @@ struct SpiralAppPostLifecycleTests {
         try await world.settle()
         world.hide("$other")
         #expect(slot.standIn != nil)
+        for index in 0...SpiralAppHostRegistry.maxKeptSessions {
+            world.show("$filler\(index)", mayRun: false)
+            try await Task.sleep(for: .milliseconds(5))
+            world.hide("$filler\(index)")
+        }
+        #expect(slot.standIn != nil, "letting the session go took the picture")
 
         world.room.loadSpiralAppRelationsForReturnValue = .failure(.sdkError(SpiralAppTestError.noSubscription))
         world.show("$post")
         try await world.settle()
 
         #expect(slot.standIn == nil, "a picture stood in for a post that can't start")
-        #expect(slot.couldNotStart)
+        #expect(slot.failure == .temporary)
     }
 
     @Test

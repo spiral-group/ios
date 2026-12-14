@@ -121,11 +121,6 @@ class RoomMembersListScreenViewModel: RoomMembersListScreenViewModelType, RoomMe
             }
             .store(in: &cancellables)
         
-        roomProxy.timeline.timelineItemProvider.membershipChangePublisher.sink { [weak self] _ in
-            Task { await self?.updateMembers() } // AGENT-PLATFORM (1.0.3 B14): records the outcome.
-        }
-        .store(in: &cancellables)
-        
         roomProxy.infoPublisher
             .map(\.powerLevels)
             .removeDuplicates { $0?.userPowerLevels == $1?.userPowerLevels }
@@ -203,6 +198,7 @@ class RoomMembersListScreenViewModel: RoomMembersListScreenViewModelType, RoomMe
         // We don't care about identity statuses on non-encrypted rooms
         let isEncrypted = roomProxy.infoPublisher.value.isEncrypted
         let activeRoomCallParticipants = Set(roomProxy.infoPublisher.value.activeRoomCallParticipants)
+        let ownUserID = roomProxy.ownUserID // AGENT-PLATFORM (1.0.4)
         
         return await Task.detached { [weak self] in
             // accessing RoomMember's properties is very slow. We need to do it in a background thread.
@@ -211,6 +207,11 @@ class RoomMembersListScreenViewModel: RoomMembersListScreenViewModelType, RoomMe
             var bannedMembers: [RoomMemberListScreenEntry] = .init()
             
             for member in members {
+                // AGENT-PLATFORM (1.0.4): the agents, joined (named by the room's member hint) or invited, are on the room's
+                // Agents screen, where a moderator removes them, not among its people. A banned one stays under Banned, where
+                // it can be unbanned.
+                guard member.membership == .ban || SpiralRoomPeople.isPerson(member, ownUserID: ownUserID) else { continue }
+                
                 var verificationState: UserIdentityVerificationState = .notVerified
                 if isEncrypted, let fetchedState = await self?.userIdentityVerificationState(for: member.userID) {
                     verificationState = fetchedState

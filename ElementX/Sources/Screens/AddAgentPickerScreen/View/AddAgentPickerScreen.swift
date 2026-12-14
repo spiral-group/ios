@@ -157,7 +157,7 @@ struct AddAgentPickerScreen_Previews: PreviewProvider, TestablePreview, SpiralGa
                                                                                                      isMine: true, tools: [])]))
         return AddAgentPickerScreenViewModel(roomID: "!room:example.com",
                                              roomProxy: JoinedRoomProxyMock(.init()),
-                                             store: AgentsStore(service: service))
+                                             store: AgentsStore.standalone(service: service))
     }
 
     private nonisolated static func space(_ orgID: String, kind: AgentSpaceSummary.Kind, agent: AgentSpaceAgentCard) -> AgentSpaceDetail {

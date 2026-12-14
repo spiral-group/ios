@@ -14,7 +14,9 @@ struct DeclineAndBlockScreen: View {
     
     var body: some View {
         Form {
-            blockUserSection
+            if context.viewState.offersBlock { // AGENT-PLATFORM (1.0.4, AD63)
+                blockUserSection
+            }
             reportSection
             if context.shouldReport {
                 reportReasonSection

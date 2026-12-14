@@ -1,11 +1,3 @@
-"soft_logout_clear_data_dialog_content" = "Kas kustutada kõik selles seadmes hetkel salvestatud andmed?\nOma kasutajakonto andmete ja sõnumite kasutamiseks logi uuesti sisse.";
-"soft_logout_clear_data_dialog_title" = "Kustuta andmed";
-"soft_logout_clear_data_notice" = "Hoiatus: sinu isiklikud andmed (sealhulgas krüptimisvõtmed) on jätkuvalt selles seadmes salvestatud.\n\nKustuta need, kui oled selle seadme kasutamise lõpetanud või soovid mõne muu kasutajakontoga sisse logida.";
-"soft_logout_clear_data_submit" = "Kustuta kõik andmed";
-"soft_logout_clear_data_title" = "Kustuta isiklikud andmed";
-"soft_logout_signin_e2e_warning_notice" = "Logi sisse, et taastada krüptimisvõtmed, mis on salvestatud vaid selles seadmes. Neid on vaja kõikide oma turvatud sõnumite lugemiseks igas seadmes.";
-"soft_logout_signin_notice" = "Sinu koduserveri (%1$s) haldur logis sind välja kasutajakontolt %2$s (%3$s).";
-"soft_logout_signin_title" = "Logi sisse";
 "screen_home_tab_agents" = "Agendid";
 "screen_agent_spaces_title" = "Agendid";
 "screen_agent_spaces_kind_personal" = "Isiklik";
@@ -17,6 +9,7 @@
 "screen_agent_detail_error_title" = "Selle agendi laadimine ei õnnestunud";
 /* AGENT-PLATFORM (1.0.2 critic polish): Spiral's “Couldn't load …” for each failed read, the recovery key's unknown state, the catalogue's setting-up and update actions, and a room's name in quotes. Localazy: change %1$@ -> %1$s */
 "screen_add_tool_load_failed" = "Tööriistade laadimine ei õnnestunud";
+"screen_add_tool_agent_joining" = "Assistent liitub selle vestlusega…";
 "screen_agent_sheet_load_failed" = "Selle vestluse agentide laadimine ei õnnestunud";
 "screen_agent_activity_load_failed" = "Tegevuse laadimine ei õnnestunud";
 "screen_notifications_hub_load_failed" = "Teavituste laadimine ei õnnestunud";
@@ -30,7 +23,6 @@
 "screen_interactive_catalog_room_name_quoted" = "„%1$@“";
 "screen_agent_detail_no_rooms" = "Pole veel üheski vestluses. Puuduta „Lisa vestlusse“, et see mõnda vestlusse tuua.";
 "screen_agent_detail_no_tools" = "Tööriistu pole";
-"screen_agent_detail_verification_banner" = "%1$d verifitseerimispäring vajab sinu tähelepanu";
 "screen_agent_in_room_section_title" = "Tööriistad";
 "screen_agent_in_room_remove" = "Eemalda agent vestlusest";
 "screen_agent_in_room_remove_alert_title" = "Kas eemaldada agent?";
@@ -104,7 +96,17 @@
 "screen_approval_detail_action_edit" = "Muuda mustandit";
 "screen_approval_detail_action_save" = "Salvesta ja saada";
 "screen_approval_detail_send_failed_title" = "Sõnumi kohaletoimetamine ei õnnestunud";
-"screen_approval_detail_send_failed_subtitle" = "Sinu otsus salvestati, kuid sõnum ei jõudnud jututuppa. Võid proovida uuesti või sulgeda, ning orkestraator proovib automaatselt uuesti.";
+"screen_approval_detail_send_failed_message" = "Sõnumit ei saadetud. Võid selle vestluses uuesti kirjutada.";
+"screen_approval_detail_send_failed_message_not_in_chat" = "Sõnumit ei saadetud.";
+"screen_approval_detail_closed_approved" = "Sa kinnitasid selle.";
+"screen_approval_detail_closed_edited" = "Sa kinnitasid selle oma muudatustega.";
+"screen_approval_detail_closed_rejected" = "Sa lükkasid selle tagasi.";
+"screen_approval_detail_closed_not_blocked" = "Sa otsustasid seda inimest mitte blokeerida.";
+"screen_approval_detail_closed_expired" = "See taotlus on suletud. Midagi ei saadetud.";
+"screen_approval_detail_closed_approved_not_sent" = "Sa kinnitasid selle, kuid sõnumit ei saadetud.";
+"screen_approval_detail_closed_edited_not_sent" = "Sa kinnitasid selle oma muudatustega, kuid sõnumit ei saadetud.";
+"screen_approval_detail_closed_expired_block" = "See taotlus on suletud. Kedagi ei blokeeritud.";
+"screen_approval_detail_sent_section_title" = "Sõnum saadetud";
 "action_approval_approve" = "Kinnita";
 "action_approval_reject" = "Lükka tagasi";
 "notification_approval_action_failed_title" = "Otsuse kohaletoimetamine ei õnnestunud";
@@ -278,7 +280,7 @@
 "screen_identity_confirmation_cannot_confirm_spiral" = "Pole seadet ega taastevõtit?";
 "screen_identity_confirmation_sign_out_spiral" = "Logi välja";
 "screen_identity_confirmation_sign_out_title_spiral" = "Kas logid välja?";
-"screen_identity_confirmation_sign_out_content_spiral" = "See seade logitakse Spiralist välja. Uuesti saad sisse logida oma sisselogimisfraasiga.";
+"screen_identity_confirmation_sign_out_content_spiral" = "See seade logitakse Spiralist välja. Konto siin kasutamiseks pead uuesti sisse logima.";
 "screen_identity_confirmation_sign_out_submit_spiral" = "Logi välja";
 "screen_recovery_key_confirm_title_spiral" = "Ava oma sõnumid";
 "screen_recovery_key_confirm_description_spiral" = "Sisesta oma taastevõti. Vaata, et keegi ei näeks sinu ekraani.";
@@ -290,13 +292,10 @@
 "screen_recovery_key_confirm_success_spiral" = "Sõnumid on avatud";
 "screen_recovery_key_setup_title_spiral" = "Loo oma taastevõti";
 "screen_recovery_key_setup_description_spiral" = "Sellega saad uues seadmes oma sõnumiajaloo avada. Kui see kaob, saad seadistustes uue luua.";
-"screen_recovery_key_setup_generate_key_spiral" = "Loo taastevõti";
 "screen_recovery_key_setup_generate_key_description_spiral" = "Ära jaga seda kellegagi.";
 "screen_recovery_key_change_title_spiral" = "Kas lood uue taastevõtme?";
 "screen_recovery_key_change_description_spiral" = "Tee seda, kui oled praeguse võtme kaotanud. Kui lood uue, lakkab vana töötamast.";
-"screen_recovery_key_change_generate_key_spiral" = "Loo uus võti";
 "screen_recovery_key_change_generate_key_description_spiral" = "Ära jaga seda kellegagi.";
-"screen_recovery_key_generating_key_spiral" = "Loon…";
 "screen_recovery_key_save_title_spiral" = "Hoia võtit kindlas kohas";
 "screen_recovery_key_save_description_spiral" = "Salvesta see salasõnahaldurisse või krüptitud märkmesse või kirjuta see üles ja hoia kindlas kohas.";
 "screen_recovery_key_save_key_description_spiral" = "Enne jätkamist kopeeri või salvesta see.";
@@ -304,8 +303,6 @@
 "screen_recovery_key_copied_to_clipboard_spiral" = "Taastevõti on kopeeritud";
 "screen_recovery_key_setup_confirmation_title_spiral" = "Kas salvestasid võtme?";
 "screen_recovery_key_setup_confirmation_description_spiral" = "Pärast seda sammu ei saa sa seda võtit enam näha.";
-"screen_recovery_key_setup_success_spiral" = "Taastevõti on loodud";
-"screen_recovery_key_change_success_spiral" = "Uus taastevõti on loodud";
 "screen_encryption_reset_title_spiral" = "Lähtesta krüptimine";
 "screen_encryption_reset_footer_spiral" = "Lähtesta ainult siis, kui sa ei saa teises seadmes kinnitada ja sul pole taastevõtit.";
 "screen_encryption_reset_bullet_1_spiral" = "Sinu konto, kontaktid, seadistused ja vestluste loend jäävad alles.";
@@ -349,7 +346,7 @@
 "confirm_recovery_key_banner_secondary_button_title_spiral" = "Kaotasid võtme?";
 /* AGENT-PLATFORM (Brief 0083): Settings' sign-out alert, in the identity screen's words, and the profile, call and filter labels that fell back to English. */
 "screen_signout_confirmation_dialog_title_spiral" = "Kas logid välja?";
-"screen_signout_confirmation_dialog_content_spiral" = "See seade logitakse Spiralist välja. Uuesti saad sisse logida oma sisselogimisfraasiga.";
+"screen_signout_confirmation_dialog_content_spiral" = "See seade logitakse Spiralist välja. Konto siin kasutamiseks pead uuesti sisse logima.";
 "screen_signout_confirmation_dialog_submit_spiral" = "Logi välja";
 "screen_profile_action_call" = "Helista";
 "screen_profile_action_more" = "Rohkem";
@@ -418,6 +415,11 @@
 "spiral_app_open_full_screen" = "Ava täisekraanil";
 "a11y_spiral_app_post" = "Interaktiivne, %1$@";
 "spiral_app_needs_update" = "Avamiseks uuenda rakendust";
+/* AGENT-PLATFORM (1.0.4, lane AY; operator, 2026-12-05): a live post that fails. failed_to_start: its code didn't load or come up, with Retry; try_again_later: a temporary failure; tap_to_open: Android's waiting card only, unused on iOS. */
+"screen_post_failed_to_start" = "Seda postitust ei õnnestunud käivitada";
+"screen_post_tap_to_open" = "Puuduta avamiseks";
+"screen_post_try_again_later" = "Postitust ei õnnestunud praegu avada. Proovi uuesti";
+"screen_interactive_post_move_not_counted" = "Keegi käis enne sind, seega sinu käiku ei arvestatud.";
 "screen_interactive_catalog_all_count" = "Kõik %1$d";
 "screen_interactive_catalog_error_title" = "Kataloogi laadimine ei õnnestunud";
 "screen_interactive_catalog_error_hint" = "Kontrolli ühendust ja proovi uuesti.";
@@ -608,6 +610,7 @@
 "screen_native_call_assistants_new_translation_others" = "Sinu assistent tõlgib: %1$@. Teisi juba tõlgitakse, tasuta.";
 "screen_native_call_assistants_start_translation" = "Alusta tõlget";
 "screen_native_call_assistants_start_translation_detail" = "Kasutab sinu limiiti. Kes selle keele valib, kuulab tasuta.";
+"screen_native_call_assistants_start_translation_alone" = "Saad tõlke alustada, kui keegi liitub.";
 "screen_native_call_assistants_listen_language" = "Kuula: %1$@";
 "screen_native_call_assistants_listen_free_by" = "Tasuta: kasutaja %1$@ assistent juba tõlgib.";
 "screen_native_call_assistants_listen_free" = "Tasuta: teine assistent juba tõlgib.";
@@ -755,6 +758,9 @@
 "screen_feed_author_block_message" = "Te ei näe teineteise postitusi ja tema ei saa sulle sõnumeid saata. See blokeerib ta kõikjal Spiralis, mitte ainult voos. Blokeeringu saad eemaldada seadistustes.";
 "screen_feed_author_block_failed" = "Blokeerimine ei õnnestunud. Proovi uuesti.";
 "screen_feed_author_chat_failed" = "Vestluse avamine ei õnnestunud. Proovi uuesti.";
+"screen_feed_author_chat_agent_paused" = "Sinu agent on peatatud. Jätka seda, et sellega vestelda.";
+"screen_feed_author_chat_rate_limited" = "Liiga palju katseid. Oota minut ja proovi uuesti.";
+"screen_feed_author_chat_setup_failed" = "Vestlust sinu agendiga ei õnnestunud seadistada. Kirjuta aadressile support@spiral.md.";
 "screen_feed_author_no_posts" = "Postitusi veel pole";
 "screen_feed_author_not_available" = "Selle konto postitused pole saadaval.";
 "screen_feed_author_posts_load_failed" = "Postituste laadimine ei õnnestunud";
@@ -1024,6 +1030,8 @@
 "screen_your_data_export_failed" = "Sinu andmete eksportimine ei õnnestunud. Proovi uuesti.";
 "screen_native_call_tile_incoming" = "Sissetulev kõne";
 "screen_room_interactive_post_publish_new" = "Avalda uuena";
+"screen_room_interactive_draft_checking" = "Kontrollimine…";
+"screen_room_interactive_draft_live_post_unknown" = "Ei saanud kontrollida";
 "screen_approval_detail_not_found_message" = "See suleti ja midagi ei saadetud.";
 "screen_room_interactive_draft_by_agent" = "Sinu agendi loodud";
 "screen_your_data_call_ongoing" = "Käimasolev küsitlus";
@@ -1042,7 +1050,6 @@
 "notification_interactive_post_result" = "Mäng läbi";
 "screen_agent_tools_list_needs_update_title" = "Selle tööriista muutmiseks uuenda rakendust";
 "screen_agent_activity_action_summarised_chat" = "Võttis vestluse kokku";
-"notification_spiral_app_post" = "Interaktiivne: %1$@";
 "notification_interactive_post_mention" = "Sind mainiti";
 "screen_approval_detail_target_blocked_title" = "Ei saadetud — sa blokeerisid selle inimese";
 "screen_agent_detail_add_to_chat_empty_title" = "Pole vestlusi, kuhu seda lisada";
@@ -1068,6 +1075,8 @@
 "screen_room_interactive_post_pick_agent_title" = "Kes selle teeb?";
 "screen_agent_settings_visitor_ask_first_description" = "Uus inimene ootab, kuni sa nõustud";
 "screen_ai_consent_prompt_failed" = "Sinu valikut ei õnnestunud salvestada. Kontrolli ühendust ja proovi uuesti.";
+/* AGENT-PLATFORM (operator, 2026-12-03): the consent sheet over a room tool's arm, the line on top; %1$@ is the tool's name. English until translated. Localazy: change %1$@ -> %1$s */
+"screen_ai_consent_prompt_tool_context" = "Tööriist „%1$@“ töötab tehisintellektiga. Selle sisselülitamiseks luba tehisintellekt.";
 "screen_legal_information_source_request_spiral" = "Küsi lähtekoodi";
 "screen_notifications_hub_visitor_missed_call" = "Vastamata kõne";
 "screen_native_call_status_on_hold_detail" = "Telefonikõne katkestas selle kõne. See jätkub, kui sa toru ära paned.";
@@ -1096,6 +1105,7 @@
 "a11y_native_call_disable_speaker" = "Lülita kõlar välja";
 "a11y_native_call_end" = "Lõpeta kõne";
 "screen_agent_activity_action_published_post" = "Avaldas postituse";
+"screen_agent_activity_action_record_call" = "Kõne salvestamine";
 "screen_arm_tool_turn_off_confirm_message" = "Agent lõpetab selle tegemise selles vestluses kõigi jaoks. Saad selle igal ajal uuesti sisse lülitada.";
 "spiral_app_card_line_by" = "Kasutajalt %1$@";
 "state_event_spiral_tool_language_changed_by_you" = "Sa muutsid tõlget: %1$@ → %2$@";
@@ -1103,6 +1113,13 @@
 "screen_room_thread_list_load_failed" = "Jutulõngade laadimine ei õnnestunud";
 "screen_agent_activity_action_unblocked_someone" = "Eemaldas kellegi blokeeringu";
 "screen_room_interactive_post_no_origin" = "See postitus tehti enne, kui seda sai selle jutulõngast muuta.";
+"screen_room_interactive_post_change_too_large" = "See postitus on liiga suur, et seda oma assistendile saata.";
+"screen_room_interactive_post_update_too_large" = "See uuendus on saatmiseks liiga suur.";
+"screen_room_interactive_post_update_deleted" = "See postitus kustutati, seega ei saa seda uuendada.";
+"screen_room_interactive_post_update_not_possible" = "Seda postitust ei saa uuendada.";
+"screen_room_interactive_post_publish_too_large" = "See postitus on avaldamiseks liiga suur.";
+"screen_room_spiral_post_moves_paused" = "Sinu käigud selles vestluses on turvamuudatuse tõttu peatatud.";
+"screen_room_spiral_post_moves_paused_review" = "Vaata üle";
 "screen_native_call_tile_cancelled" = "Tühistatud kõne";
 "screen_agent_detail_add_to_chat_failure" = "Agendi lisamine sellesse vestlusesse ei õnnestunud";
 "screen_agent_activity_reason_already_asked_owner" = "Juba küsis sinult";
@@ -1115,6 +1132,7 @@
 "notice_summary_moved_body" = "Ma ei saanud seda kõne jututoas avaldada, seega on see siin.";
 "spiral_app_viewer_subtitle" = "Interaktiivne postitus";
 "screen_native_call_agent_center_error_gone" = "See agendiseanss on juba lõppenud.";
+"screen_native_call_agent_center_error_agent_left" = "Assistent lahkus sellest vestlusest.";
 "a11y_native_call_agent_block_airing" = "%1$@, tõlgib: %2$@";
 "state_event_spiral_tool_on_by_you" = "Sa lülitasid sisse: %1$@";
 "screen_native_call_agent_block_recording" = "Salvestab";
@@ -1122,6 +1140,11 @@
 "screen_agent_detail_pause" = "Peata";
 "screen_security_messages_section" = "Sõnumid";
 "screen_agent_activity_reason_relationship_unavailable" = "Kontakti ei õnnestunud kontrollida";
+"screen_agent_activity_reason_recording_covered" = "Kõnet salvestab juba teine assistent";
+"screen_agent_activity_reason_e2ee_state_unknown" = "Vestluse krüpteerimist ei õnnestunud kontrollida";
+"screen_agent_activity_reason_owner_dm_unreachable" = "Sa ei olnud vestluses oma assistendiga";
+"screen_agent_activity_reason_agent_not_joined" = "Sinu assistent polnud veel vestlusega liitunud";
+"screen_agent_activity_reason_tool_member_unavailable" = "Üks inimene selle loendist pole enam saadaval";
 "screen_ai_consent_prompt_allow" = "Luba";
 "screen_arm_tool_turn_off_confirm_title" = "Kas lülitada see tööriist välja?";
 "screen_agent_activity_action_replied_in_chat" = "Vastas vestluses";
@@ -1146,6 +1169,7 @@
 "notice_referral_joined_hint" = "Avab tema profiili";
 "screen_agent_blocked_load_failure" = "Blokeeritute loendi laadimine ei õnnestunud";
 "screen_room_interactive_draft_published_into" = "Avaldatud vestluses %1$@";
+"screen_room_interactive_draft_updated_into" = "Uuendatud vestluses %1$@";
 "state_event_spiral_tool_off_by_system" = "%1$@ lülitati välja (%2$@)";
 "a11y_native_call_swap_to_held_call" = "Lülitu ootel kõnele: %@";
 "screen_native_call_audio_route_iphone" = "iPhone";
@@ -1220,6 +1244,8 @@
 "screen_agent_settings_visitor_off_description" = "Ütleb korra, et andis sõnumi sulle edasi, ja sa näed seda jaotises Teavitused";
 "action_add_agent_to_chat" = "Lisa vestlusse";
 "screen_deactivate_account_spiral_failed" = "Konto kustutamine ei õnnestunud. Proovi minuti pärast uuesti.";
+"screen_deactivate_account_spiral_confirmation" = "Kas kustutada konto %1$@? Seda ei saa tagasi võtta.";
+"screen_deactivate_account_spiral_account_header" = "Kustutatakse";
 "screen_agent_activity_action_changed_call_mode" = "Muutis, kuidas ta kõnes osaleb";
 "a11y_native_call_unmute_microphone" = "Lülita mikrofon sisse";
 "screen_media_viewer_position" = "%1$d / %2$d";
@@ -1232,6 +1258,9 @@
 "screen_approval_detail_block_explainer" = "Kui sa ta blokeerid, eirab sinu agent tema sõnumeid kõikjal. Talle sellest ei teatata.";
 "screen_start_invited" = "Sind kutsuti Spirali";
 "screen_agent_tools_list_unavailable_message" = "See tööriist ei tööta selle agendi jaoks selles vestluses. Saad selle välja lülitada.";
+"screen_agent_tools_list_not_editable_subtitle" = "Siin ei saa muuta";
+"screen_agent_tools_list_not_editable_title" = "Seda tööriista ei saa siin muuta";
+"screen_agent_tools_list_not_editable_message" = "See on seadistatud viisil, mida see ekraan ei suuda näidata. Saad selle välja lülitada.";
 "screen_agent_in_room_tool_unavailable_message" = "Selle seadistusi saab lugeda vestluse seest. Ava vestlus Vestluste sakist ja muuda tööriista seal.";
 "screen_agent_settings_visitor_ask_first" = "Küsi minult";
 "screen_room_interactive_post_marker_published" = "Avaldatud vestluses „%1$@“";
@@ -1290,7 +1319,7 @@
 "screen_agent_activity_action_left_call" = "Lahkus kõnest";
 "screen_your_data_memory_description" = "Et kustutada, mida sinu assistendid kellegi kohta teavad, ava tema profiil.";
 "screen_room_interactive_generating_failed" = "Seda ei õnnestunud luua";
-"screen_settings_new_phrase_message" = "Kasuta seda, kui oled oma sisselogimisfraasi kaotanud. Valid 12 uut sõna ja vana fraas lakkab töötamast. Sisselogimisvõtmed (pääsuvõtmed) tühistatakse. Selles seadmes jääd sisselogituks ja sinu sõnumeid see ei mõjuta.";
+"screen_settings_new_phrase_message" = "Kasuta seda, kui oled oma sisselogimisfraasi kaotanud. Valid 12 uut sõna ja vana fraas lakkab töötamast. Sisselogimisvõtmed (pääsuvõtmed) tühistatakse ning Google'i või Apple'iga sisselogimine eemaldatakse — saad selle siin uuesti lisada. Selles seadmes jääd sisselogituks ja sinu sõnumeid see ei mõjuta.";
 "screen_security_this_device_section" = "See seade";
 "screen_room_interactive_draft_version" = "Mustand v%1$d";
 "screen_agent_activity_action_remembered" = "Jättis kontakti kohta midagi meelde";
@@ -1325,9 +1354,10 @@
 "screen_agent_spaces_assistant_pending" = "Sinu assistenti alles seadistatakse";
 "screen_room_member_details_erase_assistant_memory_alert_title" = "Kas kustutada, mida sinu assistendid kasutajast %1$@ teavad?";
 "screen_settings_new_phrase_failed" = "Fraasi muutmist ei õnnestunud alustada. Proovi uuesti.";
+"screen_settings_new_phrase_unconfirmed" = "Muudatust ei õnnestunud kinnitada. Kui salvestasid uue fraasi, logi sellega sisse.";
 /* AGENT-PLATFORM (1.0.3): sign-in methods — the first phrase for an account made with Apple, Sign in with Apple for a phrase account. */
 "screen_settings_add_phrase_title" = "Lisa sisselogimisfraas";
-"screen_settings_add_phrase_message" = "Valid 12 sõna. Need avavad sinu konto igas seadmes, lisaks Apple'iga sisselogimisele. Selles seadmes jääd sisselogituks ja sinu sõnumeid see ei mõjuta.";
+"screen_settings_add_phrase_message" = "Valid 12 sõna. Need avavad sinu konto igas seadmes, lisaks sinu teistele sisselogimisviisidele. Selles seadmes jääd sisselogituks ja sinu sõnumeid see ei mõjuta.";
 "screen_settings_add_phrase_auth_reason" = "Sisselogimisfraasi lisamiseks kinnita, et see oled sina";
 "screen_settings_add_phrase_done" = "Sisselogimisfraas on lisatud";
 "screen_settings_add_phrase_failed" = "Fraasi lisamist ei õnnestunud alustada. Proovi uuesti.";
@@ -1337,8 +1367,16 @@
 "screen_settings_apple_add_title" = "Lisa Apple'iga sisselogimine";
 "screen_settings_apple_auth_reason" = "Apple'iga sisselogimise lisamiseks kinnita, et see oled sina";
 "screen_settings_apple_linked" = "Apple'iga sisselogimine on lisatud";
-"screen_settings_apple_taken" = "Seda Apple ID-d kasutab juba teine Spirali konto";
+"screen_settings_apple_taken" = "See Apple ID on juba seotud teise Spirali kontoga.";
 "screen_settings_apple_failed" = "Apple'iga sisselogimise lisamist ei õnnestunud alustada. Proovi uuesti.";
+/* AGENT-PLATFORM (1.0.4, G7): Sign in with Google for an account, shaped like the Apple keys. */
+"screen_settings_google_title" = "Google'iga sisselogimine";
+"screen_settings_google_connected" = "Ühendatud";
+"screen_settings_google_add_title" = "Lisa Google'iga sisselogimine";
+"screen_settings_google_auth_reason" = "Google'iga sisselogimise lisamiseks kinnita, et see oled sina";
+"screen_settings_google_linked" = "Google'iga sisselogimine on lisatud";
+"screen_settings_google_taken" = "See Google'i konto on juba seotud teise Spirali kontoga.";
+"screen_settings_google_failed" = "Google'iga sisselogimise lisamist ei õnnestunud alustada. Proovi uuesti.";
 "screen_deactivate_account_spiral_description" = "Sinu konto kustutamine on %1$@ ja sellega:";
 "screen_agent_activity_action_set_reminder" = "Seadis meeldetuletuse";
 "screen_agent_activity_action_cancelled_reminder" = "Tühistas meeldetuletuse";
@@ -1355,18 +1393,35 @@
 "screen_native_call_agent_block_not_delivered" = "Kohale toimetamata";
 "screen_native_call_participant_reconnecting" = "Taasühendamine…";
 "notification_approval_action_agent_paused_body" = "Midagi ei saadetud. Lülita paus välja ja kinnita siis uuesti.";
+"notification_approval_action_unconfirmed_title" = "Sinu otsus ei pruugi olla kohale jõudnud";
+"notification_approval_action_unconfirmed_body" = "Ava päring, et seda kontrollida.";
+"notification_approval_action_send_failed_title" = "Kinnitatud, kuid sõnumit ei saadetud.";
+"notification_approval_action_not_sent_title" = "Sinu otsust ei saadetud";
+"notification_approval_action_not_sent_signed_out_body" = "Oled välja logitud kontolt, kuhu see tuli. Logi sinna sisse ja ava siis päring.";
+"notification_approval_action_not_sent_no_account_body" = "Ava päring Spiralis, et otsustada.";
+"screen_account_route_end_call_to_switch" = "Kontode vahetamiseks lõpeta kõne.";
+"screen_call_back_sign_in_to_account" = "Tagasihelistamiseks logi sellele kontole sisse.";
+"screen_call_back_open_chat" = "Tagasihelistamiseks ava vestlus.";
+"screen_account_route_not_opened" = "Selle nägemiseks lülitu sellele kontole.";
+"screen_account_route_still_loading" = "See konto laadib veel. Proovi hetke pärast uuesti.";
+"screen_account_switcher_title" = "Kontod";
+"screen_add_account_already_signed_in" = "Oled juba sisse logitud kui %1$@. Vali lisamiseks mõni teine konto.";
 "screen_invite_people_share_message" = "Liitu minuga Spiralis — %1$@";
+"screen_invite_people_share_message_with_clip" = "Liitu minuga Spiralis — %1$@\niPhone’is: %2$@";
 "screen_native_call_status_everyone_left" = "Kõik lahkusid";
 "screen_approval_detail_block_action_block" = "Blokeeri";
 "screen_agent_activity_action_answered_call" = "Vastas kõnele";
 "screen_agent_activity_action_said_reply_not_sent" = "Ütles, et vastust ei saadetud";
 "notice_ai_consent_needed_title" = "Vastused vajavad tehisintellekti";
+"notice_ai_consent_needed_allowed_title" = "Tehisintellekt on sees";
 "screen_advanced_settings_ai_consent_title" = "Kolmanda osapoole tehisintellekt";
 "screen_native_call_camera_denied_settings" = "Ava seadistused";
 "notification_approval_action_agent_paused_title" = "Agent on peatatud";
 "screen_room_thread_list_empty_title" = "Jutulõngu veel pole";
 "screen_agent_edit_persona_empty" = "Kohustuslik. Salvestamiseks täida see.";
 "screen_native_call_failure_join" = "Kõnega ei õnnestunud liituda.";
+"screen_native_call_failure_join_connection" = "Kõnet ei õnnestunud alustada – kontrolli ühendust.";
+"screen_native_call_failure_joining_connection" = "Kõnega ei õnnestunud liituda – kontrolli ühendust.";
 "screen_native_call_control_sound" = "Helin";
 "screen_native_call_status_reconnecting" = "Taasühendamine…";
 "notice_phrase_changed_body" = "Vana fraasiga ei saa enam sisse logida.";
@@ -1375,6 +1430,7 @@
 "screen_settings_new_phrase_passcode_required" = "Määra esmalt seadme pääsukood — see kaitseb fraasi muutmist";
 "screen_deactivate_account_spiral_handle_prompt" = "Selles telefonis pole pääsukoodi, seega sisesta konto kustutamiseks oma kasutajatunnus %1$@.";
 "screen_security_sign_in_footer" = "Sinu sisselogimisfraas avab sinu konto uues seadmes. Seadmed ja seansid avab sinu kontolehe brauseris.";
+"screen_security_sign_in_footer_no_phrase" = "Sinu sisselogimisviisid avavad sinu konto uues seadmes. Seadmed ja seansid avab sinu kontolehe brauseris.";
 "screen_agent_settings_visitor_reply" = "Vasta kohe";
 "screen_agent_activity_action_formatted_reply" = "Saatis vormindatud vastuse";
 "common_terms_of_use_spiral" = "Kasutustingimused";
@@ -1442,9 +1498,12 @@
 "screen_arm_tool_error_agent_does_not_join_calls" = "See agent ei liitu kõnedega, seega pole kõnetööriistad tema jaoks saadaval.";
 "screen_room_interactive_generating_hint" = "Tavaliselt alla minuti";
 "notice_phrase_changed_on_device" = "Muudetud seadmes „%1$@“.";
-/* AGENT-PLATFORM (1.0.3): the owner-DM card when Sign in with Apple is added. It names no device (security review); a new phrase disconnects Apple. */
+/* AGENT-PLATFORM (1.0.3): the owner-DM card when Sign in with Apple is added. It names no device (security review); changing the phrase disconnects Apple, adding a first one doesn't (1.0.4). */
 "notice_apple_linked_title" = "Apple'iga sisselogimine on lisatud";
-"notice_apple_linked_body" = "Kui see polnud sina, muuda oma sisselogimisfraasi: see eemaldab Apple'i.";
+"notice_apple_linked_body" = "Kui see polnud sina, ava Turvalisus ja määra uus sisselogimisfraas (kui sul seda pole, lisa see ja seejärel muuda): see eemaldab Apple'i.";
+/* AGENT-PLATFORM (1.0.4, G7): the owner-DM card when Sign in with Google is added. It names no device; changing the phrase disconnects Google, adding a first one doesn't. */
+"notice_google_linked_title" = "Google'iga sisselogimine on lisatud";
+"notice_google_linked_body" = "Kui see polnud sina, ava Turvalisus ja määra uus sisselogimisfraas (kui sul seda pole, lisa see ja seejärel muuda): see eemaldab Google'i.";
 "screen_ai_consent_prompt_openai" = "OpenAI: sõnumid, mida assistendid loevad, sinu hääl kõnedes nendega ja salvestised, mida nad tekstiks kirjutavad.";
 "screen_agent_activity_action_used_tool" = "Kasutas sõnumil tööriista";
 "screen_approval_detail_escalation_first_contact" = "Keegi kirjutas sinu agendile esimest korda, seega küsib agent enne vastamist sinult.";
@@ -1458,6 +1517,8 @@
 "screen_agent_room_tool_audience_anyone" = "kõigile";
 "screen_native_call_video_paused" = "Video peatatud";
 "screen_room_interactive_post_updated" = "Postitus uuendatud";
+"screen_room_interactive_post_too_large" = "See postitus on suurem kui 2 MB, nii et keegi ei saaks seda avada. Seda ei avaldatud.";
+"screen_room_interactive_post_too_large_to_send" = "See postitus on suurem kui 2 MB, nii et seda ei saa saata.";
 "screen_native_call_camera_failed_message" = "Kaamera ei käivitunud, seega jätkub kõne ainult heliga. Proovi hetke pärast uuesti kaameranuppu.";
 "screen_media_viewer_open" = "Ava";
 "screen_agent_room_tool_audience_except_named" = "kõigile peale: %1$@";
@@ -1485,6 +1546,7 @@
 "screen_room_details_agents" = "Agendid";
 "state_event_spiral_tool_off_by_you" = "Sa lülitasid välja: %1$@";
 "screen_agent_detail_control_section" = "Juhtimine";
+"screen_agent_detail_owner_dm_unreachable" = "Sa lahkusid vestlusest, kus on %1$@, nii et see ei saa sinuga ühendust võtta. Vestlusesse naasmiseks puuduta „Saada sõnum“.";
 "screen_agent_activity_reason_escalation_rule_match" = "Reegel ütleb, et enne tuleb sinult küsida";
 "screen_room_member_details_erase_assistant_memory_alert_message" = "Sinu assistendid kustutavad jäädavalt kõik, mida nad kasutaja %1$@ kohta hoiavad — märkmed, kontaktivõtud, kinnitused ja tema read sinu kõnede ärakirjades — ning eemaldavad ta sinu jututoa tööriistadest. Sinu vestlused temaga jäävad alles. Seda ei saa tagasi võtta.";
 "screen_notifications_hub_visitors_section" = "Inimestelt";
@@ -1548,3 +1610,9 @@
 "screen_invites_assistant_decline_warning_spiral" = "Kui see on sinu enda assistent, ei saa tema vestlust pärast keeldumist taastada.";
 "a11y_roomlist_remove_filter" = "Eemalda filter: %1$@";
 "a11y_settings_share_profile" = "Jaga minu profiili";
+"screen_room_agents_cancel_invite_message" = "Tühistab kutse kasutajale %1$@. Omanik saab ta uuesti kutsuda.";
+"screen_room_agents_remove_from_chat_message" = "Eemaldab %1$@ sellest vestlusest. Tema tööriistad selles vestluses lakkavad töötamast. Omanik saab ta uuesti lisada.";
+"screen_room_timeline_not_translated" = "Tõlkimata";
+"crypto_identity_change_pin_violation_got_it_spiral" = "Selge";
+"screen_room_interactive_post_accept_invite_first" = "Võta oma assistendi kutse vastu ja loo postitus uuesti.";
+"screen_room_header_connecting" = "Ühendamine…";

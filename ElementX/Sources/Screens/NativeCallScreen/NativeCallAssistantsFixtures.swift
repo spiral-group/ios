@@ -13,6 +13,8 @@ enum NativeCallAssistantsLabState: String, CaseIterable, Identifiable {
     case startTranslation = "1b Start translation"
     /// 1.0.3, the call lab's pick C: Notes tapped — its question under the buttons, the button ringed.
     case notesAsked = "1c Notes asked"
+    /// Nobody else in the call yet: «Start translation» disabled, saying it can start once someone joins (2026-12-07).
+    case alone = "1d Alone in the call"
     case listeningNotesRecording = "2 Listening, notes, recording"
     case delivered = "2b Recording delivered, notes failed"
     case talks = "3 Talks with you"
@@ -53,7 +55,9 @@ enum NativeCallAssistantsLabModel {
     static let sessionID = "lab-own-session"
     static let candidateID = "lab-own-agent"
 
-    static func make(_ state: NativeCallAssistantsLabState) -> NativeCallScreenViewModel {
+    /// `myLanguageStore`: a test that picks an assistant or a language passes its own, so the device's choice isn't
+    /// left behind for the tests after it.
+    static func make(_ state: NativeCallAssistantsLabState, myLanguageStore: NativeCallMyLanguageStore = .standard) -> NativeCallScreenViewModel {
         let isPrivate = state == .pocketInterpreter
         let rtcSession = MatrixRTCSessionMock()
         rtcSession.underlyingOwnIdentity = "\(me):DEVICE"
@@ -73,7 +77,8 @@ enum NativeCallAssistantsLabModel {
                                                   isVideoCall: false,
                                                   roomID: "!lab:example.org",
                                                   roomName: isPrivate ? "Alex Sample · assistant" : "Planning",
-                                                  scope: isPrivate ? .assistant : .group)
+                                                  scope: isPrivate ? .assistant : .group,
+                                                  myLanguageStore: myLanguageStore)
         var viewState = viewModel.state
         viewState.callState = .connected
         viewState.agentCenter = snapshot(state)
@@ -92,7 +97,7 @@ enum NativeCallAssistantsLabModel {
         if state == .notesAsked {
             viewState.bindings.assistantConfirmation = .start(.summary)
         }
-        if state == .startTranslation {
+        if state == .startTranslation || state == .alone {
             // English as a catalog code, as once the catalog is read: only then can your assistant produce it.
             viewState.myLanguageCode = "en"
         }
@@ -120,7 +125,7 @@ enum NativeCallAssistantsLabModel {
                                                  availableLanguages: catalog)
         snapshot.ownAgentMxids = [myAgent]
         switch state {
-        case .empty, .moderator:
+        case .empty, .moderator, .alone:
             break
         case .removalRefused:
             snapshot.lastError = .unavailable("kick refused")
@@ -196,11 +201,11 @@ enum NativeCallAssistantsLabModel {
 
     private static func participants(_ state: NativeCallAssistantsLabState) -> [NativeCallParticipant] {
         var people = [participant(me, isLocal: true)]
-        if state != .pocketInterpreter {
+        if state != .pocketInterpreter, state != .alone {
             people.append(participant(person))
         }
         switch state {
-        case .empty, .startTranslation, .notesAsked, .paused, .consentOwner, .consentRoom, .askToJoin, .budget, .categoryPaused, .joining, .stillJoining, .joinFailed, .unavailable,
+        case .empty, .startTranslation, .notesAsked, .alone, .paused, .consentOwner, .consentRoom, .askToJoin, .budget, .categoryPaused, .joining, .stillJoining, .joinFailed, .unavailable,
              .nothingToTranslate:
             break
         case .twoAssistants:

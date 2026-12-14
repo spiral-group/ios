@@ -13,6 +13,7 @@
 //
 
 import Combine
+import MatrixRustSDK
 import SwiftUI
 
 typealias InteractivePostCatalogScreenViewModelType = StateStoreViewModelV2<InteractivePostCatalogScreenViewState, InteractivePostCatalogScreenViewAction>
@@ -28,8 +29,8 @@ class InteractivePostCatalogScreenViewModel: InteractivePostCatalogScreenViewMod
     /// The template a catalogue link named: its page opens over the catalogue (decision 111).
     private let initialTemplateID: String?
     private let fetchCatalog: (URL) async -> SpiralAppCatalog.Fetched
-    private let fetchArtifact: (SpiralAppTemplate, URL) async -> SpiralAppArtifact?
-    private let fetchStill: (SpiralAppTemplate, URL) async -> UIImage?
+    private let fetchArtifact: (SpiralCatalogItem, URL) async -> SpiralAppArtifact?
+    private let fetchStill: (SpiralCatalogItem, URL) async -> UIImage?
     private let introductionSeen: () -> Void
     private var liveCard: InteractivePostCatalogLiveCard?
 
@@ -54,8 +55,8 @@ class InteractivePostCatalogScreenViewModel: InteractivePostCatalogScreenViewMod
          introductionSeen: @escaping () -> Void = { },
          livePreview: DraftPreview = DraftPreview(),
          fetchCatalog: @escaping (URL) async -> SpiralAppCatalog.Fetched = SpiralAppCatalog.fetch,
-         fetchArtifact: @escaping (SpiralAppTemplate, URL) async -> SpiralAppArtifact? = SpiralAppCatalog.artifact,
-         fetchStill: @escaping (SpiralAppTemplate, URL) async -> UIImage? = { await InteractivePostCatalogScreenViewModel.still(of: $0, from: $1) },
+         fetchArtifact: @escaping (SpiralCatalogItem, URL) async -> SpiralAppArtifact? = SpiralAppCatalog.artifact,
+         fetchStill: @escaping (SpiralCatalogItem, URL) async -> UIImage? = { await InteractivePostCatalogScreenViewModel.still(of: $0, from: $1) },
          countPeople: @escaping @MainActor () async -> Int? = { nil },
          loadMembers: @escaping @MainActor () async -> [String: Any] = { ["members": []] }) {
         self.initialTemplateID = initialTemplateID
@@ -129,7 +130,7 @@ class InteractivePostCatalogScreenViewModel: InteractivePostCatalogScreenViewMod
         case .openPost(let templateID):
             openPost(templateID)
         case .showPage(let templateID):
-            guard var page = state.page, page.section.items.contains(templateID), page.currentID != templateID else { return }
+            guard var page = state.page, page.section.holds(templateID), page.currentID != templateID else { return }
             page.currentID = templateID
             state.page = page
             loadArtifactIfMissing(templateID)
@@ -207,19 +208,19 @@ class InteractivePostCatalogScreenViewModel: InteractivePostCatalogScreenViewMod
     /// before the post's files are here.
     private func updateLiveCard() {
         let mayRun = screensShowing.contains(.post) && !isInBackground
-        guard mayRun, let templateID = state.page?.currentID, let artifact = state.artifacts[templateID] else {
+        guard mayRun, let template = state.page?.current, let artifact = state.artifacts[template.id] else {
             // Files on their way: the post already running, if any, carries on.
             if !mayRun {
                 liveCard?.run(nil)
             }
             return
         }
-        liveCard?.run(.init(templateID: templateID, artifact: artifact))
+        liveCard?.run(.init(templateID: template.id, artifact: artifact, title: template.title))
     }
 
     /// A template whose files didn't arrive gets another try from the person who wants it.
     private func loadArtifactIfMissing(_ templateID: String) {
-        guard state.artifacts[templateID] == nil, let template = state.catalog?.template(templateID) else { return }
+        guard state.artifacts[templateID] == nil, let template = state.template(templateID) else { return }
         Task { await loadArtifact(of: template, from: state.catalogURL) }
     }
 
@@ -227,7 +228,7 @@ class InteractivePostCatalogScreenViewModel: InteractivePostCatalogScreenViewMod
     /// template itself, so the files are read once, up front, and kept
     /// (§ 5.61); everywhere else a template shows its still (question 376).
     private func loadCatalog(from base: URL) async {
-        let catalog: SpiralAppCatalog
+        let catalog: SpiralCatalog
         switch await fetchCatalog(base) {
         case .catalog(let fetched):
             catalog = fetched
@@ -239,8 +240,7 @@ class InteractivePostCatalogScreenViewModel: InteractivePostCatalogScreenViewMod
             return
         }
 
-        state.catalog = catalog
-        state.shelves = InteractivePostCatalogScreenViewState.shelves(of: catalog, peopleInRoom: peopleInRoom)
+        state.show(catalog, peopleInRoom: peopleInRoom)
         state.catalogLoad = .loaded
         // A link's template opens on its page. An id that is on no shelf — not
         // in the catalogue, or in no section — opens the catalogue as any other time.
@@ -253,14 +253,14 @@ class InteractivePostCatalogScreenViewModel: InteractivePostCatalogScreenViewMod
         }
 
         await withTaskGroup(of: Void.self) { group in
-            for template in catalog.items {
+            for template in catalog.items() {
                 group.addTask { await self.loadArtifact(of: template, from: base) }
                 group.addTask { await self.loadStill(of: template, from: base) }
             }
         }
     }
 
-    private func loadArtifact(of template: SpiralAppTemplate, from base: URL) async {
+    private func loadArtifact(of template: SpiralCatalogItem, from base: URL) async {
         guard let artifact = await fetchArtifact(template, base) else { return }
         state.artifacts[template.id] = artifact
         if template.id == state.page?.currentID {
@@ -268,21 +268,20 @@ class InteractivePostCatalogScreenViewModel: InteractivePostCatalogScreenViewMod
         }
     }
 
-    private func loadStill(of template: SpiralAppTemplate, from base: URL) async {
+    private func loadStill(of template: SpiralCatalogItem, from base: URL) async {
         guard let image = await fetchStill(template, base) else { return }
         state.catalogueStills[template.id] = image
     }
 
-    /// A template's still from the catalogue, in the app's language
-    /// (`SpiralAppTemplate.still(for:)`), or nil when it has none, it didn't
-    /// arrive, or it is not the still the catalogue describes: the card then
-    /// keeps its quiet grey until it runs.
-    nonisolated static func still(of template: SpiralAppTemplate, from base: URL,
-                                  languages: [String] = SpiralAppCatalog.appLanguages) async -> UIImage? {
-        guard let still = template.still(for: languages), let data = await SpiralAppCatalog.data(at: still.path, from: base) else {
+    /// A template's still from the catalogue, in the language Rust chose for the
+    /// app's (uk, ru, else English), or nil when it has none, it didn't arrive,
+    /// or it is not the still the catalogue describes: the card then keeps its
+    /// quiet grey until it runs.
+    nonisolated static func still(of template: SpiralCatalogItem, from base: URL) async -> UIImage? {
+        guard let still = template.still, let data = await SpiralAppCatalog.data(at: still.path, from: base) else {
             return nil
         }
-        if let expected = still.sha256, SpiralAppArtifact.digest(of: data) != expected {
+        if let expected = still.sha256, !spiralCatalogDigestMatches(bytes: data, expected: expected) {
             MXLog.error("[SpiralApp] catalogue \(still.path) is not the still its index describes")
             return nil
         }
@@ -350,42 +349,27 @@ class InteractivePostCatalogScreenViewModel: InteractivePostCatalogScreenViewMod
     }
 
     /// «Interactive post for «Група»» → «Група», in ANY language the app
-    /// ships (§ 5.59).
+    /// ships (§ 5.59). Rust reads the name back (`spiralPostRequestRoomName`, P3b).
     ///
     /// The root's text is written in the language the app had when the thread
     /// began, and the app's language can change since: matched only against
     /// the current one, every thread started in English vanished from «Yours»
-    /// the day its strings were translated. So every shipped template is tried.
+    /// the day its strings were translated. So every shipped format is tried.
     static func madeForRoomName(inRootText text: String) -> String? {
-        for (prefix, suffix) in requestBodyTemplates {
-            guard let start = text.range(of: prefix) else { continue }
-            let rest = text[start.upperBound...]
-            if suffix.isEmpty {
-                return String(rest).isEmpty ? nil : String(rest)
-            }
-            guard let end = rest.range(of: suffix, options: .backwards) else { continue }
-            let name = String(rest[..<end.lowerBound])
-            return name.isEmpty ? nil : name
-        }
-        return nil
+        spiralPostRequestRoomName(rootText: text, formats: requestBodyFormats)
     }
 
-    /// The request root's text in every language that carries it, split
-    /// around the room name — longest prefix first, so a longer template is
-    /// not shadowed by one that is its start.
-    static let requestBodyTemplates: [(prefix: String, suffix: String)] = {
+    /// The request root's format in every language that carries it, each once.
+    static let requestBodyFormats: [String] = {
         let key = "screen_room_interactive_post_request_body"
         var seen = Set<String>()
-        var templates: [(prefix: String, suffix: String)] = []
+        var formats: [String] = []
         for language in Bundle.app.localizations {
             guard let bundle = Bundle.lprojBundle(for: language) else { continue }
             let format = bundle.localizedString(forKey: key, value: "\u{0}", table: "Untranslated")
-            guard format != "\u{0}", format != key, seen.insert(format).inserted,
-                  let hole = format.range(of: "%1$@") else { continue }
-            let prefix = String(format[..<hole.lowerBound])
-            guard !prefix.isEmpty else { continue }
-            templates.append((prefix, String(format[hole.upperBound...])))
+            guard format != "\u{0}", format != key, seen.insert(format).inserted else { continue }
+            formats.append(format)
         }
-        return templates.sorted { $0.prefix.count > $1.prefix.count }
+        return formats
     }()
 }

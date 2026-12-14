@@ -16,6 +16,8 @@ struct ResolveVerifiedUserSendFailureScreenViewState: BindableState {
     var currentFailure: TimelineItemSendFailure.VerifiedUser
     var currentMemberDisplayName: String
     var isYou: Bool
+    /// AGENT-PLATFORM (1.0.4, SDK spiral.28): the second button's title, the resolver's (`resendTitle`).
+    let resendButtonTitle: String
     
     var title: String {
         switch currentFailure {

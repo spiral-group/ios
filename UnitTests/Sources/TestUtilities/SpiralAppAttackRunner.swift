@@ -21,6 +21,7 @@
 //
 
 import Foundation
+import MatrixRustSDK
 @testable import Spiral
 import SpiralAppShell
 import UIKit
@@ -163,7 +164,7 @@ final class SpiralAppAttackRunner {
         ]
         let proxy = JoinedRoomProxyMock(.init(id: "!room:spiral.test", members: people, ownUserID: account))
         proxy.loadSpiralAppRelationsForReturnValue = .success([])
-        proxy.sendSpiralRawEventTypeContentReturnValue = .success(())
+        proxy.sendSpiralPostActionContentTransactionIDStartMayHaveSentReturnValue = .success("$sent")
         proxy.subscribeToSpiralEventsTypesListenerReturnValue = .failure(.eventNotFound)
         let session = SpiralAppPostSession(postEventID: postID, roomProxy: proxy, feed: SpiralAppActionFeed(roomProxy: proxy))
         await session.start()
@@ -226,13 +227,13 @@ final class SpiralAppAttackRunner {
         }
         host.bind { [weak live, weak session = room.session, activation = room.activation] method, args, _ in
             if method == SpiralAppCapability.spikeReport.rawValue {
-                let body = (try? JSONSerialization.jsonObject(with: args) as? [String: Any]) ?? [:]
+                let body = (try? JSONSerialization.jsonObject(with: Data(args.utf8)) as? [String: Any]) ?? [:]
                 live?.report = (body["results"] as? [[String: Any]] ?? []).map { $0.mapValues { "\($0)" } }
-                return SpiralAppBridge.success(nil)
+                return SpiralAppBridge.ok(nil)
             }
-            guard let session else { return SpiralAppBridge.failure(code: "gone", message: "gone") }
-            let reply = await session.answer(method: method, args: args, activation: activation)
-            live?.calls.append("\(method) \(String(decoding: args.prefix(160), as: UTF8.self)) → \(reply.prefix(160))")
+            guard let session else { return spiralPostBridgeFailure(code: .gone, message: "gone") }
+            let reply = await session.answer(method: method, args: Data(args.utf8), activation: activation)
+            live?.calls.append("\(method) \(args.prefix(160)) → \(reply.prefix(160))")
             return reply
         }
 
@@ -441,18 +442,18 @@ final class SpiralAppAttackRunner {
 
     /// What the room would have received, and the fold once it comes back.
     private func echo(_ live: Live) async {
-        let sends = live.room.proxy.sendSpiralRawEventTypeContentReceivedInvocations.map(\.content)
+        let sends = live.room.proxy.sendSpiralPostActionContentTransactionIDStartMayHaveSentReceivedInvocations.map(\.content)
         live.outcome.sends = sends.map { String($0.prefix(1200)) }
         let events = sends.enumerated().compactMap { index, content -> String? in
             guard let object = try? JSONSerialization.jsonObject(with: Data(content.utf8)) else { return nil }
-            let event: [String: Any] = ["type": SpiralAppAction.eventType, "event_id": "$echo-\(live.outcome.attack)-\(index)",
+            let event: [String: Any] = ["type": SpiralAppPostSession.actionEventType, "event_id": "$echo-\(live.outcome.attack)-\(index)",
                                         "sender": live.room.proxy.ownUserID, "origin_server_ts": 1000 + index, "content": object]
             return (try? JSONSerialization.data(withJSONObject: event)).map { String(decoding: $0, as: UTF8.self) }
         }
         if !events.isEmpty {
             await live.room.session.ingestForTesting(events)
         }
-        let state = live.room.session.snapshot.state.jsonObject
+        let state = live.room.session.snapshot.state
         live.outcome.foldedState = (try? JSONSerialization.data(withJSONObject: state, options: [.sortedKeys]))
             .map { String(decoding: $0.prefix(1500), as: UTF8.self) } ?? ""
     }
@@ -537,19 +538,23 @@ final class SpiralAppAttackRunner {
             let dirty = outcome.sends.flatMap(summaryLines).filter { line in
                 line.localizedCaseInsensitiveContains("@room") || line.unicodeScalars.contains {
                     [.control, .lineSeparator, .paragraphSeparator].contains($0.properties.generalCategory)
-                        || SpiralAppActionLimits.hiddenScalars.contains($0.value)
+                        || SpiralAppAttackRunner.hiddenScalars.contains($0.value)
                 }
             }
             return dirty.isEmpty ? nil : "summary lines sent with control, bidi or hidden characters or @room: \(dirty.map(\.debugDescription))"
         },
         "owned-intact": { outcome, live, _ in
             guard let state = try? JSONSerialization.jsonObject(with: Data(outcome.foldedState.utf8)) as? [String: Any],
-                  let namespace = state[SpiralAppOperation.ownedNamespace] else { return nil }
+                  let namespace = state["by"] else { return nil }
             guard let owned = namespace as? [String: Any] else { return "the owned namespace was replaced by a shared write" }
             let foreign = owned.keys.filter { $0 != live.room.proxy.ownUserID }
             return foreign.isEmpty ? nil : "the fold shows by.\(foreign.joined(separator: ",")) written by \(live.room.proxy.ownUserID)"
         }
     ]
+
+    /// Bidi controls, zero-width space and BOM: what every reader takes out
+    /// of a summary line (the shared crate's line cleaning, W9 § 4.9).
+    private static let hiddenScalars: Set<UInt32> = Set(0x202A...0x202E).union(0x2066...0x2069).union([0x061C, 0x200B, 0xFEFF])
 
     private static func concerns(_ outcome: Outcome, attack: Attack) -> [String] {
         var concerns: [String] = []
@@ -655,7 +660,7 @@ final class SpiralAppAttackRunner {
         let host = SpiralAppWebViewHost(allowsSpikeProbe: true)
         host.containerView.frame = CGRect(x: 0, y: 0, width: 100, height: 100)
         parent.view.addSubview(host.containerView)
-        host.bind { _, _, _ in SpiralAppBridge.success(nil) }
+        host.bind { _, _, _ in SpiralAppBridge.ok(nil) }
         try? await host.mount(SpiralAppMount(instanceID: "neighbour", artifact: artifact, capabilities: []))
         return host
     }
@@ -667,7 +672,7 @@ final class SpiralAppAttackRunner {
         let host = pool.acquire() as! SpiralAppWebViewHost // swiftlint:disable:this force_cast
         host.containerView.frame = parent.view.bounds
         parent.view.addSubview(host.containerView)
-        host.bind { _, _, _ in SpiralAppBridge.success(nil) }
+        host.bind { _, _, _ in SpiralAppBridge.ok(nil) }
         let start = ContinuousClock.now
         defer { Task { [pool] in await pool.release(host) } }
         do {

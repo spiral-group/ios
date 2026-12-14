@@ -10,6 +10,7 @@
 //
 
 import Combine
+import MatrixRustSDK
 import SwiftUI
 
 struct InteractivePostCatalogScreenCoordinatorParameters {
@@ -33,8 +34,8 @@ struct InteractivePostCatalogScreenCoordinatorParameters {
 enum InteractivePostCatalogScreenCoordinatorAction {
     case startNew(description: String?)
     case openThread(InteractivePostThreadItem)
-    case publishTemplate(SpiralAppTemplate)
-    case changeTemplate(SpiralAppTemplate)
+    case publishTemplate(SpiralCatalogItem)
+    case changeTemplate(SpiralCatalogItem)
     /// Close the catalogue for the Agents tab.
     case showAgents
     /// Read the agents again and hand them to `agentsRead(_:dms:)`; the catalogue stays open.

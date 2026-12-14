@@ -14,6 +14,11 @@ import SwiftUI
 public extension EnvironmentValues {
     /// The font of a `ListRowLabel`'s description.
     @Entry var listRowDescriptionFont: Font = .compound.bodySM
+    
+    // AGENT-PLATFORM (1.0.4): an identifier in a row's description (a room named only by its ID) never hyphenates.
+    /// Whether a `ListRowLabel`'s description is an identifier, typeset as no language (`zxx`): it wraps at a
+    /// character, never with an inserted hyphen, which iOS 27 adds at the accessibility sizes.
+    @Entry var listRowDescriptionIsIdentifier = false
 }
 
 /// The main label style used in the leading section of `ListRow`.
@@ -58,6 +63,7 @@ public struct ListRowLabel<Icon: View>: View {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.lineLimit) private var lineLimit
     @Environment(\.listRowDescriptionFont) private var descriptionFont // AGENT-PLATFORM (Brief 0083)
+    @Environment(\.listRowDescriptionIsIdentifier) private var descriptionIsIdentifier // AGENT-PLATFORM (1.0.4)
     @Environment(\.listRowPlainIcons) private var plainIcons // AGENT-PLATFORM (Brief 0083, decision 337)
     @ScaledMetric private var iconSize = Compound.supportsGlass ? CompoundIcon.Size.medium.value : 30 // Pre-iOS 26 includes space for a background.
     
@@ -98,6 +104,16 @@ public struct ListRowLabel<Icon: View>: View {
         isEnabled ? .compound.textSecondary : .compound.textDisabled
     }
     
+    // AGENT-PLATFORM (1.0.4): the description, as one run in no language when it is an identifier.
+    private func descriptionText(_ description: String) -> Text {
+        guard descriptionIsIdentifier else { return Text(description) }
+        var text = AttributedString(description)
+        // Spiral's `AttributedString.identifierLanguage` (SpiralComponents/IdentifierText.swift), repeated as Compound
+        // can't import it: change both together.
+        text.languageIdentifier = "zxx"
+        return Text(text)
+    }
+    
     var descriptionColor: Color {
         isEnabled ? .compound.textSecondary : .compound.textDisabled
     }
@@ -119,12 +135,10 @@ public struct ListRowLabel<Icon: View>: View {
             return .compound.iconTertiaryAlpha
         } else if plainIcons { // AGENT-PLATFORM (Brief 0083, decision 337): the glass look on every iOS version.
             return .compound.iconSecondary
+        } else if #available(iOS 26, *) {
+            return .compound.iconSecondary
         } else {
-            if #available(iOS 26, *) {
-                return .compound.iconSecondary
-            } else {
-                return .compound.iconPrimary
-            }
+            return .compound.iconPrimary
         }
     }
     
@@ -223,7 +237,7 @@ public struct ListRowLabel<Icon: View>: View {
                             .foregroundStyle(.compound.iconCriticalPrimary)
                     }
                     
-                    Text(description)
+                    descriptionText(description) // AGENT-PLATFORM (1.0.4): was Text(description).
                         .font(descriptionFont) // AGENT-PLATFORM (Brief 0083): was always bodySM.
                         .foregroundColor(descriptionColor)
                         .lineLimit(descriptionLineLimit)

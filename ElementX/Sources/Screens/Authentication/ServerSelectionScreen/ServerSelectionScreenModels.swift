@@ -128,4 +128,6 @@ enum ServerSelectionScreenErrorType: Hashable {
     // AGENT-PLATFORM (Brief 0083 L1b): no elementProAlert.
     /// An unknown error has occurred.
     case unknownError
+    /// AGENT-PLATFORM (1.0.4, multi-account iOS-5): Add account came back to an account already signed in.
+    case accountAlreadySignedIn
 }

@@ -108,7 +108,7 @@ nonisolated extension AgentPlatformService {
     func setVoiceTranslation(sessionID: String,
                              params: VoiceTranslationParams,
                              revision: Int32) async -> Result<VoiceControlsState, VoiceControlsError> {
-        await enablingCall {
+        await controlsWrite("Voice translation on") {
             let body = try Components.Schemas.SetControlRequest(params: Self.translationParamsObject(params),
                                                                 revision: revision,
                                                                 state: "enabled")
@@ -131,7 +131,7 @@ nonisolated extension AgentPlatformService {
 
     func disableVoiceTranslation(sessionID: String,
                                  revision: Int32) async -> Result<VoiceControlsState, VoiceControlsError> {
-        await controlsCall {
+        await controlsWrite("Voice translation off") {
             let body = Components.Schemas.SetControlRequest(params: nil,
                                                             revision: revision,
                                                             state: "disabled")
@@ -305,7 +305,7 @@ nonisolated extension AgentPlatformService {
                         control: VoiceSessionSwitch,
                         enabled: Bool,
                         revision: Int32) async -> Result<VoiceControlsState, VoiceControlsError> {
-        await controlsCall {
+        await controlsWrite("Voice \(control.rawValue) switch") {
             let body = Components.Schemas.SetControlRequest(params: nil,
                                                             revision: revision,
                                                             state: enabled ? "enabled" : "disabled")
@@ -328,9 +328,14 @@ nonisolated extension AgentPlatformService {
         case .notFound:
             return .failure(.gone)
         case .conflict(let conflict):
-            // A recording someone else's assistant already makes (question 404); else the stale revision, the one 409
-            // a translation write has left (ADR-0094 A.2): re-read and retry.
-            return .failure(recordingCovered(try? conflict.body.applicationProblemJson) ?? .conflict)
+            // A recording someone else's assistant already makes (question 404); an assistant no longer in the room,
+            // final (1.0.4); else the stale revision, the one 409 a translation write has left (ADR-0094 A.2): re-read
+            // and retry.
+            let problem = try? conflict.body.applicationProblemJson
+            if problem?._type == VoiceControlsError.agentNotInRoomTypeURI {
+                return .failure(.agentNotInRoom)
+            }
+            return .failure(recordingCovered(problem) ?? .conflict)
         case .gone:
             return .failure(.gone)
         case .unprocessableContent(let rejection):
@@ -406,14 +411,18 @@ nonisolated extension AgentPlatformService {
                                                                        revision: response.conversation.revision))
     }
 
-    /// An enabling write (ADR-0094 A.2): a 503 means the call's participants couldn't be read and nothing was
-    /// written, so the same request goes once more after `Retry-After`. The caller keeps its spinner meanwhile.
-    private func enablingCall<Value>(_ operation: () async throws -> Result<Value, VoiceControlsError>) async -> Result<Value, VoiceControlsError> {
-        let first = await controlsCall(operation)
-        guard case .failure(.serviceUnavailable(let retryAfter)) = first else { return first }
-        MXLog.info("Voice translation write: participants unreadable, retrying once after \(retryAfter)")
-        try? await Task.sleep(for: retryAfter)
-        return await controlsCall(operation)
+    /// A `PUT …/controls/{control}`: a 503 means nothing was written — an enabling translation write couldn't read the
+    /// call's participants — so the request goes again as `/tools`' does (`retryingUntilTheRoomHasAKind`). The caller
+    /// keeps its in-progress state meanwhile. An assistant no longer in the room is the final 409, never retried.
+    private func controlsWrite<Value>(_ label: String,
+                                      _ operation: () async throws -> Result<Value, VoiceControlsError>) async -> Result<Value, VoiceControlsError> {
+        await retryingUntilTheRoomHasAKind(label, isUnread: Self.isServiceUnavailable) {
+            await controlsCall(operation)
+        }
+    }
+
+    private static func isServiceUnavailable(_ error: VoiceControlsError) -> Bool {
+        if case .serviceUnavailable = error { true } else { false }
     }
 
     /// Same stale-MAS-token retry as `withUnauthorizedRetry` — a 401 gets
@@ -431,7 +440,12 @@ nonisolated extension AgentPlatformService {
         do {
             return try await operation()
         } catch {
-            MXLog.error("Voice session controls call failed: \(error)")
+            // A newer tap replaced the write, or the call ended: not a failure.
+            if Task.isCancelled {
+                MXLog.info("Voice session controls call cancelled")
+            } else {
+                MXLog.error("Voice session controls call failed: \(error)")
+            }
             return .failure(.unavailable("transport error"))
         }
     }

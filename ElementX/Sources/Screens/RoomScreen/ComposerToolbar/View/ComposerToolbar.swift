@@ -273,7 +273,8 @@ struct ComposerToolbar: View {
                 voiceMessageTrashButton
                     .scaledPadding(.vertical, buttonVerticalPadding, relativeTo: .compound.headingLG)
                 VoiceMessageRecordingComposer(recorderState: state,
-                                              trailing: voiceMessageRecordingButton(mode: .recording)) // AGENT-PLATFORM (Brief 0083)
+                                              trailing: voiceMessageRecordingButton(mode: .recording), // AGENT-PLATFORM (Brief 0083)
+                                              replyHeader: voiceMessageReplyHeader)
             }
         case .previewVoiceMessage(let state, let waveform, let isUploading):
             topBarLayout {
@@ -284,6 +285,16 @@ struct ComposerToolbar: View {
             .disabled(isUploading)
         default:
             EmptyView()
+        }
+    }
+    
+    // AGENT-PLATFORM (Brief 0083): upstream's reply header for a voice message reply, drawn in Spiral's field by the
+    // voice composers themselves (upstream wrapped them in its own composer box).
+    private var voiceMessageReplyHeader: MessageComposerReplyHeader? {
+        context.viewState.voiceMessageReply.map { reply in
+            MessageComposerReplyHeader(replyDetails: reply.replyDetails) {
+                context.send(viewAction: .cancelReply)
+            }
         }
     }
     
@@ -314,7 +325,8 @@ struct ComposerToolbar: View {
     
     // AGENT-PLATFORM (Brief 0083): send, or the upload's progress, inside the preview's field.
     private func voiceMessagePreviewComposer(audioPlayerState: AudioPlayerState, waveform: WaveformSource) -> some View {
-        VoiceMessagePreviewComposer(playerState: audioPlayerState, waveform: waveform, trailing: voiceMessagePreviewAction) {
+        VoiceMessagePreviewComposer(playerState: audioPlayerState, waveform: waveform, trailing: voiceMessagePreviewAction,
+                                    replyHeader: voiceMessageReplyHeader) {
             context.send(viewAction: .voiceMessage(.startPlayback))
         } onPause: {
             context.send(viewAction: .voiceMessage(.pausePlayback))
@@ -408,6 +420,8 @@ struct ComposerToolbar_Previews: PreviewProvider, TestablePreview, SpiralGatedPr
     static let voiceMessageUploadingViewModel = ComposerToolbarViewModel.mock(mockMode: .previewVoiceMessage(isUploading: true))
     static let replyLoadingViewModel = ComposerToolbarViewModel.mock(mockMode: .reply(isLoading: true))
     static let replyLoadedViewModel = ComposerToolbarViewModel.mock(mockMode: .reply(isLoading: false))
+    static let voiceMessageReplyViewModel = ComposerToolbarViewModel.mock(mockMode: .previewVoiceMessage(isUploading: false, isReplying: true))
+    
     static let suggestionsViewModel = ComposerToolbarViewModel.mock(hasSuggestions: true)
     static let disabledViewModel = ComposerToolbarViewModel.mock(canSend: false)
     // AGENT-PLATFORM (Brief 0083): one line and five lines typed, and the formatting toolbar open.
@@ -429,8 +443,7 @@ struct ComposerToolbar_Previews: PreviewProvider, TestablePreview, SpiralGatedPr
             ComposerToolbar(context: voiceMessageRecordingViewModel.context)
             ComposerToolbar(context: voiceMessagePreviewViewModel.context)
             ComposerToolbar(context: voiceMessageUploadingViewModel.context)
-                // AGENT-PLATFORM: the upload's spinner, still. A spinning one is a new frame on every render through
-                // the key window, so the snapshot never settled.
+                // AGENT-PLATFORM: the upload's spinner, still, so its frame never depends on when the snapshot is taken.
                 .progressViewStyle(StillSpinnerStyle())
                 .padding(.bottom)
             
@@ -452,6 +465,7 @@ struct ComposerToolbar_Previews: PreviewProvider, TestablePreview, SpiralGatedPr
         VStack(spacing: 8) {
             ComposerToolbar(context: replyLoadingViewModel.context)
             ComposerToolbar(context: replyLoadedViewModel.context)
+            ComposerToolbar(context: voiceMessageReplyViewModel.context)
         }
         .environment(\.timelineContext, timelineViewModel.context)
         .previewDisplayName("Reply")

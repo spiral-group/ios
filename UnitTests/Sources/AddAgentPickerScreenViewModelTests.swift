@@ -58,7 +58,7 @@ struct AddAgentPickerScreenViewModelTests {
 
     private static func makeViewModel(service: AgentPlatformServiceMock,
                                       roomProxy: JoinedRoomProxyProtocol) -> AddAgentPickerScreenViewModel {
-        AddAgentPickerScreenViewModel(roomID: "!r:host", roomProxy: roomProxy, store: AgentsStore(service: service))
+        AddAgentPickerScreenViewModel(roomID: "!r:host", roomProxy: roomProxy, store: AgentsStore.standalone(service: service))
     }
 
     // MARK: - Display name
@@ -122,7 +122,7 @@ struct AddAgentPickerScreenViewModelTests {
     @Test
     func theSpacesInTheStoreShowAtInit() async {
         let service = Self.makeService()
-        let store = AgentsStore(service: service)
+        let store = AgentsStore.standalone(service: service)
         await store.reread(.spaces)
         let listReads = service.listMyAgentSpacesCallsCount
 
@@ -136,7 +136,7 @@ struct AddAgentPickerScreenViewModelTests {
     @Test
     func noInviteBeforeTheRoomHasAnswered() async throws {
         let service = Self.makeService()
-        let store = AgentsStore(service: service)
+        let store = AgentsStore.standalone(service: service)
         await store.reread(.spaces)
         let answer = try #require(service.fetchRoomToolsRoomIDReturnValue)
         let gate = RoomGate()
@@ -187,7 +187,7 @@ struct AddAgentPickerScreenViewModelTests {
         let members = [RoomMemberProxyMock(with: .init(userID: "@assistant-alice:host", membership: .join)), .mockMe]
         let viewModel = AddAgentPickerScreenViewModel(roomID: "!r:host",
                                                       roomProxy: JoinedRoomProxyMock(.init(members: members)),
-                                                      store: AgentsStore(service: service))
+                                                      store: AgentsStore.standalone(service: service))
 
         try await Self.load(viewModel)
 
@@ -202,7 +202,7 @@ struct AddAgentPickerScreenViewModelTests {
         service.fetchRoomToolsRoomIDReturnValue = .failure(.serverError(status: 500))
         let viewModel = AddAgentPickerScreenViewModel(roomID: "!r:host",
                                                       roomProxy: JoinedRoomProxyMock(.init(members: [])),
-                                                      store: AgentsStore(service: service))
+                                                      store: AgentsStore.standalone(service: service))
 
         let deferred = deferFulfillment(viewModel.context.observe(\.viewState.listState)) { $0 == .failed }
         try await deferred.fulfill()
@@ -215,7 +215,7 @@ struct AddAgentPickerScreenViewModelTests {
         let members = [RoomMemberProxyMock(with: .init(userID: "@assistant-alice:host", membership: .invite)), .mockMe]
         let viewModel = AddAgentPickerScreenViewModel(roomID: "!r:host",
                                                       roomProxy: JoinedRoomProxyMock(.init(members: members)),
-                                                      store: AgentsStore(service: service))
+                                                      store: AgentsStore.standalone(service: service))
 
         try await Self.load(viewModel)
 

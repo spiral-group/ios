@@ -58,6 +58,16 @@ struct NotificationHandlerTests {
         #expect(!NotificationHandler.isPushedAsAMessage(.other(msgtype: "com.spiral.notice", body: "Failed", data: notice)))
     }
 
+    /// AGENT-PLATFORM (1.0.4, lane AU): the «Not translated» marker is silent on the NSE's client
+    /// (`ClientFactory.silentEventTypes`), so its notification client filters it out. Should one reach the handler anyway,
+    /// it's a custom event, which shows only as a game's move naming the receiver.
+    @Test
+    func theNotTranslatedMarkerIsNoMove() {
+        let marker = #"{"type":"com.spiral.tool.skipped","sender":"@agent-translator-1:spiral.md","event_id":"$m","origin_server_ts":1,"#
+            + #""content":{"m.relates_to":{"rel_type":"m.reference","event_id":"$hi"},"com.spiral.tool.skipped":{"kinds":["translate"]}}}"#
+        #expect(SpiralActionNotification(rawEvent: marker, receiverID: "@bob:spiral.md") == nil)
+    }
+    
     private enum NotificationTestError: Error { case customEvent }
 
     private func proxy(_ event: NotificationEvent) -> NotificationItemProxyMock {

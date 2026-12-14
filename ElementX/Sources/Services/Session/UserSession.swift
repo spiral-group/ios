@@ -29,7 +29,7 @@ class UserSession: UserSessionProtocol {
     let agentPlatformService: AgentPlatformServiceProtocol?
 
     // AGENT-PLATFORM: platform sync (decision 289): the Agents tab's one store,
-    // fed by the session's sync stream. There with `agentPlatformService` only.
+    // fed by the session's sync stream. There with the platform sync only.
     let agentsStore: AgentsStore?
     // AGENT-PLATFORM: platform sync (decision 289): the feed's one store and the
     // session's one stream, which feeds both stores. The session flow starts it
@@ -39,6 +39,7 @@ class UserSession: UserSessionProtocol {
     
     // AGENT-PLATFORM (Brief 0072, ADR-0083)
     let presenceObserverService: PresenceObserverServiceProtocol?
+    let presenceLane: PresenceLane // AGENT-PLATFORM (1.0.4)
     // AGENT-PLATFORM (Brief 0072, ADR-0084): keeps «Share presence» and the
     // account data the server's privacy rule reads in step. Held, not exposed.
     private let sharePresenceSettingSync: SharePresenceSettingSync?
@@ -65,6 +66,8 @@ class UserSession: UserSessionProtocol {
          liveLocationService: LiveLocationServiceProtocol,
          notificationService: NotificationServiceProtocol,
          agentPlatformService: AgentPlatformServiceProtocol? = nil, // AGENT-PLATFORM
+         agentPlatformBaseURL: URL? = nil, // AGENT-PLATFORM (1.0.4 R1): where the platform sync's stream is
+         isSessionRegistered: @escaping () -> Bool, // AGENT-PLATFORM (1.0.4 R1): the keychain holds it; no default (review N1)
          presenceObserverService: PresenceObserverServiceProtocol? = nil,
          sharePresenceSettingSync: SharePresenceSettingSync? = nil,
          ownerBlocksSync: OwnerBlocksSync? = nil) {
@@ -77,17 +80,23 @@ class UserSession: UserSessionProtocol {
         self.liveLocationService = liveLocationService
         self.notificationService = notificationService
         self.agentPlatformService = agentPlatformService
-        // AGENT-PLATFORM: platform sync (decision 289)
-        let agentsStore = agentPlatformService.map { AgentsStore(service: $0) }
-        self.agentsStore = agentsStore
-        let feedStore = agentPlatformService.map { FeedStore(feedService: $0.feed, currentUserID: clientProxy.userID) }
-        self.feedStore = feedStore
-        platformSync = if let agentPlatformService, let feedStore {
-            PlatformSync(service: agentPlatformService.sync, feedStore: feedStore, agentsStore: agentsStore)
+        // AGENT-PLATFORM: platform sync (decision 289; 1.0.4 R1: `spiral-platform` in the SDK, which holds the stores' state).
+        let platformSync: PlatformSync? = if let agentPlatformService, let agentPlatformBaseURL {
+            PlatformSync(feedService: agentPlatformService.feed,
+                         agentsService: agentPlatformService,
+                         currentUserID: clientProxy.userID,
+                         reachability: clientProxy.homeserverReachabilityPublisher.eraseToAnyPublisher(),
+                         isSessionLive: { !clientProxy.isSigningOut && isSessionRegistered() }) { effects in
+                clientProxy.makeSpiralPlatformSync(baseURL: agentPlatformBaseURL, language: FeedAppLanguage.current, effects: effects)
+            }
         } else {
             nil
         }
+        self.platformSync = platformSync
+        agentsStore = platformSync?.agentsStore
+        feedStore = platformSync?.feedStore
         self.presenceObserverService = presenceObserverService
+        presenceLane = PresenceLane(clientProxy: clientProxy) // AGENT-PLATFORM (1.0.4)
         self.sharePresenceSettingSync = sharePresenceSettingSync
         self.ownerBlocksSync = ownerBlocksSync
         contentScannerService = clientProxy.contentScanner.map(ContentScannerService.init)
@@ -97,8 +106,8 @@ class UserSession: UserSessionProtocol {
             .sink { [weak self] callback in
                 guard let self else { return }
                 switch callback {
-                case .receivedAuthError(let isSoftLogout):
-                    callbacks.send(.didReceiveAuthError(isSoftLogout: isSoftLogout))
+                case .receivedAuthError:
+                    callbacks.send(.didReceiveAuthError)
                     authErrorCancellable = nil
                 default:
                     break

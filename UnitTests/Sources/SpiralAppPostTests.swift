@@ -43,22 +43,9 @@ struct SpiralAppPostTests {
         #expect(!SpiralAppPost(Self.content(url: "mxc://spiral.md/abc", runtime: "2")).isRuntimeSupported)
         #expect(SpiralAppPost(Self.content(url: "mxc://spiral.md/abc", runtime: "1.1")).isRuntimeSupported, "the games level")
         #expect(SpiralAppPost(Self.content(url: "mxc://spiral.md/abc", runtime: "1.2")).isRuntimeSupported, "the motion level")
+        #expect(SpiralAppPost(Self.content(url: "mxc://spiral.md/abc", runtime: "1.3")).isRuntimeSupported, "the kit's Picker")
+        #expect(!SpiralAppPost(Self.content(url: "mxc://spiral.md/abc", runtime: "1.4")).isRuntimeSupported, "the next level asks for an update")
         #expect(!SpiralAppPost(Self.content(url: "mxc://spiral.md/abc", runtime: "1.9")).isRuntimeSupported, "a level from a later build")
-    }
-
-    /// A catalogue carries what a later build can run; this one lists only
-    /// what it can, and a section left empty goes (§ 5.75).
-    @Test
-    func theCatalogueListsOnlyWhatThisBuildCanRun() throws {
-        let json = """
-        {"runtime":"1","sections":[{"id":"play","title":"Пограти","items":["chess","later"]},{"id":"soon","title":"Скоро","items":["later"]}],
-         "items":[{"id":"chess","title":"Шахи","description":"","aspect":"1:1","source":"chess/app.jsx","manifest":"chess/manifest.json","runtime":"1.1"},
-                  {"id":"later","title":"Потім","description":"","aspect":"1:1","source":"later/app.jsx","manifest":"later/manifest.json","runtime":"1.9"}]}
-        """
-        let catalog = try JSONDecoder().decode(SpiralAppCatalog.self, from: Data(json.utf8)).runnable
-        #expect(catalog.items.map(\.id) == ["chess"])
-        #expect(catalog.sections.map(\.id) == ["play"])
-        #expect(catalog.sections.first?.items == ["chess"])
     }
 
     // MARK: - Adopting what the SDK read
@@ -174,45 +161,7 @@ struct SpiralAppPostTests {
         }
     }
 
-    // MARK: - Telling a post from anything else
-
-    @Test
-    func aPostIsRecognisedFromItsRawEvent() {
-        // The event-cache observer hands out text, not typed content — it sits
-        // below the typed layer so that actions can be seen at all.
-        #expect(SpiralAppPost.isPost(rawEventJSON: Self.rawMessage(msgtype: "com.spiral.app")))
-    }
-
-    @Test
-    func anOrdinaryMessageIsNotAPost() {
-        #expect(SpiralAppPost.isPost(rawEventJSON: Self.rawMessage(msgtype: "m.text")) == false)
-    }
-
-    @Test
-    func anActionIsNotAPost() {
-        // The two are deliberately different kinds of thing: one is a message
-        // and a row, the other is state and must never be either.
-        let action = """
-        {"type":"com.spiral.app.action","event_id":"$a","sender":"@a:s.md",
-         "origin_server_ts":1,"content":{"seq":1}}
-        """
-        #expect(SpiralAppPost.isPost(rawEventJSON: action) == false)
-    }
-
-    @Test
-    func rubbishIsNotAPost() {
-        #expect(SpiralAppPost.isPost(rawEventJSON: "not json") == false)
-        #expect(SpiralAppPost.isPost(rawEventJSON: "{}") == false)
-    }
-
     // MARK: - Helpers
-
-    private static func rawMessage(msgtype: String) -> String {
-        """
-        {"type":"m.room.message","event_id":"$post","sender":"@a:spiral.md",
-         "origin_server_ts":1,"content":{"msgtype":"\(msgtype)","body":"Куди їдемо?"}}
-        """
-    }
 
     private static func isRatio(_ value: CGFloat?, _ expected: CGFloat) -> Bool {
         guard let value else { return false }

@@ -1,11 +1,3 @@
-"soft_logout_clear_data_dialog_content" = "Išvalyti visus šiuo metu šiame įrenginyje saugomus duomenis?\nPrisijunkite iš naujo, kad pasiektumėte savo paskyros duomenis ir žinutes.";
-"soft_logout_clear_data_dialog_title" = "Išvalyti duomenis";
-"soft_logout_clear_data_notice" = "Įspėjimas: jūsų asmeniniai duomenys (įskaitant šifravimo raktus) vis dar saugomi šiame įrenginyje.\n\nIšvalykite juos, jei baigėte naudotis šiuo įrenginiu arba norite prisijungti prie kitos paskyros.";
-"soft_logout_clear_data_submit" = "Išvalyti visus duomenis";
-"soft_logout_clear_data_title" = "Išvalyti asmeninius duomenis";
-"soft_logout_signin_e2e_warning_notice" = "Prisijunkite, kad atkurtumėte šifravimo raktus, saugomus tik šiame įrenginyje. Jų reikia norint perskaityti visas savo saugias žinutes bet kuriame įrenginyje.";
-"soft_logout_signin_notice" = "Jūsų serverio (%1$s) administratorius atjungė jus nuo jūsų paskyros %2$s (%3$s).";
-"soft_logout_signin_title" = "Prisijungti";
 "screen_home_tab_agents" = "Agentai";
 "screen_agent_spaces_title" = "Agentai";
 "screen_agent_spaces_kind_personal" = "Asmeninė";
@@ -17,6 +9,7 @@
 "screen_agent_detail_error_title" = "Nepavyko įkelti šio agento";
 /* AGENT-PLATFORM (1.0.2 critic polish): Spiral's “Couldn't load …” for each failed read, the recovery key's unknown state, the catalogue's setting-up and update actions, and a room's name in quotes. Localazy: change %1$@ -> %1$s */
 "screen_add_tool_load_failed" = "Nepavyko įkelti įrankių";
+"screen_add_tool_agent_joining" = "Asistentas prisijungia prie šio pokalbio…";
 "screen_agent_sheet_load_failed" = "Nepavyko įkelti šio pokalbio agentų";
 "screen_agent_activity_load_failed" = "Nepavyko įkelti veiklos";
 "screen_notifications_hub_load_failed" = "Nepavyko įkelti jūsų pranešimų";
@@ -30,7 +23,6 @@
 "screen_interactive_catalog_room_name_quoted" = "„%1$@“";
 "screen_agent_detail_no_rooms" = "Dar nėra jokiame pokalbyje. Bakstelėkite „Pridėti į pokalbį“, kad jį pridėtumėte.";
 "screen_agent_detail_no_tools" = "Įrankių nėra";
-"screen_agent_detail_verification_banner" = "%1$d patvirtinimo prašymui reikia jūsų";
 "screen_agent_in_room_section_title" = "Įrankiai";
 "screen_agent_in_room_remove" = "Pašalinti agentą iš pokalbio";
 "screen_agent_in_room_remove_alert_title" = "Pašalinti agentą?";
@@ -104,7 +96,17 @@
 "screen_approval_detail_action_edit" = "Redaguoti juodraštį";
 "screen_approval_detail_action_save" = "Išsaugoti ir siųsti";
 "screen_approval_detail_send_failed_title" = "Nepavyko pristatyti žinutės";
-"screen_approval_detail_send_failed_subtitle" = "Jūsų sprendimas įrašytas, bet žinutė nepasiekė kambario. Galite bandyti dar kartą arba atmesti, ir orkestruotojas automatiškai pakartos bandymą.";
+"screen_approval_detail_send_failed_message" = "Žinutė neišsiųsta. Galite ją parašyti dar kartą pokalbyje.";
+"screen_approval_detail_send_failed_message_not_in_chat" = "Žinutė neišsiųsta.";
+"screen_approval_detail_closed_approved" = "Jūs tai patvirtinote.";
+"screen_approval_detail_closed_edited" = "Patvirtinote tai su savo pakeitimais.";
+"screen_approval_detail_closed_rejected" = "Jūs tai atmetėte.";
+"screen_approval_detail_closed_not_blocked" = "Nusprendėte neblokuoti šio žmogaus.";
+"screen_approval_detail_closed_expired" = "Ši užklausa uždaryta. Nieko nebuvo išsiųsta.";
+"screen_approval_detail_closed_approved_not_sent" = "Jūs tai patvirtinote, bet žinutė neišsiųsta.";
+"screen_approval_detail_closed_edited_not_sent" = "Patvirtinote tai su savo pakeitimais, bet žinutė neišsiųsta.";
+"screen_approval_detail_closed_expired_block" = "Ši užklausa uždaryta. Niekas nebuvo užblokuotas.";
+"screen_approval_detail_sent_section_title" = "Žinutė išsiųsta";
 "action_approval_approve" = "Patvirtinti";
 "action_approval_reject" = "Atmesti";
 "notification_approval_action_failed_title" = "Nepavyko pristatyti sprendimo";
@@ -278,7 +280,7 @@
 "screen_identity_confirmation_cannot_confirm_spiral" = "Neturite įrenginio ar atkūrimo rakto?";
 "screen_identity_confirmation_sign_out_spiral" = "Atsijungti";
 "screen_identity_confirmation_sign_out_title_spiral" = "Atsijungti?";
-"screen_identity_confirmation_sign_out_content_spiral" = "Šiame įrenginyje atsijungsite nuo Spiral. Vėl prisijungti galėsite su savo prisijungimo fraze.";
+"screen_identity_confirmation_sign_out_content_spiral" = "Šiame įrenginyje atsijungsite nuo Spiral. Norėdami čia naudoti paskyrą, turėsite vėl prisijungti.";
 "screen_identity_confirmation_sign_out_submit_spiral" = "Atsijungti";
 "screen_recovery_key_confirm_title_spiral" = "Atrakinkite žinutes";
 "screen_recovery_key_confirm_description_spiral" = "Įveskite atkūrimo raktą. Įsitikinkite, kad niekas nemato jūsų ekrano.";
@@ -290,13 +292,10 @@
 "screen_recovery_key_confirm_success_spiral" = "Žinutės atrakintos";
 "screen_recovery_key_setup_title_spiral" = "Susikurkite atkūrimo raktą";
 "screen_recovery_key_setup_description_spiral" = "Juo atrakinsite žinučių istoriją naujame įrenginyje. Jei jį pamesite, naują galėsite susikurti Nustatymuose.";
-"screen_recovery_key_setup_generate_key_spiral" = "Sukurti atkūrimo raktą";
 "screen_recovery_key_setup_generate_key_description_spiral" = "Niekam jo nerodykite.";
 "screen_recovery_key_change_title_spiral" = "Sukurti naują atkūrimo raktą?";
 "screen_recovery_key_change_description_spiral" = "Tai darykite, jei pametėte dabartinį raktą. Kai sukursite naują, senasis raktas nebeveiks.";
-"screen_recovery_key_change_generate_key_spiral" = "Sukurti naują raktą";
 "screen_recovery_key_change_generate_key_description_spiral" = "Niekam jo nerodykite.";
-"screen_recovery_key_generating_key_spiral" = "Kuriama…";
 "screen_recovery_key_save_title_spiral" = "Laikykite raktą saugioje vietoje";
 "screen_recovery_key_save_description_spiral" = "Išsaugokite jį slaptažodžių tvarkyklėje ar šifruotame užraše arba užsirašykite ir laikykite saugioje vietoje.";
 "screen_recovery_key_save_key_description_spiral" = "Prieš tęsdami nukopijuokite arba išsaugokite jį.";
@@ -304,8 +303,6 @@
 "screen_recovery_key_copied_to_clipboard_spiral" = "Atkūrimo raktas nukopijuotas";
 "screen_recovery_key_setup_confirmation_title_spiral" = "Išsaugojote raktą?";
 "screen_recovery_key_setup_confirmation_description_spiral" = "Po šio žingsnio šio rakto nebegalėsite pamatyti.";
-"screen_recovery_key_setup_success_spiral" = "Atkūrimo raktas sukurtas";
-"screen_recovery_key_change_success_spiral" = "Naujas atkūrimo raktas sukurtas";
 "screen_encryption_reset_title_spiral" = "Iš naujo nustatyti šifravimą";
 "screen_encryption_reset_footer_spiral" = "Nustatykite iš naujo, tik jei negalite patvirtinti kitame įrenginyje ir neturite atkūrimo rakto.";
 "screen_encryption_reset_bullet_1_spiral" = "Jūsų paskyra, kontaktai, nustatymai ir pokalbių sąrašas išliks.";
@@ -349,7 +346,7 @@
 "confirm_recovery_key_banner_secondary_button_title_spiral" = "Pametėte raktą?";
 /* AGENT-PLATFORM (Brief 0083): Settings' sign-out alert, in the identity screen's words, and the profile, call and filter labels that fell back to English. */
 "screen_signout_confirmation_dialog_title_spiral" = "Atsijungti?";
-"screen_signout_confirmation_dialog_content_spiral" = "Šiame įrenginyje atsijungsite nuo Spiral. Vėl prisijungti galėsite su savo prisijungimo fraze.";
+"screen_signout_confirmation_dialog_content_spiral" = "Šiame įrenginyje atsijungsite nuo Spiral. Norėdami čia naudoti paskyrą, turėsite vėl prisijungti.";
 "screen_signout_confirmation_dialog_submit_spiral" = "Atsijungti";
 "screen_profile_action_call" = "Skambutis";
 "screen_profile_action_more" = "Daugiau";
@@ -418,6 +415,11 @@
 "spiral_app_open_full_screen" = "Atidaryti visame ekrane";
 "a11y_spiral_app_post" = "Interaktyvus, %1$@";
 "spiral_app_needs_update" = "Atnaujinkite programėlę, kad atvertumėte";
+/* AGENT-PLATFORM (1.0.4, lane AY; operator, 2026-12-05): a live post that fails. failed_to_start: its code didn't load or come up, with Retry; try_again_later: a temporary failure; tap_to_open: Android's waiting card only, unused on iOS. */
+"screen_post_failed_to_start" = "Nepavyko paleisti šio įrašo";
+"screen_post_tap_to_open" = "Bakstelėkite, kad atidarytumėte";
+"screen_post_try_again_later" = "Šiuo metu nepavyko atidaryti įrašo. Bandykite dar kartą";
+"screen_interactive_post_move_not_counted" = "Kažkas paėjo anksčiau, todėl jūsų ėjimas neįskaitytas.";
 "screen_interactive_catalog_all_count" = "Visi (%1$d)";
 "screen_interactive_catalog_error_title" = "Nepavyko įkelti katalogo";
 "screen_interactive_catalog_error_hint" = "Patikrinkite ryšį ir bandykite dar kartą.";
@@ -608,6 +610,7 @@
 "screen_native_call_assistants_new_translation_others" = "Jūsų asistentas verčia: %1$@. Kiti jau verčiami, nemokamai.";
 "screen_native_call_assistants_start_translation" = "Pradėti vertimą";
 "screen_native_call_assistants_start_translation_detail" = "Naudoja jūsų limitą. Kas pasirinks šią kalbą, klausosi nemokamai.";
+"screen_native_call_assistants_start_translation_alone" = "Vertimą galėsite pradėti, kai kas nors prisijungs.";
 "screen_native_call_assistants_listen_language" = "Klausytis: %1$@";
 "screen_native_call_assistants_listen_free_by" = "Nemokamai: jau verčia naudotojo %1$@ asistentas.";
 "screen_native_call_assistants_listen_free" = "Nemokamai: jau verčia kitas asistentas.";
@@ -755,6 +758,9 @@
 "screen_feed_author_block_message" = "Nematysite vienas kito įrašų, o šis žmogus negalės jums rašyti. Jis bus užblokuotas visame Spiral, ne tik sraute. Atblokuoti galite Nustatymuose.";
 "screen_feed_author_block_failed" = "Nepavyko užblokuoti. Bandykite dar kartą.";
 "screen_feed_author_chat_failed" = "Nepavyko atidaryti pokalbio. Bandykite dar kartą.";
+"screen_feed_author_chat_agent_paused" = "Jūsų agentas pristabdytas. Tęskite jį, kad galėtumėte su juo kalbėtis.";
+"screen_feed_author_chat_rate_limited" = "Per daug bandymų. Palaukite minutę ir bandykite dar kartą.";
+"screen_feed_author_chat_setup_failed" = "Nepavyko nustatyti pokalbio su jūsų agentu. Rašykite support@spiral.md.";
 "screen_feed_author_no_posts" = "Įrašų dar nėra";
 "screen_feed_author_not_available" = "Šios paskyros įrašai nepasiekiami.";
 "screen_feed_author_posts_load_failed" = "Nepavyko įkelti įrašų";
@@ -1024,6 +1030,8 @@
 "screen_your_data_export_failed" = "Nepavyko eksportuoti jūsų duomenų. Bandykite dar kartą.";
 "screen_native_call_tile_incoming" = "Gaunamasis skambutis";
 "screen_room_interactive_post_publish_new" = "Paskelbti kaip naują";
+"screen_room_interactive_draft_checking" = "Tikrinama…";
+"screen_room_interactive_draft_live_post_unknown" = "Nepavyko patikrinti";
 "screen_approval_detail_not_found_message" = "Prašymas uždarytas, nieko neišsiųsta.";
 "screen_room_interactive_draft_by_agent" = "Sugeneravo jūsų agentas";
 "screen_your_data_call_ongoing" = "Vyksta";
@@ -1042,7 +1050,6 @@
 "notification_interactive_post_result" = "Žaidimas baigtas";
 "screen_agent_tools_list_needs_update_title" = "Atnaujinkite programą, kad galėtumėte redaguoti šį įrankį";
 "screen_agent_activity_action_summarised_chat" = "Apibendrino pokalbį";
-"notification_spiral_app_post" = "Interaktyvas: %1$@";
 "notification_interactive_post_mention" = "Jus paminėjo";
 "screen_approval_detail_target_blocked_title" = "Neišsiųsta — šį asmenį užblokavote";
 "screen_agent_detail_add_to_chat_empty_title" = "Nėra pokalbių, į kuriuos jį būtų galima pridėti";
@@ -1068,6 +1075,8 @@
 "screen_room_interactive_post_pick_agent_title" = "Kas turėtų jį sukurti?";
 "screen_agent_settings_visitor_ask_first_description" = "Naujas asmuo laukia, kol sutiksite";
 "screen_ai_consent_prompt_failed" = "Nepavyko išsaugoti jūsų pasirinkimo. Patikrinkite ryšį ir bandykite dar kartą.";
+/* AGENT-PLATFORM (operator, 2026-12-03): the consent sheet over a room tool's arm, the line on top; %1$@ is the tool's name. English until translated. Localazy: change %1$@ -> %1$s */
+"screen_ai_consent_prompt_tool_context" = "Įrankis „%1$@“ veikia su DI. Kad jį įjungtumėte, leiskite DI.";
 "screen_legal_information_source_request_spiral" = "Prašyti šaltinio kodo";
 "screen_notifications_hub_visitor_missed_call" = "Praleistas skambutis";
 "screen_native_call_status_on_hold_detail" = "Šį skambutį pertraukė telefono skambutis. Jis tęsis, kai padėsite ragelį.";
@@ -1096,6 +1105,7 @@
 "a11y_native_call_disable_speaker" = "Išjungti garsiakalbį";
 "a11y_native_call_end" = "Baigti skambutį";
 "screen_agent_activity_action_published_post" = "Paskelbė įrašą";
+"screen_agent_activity_action_record_call" = "Skambučio įrašymas";
 "screen_arm_tool_turn_off_confirm_message" = "Agentas nustos tai daryti šiame pokalbyje visiems. Bet kada galėsite tai vėl įjungti.";
 "spiral_app_card_line_by" = "Pateikė: %1$@";
 "state_event_spiral_tool_language_changed_by_you" = "Pakeitėte „Versti“: %1$@ → %2$@";
@@ -1103,6 +1113,13 @@
 "screen_room_thread_list_load_failed" = "Nepavyko įkelti gijų";
 "screen_agent_activity_action_unblocked_someone" = "Atblokavo asmenį";
 "screen_room_interactive_post_no_origin" = "Šis įrašas sukurtas anksčiau, nei jį tapo galima keisti iš jo gijos.";
+"screen_room_interactive_post_change_too_large" = "Šis įrašas per didelis, kad būtų išsiųstas jūsų asistentui.";
+"screen_room_interactive_post_update_too_large" = "Šis atnaujinimas per didelis, kad būtų išsiųstas.";
+"screen_room_interactive_post_update_deleted" = "Šis įrašas buvo ištrintas, todėl jo atnaujinti negalima.";
+"screen_room_interactive_post_update_not_possible" = "Šio įrašo atnaujinti negalima.";
+"screen_room_interactive_post_publish_too_large" = "Šis įrašas per didelis, kad būtų paskelbtas.";
+"screen_room_spiral_post_moves_paused" = "Tavo ėjimai šiame pokalbyje sustabdyti dėl saugumo pakeitimo.";
+"screen_room_spiral_post_moves_paused_review" = "Peržiūrėti";
 "screen_native_call_tile_cancelled" = "Atšauktas skambutis";
 "screen_agent_detail_add_to_chat_failure" = "Nepavyko pridėti agento į šį pokalbį";
 "screen_agent_activity_reason_already_asked_owner" = "Jau paklausė jūsų";
@@ -1115,6 +1132,7 @@
 "notice_summary_moved_body" = "Nepavyko jos paskelbti skambučio kambaryje, todėl siunčiu čia.";
 "spiral_app_viewer_subtitle" = "Interaktyvus įrašas";
 "screen_native_call_agent_center_error_gone" = "Ta agento sesija jau baigėsi.";
+"screen_native_call_agent_center_error_agent_left" = "Asistentas paliko šį pokalbį.";
 "a11y_native_call_agent_block_airing" = "%1$@, verčia į %2$@";
 "state_event_spiral_tool_on_by_you" = "Įjungėte: %1$@";
 "screen_native_call_agent_block_recording" = "Įrašo";
@@ -1122,6 +1140,11 @@
 "screen_agent_detail_pause" = "Pristabdyti";
 "screen_security_messages_section" = "Žinutės";
 "screen_agent_activity_reason_relationship_unavailable" = "Nepavyko patikrinti kontakto";
+"screen_agent_activity_reason_recording_covered" = "Skambutį jau įrašo kitas asistentas";
+"screen_agent_activity_reason_e2ee_state_unknown" = "Nepavyko patikrinti pokalbio šifravimo";
+"screen_agent_activity_reason_owner_dm_unreachable" = "Nebuvote pokalbyje su savo asistentu";
+"screen_agent_activity_reason_agent_not_joined" = "Asistentas dar nebuvo prisijungęs prie pokalbio";
+"screen_agent_activity_reason_tool_member_unavailable" = "Asmuo iš jo sąrašo nebepasiekiamas";
 "screen_ai_consent_prompt_allow" = "Leisti";
 "screen_arm_tool_turn_off_confirm_title" = "Išjungti šį įrankį?";
 "screen_agent_activity_action_replied_in_chat" = "Atsakė pokalbyje";
@@ -1146,6 +1169,7 @@
 "notice_referral_joined_hint" = "Atidaro profilį";
 "screen_agent_blocked_load_failure" = "Nepavyko įkelti užblokuotųjų sąrašo";
 "screen_room_interactive_draft_published_into" = "Paskelbta pokalbyje „%1$@“";
+"screen_room_interactive_draft_updated_into" = "Atnaujinta pokalbyje „%1$@“";
 "state_event_spiral_tool_off_by_system" = "%1$@ išjungtas: %2$@";
 "a11y_native_call_swap_to_held_call" = "Perjungti į skambutį: %@";
 "screen_native_call_audio_route_iphone" = "iPhone";
@@ -1220,6 +1244,8 @@
 "screen_agent_settings_visitor_off_description" = "Vieną kartą praneša, kad perdavė žinutę jums, o jūs ją matote Pranešimuose";
 "action_add_agent_to_chat" = "Pridėti į pokalbį";
 "screen_deactivate_account_spiral_failed" = "Nepavyko ištrinti paskyros. Bandykite dar kartą po minutės.";
+"screen_deactivate_account_spiral_confirmation" = "Ištrinti paskyrą %1$@? To negalima atšaukti.";
+"screen_deactivate_account_spiral_account_header" = "Bus ištrinta";
 "screen_agent_activity_action_changed_call_mode" = "Pakeitė, kaip dalyvauja skambutyje";
 "a11y_native_call_unmute_microphone" = "Įjungti mikrofoną";
 "screen_media_viewer_position" = "%1$d iš %2$d";
@@ -1232,6 +1258,9 @@
 "screen_approval_detail_block_explainer" = "Jei jį užblokuosite, jūsų agentas visur ignoruos jo žinutes. Jam apie tai nepranešama.";
 "screen_start_invited" = "Jus pakvietė į Spiral";
 "screen_agent_tools_list_unavailable_message" = "Šis įrankis šiame pokalbyje šiam agentui neveikia. Galite jį išjungti.";
+"screen_agent_tools_list_not_editable_subtitle" = "Čia pakeisti negalima";
+"screen_agent_tools_list_not_editable_title" = "Šio įrankio čia pakeisti negalima";
+"screen_agent_tools_list_not_editable_message" = "Jis nustatytas taip, kaip šis ekranas negali parodyti. Galite jį išjungti.";
 "screen_agent_in_room_tool_unavailable_message" = "Jo nustatymus galima perskaityti tik pokalbio viduje. Atidarykite pokalbį iš „Pokalbiai“ ir pakeiskite įrankį ten.";
 "screen_agent_settings_visitor_ask_first" = "Paklausti manęs";
 "screen_room_interactive_post_marker_published" = "Paskelbta pokalbyje „%1$@“";
@@ -1290,7 +1319,7 @@
 "screen_agent_activity_action_left_call" = "Išėjo iš skambučio";
 "screen_your_data_memory_description" = "Norėdami ištrinti tai, ką jūsų asistentai žino apie asmenį, atidarykite jo profilį.";
 "screen_room_interactive_generating_failed" = "Nepavyko sukurti";
-"screen_settings_new_phrase_message" = "Naudokite tai, jei pametėte prisijungimo frazę. Pasirinksite 12 naujų žodžių, o senoji frazė nustos veikti. Prisijungimo raktai (passkeys) bus atšaukti. Šiame įrenginyje liksite prisijungę, o jūsų žinutės nebus paveiktos.";
+"screen_settings_new_phrase_message" = "Naudokite tai, jei pametėte prisijungimo frazę. Pasirinksite 12 naujų žodžių, o senoji frazė nustos veikti. Prisijungimo raktai (passkeys) bus atšaukti, o prisijungimas per Google ar Apple bus atjungtas – čia galėsite jį vėl pridėti. Šiame įrenginyje liksite prisijungę, o jūsų žinutės nebus paveiktos.";
 "screen_security_this_device_section" = "Šis įrenginys";
 "screen_room_interactive_draft_version" = "Juodraštis v%1$d";
 "screen_agent_activity_action_remembered" = "Įsiminė kai ką apie kontaktą";
@@ -1325,9 +1354,10 @@
 "screen_agent_spaces_assistant_pending" = "Jūsų asistentas dar nustatomas";
 "screen_room_member_details_erase_assistant_memory_alert_title" = "Ištrinti tai, ką jūsų asistentai žino apie %1$@?";
 "screen_settings_new_phrase_failed" = "Nepavyko pradėti frazės keitimo. Bandykite dar kartą.";
+"screen_settings_new_phrase_unconfirmed" = "Nepavyko patvirtinti pakeitimo. Jei išsaugojote naują frazę, prisijunkite su ja.";
 /* AGENT-PLATFORM (1.0.3): sign-in methods — the first phrase for an account made with Apple, Sign in with Apple for a phrase account. */
 "screen_settings_add_phrase_title" = "Pridėti prisijungimo frazę";
-"screen_settings_add_phrase_message" = "Pasirinksite 12 žodžių. Jie atveria jūsų paskyrą bet kuriame įrenginyje, šalia prisijungimo per Apple. Šiame įrenginyje liksite prisijungę, o jūsų žinutės nebus paveiktos.";
+"screen_settings_add_phrase_message" = "Pasirinksite 12 žodžių. Jie atveria jūsų paskyrą bet kuriame įrenginyje, šalia kitų jūsų prisijungimo būdų. Šiame įrenginyje liksite prisijungę, o jūsų žinutės nebus paveiktos.";
 "screen_settings_add_phrase_auth_reason" = "Patvirtinkite, kad tai jūs, norėdami pridėti prisijungimo frazę";
 "screen_settings_add_phrase_done" = "Prisijungimo frazė pridėta";
 "screen_settings_add_phrase_failed" = "Nepavyko pradėti frazės pridėjimo. Bandykite dar kartą.";
@@ -1337,8 +1367,16 @@
 "screen_settings_apple_add_title" = "Pridėti prisijungimą per Apple";
 "screen_settings_apple_auth_reason" = "Patvirtinkite, kad tai jūs, norėdami pridėti prisijungimą per Apple";
 "screen_settings_apple_linked" = "Prisijungimas per Apple pridėtas";
-"screen_settings_apple_taken" = "Šis Apple ID jau naudojamas kitoje Spiral paskyroje";
+"screen_settings_apple_taken" = "Šis „Apple ID“ jau susietas su kita „Spiral“ paskyra.";
 "screen_settings_apple_failed" = "Nepavyko pradėti prisijungimo per Apple pridėjimo. Bandykite dar kartą.";
+/* AGENT-PLATFORM (1.0.4, G7): Sign in with Google for an account, shaped like the Apple keys. */
+"screen_settings_google_title" = "Prisijungimas per Google";
+"screen_settings_google_connected" = "Prijungta";
+"screen_settings_google_add_title" = "Pridėti prisijungimą per Google";
+"screen_settings_google_auth_reason" = "Patvirtinkite, kad tai jūs, norėdami pridėti prisijungimą per Google";
+"screen_settings_google_linked" = "Prisijungimas per Google pridėtas";
+"screen_settings_google_taken" = "Ši „Google“ paskyra jau susieta su kita „Spiral“ paskyra.";
+"screen_settings_google_failed" = "Nepavyko pradėti prisijungimo per Google pridėjimo. Bandykite dar kartą.";
 "screen_deactivate_account_spiral_description" = "Paskyros ištrynimas yra %1$@. Bus:";
 "screen_agent_activity_action_set_reminder" = "Nustatė priminimą";
 "screen_agent_activity_action_cancelled_reminder" = "Atšaukė priminimą";
@@ -1355,18 +1393,36 @@
 "screen_native_call_agent_block_not_delivered" = "Nepristatyta";
 "screen_native_call_participant_reconnecting" = "Jungiamasi iš naujo…";
 "notification_approval_action_agent_paused_body" = "Niekas neišsiųsta. Išjunkite pristabdymą ir patvirtinkite dar kartą.";
+"notification_approval_action_unconfirmed_title" = "Jūsų sprendimas galėjo nepasiekti";
+"notification_approval_action_unconfirmed_body" = "Atidarykite prašymą ir patikrinkite.";
+"notification_approval_action_send_failed_title" = "Patvirtinta, bet žinutė neišsiųsta.";
+"notification_approval_action_not_sent_title" = "Jūsų sprendimas neišsiųstas";
+"notification_approval_action_not_sent_signed_out_body" = "Esate atsijungę nuo paskyros, į kurią tai atėjo. Prisijunkite prie jos, tada atidarykite prašymą.";
+"notification_approval_action_not_sent_no_account_body" = "Atidarykite prašymą Spiral ir nuspręskite.";
+"screen_account_route_end_call_to_switch" = "Baikite skambutį, kad perjungtumėte paskyrą.";
+"screen_call_back_sign_in_to_account" = "Prisijunkite prie tos paskyros, kad perskambintumėte.";
+"screen_call_back_open_chat" = "Atidarykite pokalbį, kad perskambintumėte.";
+"screen_account_route_not_opened" = "Persijunkite į tą paskyrą, kad tai pamatytumėte.";
+"screen_account_route_still_loading" = "Ta paskyra dar įkeliama. Bandykite dar kartą po akimirkos.";
+"screen_account_switcher_title" = "Paskyros";
+"screen_add_account_already_signed_in" = "Jūs jau prisijungę kaip %1$@. Pasirinkite kitą paskyrą, kurią norite pridėti.";
+"common_add_another_account" = "Pridėti paskyrą";
 "screen_invite_people_share_message" = "Prisijunk prie manęs Spiral — %1$@";
+"screen_invite_people_share_message_with_clip" = "Prisijunk prie manęs Spiral — %1$@\niPhone įrenginyje: %2$@";
 "screen_native_call_status_everyone_left" = "Visi išėjo";
 "screen_approval_detail_block_action_block" = "Blokuoti";
 "screen_agent_activity_action_answered_call" = "Atsiliepė į skambutį";
 "screen_agent_activity_action_said_reply_not_sent" = "Pranešė, kad atsakymas neišsiųstas";
 "notice_ai_consent_needed_title" = "Atsakymams reikia DI";
+"notice_ai_consent_needed_allowed_title" = "DI įjungtas";
 "screen_advanced_settings_ai_consent_title" = "Trečiųjų šalių DI";
 "screen_native_call_camera_denied_settings" = "Atidaryti Nustatymus";
 "notification_approval_action_agent_paused_title" = "Agentas pristabdytas";
 "screen_room_thread_list_empty_title" = "Gijų dar nėra";
 "screen_agent_edit_persona_empty" = "Privaloma. Užpildykite, kad galėtumėte išsaugoti.";
 "screen_native_call_failure_join" = "Nepavyko prisijungti prie skambučio.";
+"screen_native_call_failure_join_connection" = "Nepavyko pradėti skambučio – patikrinkite ryšį.";
+"screen_native_call_failure_joining_connection" = "Nepavyko prisijungti prie skambučio – patikrinkite ryšį.";
 "screen_native_call_control_sound" = "Garsas";
 "screen_native_call_status_reconnecting" = "Jungiamasi iš naujo…";
 "notice_phrase_changed_body" = "Su senąja fraze nebegalima prisijungti.";
@@ -1375,6 +1431,7 @@
 "screen_settings_new_phrase_passcode_required" = "Pirmiausia nustatykite įrenginio kodą — jis apsaugo frazės keitimą";
 "screen_deactivate_account_spiral_handle_prompt" = "Šiame telefone nenustatytas kodas, todėl norėdami ištrinti paskyrą įveskite savo naudotojo vardą %1$@.";
 "screen_security_sign_in_footer" = "Prisijungimo frazė atveria jūsų paskyrą naujame įrenginyje. „Įrenginiai ir sesijos“ atidaro jūsų paskyros puslapį naršyklėje.";
+"screen_security_sign_in_footer_no_phrase" = "Jūsų prisijungimo būdai atveria jūsų paskyrą naujame įrenginyje. „Įrenginiai ir sesijos“ atidaro jūsų paskyros puslapį naršyklėje.";
 "screen_agent_settings_visitor_reply" = "Atsakyti iš karto";
 "screen_agent_activity_action_formatted_reply" = "Išsiuntė suformatuotą atsakymą";
 "common_terms_of_use_spiral" = "Naudojimo sąlygos";
@@ -1442,9 +1499,12 @@
 "screen_arm_tool_error_agent_does_not_join_calls" = "Šis agentas neprisijungia prie skambučių, todėl skambučių įrankiai jam nepasiekiami.";
 "screen_room_interactive_generating_hint" = "Paprastai užtrunka mažiau nei minutę";
 "notice_phrase_changed_on_device" = "Pakeista įrenginyje „%1$@“.";
-/* AGENT-PLATFORM (1.0.3): the owner-DM card when Sign in with Apple is added. It names no device (security review); a new phrase disconnects Apple. */
+/* AGENT-PLATFORM (1.0.3): the owner-DM card when Sign in with Apple is added. It names no device (security review); changing the phrase disconnects Apple, adding a first one doesn't (1.0.4). */
 "notice_apple_linked_title" = "Prisijungimas per Apple pridėtas";
-"notice_apple_linked_body" = "Jei tai buvote ne jūs, pakeiskite prisijungimo frazę: tai atjungs Apple.";
+"notice_apple_linked_body" = "Jei tai buvote ne jūs, atidarykite „Saugumas“ ir nustatykite naują prisijungimo frazę (jei jos neturite, pridėkite, o tada pakeiskite): tai atjungs Apple.";
+/* AGENT-PLATFORM (1.0.4, G7): the owner-DM card when Sign in with Google is added. It names no device; changing the phrase disconnects Google, adding a first one doesn't. */
+"notice_google_linked_title" = "Prisijungimas per Google pridėtas";
+"notice_google_linked_body" = "Jei tai buvote ne jūs, atidarykite „Saugumas“ ir nustatykite naują prisijungimo frazę (jei jos neturite, pridėkite, o tada pakeiskite): tai atjungs Google.";
 "screen_ai_consent_prompt_openai" = "OpenAI: žinutės, kurias skaito asistentai, jūsų balsas skambučiuose su jais ir įrašai, kuriuos jie paverčia tekstu.";
 "screen_agent_activity_action_used_tool" = "Panaudojo įrankį žinutei";
 "screen_approval_detail_escalation_first_contact" = "Kažkas pirmą kartą parašė jūsų agentui, todėl prieš atsakydamas jis klausia jūsų.";
@@ -1458,6 +1518,8 @@
 "screen_agent_room_tool_audience_anyone" = "visiems";
 "screen_native_call_video_paused" = "Vaizdas pristabdytas";
 "screen_room_interactive_post_updated" = "Įrašas atnaujintas";
+"screen_room_interactive_post_too_large" = "Šis įrašas didesnis nei 2 MB, todėl niekas negalėtų jo atidaryti. Jis nepaskelbtas.";
+"screen_room_interactive_post_too_large_to_send" = "Šis įrašas didesnis nei 2 MB, todėl jo negalima išsiųsti.";
 "screen_native_call_camera_failed_message" = "Kamera nepasileido, todėl skambutis tęsiamas tik su garsu. Po akimirkos vėl pabandykite kameros mygtuką.";
 "screen_media_viewer_open" = "Atidaryti";
 "screen_agent_room_tool_audience_except_named" = "visiems, išskyrus %1$@";
@@ -1485,6 +1547,7 @@
 "screen_room_details_agents" = "Agentai";
 "state_event_spiral_tool_off_by_you" = "Išjungėte: %1$@";
 "screen_agent_detail_control_section" = "Valdymas";
+"screen_agent_detail_owner_dm_unreachable" = "Išėjote iš pokalbio su %1$@, todėl jis negali su jumis susisiekti. Bakstelėkite „Message“, kad grįžtumėte į pokalbį.";
 "screen_agent_activity_reason_escalation_rule_match" = "Taisyklė nurodo pirmiausia paklausti jūsų";
 "screen_room_member_details_erase_assistant_memory_alert_message" = "Jūsų asistentai visam laikui ištrins tai, ką saugo apie %1$@ — užrašus, siuntas, patvirtinimus ir šio asmens eilutes jūsų skambučių stenogramose — ir pašalins jį iš jūsų kambarių įrankių. Jūsų pokalbiai su juo išliks. To nebus galima atšaukti.";
 "screen_notifications_hub_visitors_section" = "Nuo žmonių";
@@ -1548,3 +1611,9 @@
 "screen_invites_assistant_decline_warning_spiral" = "Jei tai jūsų paties asistentas, atsisakius jo pokalbio atkurti nebebus galima.";
 "a11y_roomlist_remove_filter" = "Pašalinti filtrą: %1$@";
 "a11y_settings_share_profile" = "Bendrinti mano profilį";
+"screen_room_agents_cancel_invite_message" = "Atšaukia kvietimą %1$@. Savininkas gali jį pakviesti vėl.";
+"screen_room_agents_remove_from_chat_message" = "Pašalina %1$@ iš šio pokalbio. Jo įrankiai šiame pokalbyje nustos veikti. Savininkas gali jį pridėti vėl.";
+"screen_room_timeline_not_translated" = "Neišversta";
+"crypto_identity_change_pin_violation_got_it_spiral" = "Supratau";
+"screen_room_interactive_post_accept_invite_first" = "Priimkite savo asistento kvietimą, tada sukurkite įrašą iš naujo.";
+"screen_room_header_connecting" = "Jungiamasi…";

@@ -9,6 +9,9 @@
 // however many posts name it. Both are properties a caller cannot check for
 // itself, which is why they live behind the store rather than at each call.
 //
+// AGENT-PLATFORM (1.0.4): the download and its bound are Rust's
+// (`spiralPostArtifactFetch`); here, what each of its answers means for a post.
+//
 
 import CryptoKit
 import Foundation
@@ -24,8 +27,7 @@ struct SpiralAppArtifactStoreTests {
     @Test
     func aTruthfulPostYieldsItsArtifact() async throws {
         let packed = try #require(SpiralAppTestArtifacts.conformance)
-        let loader = Self.loader(returning: packed.bytes)
-        let store = SpiralAppArtifactStore(mediaLoader: loader)
+        let store = SpiralAppArtifactStore(fetch: FetchSpy(returning: packed.bytes).fetch)
 
         let result = await store.artifact(for: Self.post(digest: packed.digest))
 
@@ -40,7 +42,7 @@ struct SpiralAppArtifactStoreTests {
         // The bytes are a real, valid artifact — they are simply not the one
         // this post claims. That is the case the digest exists to catch: a
         // media repository serving something else entirely.
-        let store = SpiralAppArtifactStore(mediaLoader: Self.loader(returning: packed.bytes))
+        let store = SpiralAppArtifactStore(fetch: FetchSpy(returning: packed.bytes).fetch)
 
         let result = await store.artifact(for: Self.post(digest: String(repeating: "a", count: 64)))
 
@@ -53,22 +55,24 @@ struct SpiralAppArtifactStoreTests {
         // digest is not the same as knowing what arrived.
         let notAContainer = Data("this is not SPIRALv1".utf8)
         let digest = SHA256.hash(data: notAContainer).map { String(format: "%02x", $0) }.joined()
-        let store = SpiralAppArtifactStore(mediaLoader: Self.loader(returning: notAContainer))
+        let store = SpiralAppArtifactStore(fetch: FetchSpy(returning: notAContainer).fetch)
 
         let result = await store.artifact(for: Self.post(digest: digest))
 
         #expect(result.failure == .refused)
     }
 
+    /// Rust stopped the read past the bound, before anything was decrypted: too large, for good.
     @Test
-    func anArtifactLargerThanTheCapIsRefusedBeforeItIsParsed() async {
-        let huge = Data(count: SpiralAppArtifactStore.maxArtifactBytes + 1)
-        let digest = SHA256.hash(data: huge).map { String(format: "%02x", $0) }.joined()
-        let store = SpiralAppArtifactStore(mediaLoader: Self.loader(returning: huge))
+    func aReadPastTheBoundIsTooLarge() async {
+        let atLeast = spiralPostArtifactMaxBytes() + 1
+        let spy = FetchSpy(failing: .TooLarge(atLeast: atLeast))
+        let store = SpiralAppArtifactStore(fetch: spy.fetch)
 
-        let result = await store.artifact(for: Self.post(digest: digest))
+        let result = await store.artifact(for: Self.post(digest: String(repeating: "c", count: 64)))
 
-        #expect(result.failure == .tooLarge(huge.count))
+        #expect(result.failure == .tooLarge(Int(atLeast)))
+        #expect(spy.calls == 1)
     }
 
     @Test
@@ -76,13 +80,47 @@ struct SpiralAppArtifactStoreTests {
         // The distinction is the whole point of having two cases: this post may
         // be perfectly good and the network merely down, so a caller may retry.
         let packed = try #require(SpiralAppTestArtifacts.conformance)
-        let loader = MediaLoaderMock()
-        loader.loadMediaContentForSourceThrowableError = MediaLoaderError.unexpectedResponse
-        let store = SpiralAppArtifactStore(mediaLoader: loader)
+        let store = SpiralAppArtifactStore(fetch: FetchSpy(failing: .Unavailable(msg: "offline")).fetch)
 
         let result = await store.artifact(for: Self.post(digest: packed.digest))
 
         #expect(result.failure == .unavailable)
+    }
+
+    /// The server has no such file: it won't come back, so the post can't open (operator 2026-12-07, as Android).
+    @Test
+    func aFileTheServerDoesNotHaveIsRefused() async throws {
+        let packed = try #require(SpiralAppTestArtifacts.conformance)
+        let store = SpiralAppArtifactStore(fetch: FetchSpy(failing: .NotFound).fetch)
+
+        let result = await store.artifact(for: Self.post(digest: packed.digest))
+
+        #expect(result.failure == .refused)
+    }
+
+    /// The key or the hash the post gives doesn't open the bytes: not this artifact.
+    @Test
+    func bytesThatDoNotDecryptAreRefused() async throws {
+        let packed = try #require(SpiralAppTestArtifacts.conformance)
+        let store = SpiralAppArtifactStore(fetch: FetchSpy(failing: .Undecryptable(msg: "hash")).fetch)
+
+        let result = await store.artifact(for: Self.post(digest: packed.digest))
+
+        #expect(result.failure == .refused)
+    }
+
+    /// A refusal is never remembered: a reopen asks Rust again.
+    @Test
+    func aRefusedFetchIsAskedAgain() async throws {
+        let packed = try #require(SpiralAppTestArtifacts.conformance)
+        let spy = FetchSpy(failing: .NotFound)
+        let store = SpiralAppArtifactStore(fetch: spy.fetch)
+        let post = Self.post(digest: packed.digest)
+
+        _ = await store.artifact(for: post)
+        _ = await store.artifact(for: post)
+
+        #expect(spy.calls == 2)
     }
 
     // MARK: - One digest, one download
@@ -90,14 +128,14 @@ struct SpiralAppArtifactStoreTests {
     @Test
     func aSecondAskForTheSameDigestDoesNotFetchAgain() async throws {
         let packed = try #require(SpiralAppTestArtifacts.conformance)
-        let loader = Self.loader(returning: packed.bytes)
-        let store = SpiralAppArtifactStore(mediaLoader: loader)
+        let spy = FetchSpy(returning: packed.bytes)
+        let store = SpiralAppArtifactStore(fetch: spy.fetch)
         let post = Self.post(digest: packed.digest)
 
         _ = await store.artifact(for: post)
         _ = await store.artifact(for: post)
 
-        #expect(loader.loadMediaContentForSourceCallsCount == 1)
+        #expect(spy.calls == 1)
     }
 
     @Test
@@ -106,8 +144,8 @@ struct SpiralAppArtifactStoreTests {
         // Without coalescing this passes the cache test above and still makes
         // four requests, because none of them has finished to populate it.
         let packed = try #require(SpiralAppTestArtifacts.conformance)
-        let loader = Self.loader(returning: packed.bytes, delay: .milliseconds(120))
-        let store = SpiralAppArtifactStore(mediaLoader: loader)
+        let spy = FetchSpy(returning: packed.bytes, delay: .milliseconds(120))
+        let store = SpiralAppArtifactStore(fetch: spy.fetch)
         let post = Self.post(digest: packed.digest)
 
         await withTaskGroup(of: Void.self) { group in
@@ -116,13 +154,40 @@ struct SpiralAppArtifactStoreTests {
             }
         }
 
-        #expect(loader.loadMediaContentForSourceCallsCount == 1)
+        #expect(spy.calls == 1)
+    }
+
+    /// A post can claim a real game's digest and point at junk. Sharing the
+    /// fetch by digest alone let it take the real post down with it: mounted
+    /// together, the real one joined the junk fetch, was refused and stayed a
+    /// card. A fetch is shared by digest AND source; what is verified is still
+    /// one artifact whoever named it.
+    @Test
+    func aPostPointingAtJunkUnderARealDigestDoesNotTakeTheRealOneDown() async throws {
+        let packed = try #require(SpiralAppTestArtifacts.conformance)
+        let spy = FetchSpy { source in
+            try? await Task.sleep(for: .milliseconds(120))
+            return .success(source.url() == "mxc://spiral.md/junk" ? Data("junk".utf8) : packed.bytes)
+        }
+        let store = SpiralAppArtifactStore(fetch: spy.fetch)
+        let junk = Self.post(digest: packed.digest, url: "mxc://spiral.md/junk")
+        let real = Self.post(digest: packed.digest)
+
+        let junkFirst = Task { await store.artifact(for: junk) }
+        try await Task.sleep(for: .milliseconds(20))
+        let realResult = await store.artifact(for: real)
+        let junkResult = await junkFirst.value
+
+        #expect(junkResult.failure == .refused)
+        let artifact = try #require(try? realResult.get(), "the real post joined the junk fetch")
+        #expect(artifact.digest == packed.digest)
+        #expect(await store.isReady(packed.digest))
     }
 
     @Test
     func readinessIsFalseUntilSomethingIsVerified() async throws {
         let packed = try #require(SpiralAppTestArtifacts.conformance)
-        let store = SpiralAppArtifactStore(mediaLoader: Self.loader(returning: packed.bytes))
+        let store = SpiralAppArtifactStore(fetch: FetchSpy(returning: packed.bytes).fetch)
 
         #expect(await store.isReady(packed.digest) == false)
         _ = await store.artifact(for: Self.post(digest: packed.digest))
@@ -133,7 +198,7 @@ struct SpiralAppArtifactStoreTests {
     func aRefusedArtifactIsNotRemembered() async throws {
         // Caching a failure would turn one bad response into a permanent one.
         let packed = try #require(SpiralAppTestArtifacts.conformance)
-        let store = SpiralAppArtifactStore(mediaLoader: Self.loader(returning: packed.bytes))
+        let store = SpiralAppArtifactStore(fetch: FetchSpy(returning: packed.bytes).fetch)
         let liar = Self.post(digest: String(repeating: "b", count: 64))
 
         _ = await store.artifact(for: liar)
@@ -144,16 +209,7 @@ struct SpiralAppArtifactStoreTests {
 
     // MARK: - Helpers
 
-    private static func loader(returning bytes: Data, delay: Duration? = nil) -> MediaLoaderMock {
-        let loader = MediaLoaderMock()
-        loader.loadMediaContentForSourceClosure = { _ in
-            if let delay { try? await Task.sleep(for: delay) }
-            return bytes
-        }
-        return loader
-    }
-
-    private static func post(digest: String) -> SpiralAppPost {
+    private static func post(digest: String, url: String = "mxc://spiral.md/abcdef") -> SpiralAppPost {
         SpiralAppPost(InteractivePostContent(body: "Conformance",
                                              appId: "conformance",
                                              runtime: "1",
@@ -161,7 +217,7 @@ struct SpiralAppArtifactStoreTests {
                                              aspect: "4:3",
                                              stateChannel: "default",
                                              sha256: digest,
-                                             url: "mxc://spiral.md/abcdef",
+                                             url: url,
                                              fileJson: nil))
     }
 }
@@ -170,5 +226,33 @@ private extension Result {
     var failure: Failure? {
         guard case .failure(let error) = self else { return nil }
         return error
+    }
+}
+
+/// Rust's download, answered as a test says, counting the asks.
+private final class FetchSpy {
+    private(set) var calls = 0
+    private let answer: (MediaSource) async -> Result<Data, SpiralArtifactFetchError>
+
+    init(_ answer: @escaping (MediaSource) async -> Result<Data, SpiralArtifactFetchError>) {
+        self.answer = answer
+    }
+
+    convenience init(returning bytes: Data, delay: Duration? = nil) {
+        self.init { _ in
+            if let delay { try? await Task.sleep(for: delay) }
+            return .success(bytes)
+        }
+    }
+
+    convenience init(failing error: SpiralArtifactFetchError) {
+        self.init { _ in .failure(error) }
+    }
+
+    var fetch: SpiralAppArtifactStore.Fetch {
+        { [self] source in
+            calls += 1
+            return await answer(source)
+        }
     }
 }

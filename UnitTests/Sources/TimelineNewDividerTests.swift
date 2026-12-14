@@ -326,6 +326,144 @@ struct TimelineNewDividerTests {
         #expect(chat.isDividerShowing)
     }
     
+    // MARK: - Covered (1.0.4 low defect #30, W3 Q8)
+
+    /// A sheet or a pushed screen over the chat (the room's details, a picker) covers it: a row from someone else arriving
+    /// then wasn't watched, so it gets "New" though the chat is at the end with the app active.
+    @Test
+    func aRowArrivingUnderACoveringScreenGetsTheDivider() async {
+        let chat = TimelineTestChat(items: [row("1")])
+        chat.cover()
+
+        await chat.deliver([row("1"), Self.marker, row("2")])
+
+        #expect(chat.isDividerShowing)
+    }
+
+    /// Coming back to the chat doesn't take that "New" away, and doesn't move `m.fully_read` past what you didn't watch.
+    @Test
+    func theDividerFromUnderACoverStaysWhenTheChatIsOnTopAgain() async {
+        let chat = TimelineTestChat(items: [row("1")])
+        chat.cover()
+        await chat.deliver([row("1"), Self.marker, row("2")])
+
+        chat.uncover()
+        await chat.settle()
+
+        #expect(chat.isDividerShowing)
+        #expect(chat.fullyReadRequests.isEmpty)
+    }
+
+    /// Once the chat is on top again, a reply arriving at the end is watched, as before anything covered it.
+    @Test
+    func aRowArrivingAfterTheCoverGoesIsWatched() async {
+        let chat = TimelineTestChat(items: [row("1")])
+        chat.cover()
+        chat.uncover()
+
+        await chat.deliver([row("1"), Self.marker, row("2")])
+        await chat.settle()
+
+        #expect(!chat.isDividerShowing)
+    }
+
+    /// The screen reaching a row under a cover isn't reading it: no receipt goes then, and exactly one goes for that row
+    /// once the chat is on top again.
+    @Test
+    func aRowReachedUnderACoverIsReadOnceWhenTheChatIsOnTopAgain() async throws {
+        let chat = TimelineTestChat(items: [row("1")])
+        let before = chat.timelineController.sendReadReceiptForCallsCount
+        chat.cover()
+        await chat.deliver([row("1"), Self.marker, row("2")])
+        // Missed at the end, the row opens the chat again at "New"; the table lands there before it sends receipts.
+        #expect(chat.viewModel.state.timelineState.opening != .settled)
+        chat.tableLandsOnTheOpening()
+        await chat.settle()
+
+        #expect(chat.timelineController.sendReadReceiptForCallsCount == before, "nothing is read under the cover")
+
+        chat.uncover()
+        try await Self.eventually { chat.timelineController.sendReadReceiptForCallsCount == before + 1 }
+        #expect(chat.timelineController.sendReadReceiptForReceivedItemID?.uniqueID == .init("2"))
+
+        chat.cover()
+        chat.uncover()
+        await chat.mainQueue()
+        await chat.mainQueue()
+        #expect(chat.timelineController.sendReadReceiptForCallsCount == before + 1, "the row is read once, not again")
+    }
+
+    /// A cover that goes while the app isn't active sends nothing, and keeps the row for when it can.
+    @Test
+    func aRowReachedUnderACoverWaitsForTheAppToBeActive() async throws {
+        let chat = TimelineTestChat(items: [row("1")])
+        let before = chat.timelineController.sendReadReceiptForCallsCount
+        chat.cover()
+        await chat.deliver([row("1"), Self.marker, row("2")])
+        // Missed at the end, the row opens the chat again at "New"; the table lands there before it sends receipts.
+        #expect(chat.viewModel.state.timelineState.opening != .settled)
+        chat.tableLandsOnTheOpening()
+        await chat.settle()
+
+        chat.appMediator.appState = .inactive
+        chat.uncover()
+        await chat.mainQueue()
+        await chat.mainQueue()
+        #expect(chat.timelineController.sendReadReceiptForCallsCount == before)
+
+        chat.appMediator.appState = .active
+        chat.cover()
+        chat.uncover()
+        try await Self.eventually { chat.timelineController.sendReadReceiptForCallsCount == before + 1 }
+        #expect(chat.timelineController.sendReadReceiptForReceivedItemID?.uniqueID == .init("2"))
+    }
+
+    /// The room's own screens cover the chat too: the media viewer, a post played full screen, a timeline sheet. The
+    /// chat is watched again only when the last of them has gone.
+    @Test(arguments: [TimelineCoveringScreen.mediaViewer, .postViewer, .timelineSheet])
+    func aRowArrivingUnderTheRoomsOwnScreenGetsTheDivider(screen: TimelineCoveringScreen) async {
+        let chat = TimelineTestChat(items: [row("1")])
+        chat.viewModel.context.send(viewAction: .coveringScreen(screen, isShowing: true))
+
+        await chat.deliver([row("1"), Self.marker, row("2")])
+
+        #expect(chat.isDividerShowing)
+    }
+
+    /// The post viewer reports itself from several places (its appearing and going, the request for it, the row), so
+    /// a cover told twice, or gone twice, is one cover: one "gone" uncovers the chat, and a stray one changes nothing.
+    @Test
+    func aCoverToldTwiceGoesWithOneGone() async {
+        let chat = TimelineTestChat(items: [row("1")])
+        chat.viewModel.context.send(viewAction: .coveringScreen(.postViewer, isShowing: false))
+        chat.viewModel.context.send(viewAction: .coveringScreen(.postViewer, isShowing: true))
+        chat.viewModel.context.send(viewAction: .coveringScreen(.postViewer, isShowing: true))
+        chat.viewModel.context.send(viewAction: .coveringScreen(.postViewer, isShowing: false))
+
+        await chat.deliver([row("1"), Self.marker, row("2")])
+        await chat.settle()
+
+        #expect(!chat.isDividerShowing, "the chat is on top again: the reply was watched")
+    }
+
+    @Test
+    func theChatIsWatchedAgainOnlyWhenEveryCoverHasGone() async {
+        let chat = TimelineTestChat(items: [row("1")])
+        chat.viewModel.context.send(viewAction: .coveringScreen(.mediaViewer, isShowing: true))
+        chat.cover()
+        chat.uncover()
+
+        await chat.deliver([row("1"), Self.marker, row("2")])
+        #expect(chat.isDividerShowing, "the photo still covers the chat")
+
+        let other = TimelineTestChat(items: [row("1")])
+        other.viewModel.context.send(viewAction: .coveringScreen(.postViewer, isShowing: true))
+        other.viewModel.context.send(viewAction: .coveringScreen(.postViewer, isShowing: false))
+        await other.deliver([row("1"), Self.marker, row("2")])
+        await other.settle()
+        #expect(!other.isDividerShowing)
+    }
+
     @Test
     func aRowFromTheBackgroundThatOnlySyncsOnComingBackGetsTheDivider() async {
         let chat = TimelineTestChat(items: [row("1")])
@@ -621,6 +759,13 @@ struct TimelineNewDividerTests {
     
     // MARK: - Helpers
     
+    private static func eventually(_ condition: () -> Bool, sourceLocation: SourceLocation = #_sourceLocation) async throws {
+        for _ in 0..<200 where !condition() {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(condition(), sourceLocation: sourceLocation)
+    }
+    
     private func row(_ id: String, from sender: String = them, at timestamp: Date = .now + 60, body: String = "Hello") -> TextRoomTimelineItem {
         TextRoomTimelineItem(id: .event(uniqueID: .init(id), eventOrTransactionID: .eventID("$\(id)")),
                              timestamp: timestamp,
@@ -713,6 +858,21 @@ final class TimelineTestChat {
     func scrollUp() {
         viewModel.context.isScrolledToBottom = false
     }
+
+    /// A sheet or a pushed screen goes over the chat, as the room's coordinator tells the timeline (1.0.4 low defect #30).
+    func cover() {
+        viewModel.setChatOnTop(false)
+    }
+
+    /// The screen over the chat has gone.
+    func uncover() {
+        viewModel.setChatOnTop(true)
+    }
+
+    /// The table has scrolled to where the opening asked, as it does before any receipt goes.
+    func tableLandsOnTheOpening() {
+        viewModel.state.timelineState.opening = .settled
+    }
     
     /// A build from the timeline controller, past its hop to the main queue.
     func deliver(_ items: [RoomTimelineItemProtocol]) async {
@@ -772,3 +932,298 @@ final class TimelineTestChat {
         }
     }
 }
+
+// MARK: - The room flow's half (1.0.4 low defect #30)
+
+/// `ChatOnTopObserver` tells the room's timeline whether the chat is the screen on top of its stack.
+@MainActor
+struct ChatOnTopObserverTests {
+    private let stack = NavigationStackCoordinator()
+    private let chat = CoverTestCoordinator()
+    
+    @Test
+    func aPushedScreenASheetAndAFullScreenCoverEachCoverTheChat() async throws {
+        stack.setRootCoordinator(chat)
+        var reports: [Bool] = []
+        let observer = ChatOnTopObserver(stack: stack, screen: chat) { reports.append($0) }
+        #expect(reports == [true])
+        
+        stack.push(CoverTestCoordinator())
+        try await Self.eventually { reports.last == false }
+        stack.pop()
+        try await Self.eventually { reports.last == true }
+        
+        stack.setSheetCoordinator(CoverTestCoordinator())
+        try await Self.eventually { reports.last == false }
+        stack.setSheetCoordinator(nil)
+        try await Self.eventually { reports.last == true }
+        
+        stack.setFullScreenCoverCoordinator(CoverTestCoordinator())
+        try await Self.eventually { reports.last == false }
+        stack.setFullScreenCoverCoordinator(nil)
+        try await Self.eventually { reports.last == true }
+        
+        #expect(reports == [true, false, true, false, true, false, true], "each change is told once")
+        withExtendedLifetime(observer) { }
+    }
+    
+    /// A chat pushed in a child flow is on top only while it is the stack's last screen.
+    @Test
+    func aChatPushedOverAnotherIsOnTopOnlyAsTheLastScreen() {
+        stack.setRootCoordinator(CoverTestCoordinator())
+        stack.push(chat)
+        #expect(ChatOnTopObserver.isOnTop(chat, in: stack))
+        
+        stack.push(CoverTestCoordinator())
+        #expect(!ChatOnTopObserver.isOnTop(chat, in: stack))
+    }
+    
+    private static func eventually(_ condition: () -> Bool, sourceLocation: SourceLocation = #_sourceLocation) async throws {
+        for _ in 0..<200 where !condition() {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(condition(), sourceLocation: sourceLocation)
+    }
+}
+
+// MARK: - The call screen and another tab (1.0.4, defect #30's remainder)
+
+/// The call screen full screen over the app, or another tab selected, covers the chat as a pushed screen does: a row
+/// arriving then isn't watched, so it keeps "New" and its receipt waits until the chat is in front of you again.
+/// `ChatOnTopObserver` hears it through `isShowing`, which the room's flow reads from its tab
+/// (`NavigationTabCoordinator.isShowingTab(_:)`).
+@MainActor
+struct ChatBehindACallOrAnotherTabTests {
+    private enum Tab { case chats, feed }
+    private static let marker = ReadMarkerRoomTimelineItem(id: .virtual(uniqueID: .init("marker")))
+    private let tabs = NavigationTabCoordinator<Tab>()
+    private let stack = NavigationStackCoordinator()
+    private let screen = CoverTestCoordinator()
+
+    init() {
+        stack.setRootCoordinator(screen)
+        tabs.setTabs([.init(coordinator: stack, details: .init(tag: .chats, title: "Chats", icon: \.chat, selectedIcon: \.chatSolid)),
+                      .init(coordinator: CoverTestCoordinator(), details: .init(tag: .feed, title: "Feed", icon: \.help, selectedIcon: \.helpSolid))])
+    }
+
+    // MARK: The observer
+
+    @Test
+    func anotherTabCoversTheChatAndChoosingChatsAgainUncoversIt() async throws {
+        let watcher = ChatWatcher(stack: stack, screen: screen, tabs: tabs)
+        #expect(watcher.reports == [true])
+
+        tabs.selectedTab = .feed
+        try await watcher.waitUntilTold(false)
+        tabs.selectedTab = .chats
+        try await watcher.waitUntilTold(true)
+
+        #expect(watcher.reports == [true, false, true], "each change is told once")
+    }
+
+    @Test
+    func theCallScreenCoversTheChatAndItsBarDoesNot() async throws {
+        let watcher = ChatWatcher(stack: stack, screen: screen, tabs: tabs)
+
+        tabs.setOverlayCoordinator(CoverTestCoordinator())
+        try await watcher.waitUntilTold(false)
+        tabs.setOverlayPresentationMode(.minimized)
+        try await watcher.waitUntilTold(true)
+        tabs.setOverlayPresentationMode(.fullScreen)
+        try await watcher.waitUntilTold(false)
+        tabs.setOverlayCoordinator(nil)
+        try await watcher.waitUntilTold(true)
+
+        #expect(watcher.reports == [true, false, true, false, true])
+    }
+
+    /// The chat is in front of you only when nothing covers it: its tab chosen, no call screen, nothing on its stack.
+    @Test
+    func theChatIsOnTopOnlyOnceTheTabTheCallAndThePushedScreenHaveAllGone() async throws {
+        let watcher = ChatWatcher(stack: stack, screen: screen, tabs: tabs)
+        stack.push(CoverTestCoordinator())
+        tabs.setOverlayCoordinator(CoverTestCoordinator())
+        tabs.selectedTab = .feed
+        try await watcher.waitUntilTold(false)
+
+        tabs.selectedTab = .chats
+        tabs.setOverlayPresentationMode(.minimized)
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(watcher.reports == [true, false], "the pushed screen still covers the chat")
+
+        stack.pop()
+        try await watcher.waitUntilTold(true)
+        #expect(watcher.reports == [true, false, true])
+    }
+
+    // MARK: What you see in the chat
+
+    @Test
+    func aRowArrivingWhileAnotherTabIsSelectedGetsTheDivider() async throws {
+        let chat = TimelineTestChat(items: [row("1")])
+        let watcher = ChatWatcher(stack: stack, screen: screen, tabs: tabs, chat: chat)
+        tabs.selectedTab = .feed
+        try await watcher.waitUntilTold(false)
+
+        await chat.deliver([row("1"), Self.marker, row("2")])
+
+        #expect(chat.isDividerShowing)
+    }
+
+    @Test
+    func aRowArrivingBehindTheCallScreenGetsTheDivider() async throws {
+        let chat = TimelineTestChat(items: [row("1")])
+        let watcher = ChatWatcher(stack: stack, screen: screen, tabs: tabs, chat: chat)
+        tabs.setOverlayCoordinator(CoverTestCoordinator())
+        try await watcher.waitUntilTold(false)
+
+        await chat.deliver([row("1"), Self.marker, row("2")])
+
+        #expect(chat.isDividerShowing)
+    }
+
+    /// Control: with the call at its bar the chat is in front of you, so a reply at the end is watched.
+    @Test
+    func aRowArrivingUnderTheCallsBarIsWatched() async throws {
+        let chat = TimelineTestChat(items: [row("1")])
+        let watcher = ChatWatcher(stack: stack, screen: screen, tabs: tabs, chat: chat)
+        tabs.setOverlayCoordinator(CoverTestCoordinator())
+        try await watcher.waitUntilTold(false)
+        tabs.setOverlayPresentationMode(.minimized)
+        try await watcher.waitUntilTold(true)
+
+        await chat.deliver([row("1"), Self.marker, row("2")])
+        await chat.settle()
+
+        #expect(!chat.isDividerShowing)
+    }
+
+    /// Coming back to Chats doesn't take "New" away, and doesn't move `m.fully_read` past what you didn't watch.
+    @Test
+    func theDividerFromAnotherTabStaysOnComingBackToChats() async throws {
+        let chat = TimelineTestChat(items: [row("1")])
+        let watcher = ChatWatcher(stack: stack, screen: screen, tabs: tabs, chat: chat)
+        tabs.selectedTab = .feed
+        try await watcher.waitUntilTold(false)
+        await chat.deliver([row("1"), Self.marker, row("2")])
+
+        tabs.selectedTab = .chats
+        try await watcher.waitUntilTold(true)
+        await chat.settle()
+
+        #expect(chat.isDividerShowing)
+        #expect(chat.fullyReadRequests.isEmpty)
+    }
+
+    @Test
+    func theDividerFromBehindTheCallStaysWhenTheCallEnds() async throws {
+        let chat = TimelineTestChat(items: [row("1")])
+        let watcher = ChatWatcher(stack: stack, screen: screen, tabs: tabs, chat: chat)
+        tabs.setOverlayCoordinator(CoverTestCoordinator())
+        try await watcher.waitUntilTold(false)
+        await chat.deliver([row("1"), Self.marker, row("2")])
+
+        tabs.setOverlayCoordinator(nil)
+        try await watcher.waitUntilTold(true)
+        await chat.settle()
+
+        #expect(chat.isDividerShowing)
+        #expect(chat.fullyReadRequests.isEmpty)
+    }
+
+    /// The table reaching a row while Chats is hidden isn't reading it (the app coming back to the foreground on
+    /// another tab still asks for a receipt): none goes then, and exactly one goes for that row on coming back to Chats.
+    @Test
+    func aRowReachedWhileAnotherTabIsSelectedIsReadOnceOnComingBackToChats() async throws {
+        let chat = TimelineTestChat(items: [row("1")])
+        let watcher = ChatWatcher(stack: stack, screen: screen, tabs: tabs, chat: chat)
+        let before = chat.timelineController.sendReadReceiptForCallsCount
+        tabs.selectedTab = .feed
+        try await watcher.waitUntilTold(false)
+        await chat.deliver([row("1"), Self.marker, row("2")])
+        chat.tableLandsOnTheOpening()
+        await chat.settle()
+
+        #expect(chat.timelineController.sendReadReceiptForCallsCount == before, "nothing is read on another tab")
+
+        tabs.selectedTab = .chats
+        try await Self.eventually { chat.timelineController.sendReadReceiptForCallsCount == before + 1 }
+        #expect(chat.timelineController.sendReadReceiptForReceivedItemID?.uniqueID == .init("2"))
+
+        tabs.selectedTab = .feed
+        try await watcher.waitUntilTold(false)
+        tabs.selectedTab = .chats
+        try await watcher.waitUntilTold(true)
+        await chat.mainQueue()
+        await chat.mainQueue()
+        #expect(chat.timelineController.sendReadReceiptForCallsCount == before + 1, "the row is read once, not again")
+    }
+
+    @Test
+    func aRowReachedBehindTheCallScreenIsReadOnceWhenTheCallGoesToItsBar() async throws {
+        let chat = TimelineTestChat(items: [row("1")])
+        let watcher = ChatWatcher(stack: stack, screen: screen, tabs: tabs, chat: chat)
+        let before = chat.timelineController.sendReadReceiptForCallsCount
+        tabs.setOverlayCoordinator(CoverTestCoordinator())
+        try await watcher.waitUntilTold(false)
+        await chat.deliver([row("1"), Self.marker, row("2")])
+        chat.tableLandsOnTheOpening()
+        await chat.settle()
+
+        #expect(chat.timelineController.sendReadReceiptForCallsCount == before, "nothing is read behind the call")
+
+        tabs.setOverlayPresentationMode(.minimized)
+        try await Self.eventually { chat.timelineController.sendReadReceiptForCallsCount == before + 1 }
+        #expect(chat.timelineController.sendReadReceiptForReceivedItemID?.uniqueID == .init("2"))
+
+        tabs.setOverlayPresentationMode(.fullScreen)
+        try await watcher.waitUntilTold(false)
+        tabs.setOverlayCoordinator(nil)
+        try await watcher.waitUntilTold(true)
+        await chat.mainQueue()
+        await chat.mainQueue()
+        #expect(chat.timelineController.sendReadReceiptForCallsCount == before + 1, "the row is read once, not again")
+    }
+
+    // MARK: Helpers
+
+    private static func eventually(_ condition: () -> Bool, sourceLocation: SourceLocation = #_sourceLocation) async throws {
+        for _ in 0..<200 where !condition() {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(condition(), sourceLocation: sourceLocation)
+    }
+
+    private func row(_ id: String) -> TextRoomTimelineItem {
+        TextRoomTimelineItem(id: .event(uniqueID: .init(id), eventOrTransactionID: .eventID("$\(id)")),
+                             timestamp: .now + 60,
+                             isOutgoing: false,
+                             isEditable: false,
+                             canBeRepliedTo: true,
+                             sender: .init(id: "@alice:spiral.test"),
+                             content: .init(body: "Hello"))
+    }
+
+    /// What the room's flow sets up: the observer of its stack and its tab, telling the chat's timeline.
+    @MainActor
+    private final class ChatWatcher {
+        private(set) var reports: [Bool] = []
+        private var observer: ChatOnTopObserver?
+
+        init(stack: NavigationStackCoordinator, screen: CoverTestCoordinator, tabs: NavigationTabCoordinator<Tab>, chat: TimelineTestChat? = nil) {
+            observer = ChatOnTopObserver(stack: stack, screen: screen, isShowing: { [weak tabs] in tabs?.isShowingTab(.chats) ?? false }) { [weak self] isOnTop in
+                self?.reports.append(isOnTop)
+                chat?.viewModel.setChatOnTop(isOnTop)
+            }
+        }
+
+        func waitUntilTold(_ isOnTop: Bool, sourceLocation: SourceLocation = #_sourceLocation) async throws {
+            for _ in 0..<200 where reports.last != isOnTop {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            #expect(reports.last == isOnTop, sourceLocation: sourceLocation)
+        }
+    }
+}
+
+private final class CoverTestCoordinator: CoordinatorProtocol { }

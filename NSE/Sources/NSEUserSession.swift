@@ -21,7 +21,7 @@ final nonisolated class NSEUserSession: NSEUserSessionProtocol {
     let userSettings: UserSettings
     private let baseClient: ClientProtocol
     private let notificationClient: NotificationClient
-    private let userID: String
+    let userID: String // AGENT-PLATFORM (1.0.4): read by the notice previews
     private(set) lazy var mediaProvider: MediaProviderProtocol = MediaProvider(mediaLoader: MediaLoader(client: baseClient),
                                                                                imageCache: .onlyOnDisk,
                                                                                homeserverReachabilityPublisher: nil)
@@ -76,12 +76,6 @@ final nonisolated class NSEUserSession: NSEUserSessionProtocol {
             MXLog.error("Failed configuring offline presence before notification processing with error: \(error)")
         }
         delegateHandle = try baseClient.setDelegate(delegate: ClientDelegateWrapper())
-        
-        // Inject the content scanner so the SDK gates the media it downloads whilst building the notification.
-        if let contentScannerURL = userSettings.app.contentScannerURL.publisher.value {
-            let contentScanner = ContentScanner(scannerUrl: contentScannerURL.absoluteString)
-            await baseClient.setContentScanner(contentScanner: contentScanner)
-        }
         
         notificationClient = try await baseClient.notificationClient(processSetup: .multipleProcesses)
     }

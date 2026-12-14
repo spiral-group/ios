@@ -1,5 +1,8 @@
 //
-// Copyright 2026 the Spiral authors. AGPL-3.0-or-later.
+// Copyright 2026 Element Creations Ltd.
+//
+// SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial.
+// Please see LICENSE files in the repository root for full details.
 //
 
 import Combine
@@ -13,6 +16,7 @@ struct SecureBackupRecoveryKeyScreenViewModelTests {
     func retryReadsTheRecoveryStateAgain() {
         let recoveryState = CurrentValueSubject<SecureBackupRecoveryState, Never>(.unknown)
         let controller = SecureBackupControllerMock()
+        controller.generateRecoveryKeyReturnValue = "key" // upstream 26.11 makes the key as the screen opens
         controller.recoveryState = recoveryState.asCurrentValuePublisher()
         let viewModel = SecureBackupRecoveryKeyScreenViewModel(secureBackupController: controller,
                                                                userIndicatorController: UserIndicatorControllerMock(),
@@ -32,6 +36,7 @@ struct SecureBackupRecoveryKeyScreenViewModelTests {
     func theUnknownStateSettlesOnceTheStateArrives() async throws {
         let recoveryState = CurrentValueSubject<SecureBackupRecoveryState, Never>(.unknown)
         let controller = SecureBackupControllerMock()
+        controller.generateRecoveryKeyReturnValue = "key" // upstream 26.11 makes the key as the screen opens
         controller.recoveryState = recoveryState.asCurrentValuePublisher()
         let viewModel = SecureBackupRecoveryKeyScreenViewModel(secureBackupController: controller,
                                                                userIndicatorController: UserIndicatorControllerMock(),
@@ -48,6 +53,7 @@ struct SecureBackupRecoveryKeyScreenViewModelTests {
     func retryWhileStillUnknownWaitsForTheState() async throws {
         let recoveryState = CurrentValueSubject<SecureBackupRecoveryState, Never>(.unknown)
         let controller = SecureBackupControllerMock()
+        controller.generateRecoveryKeyReturnValue = "key" // upstream 26.11 makes the key as the screen opens
         controller.recoveryState = recoveryState.asCurrentValuePublisher()
         let indicators = UserIndicatorControllerMock()
         let viewModel = SecureBackupRecoveryKeyScreenViewModel(secureBackupController: controller,
@@ -84,7 +90,7 @@ struct SecureBackupRecoveryKeyScreenViewModelTests {
         #expect(indicators.retractIndicatorWithIdCalled)
     }
     
-    /// Fable M2: the screen leaving mid-wait takes its persistent loader with it.
+    /// review M2: the screen leaving mid-wait takes its persistent loader with it.
     @Test
     func aScreenThatGoesAwayMidRetryRetractsItsLoader() async throws {
         let controller = SecureBackupControllerMock(.init(recoveryState: .unknown))
@@ -102,7 +108,7 @@ struct SecureBackupRecoveryKeyScreenViewModelTests {
         #expect(indicators.retractIndicatorWithIdReceivedId == loader.id)
     }
     
-    /// Fable follow-up: an old screen's late deinit retracts only its own loader, never a newer screen's.
+    /// review follow-up: an old screen's late deinit retracts only its own loader, never a newer screen's.
     @Test
     func eachScreenRetractsOnlyItsOwnLoader() throws {
         let controller = SecureBackupControllerMock(.init(recoveryState: .unknown))
@@ -123,5 +129,182 @@ struct SecureBackupRecoveryKeyScreenViewModelTests {
         
         #expect(old == nil)
         #expect(indicators.retractIndicatorWithIdReceivedInvocations == [oldLoader.id])
+    }
+    
+    private let recoveryKey = "EsTM njec uHYA yHmh dQdW Nj4o bNRU 9jMN XGMc KUNM UFr5 R8GY"
+    
+    @Test
+    func newKeyIsNotActiveUntilTheUserHasConfirmedSavingIt() {
+        let (viewModel, secureBackupController) = makeViewModel()
+        #expect(viewModel.context.alertInfo == nil)
+        #expect(!viewModel.context.viewState.isCompleted)
+        
+        viewModel.context.send(viewAction: .keySaved)
+        viewModel.context.send(viewAction: .confirmKeySaved)
+        
+        #expect(viewModel.context.alertInfo != nil)
+        #expect(!viewModel.context.viewState.isCompleted)
+        #expect(!secureBackupController.activateRecoveryKeyCalled)
+    }
+    
+    @Test
+    func confirmingTheKeyIsSavedActivatesItAndShowsThatItIsActive() async throws {
+        let (viewModel, secureBackupController) = makeViewModel()
+        #expect(!viewModel.context.viewState.isCompleted)
+        #expect(viewModel.context.viewState.title != L10n.screenRecoveryKeySuccessTitle)
+        
+        try await confirmKeyIsSaved(on: viewModel)
+        
+        #expect(secureBackupController.activateRecoveryKeyCallsCount == 1)
+        #expect(viewModel.context.viewState.isCompleted)
+        #expect(viewModel.context.viewState.title == L10n.screenRecoveryKeySuccessTitle)
+    }
+    
+    @Test
+    func failingToActivateTheKeyKeepsTheUserOnTheScreen() async throws {
+        let (viewModel, secureBackupController) = makeViewModel()
+        secureBackupController.activateRecoveryKeyClosure = { .failure(.failedActivatingRecoveryKey) }
+        
+        viewModel.context.send(viewAction: .keySaved)
+        viewModel.context.send(viewAction: .confirmKeySaved)
+        
+        let deferred = deferFulfillment(viewModel.context.observe(\.viewState.bindings.alertInfo)) { $0?.title == L10n.commonError }
+        viewModel.context.alertInfo?.primaryButton.action?()
+        try await deferred.fulfill()
+        
+        #expect(!viewModel.context.viewState.isCompleted)
+    }
+    
+    @Test
+    func completingTheScreenIsReported() async throws {
+        let (viewModel, _) = makeViewModel()
+        try await confirmKeyIsSaved(on: viewModel)
+        
+        let deferred = deferFulfillment(viewModel.actions) { _ in true }
+        viewModel.context.send(viewAction: .complete)
+        try await deferred.fulfill()
+    }
+    
+    @Test
+    func completionButtonTitleDependsOnThePresentationContext() {
+        let (standard, _) = makeViewModel(presentationContext: .standard)
+        let (deviceRemoval, _) = makeViewModel(presentationContext: .deviceRemoval)
+        
+        #expect(standard.context.viewState.completionButtonTitle == L10n.actionDone)
+        // AGENT-PLATFORM (decision 187): during a sign-out it says «Sign out», not «Continue to remove this device».
+        #expect(deviceRemoval.context.viewState.completionButtonTitle == UntranslatedL10n.screenSignoutConfirmationDialogSubmitSpiral)
+    }
+    
+    @Test(arguments: [SecureBackupRecoveryState.disabled, .enabled])
+    func keyIsGeneratedStraightAway(recoveryState: SecureBackupRecoveryState) {
+        let (viewModel, secureBackupController) = makeViewModel(recoveryState: recoveryState)
+        
+        #expect(viewModel.context.viewState.recoveryKey == recoveryKey)
+        #expect(secureBackupController.generateRecoveryKeyCallsCount == 1)
+        #expect(!secureBackupController.activateRecoveryKeyCalled)
+    }
+    
+    @Test
+    func keyIsNotGeneratedWhenConfirmingAnExistingOne() {
+        let (viewModel, secureBackupController) = makeViewModel(recoveryState: .incomplete)
+        
+        #expect(viewModel.context.viewState.recoveryKey == nil)
+        #expect(!secureBackupController.generateRecoveryKeyCalled)
+    }
+    
+    // MARK: - Checking the key
+    
+    @Test
+    func checkingStartsWithoutAnyVerdict() {
+        let (viewModel, _) = makeViewModel(isCheckingKey: true)
+        
+        #expect(viewModel.context.viewState.mode == .checkRecovery)
+        #expect(viewModel.context.viewState.keyValidity == .unchecked)
+    }
+    
+    @Test
+    func correctKeyShowsTheSuccessScreen() async throws {
+        let (viewModel, _) = makeViewModel(isCheckingKey: true, checkResult: .success(()))
+        #expect(!viewModel.context.viewState.isCompleted)
+        
+        let deferred = deferFulfillment(viewModel.context.observe(\.viewState.isCompleted)) { $0 }
+        viewModel.context.confirmationRecoveryKey = recoveryKey
+        viewModel.context.send(viewAction: .submitCheckedKey)
+        try await deferred.fulfill()
+        
+        #expect(viewModel.context.viewState.title == L10n.screenRecoveryKeyCheckSuccessTitle)
+    }
+    
+    @Test
+    func incorrectKeyIsFlaggedAndDoesNotComplete() async throws {
+        let (viewModel, _) = makeViewModel(isCheckingKey: true, checkResult: .failure(.failedConfirmingRecoveryKey))
+        
+        let deferred = deferFulfillment(viewModel.context.observe(\.viewState.keyValidity)) { $0 == .invalid }
+        viewModel.context.confirmationRecoveryKey = "Not the key"
+        viewModel.context.send(viewAction: .submitCheckedKey)
+        try await deferred.fulfill()
+        
+        #expect(!viewModel.context.viewState.isCompleted)
+    }
+    
+    @Test
+    func keyIsOnlyCheckedWhenSubmitted() {
+        let secureBackupController = SecureBackupControllerMock()
+        secureBackupController.recoveryState = CurrentValueSubject<SecureBackupRecoveryState, Never>(.enabled).asCurrentValuePublisher()
+        let viewModel = SecureBackupRecoveryKeyScreenViewModel(secureBackupController: secureBackupController,
+                                                               userIndicatorController: UserIndicatorControllerMock(),
+                                                               isModallyPresented: false,
+                                                               isCheckingKey: true)
+        
+        viewModel.context.confirmationRecoveryKey = recoveryKey
+        viewModel.context.send(viewAction: .checkedKeyChanged)
+        
+        #expect(secureBackupController.checkRecoveryKeyCallsCount == 0)
+        #expect(viewModel.context.viewState.keyValidity == .unchecked)
+    }
+    
+    @Test
+    func clearingTheKeyRemovesTheVerdict() async throws {
+        let (viewModel, _) = makeViewModel(isCheckingKey: true, checkResult: .failure(.failedConfirmingRecoveryKey))
+        
+        let invalid = deferFulfillment(viewModel.context.observe(\.viewState.keyValidity)) { $0 == .invalid }
+        viewModel.context.confirmationRecoveryKey = "Not the key"
+        viewModel.context.send(viewAction: .submitCheckedKey)
+        try await invalid.fulfill()
+        
+        viewModel.context.confirmationRecoveryKey = ""
+        viewModel.context.send(viewAction: .checkedKeyChanged)
+        
+        #expect(viewModel.context.viewState.keyValidity == .unchecked)
+    }
+    
+    // MARK: - Helpers
+    
+    private func confirmKeyIsSaved(on viewModel: SecureBackupRecoveryKeyScreenViewModel) async throws {
+        viewModel.context.send(viewAction: .keySaved)
+        viewModel.context.send(viewAction: .confirmKeySaved)
+        
+        let deferred = deferFulfillment(viewModel.context.observe(\.viewState.isCompleted)) { $0 }
+        viewModel.context.alertInfo?.primaryButton.action?()
+        try await deferred.fulfill()
+    }
+    
+    private func makeViewModel(recoveryState: SecureBackupRecoveryState = .enabled,
+                               isCheckingKey: Bool = false,
+                               presentationContext: SecureBackupRecoveryKeyScreenPresentationContext = .standard,
+                               checkResult: Result<Void, SecureBackupControllerError> = .success(())) -> (SecureBackupRecoveryKeyScreenViewModel, SecureBackupControllerMock) {
+        let secureBackupController = SecureBackupControllerMock()
+        secureBackupController.recoveryState = CurrentValueSubject<SecureBackupRecoveryState, Never>(recoveryState).asCurrentValuePublisher()
+        secureBackupController.generateRecoveryKeyReturnValue = recoveryKey
+        secureBackupController.activateRecoveryKeyReturnValue = .success(())
+        secureBackupController.checkRecoveryKeyReturnValue = checkResult
+        
+        let viewModel = SecureBackupRecoveryKeyScreenViewModel(secureBackupController: secureBackupController,
+                                                               userIndicatorController: UserIndicatorControllerMock(),
+                                                               isModallyPresented: false,
+                                                               isCheckingKey: isCheckingKey,
+                                                               presentationContext: presentationContext)
+        
+        return (viewModel, secureBackupController)
     }
 }

@@ -13,8 +13,9 @@ struct TimelineRowContext: Equatable {
     var timelineKind = TimelineKind.live
     var isDM = false
     var areThreadsEnabled = true
-    /// Whether a draft in this thread updates a published post.
-    var updatesLivePost = false
+    /// AGENT-PLATFORM (1.0.4, spiral.21): what a draft in this thread offers: «Send», a check in progress, «Update the
+    /// post», or «Couldn't check».
+    var draftOffer = SpiralDraftOffer.send
     /// The room a draft in this thread publishes to, when it isn't this one.
     var publishRoomName: String?
     
@@ -31,6 +32,8 @@ struct TimelineRowContext: Equatable {
     var isCallSummaryExpanded = false
     /// AGENT-PLATFORM (1.0.3 A3): what the assistant's welcome offers under its hello.
     var spiralWelcomeExtras = SpiralWelcomeExtras.none
+    /// AGENT-PLATFORM (1.0.4, lane AU): an agent's translation Tool skipped this message.
+    var isNotTranslated = false
 }
 
 extension TimelineRowContext {
@@ -68,7 +71,7 @@ struct TimelineRowContextInputs: Equatable {
     let timelineKind: TimelineKind
     let isDM: Bool
     let areThreadsEnabled: Bool
-    let updatesLivePost: Bool
+    let draftOffer: SpiralDraftOffer
     let publishRoomName: String?
     let messageSelection: TimelineMessageSelectionState
     let pinnedEventIDs: Set<String>
@@ -78,12 +81,13 @@ struct TimelineRowContextInputs: Equatable {
     let stoppedLiveLocationIDs: Set<TimelineItemIdentifier>
     let expandedCallSummaries: Set<TimelineItemIdentifier>
     let spiralWelcomeExtras: SpiralWelcomeExtras // AGENT-PLATFORM (1.0.3 A3)
+    let notTranslatedEventIDs: Set<String> // AGENT-PLATFORM (1.0.4, lane AU)
     
     init(_ viewState: TimelineViewState) {
         timelineKind = viewState.timelineKind
         isDM = viewState.isDM
         areThreadsEnabled = viewState.areThreadsEnabled
-        updatesLivePost = viewState.spiralUpdatableLivePost != nil
+        draftOffer = viewState.spiralDraftOffer
         publishRoomName = viewState.spiralPublishRoom?.name
         messageSelection = viewState.messageSelection
         pinnedEventIDs = viewState.pinnedEventIDs
@@ -93,13 +97,14 @@ struct TimelineRowContextInputs: Equatable {
         stoppedLiveLocationIDs = viewState.stoppedLiveLocationIDs
         expandedCallSummaries = viewState.bindings.expandedCallSummaries
         spiralWelcomeExtras = viewState.spiralWelcomeExtras
+        notTranslatedEventIDs = viewState.timelineState.notTranslatedEventIDs
     }
     
     func rowContext(for itemID: TimelineItemIdentifier) -> TimelineRowContext {
         TimelineRowContext(timelineKind: timelineKind,
                            isDM: isDM,
                            areThreadsEnabled: areThreadsEnabled,
-                           updatesLivePost: updatesLivePost,
+                           draftOffer: draftOffer,
                            publishRoomName: publishRoomName,
                            isSelecting: messageSelection.isActive,
                            selectedCount: messageSelection.count,
@@ -109,6 +114,7 @@ struct TimelineRowContextInputs: Equatable {
                            areReactionsCollapsed: reactionsCollapsed[itemID] ?? true,
                            isLiveLocationStopped: stoppedLiveLocationIDs.contains(itemID),
                            isCallSummaryExpanded: expandedCallSummaries.contains(itemID),
-                           spiralWelcomeExtras: spiralWelcomeExtras)
+                           spiralWelcomeExtras: spiralWelcomeExtras,
+                           isNotTranslated: itemID.eventID.map(notTranslatedEventIDs.contains) == true)
     }
 }

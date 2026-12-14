@@ -11,4 +11,6 @@ import Combine
 protocol ServerSelectionScreenViewModelProtocol {
     var actions: AnyPublisher<ServerSelectionScreenViewModelAction, Never> { get }
     var context: ServerSelectionScreenViewModelType.Context { get }
+    
+    func showAccountAlreadySignedIn(userID: String) // AGENT-PLATFORM (1.0.4, multi-account iOS-5)
 }

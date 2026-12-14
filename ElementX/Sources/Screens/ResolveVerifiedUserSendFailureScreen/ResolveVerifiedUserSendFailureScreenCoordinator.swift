@@ -23,6 +23,10 @@ enum ResolveVerifiedUserSendFailureScreenCoordinatorAction {
 
 final class ResolveVerifiedUserSendFailureScreenCoordinator: CoordinatorProtocol {
     private let viewModel: ResolveVerifiedUserSendFailureScreenViewModelProtocol
+    /// AGENT-PLATFORM (1.0.4, SDK spiral.28): whom the sheet asks about.
+    let failure: TimelineItemSendFailure.VerifiedUser
+    /// AGENT-PLATFORM (1.0.4): what the sheet's answers do; told when its view appears and leaves the screen.
+    let resolver: VerifiedUserSendFailureResolver
     
     private var cancellables = Set<AnyCancellable>()
     
@@ -32,6 +36,8 @@ final class ResolveVerifiedUserSendFailureScreenCoordinator: CoordinatorProtocol
     }
     
     init(parameters: ResolveVerifiedUserSendFailureScreenCoordinatorParameters) {
+        failure = parameters.failure
+        resolver = parameters.resolver // AGENT-PLATFORM (1.0.4)
         viewModel = ResolveVerifiedUserSendFailureScreenViewModel(failure: parameters.failure,
                                                                   resolver: parameters.resolver,
                                                                   userIndicatorController: parameters.userIndicatorController)
@@ -51,6 +57,9 @@ final class ResolveVerifiedUserSendFailureScreenCoordinator: CoordinatorProtocol
     }
     
     func toPresentable() -> AnyView {
-        AnyView(ResolveVerifiedUserSendFailureScreen(context: viewModel.context))
+        // AGENT-PLATFORM (1.0.4): was the screen alone; its appearance and its departure are the resolver's to know.
+        AnyView(ResolveVerifiedUserSendFailureScreen(context: viewModel.context)
+            .onAppear { [resolver] in resolver.appeared() }
+            .onDisappear { [resolver] in resolver.disappeared() })
     }
 }

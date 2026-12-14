@@ -75,4 +75,85 @@ struct ReportContentScreenViewModelTests {
         #expect(clientProxy.ignoreUserCallsCount == 1, "A call should have been made to ignore the sender.")
         #expect(clientProxy.ignoreUserReceivedUserID == senderID, "The ignored user ID should match the sender.")
     }
+    
+    // MARK: - Block (1.0.4, AD63)
+    
+    /// A person can always be blocked from a report.
+    @Test
+    func aPersonsReportOffersBlock() async {
+        let store = await AgentProfileMock.readStore(.answers)
+        let viewModel = makeViewModel(senderID: senderID, agentsStore: store)
+        #expect(viewModel.context.viewState.offersBlock)
+    }
+    
+    /// Without the agent platform nobody has agents: an agent's ID is blocked like anyone's.
+    @Test
+    func anAgentsReportOffersBlockWithoutTheAgentPlatform() {
+        let viewModel = makeViewModel(senderID: AgentProfileMock.othersAgentID, agentsStore: nil)
+        #expect(viewModel.context.viewState.offersBlock)
+    }
+    
+    @Test
+    func someoneElsesAgentsReportOffersBlockAndBlocks() async throws {
+        let store = await AgentProfileMock.readStore(.answers)
+        let (viewModel, roomProxy, clientProxy) = makeFixture(senderID: AgentProfileMock.othersAgentID, agentsStore: store)
+        #expect(viewModel.context.viewState.offersBlock)
+        
+        try await submit(viewModel, ignoringSender: true)
+        #expect(roomProxy.reportContentReasonCallsCount == 1)
+        #expect(clientProxy.ignoreUserReceivedUserID == AgentProfileMock.othersAgentID)
+    }
+    
+    /// Blocking reaches the person's own agents: their own assistant's message can be reported, never blocked.
+    @Test
+    func theOwnAgentsReportOffersNoBlockAndNeverBlocks() async throws {
+        let store = await AgentProfileMock.readStore(.answers)
+        let (viewModel, roomProxy, clientProxy) = makeFixture(senderID: AgentProfileMock.assistant.matrixUserID, agentsStore: store)
+        #expect(!viewModel.context.viewState.offersBlock)
+        
+        try await submit(viewModel, ignoringSender: true)
+        #expect(roomProxy.reportContentReasonCallsCount == 1, "The content is still reported.")
+        #expect(clientProxy.ignoreUserCallsCount == 0, "The person's own agent is never blocked.")
+    }
+    
+    /// A failed read can't say the agent isn't the person's own: no Block, even if the binding was set.
+    @Test
+    func anAgentWhoseOwnerCantBeReadOffersNoBlockAndNeverBlocks() async throws {
+        let store = await AgentProfileMock.readStore(.fails)
+        let (viewModel, roomProxy, clientProxy) = makeFixture(senderID: AgentProfileMock.othersAgentID, agentsStore: store)
+        #expect(!viewModel.context.viewState.offersBlock)
+        
+        try await submit(viewModel, ignoringSender: true)
+        #expect(roomProxy.reportContentReasonCallsCount == 1, "The content is still reported.")
+        #expect(clientProxy.ignoreUserCallsCount == 0)
+    }
+    
+    // MARK: - Helpers
+    
+    private func makeViewModel(senderID: String, agentsStore: AgentsStore?) -> ReportContentScreenViewModel {
+        makeFixture(senderID: senderID, agentsStore: agentsStore).viewModel
+    }
+    
+    private func makeFixture(senderID: String, agentsStore: AgentsStore?) -> (viewModel: ReportContentScreenViewModel,
+                                                                              roomProxy: JoinedRoomProxyMock,
+                                                                              clientProxy: ClientProxyMock) {
+        let roomProxy = JoinedRoomProxyMock(.init(name: "test"))
+        roomProxy.reportContentReasonReturnValue = .success(())
+        let clientProxy = ClientProxyMock(.init())
+        clientProxy.ignoreUserReturnValue = .success(())
+        let viewModel = ReportContentScreenViewModel(eventID: eventID,
+                                                     senderID: senderID,
+                                                     roomProxy: roomProxy,
+                                                     clientProxy: clientProxy,
+                                                     agentsStore: agentsStore)
+        return (viewModel, roomProxy, clientProxy)
+    }
+    
+    private func submit(_ viewModel: ReportContentScreenViewModel, ignoringSender: Bool) async throws {
+        viewModel.state.bindings.reasonText = reportReason
+        viewModel.state.bindings.ignoreUser = ignoringSender
+        let finished = deferFulfillment(viewModel.actions) { $0 == .submitFinished }
+        viewModel.context.send(viewAction: .submit)
+        try await finished.fulfill()
+    }
 }

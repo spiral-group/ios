@@ -95,7 +95,7 @@ struct SpaceSettingsScreen: View {
                         })
             } else {
                 ListRow(label: .default(title: L10n.commonPeople, icon: \.user),
-                        details: .title(String(context.viewState.joinedMembersCount)),
+                        details: .title(String(context.viewState.joinedPeopleCount)), // AGENT-PLATFORM (1.0.4): people only.
                         kind: .navigationLink {
                             context.send(viewAction: .processTapPeople)
                         })
@@ -121,9 +121,14 @@ struct SpaceSettingsScreen: View {
 // MARK: - Previews
 
 struct SpaceSettingsScreen_Previews: PreviewProvider, TestablePreview {
-    static let ownerViewModel = makeViewModel(members: .allMembersAsCreator)
+    // AGENT-PLATFORM (1.0.4): with an assistant the member hint names joined, which «People» leaves out.
+    static let ownerViewModel = makeViewModel(members: [RoomMemberProxyMock].allMembersAsCreator + [assistant])
     
-    static let userViewModel = makeViewModel(members: .allMembers)
+    static let userViewModel = makeViewModel(members: [RoomMemberProxyMock].allMembers + [assistant])
+    
+    static var assistant: RoomMemberProxyMock {
+        RoomMemberProxyMock(with: .init(userID: "@assistant-me:matrix.org", displayName: "Me · assistant", membership: .join, isServiceMember: true))
+    }
     
     static func makeViewModel(members: [RoomMemberProxyMock]) -> RoomDetailsScreenViewModel {
         RoomDetailsScreenViewModel(roomProxy: JoinedRoomProxyMock(.init(name: "Space",

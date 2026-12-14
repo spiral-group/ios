@@ -26,12 +26,7 @@ class DeveloperOptionsScreenViewModel: DeveloperOptionsScreenViewModelType, Deve
                                            isSignedIn: clientProxy != nil,
                                            bindings: .init(developerOptions: developerOptions)))
         
-        developerOptions.multiAccountEnabledPublisher
-            .removeDuplicates()
-            .dropFirst() // The publisher replays the current value, so only an actual toggle arms the announcement.
-            .filter { $0 }
-            .sink { _ in developerOptions.hasSeenMultiAccountAnnouncement = false }
-            .store(in: &cancellables)
+        // AGENT-PLATFORM (1.0.4, multi-account Q9): no multi-account toggle, so nothing arms the announcement here.
         
         Task {
             if case let .success(sizes) = await clientProxy?.storeSizes() {

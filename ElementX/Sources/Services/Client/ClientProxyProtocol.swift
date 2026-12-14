@@ -12,7 +12,7 @@ import MatrixRustSDK
 
 enum ClientProxyAction {
     case receivedSyncUpdate
-    case receivedAuthError(isSoftLogout: Bool)
+    case receivedAuthError
     case receivedDecryptionError(UnableToDecryptInfo)
     
     var isSyncUpdate: Bool {
@@ -180,9 +180,10 @@ protocol ClientProxyProtocol: AnyObject {
     
     var maxMediaUploadSize: Result<UInt, ClientProxyError> { get async }
     
-    func isOnlyDeviceLeft() async -> Result<Bool, ClientProxyError>
-    
     func hasDevicesToVerifyAgainst() async -> Result<Bool, ClientProxyError>
+    
+    /// Whether the user has joined any encrypted rooms (spaces excluded). Fails when the homeserver doesn't answer in time.
+    func hasEncryptedRooms() async -> Result<Bool, ClientProxyError>
     
     func resumeServices() async
     
@@ -205,15 +206,7 @@ protocol ClientProxyProtocol: AnyObject {
     /// one room. Calls and member state keep using ``directRoomForUserID(_:)``.
     func directRoomOrPendingInviteForUserID(_ userID: String) -> Result<String?, ClientProxyError>
     
-    func createDirectRoom(with userID: String, expectedRoomName: String?) async -> Result<String, ClientProxyError>
-    
-    func createRoom(name: String?,
-                    topic: String?,
-                    accessType: CreateRoomAccessType,
-                    isSpace: Bool,
-                    userIDs: [String],
-                    avatarURL: URL?,
-                    aliasLocalPart: String?) async -> Result<String, ClientProxyError>
+    func createRoom(_ parameters: CreateRoomParameters) async -> Result<String, ClientProxyError>
     
     func joinRoom(_ roomID: String, via: [String]) async -> Result<Void, ClientProxyError>
     
@@ -294,9 +287,17 @@ protocol ClientProxyProtocol: AnyObject {
     
     func fetchMediaPreviewConfiguration() async -> Result<MediaPreviewConfig?, ClientProxyError>
     
-    // AGENT-PLATFORM (Brief 0082): the platform refused the access token.
-    /// Makes one authenticated request, so the SDK refreshes an expired access token and saves it.
-    func refreshAccessTokenIfExpired() async
+    // AGENT-PLATFORM (Brief 0082; 1.0.4 R1): the platform refused the access token.
+    /// A token that differs from `rejected`, through the SDK's own refresh (`spiral_newer_access_token`), one at a
+    /// time with every other caller of this session, the platform sync's stream included. `nil`: no newer token.
+    func spiralNewerAccessToken(rejected: String) async -> String?
+    
+    // AGENT-PLATFORM (1.0.4 R1): the session's platform sync (`spiral-platform`). One per session; the proxy keeps
+    // a weak reference so `logout()` and `deactivateAccount` stop it before their request. `nil`: not a URL.
+    func makeSpiralPlatformSync(baseURL: URL, language: String?, effects: SpiralPlatformEffects) -> SpiralPlatformSyncProtocol?
+    
+    // AGENT-PLATFORM (1.0.4 R1): `logout()` has begun; nothing starts the session's platform sync again.
+    var isSigningOut: Bool { get }
     
     // MARK: - Ignored users
     
@@ -350,4 +351,36 @@ protocol ClientProxyProtocol: AnyObject {
     // is the synced copy — the whole event — or nil when never synced.
     func accountData(eventType: String) async -> Result<String?, ClientProxyError>
     func setAccountData(eventType: String, content: String) async -> Result<Void, ClientProxyError>
+
+    // AGENT-PLATFORM (1.0.4): a post's artifact, downloaded with Rust's bound (`spiral_post_artifact_max_bytes`,
+    // the ciphertext counted before decryption) and never through the SDK media cache.
+    func spiralPostArtifact(source: MediaSource) async -> Result<Data, SpiralArtifactFetchError>
+}
+
+// AGENT-PLATFORM (operator 2026-12-12): «Connecting…» where a screen names itself (a room's header, the chats' title),
+// as in Telegram, in place of Element's toasts over the bar. True while sync isn't live: the SDK's sync indicator (shown
+// after 1 s of not running: launch, recovery, an error) or the sync service offline for 1 s, so a short blip doesn't
+// flash. Already offline when a screen opens, it says so at once. It goes as soon as sync is live again.
+extension ClientProxyProtocol {
+    var isConnectingPublisher: AnyPublisher<Bool, Never> {
+        let isUnreachable = homeserverReachabilityPublisher
+            .map { $0 == .unreachable }
+            .removeDuplicates()
+        let isOffline = isUnreachable
+            .prefix(1)
+            .merge(with: isUnreachable
+                .dropFirst()
+                .map { isOffline in
+                    isOffline
+                        ? Just(true).delay(for: .seconds(1), scheduler: DispatchQueue.main).eraseToAnyPublisher()
+                        : Just(false).eraseToAnyPublisher()
+                }
+                .switchToLatest())
+        return loadingStatePublisher
+            .map { $0 == .loading }
+            .combineLatest(isOffline)
+            .map { $0 || $1 }
+            .removeDuplicates()
+            .eraseToAnyPublisher()
+    }
 }

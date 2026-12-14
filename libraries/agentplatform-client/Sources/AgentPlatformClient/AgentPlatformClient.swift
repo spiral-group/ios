@@ -76,7 +76,7 @@ public struct AgentPlatformClient: Sendable {
         underlying = Client(serverURL: serverURL,
                             configuration: configuration,
                             transport: transport,
-                            middlewares: [authMiddleware, RetryAfterMiddleware()])
+                            middlewares: [authMiddleware, RetryAfterMiddleware(), RereadableBodyMiddleware()])
         self.serverURL = serverURL
         self.urlSession = urlSession
         self.transport = transport
@@ -170,8 +170,13 @@ public struct AuthMiddleware: ClientMiddleware {
 /// Drops a `Retry-After` that is not whole seconds before the generated
 /// decoder reads it. The spec types it as an integer, so a value such as an
 /// HTTP date would fail the whole response; without it the caller falls back
-/// to its own wait (Brief 0082: the feed's `503` retry).
+/// to its own wait (Brief 0082: the feed's `503` retry). Inside
+/// `RetryAfterRecorder.$current.withValue` it also tells the recorder what
+/// the response was.
 public struct RetryAfterMiddleware: ClientMiddleware {
+    /// The most of a `503` problem body read for its `type`; the platform's are a few hundred bytes.
+    static let problemBodyLimit = 16 * 1024
+
     public init() { }
 
     public func intercept(_ request: HTTPRequest,
@@ -180,10 +185,81 @@ public struct RetryAfterMiddleware: ClientMiddleware {
                           operationID: String,
                           next: @Sendable (HTTPRequest, HTTPBody?, URL) async throws -> (HTTPResponse, HTTPBody?)) async throws -> (HTTPResponse, HTTPBody?) {
         var (response, responseBody) = try await next(request, body, baseURL)
-        if let value = response.headerFields[.retryAfter], UInt64(value.trimmingCharacters(in: .whitespaces)) == nil {
+        let seconds = response.headerFields[.retryAfter].flatMap { UInt64($0.trimmingCharacters(in: .whitespaces)) }
+        if seconds == nil {
             response.headerFields[.retryAfter] = nil
         }
+        guard let recorder = RetryAfterRecorder.current else { return (response, responseBody) }
+        var problemType: String?
+        if response.status == .serviceUnavailable,
+           response.headerFields[.contentType]?.lowercased().hasPrefix("application/problem+json") == true,
+           let body = responseBody {
+            let data = try await Data(collecting: body, upTo: Self.problemBodyLimit)
+            responseBody = HTTPBody(data)
+            problemType = (try? JSONDecoder().decode(ProblemType.self, from: data))?.type
+        }
+        recorder.record(seconds, problemType: problemType)
         return (response, responseBody)
+    }
+
+    private struct ProblemType: Decodable {
+        let type: String?
+    }
+}
+
+/// Keeps the body of a `/tools` write's answer readable after the generated decoder read it. Rust reads that answer
+/// as it came (`spiralToolWriteResult`), also when the client couldn't decode it, such as a `200` whose body isn't the
+/// contract's; the transport's body streams once, so the `ClientError`'s `responseBody` would be spent.
+public struct RereadableBodyMiddleware: ClientMiddleware {
+    /// The operations whose answer goes to Rust as it came.
+    static let operationIDs: Set<String> = ["post_tool", "delete_tool"]
+
+    /// The most of such a body kept; a gate answer or a problem is a few hundred bytes.
+    static let bodyLimit = 1024 * 1024
+
+    public init() { }
+
+    public func intercept(_ request: HTTPRequest,
+                          body: HTTPBody?,
+                          baseURL: URL,
+                          operationID: String,
+                          next: @Sendable (HTTPRequest, HTTPBody?, URL) async throws -> (HTTPResponse, HTTPBody?)) async throws -> (HTTPResponse, HTTPBody?) {
+        let (response, responseBody) = try await next(request, body, baseURL)
+        guard Self.operationIDs.contains(operationID), let responseBody else { return (response, responseBody) }
+        return try await (response, HTTPBody(Data(collecting: responseBody, upTo: Self.bodyLimit)))
+    }
+}
+
+/// What the last response a request made inside `RetryAfterRecorder.$current.withValue` received said, for a caller
+/// that retries it: its `Retry-After`, which a response whose spec declares no such header (the `/tools` 503) can't
+/// carry, and whether a `503` was the platform's own.
+public final class RetryAfterRecorder: @unchecked Sendable {
+    @TaskLocal public static var current: RetryAfterRecorder?
+
+    /// The platform's own `503` (`/errors/service-unavailable`): nothing changed, try again shortly.
+    public static let serviceUnavailableType = "/errors/service-unavailable"
+
+    private let lock = NSLock()
+    private var lastSeconds: UInt64?
+    private var lastProblemType: String?
+
+    public init() { }
+
+    /// Whole seconds, `nil` when the last response sent none (or not in seconds).
+    public var seconds: UInt64? {
+        lock.withLock { lastSeconds }
+    }
+
+    /// Whether the last response was the platform's own `503` problem, not a proxy's or another one.
+    public var isServiceUnavailableProblem: Bool {
+        lock.withLock { lastProblemType == Self.serviceUnavailableType }
+    }
+
+    func record(_ seconds: UInt64?, problemType: String?) {
+        lock.withLock {
+            lastSeconds = seconds
+            lastProblemType = problemType
+        }
     }
 }
 

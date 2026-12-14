@@ -120,11 +120,13 @@ private struct UITextViewWrapper: UIViewRepresentable {
     }
     
     func updateUIView(_ textView: UITextView, context: UIViewRepresentableContext<UITextViewWrapper>) {
-        // Prevent the textView from inheriting attributes from mention pills
+        // Prevent the textView from inheriting attributes from mention pills, keeping the current paragraph's direction.
         textView.typingAttributes = [.font: font,
-                                     .foregroundColor: UIColor.compound.textPrimary]
+                                     .foregroundColor: UIColor.compound.textPrimary,
+                                     .paragraphStyle: textView.typingAttributes[.paragraphStyle] ?? NSParagraphStyle.default]
         
-        if textView.attributedText != text {
+        let directedText = text.applyingParagraphWritingDirections()
+        if textView.attributedText != directedText {
             // Remember the selection if only the attributes have changed.
             let selection = textView.attributedText.string == text.string ? textView.selectedTextRange : nil
             
@@ -133,7 +135,7 @@ private struct UITextViewWrapper: UIViewRepresentable {
             // https://github.com/element-hq/element-x-ios/issues/3369
             _ = textView.layoutManager
             
-            textView.attributedText = text
+            textView.attributedText = directedText
             
             // Re-apply the default font when setting text for e.g. edits.
             textView.font = font
@@ -190,6 +192,7 @@ private struct UITextViewWrapper: UIViewRepresentable {
         }
         
         func textViewDidChange(_ textView: UITextView) {
+            textView.textStorage.applyParagraphWritingDirections()
             text.wrappedValue = textView.attributedText
         }
         
@@ -228,9 +231,8 @@ private protocol ComposerTextViewDelegate: AnyObject {
 }
 
 // AGENT-PLATFORM (Brief 0083 L1b): ElementTextView, its delegate and elementDelegate renamed.
-private class ComposerTextView: UITextView, PillAttachmentViewProviderDelegate {
+private class ComposerTextView: UITextView, TextAttachmentViewProviderDelegate {
     private(set) var timelineContext: TimelineViewModel.Context?
-    private var pillViews = NSHashTable<UIView>.weakObjects()
     
     weak var composerDelegate: ComposerTextViewDelegate?
     
@@ -320,7 +322,7 @@ private class ComposerTextView: UITextView, PillAttachmentViewProviderDelegate {
         composerDelegate?.textView(self, didReceivePasteWith: providers)
     }
     
-    // MARK: PillAttachmentViewProviderDelegate
+    // MARK: TextAttachmentViewProviderDelegate
     
     func invalidateTextAttachmentsDisplay() {
         attributedText.enumerateAttribute(.attachment,
@@ -333,9 +335,8 @@ private class ComposerTextView: UITextView, PillAttachmentViewProviderDelegate {
         }
     }
     
-    func registerPillView(_ pillView: UIView) {
-        pillViews.add(pillView)
-    }
+    /// UIKit removes old pill views from this text view when its text changes, so there's nothing to track.
+    func registerPillView(_ pillView: UIView) { }
     
     // MARK: - Private
     

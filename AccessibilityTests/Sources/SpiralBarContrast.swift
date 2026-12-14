@@ -100,7 +100,7 @@ extension AccessibilityTests {
 
     /// An element of the content read by its pixels on the screen now, for contrast triage K (`ownPixelsPass`).
     ///
-    /// K never relaxes text (Opus review, 2026-11-14): only an image and a monogram avatar (one letter in a frame of its own,
+    /// K never relaxes text (review, 2026-11-14): only an image and a monogram avatar (one letter in a frame of its own,
     /// about square and 20 pt across) need 3:1, and everything else is text at 4.5:1, whatever its size or its frame's
     /// shape. The ratio is taken against the background's shade nearest the text, and must pass by a tenth more.
     static func ownPixelsReading(of element: XCUIElement, stateNamed name: String) -> (passes: Bool, description: String) {
@@ -218,7 +218,7 @@ private struct BarElement: CustomStringConvertible {
         // Large text is 18 pt, or 14 pt bold. The frame's height per line counts its padding (gates-3 review), and a line's
         // ink counts an accented capital (Й, Ї), parentheses or a glyph of the text's colour beside it, which take 17 pt
         // text past 20 pt. So text counts as large only when its shortest line's ink is 24 pt tall, which no 17 pt line
-        // reaches (Opus review, 2026-11-14): 18–23 pt text is held to 4.5:1, stricter than WCAG. The pixels don't show the
+        // reaches (review, 2026-11-14): 18–23 pt text is held to 4.5:1, stricter than WCAG. The pixels don't show the
         // weight, so bold text under 18 pt needs 4.5:1 too.
         let lines = contrast.lineCount == 1 ? "1 line" : "\(contrast.lineCount) lines"
         guard contrast.lineCount > 0, contrast.shortestLine >= 24 else {

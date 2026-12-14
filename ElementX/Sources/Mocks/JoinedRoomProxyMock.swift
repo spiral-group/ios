@@ -88,6 +88,11 @@ extension JoinedRoomProxyMock {
         // AGENT-PLATFORM (Brief 0066 § 5.87): a refused raw send's answers.
         ignoreDeviceTrustDevicesReturnValue = .success(())
         withdrawVerificationUserIDsReturnValue = .success(())
+        // AGENT-PLATFORM (1.0.4, spiral.21): a read that fails, so a test that publishes from a thread says what the
+        // server answers; «no post» by default would let a forgotten setup send.
+        spiralPostLivePostThreadRootDraftEventIDReturnValue = .failure(.Unavailable(msg: "not set up"))
+        // AGENT-PLATFORM (1.0.4, SDK spiral.29): no edit built, so a test that updates a post says what Rust answers.
+        spiralPostEditContentPostFileJSONEventIDReturnValue = .failure(.ReadFailed)
         
         flagAsUnreadReturnValue = .success(())
         declineCallNotificationIDReturnValue = .success(())
@@ -132,6 +137,7 @@ extension JoinedRoomProxyMock {
         // AGENT-PLATFORM (Brief 0083 final pass): an interactive post's session reads its relations and listens for its
         // events as soon as it shows; unset, the generated mock stopped previews and AccessibilityTests on the first call.
         loadSpiralAppRelationsForReturnValue = .success([])
+        redactLostSpiralWriteReasonReturnValue = .success(())
         subscribeToSpiralEventsTypesListenerReturnValue = .failure(.eventNotFound)
         
         predecessorRoom = configuration.predecessor
@@ -163,10 +169,12 @@ extension RoomInfoProxyMock {
         heroes = configuration.heroes.map(RoomHero.init)
         activeMembersCount = configuration.members.filter { $0.membership == .join || $0.membership == .invite }.count
         joinedMembersCount = configuration.members.filter { $0.membership == .join }.count
+        invitedMembersCount = configuration.members.filter { $0.membership == .invite }.count
         isDM = isDirect && activeMembersCount <= 2
-        // AGENT-PLATFORM (Brief 0063): service-member hints (agents), see RoomInfoProxyProtocol.
-        activeServiceMembersCount = 0
-        serviceMembers = []
+        // AGENT-PLATFORM (Brief 0063): service-member hints (agents), see RoomInfoProxyProtocol. AGENT-PLATFORM (1.0.4,
+        // lane AZ): the members marked as service members, as the SDK counts them from the room's member hint.
+        serviceMembers = Set(configuration.members.filter(\.isServiceMember).map(\.userID))
+        activeServiceMembersCount = configuration.members.count { $0.isServiceMember && ($0.membership == .join || $0.membership == .invite) }
         hasRoomCall = configuration.hasOngoingCall
         activeRoomCallParticipants = configuration.activeRoomCallParticipants
         pinnedEventIDs = configuration.pinnedEventIDs

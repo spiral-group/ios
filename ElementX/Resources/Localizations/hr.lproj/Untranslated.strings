@@ -1,11 +1,3 @@
-"soft_logout_clear_data_dialog_content" = "Izbrisati sve podatke trenutačno pohranjene na ovom uređaju?\nPonovno se prijavite kako biste pristupili podacima svojeg računa i porukama.";
-"soft_logout_clear_data_dialog_title" = "Izbriši podatke";
-"soft_logout_clear_data_notice" = "Upozorenje: Vaši osobni podaci (uključujući ključeve šifriranja) i dalje su pohranjeni na ovom uređaju.\n\nIzbrišite ih ako ste završili s korištenjem ovog uređaja ili se želite prijaviti na drugi račun.";
-"soft_logout_clear_data_submit" = "Izbriši sve podatke";
-"soft_logout_clear_data_title" = "Izbriši osobne podatke";
-"soft_logout_signin_e2e_warning_notice" = "Prijavite se kako biste oporavili ključeve šifriranja pohranjene isključivo na ovom uređaju. Potrebni su vam za čitanje svih vaših sigurnih poruka na bilo kojem uređaju.";
-"soft_logout_signin_notice" = "Administrator vašeg matičnog poslužitelja (%1$s) odjavio vas je s vašeg računa %2$s (%3$s).";
-"soft_logout_signin_title" = "Prijava";
 "screen_home_tab_agents" = "Agenti";
 "screen_agent_spaces_title" = "Agenti";
 "screen_agent_spaces_kind_personal" = "Osobno";
@@ -17,6 +9,7 @@
 "screen_agent_detail_error_title" = "Nije moguće učitati ovog agenta";
 /* AGENT-PLATFORM (1.0.2 critic polish): Spiral's “Couldn't load …” for each failed read, the recovery key's unknown state, the catalogue's setting-up and update actions, and a room's name in quotes. Localazy: change %1$@ -> %1$s */
 "screen_add_tool_load_failed" = "Nije moguće učitati alate";
+"screen_add_tool_agent_joining" = "Asistent se pridružuje ovom razgovoru…";
 "screen_agent_sheet_load_failed" = "Nije moguće učitati agente ovog razgovora";
 "screen_agent_activity_load_failed" = "Nije moguće učitati aktivnost";
 "screen_notifications_hub_load_failed" = "Nije moguće učitati vaše obavijesti";
@@ -30,7 +23,6 @@
 "screen_interactive_catalog_room_name_quoted" = "„%1$@”";
 "screen_agent_detail_no_rooms" = "Još nije ni u jednom razgovoru. Dodirnite „Dodaj u razgovor” da biste ga doveli u jedan.";
 "screen_agent_detail_no_tools" = "Nema alata";
-"screen_agent_detail_verification_banner" = "%1$d zahtjev za potvrdu čeka vas";
 "screen_agent_in_room_section_title" = "Alati";
 "screen_agent_in_room_remove" = "Ukloni agenta iz razgovora";
 "screen_agent_in_room_remove_alert_title" = "Ukloniti agenta?";
@@ -104,7 +96,17 @@
 "screen_approval_detail_action_edit" = "Uredi nacrt";
 "screen_approval_detail_action_save" = "Spremi i pošalji";
 "screen_approval_detail_send_failed_title" = "Nije moguće dostaviti poruku";
-"screen_approval_detail_send_failed_subtitle" = "Vaša je odluka zabilježena, ali poruka nije stigla u sobu. Možete pokušati ponovno ili odbaciti, a orkestrator će automatski pokušati ponovno.";
+"screen_approval_detail_send_failed_message" = "Poruka nije poslana. Možete je ponovno napisati u razgovoru.";
+"screen_approval_detail_send_failed_message_not_in_chat" = "Poruka nije poslana.";
+"screen_approval_detail_closed_approved" = "Odobrili ste ovo.";
+"screen_approval_detail_closed_edited" = "Odobrili ste to sa svojim izmjenama.";
+"screen_approval_detail_closed_rejected" = "Odbili ste ovo.";
+"screen_approval_detail_closed_not_blocked" = "Odlučili ste ne blokirati ovu osobu.";
+"screen_approval_detail_closed_expired" = "Ovaj je zahtjev zatvoren. Ništa nije poslano.";
+"screen_approval_detail_closed_approved_not_sent" = "Odobrili ste ovo, ali poruka nije poslana.";
+"screen_approval_detail_closed_edited_not_sent" = "Odobrili ste to sa svojim izmjenama, ali poruka nije poslana.";
+"screen_approval_detail_closed_expired_block" = "Ovaj je zahtjev zatvoren. Nitko nije blokiran.";
+"screen_approval_detail_sent_section_title" = "Poruka poslana";
 "action_approval_approve" = "Odobri";
 "action_approval_reject" = "Odbij";
 "notification_approval_action_failed_title" = "Nije moguće dostaviti odluku";
@@ -278,7 +280,7 @@
 "screen_identity_confirmation_cannot_confirm_spiral" = "Nemate uređaj ni ključ za oporavak?";
 "screen_identity_confirmation_sign_out_spiral" = "Odjavi se";
 "screen_identity_confirmation_sign_out_title_spiral" = "Odjaviti se?";
-"screen_identity_confirmation_sign_out_content_spiral" = "Ovaj će se uređaj odjaviti iz aplikacije Spiral. Ponovno se možete prijaviti frazom za prijavu.";
+"screen_identity_confirmation_sign_out_content_spiral" = "Ovaj će se uređaj odjaviti iz aplikacije Spiral. Za korištenje računa na ovom uređaju morat ćete se ponovno prijaviti.";
 "screen_identity_confirmation_sign_out_submit_spiral" = "Odjavi se";
 "screen_recovery_key_confirm_title_spiral" = "Otključajte svoje poruke";
 "screen_recovery_key_confirm_description_spiral" = "Unesite ključ za oporavak. Pazite da nitko ne vidi vaš zaslon.";
@@ -290,13 +292,10 @@
 "screen_recovery_key_confirm_success_spiral" = "Poruke su otključane";
 "screen_recovery_key_setup_title_spiral" = "Stvorite ključ za oporavak";
 "screen_recovery_key_setup_description_spiral" = "On otključava povijest poruka na novom uređaju. Ako ga izgubite, novi možete stvoriti u Postavkama.";
-"screen_recovery_key_setup_generate_key_spiral" = "Stvori ključ za oporavak";
 "screen_recovery_key_setup_generate_key_description_spiral" = "Nemojte ga nikome pokazivati.";
 "screen_recovery_key_change_title_spiral" = "Stvoriti novi ključ za oporavak?";
 "screen_recovery_key_change_description_spiral" = "Učinite to ako ste izgubili trenutačni ključ. Čim stvorite novi, stari prestaje vrijediti.";
-"screen_recovery_key_change_generate_key_spiral" = "Stvori novi ključ";
 "screen_recovery_key_change_generate_key_description_spiral" = "Nemojte ga nikome pokazivati.";
-"screen_recovery_key_generating_key_spiral" = "Stvaranje…";
 "screen_recovery_key_save_title_spiral" = "Čuvajte ključ na sigurnom mjestu";
 "screen_recovery_key_save_description_spiral" = "Spremite ga u upravitelj zaporki ili šifriranu bilješku, ili ga zapišite i čuvajte na sigurnom mjestu.";
 "screen_recovery_key_save_key_description_spiral" = "Kopirajte ga ili spremite prije nego što nastavite.";
@@ -304,8 +303,6 @@
 "screen_recovery_key_copied_to_clipboard_spiral" = "Ključ za oporavak kopiran";
 "screen_recovery_key_setup_confirmation_title_spiral" = "Ključ spremljen?";
 "screen_recovery_key_setup_confirmation_description_spiral" = "Nakon ovog koraka ovaj ključ više nećete moći vidjeti.";
-"screen_recovery_key_setup_success_spiral" = "Ključ za oporavak stvoren";
-"screen_recovery_key_change_success_spiral" = "Novi ključ za oporavak stvoren";
 "screen_encryption_reset_title_spiral" = "Resetiraj šifriranje";
 "screen_encryption_reset_footer_spiral" = "Resetirajte samo ako ne možete potvrditi na drugom uređaju i nemate ključ za oporavak.";
 "screen_encryption_reset_bullet_1_spiral" = "Vaš račun, kontakti, postavke i popis razgovora ostaju.";
@@ -349,7 +346,7 @@
 "confirm_recovery_key_banner_secondary_button_title_spiral" = "Izgubili ste ključ?";
 /* AGENT-PLATFORM (Brief 0083): Settings' sign-out alert, in the identity screen's words, and the profile, call and filter labels that fell back to English. */
 "screen_signout_confirmation_dialog_title_spiral" = "Odjaviti se?";
-"screen_signout_confirmation_dialog_content_spiral" = "Ovaj će se uređaj odjaviti iz aplikacije Spiral. Ponovno se možete prijaviti frazom za prijavu.";
+"screen_signout_confirmation_dialog_content_spiral" = "Ovaj će se uređaj odjaviti iz aplikacije Spiral. Za korištenje računa na ovom uređaju morat ćete se ponovno prijaviti.";
 "screen_signout_confirmation_dialog_submit_spiral" = "Odjavi se";
 "screen_profile_action_call" = "Poziv";
 "screen_profile_action_more" = "Više";
@@ -418,6 +415,11 @@
 "spiral_app_open_full_screen" = "Otvori preko cijelog zaslona";
 "a11y_spiral_app_post" = "Interaktivno, %1$@";
 "spiral_app_needs_update" = "Za otvaranje ažurirajte aplikaciju";
+/* AGENT-PLATFORM (1.0.4, lane AY; operator, 2026-12-05): a live post that fails. failed_to_start: its code didn't load or come up, with Retry; try_again_later: a temporary failure; tap_to_open: Android's waiting card only, unused on iOS. */
+"screen_post_failed_to_start" = "Ova objava nije se mogla pokrenuti";
+"screen_post_tap_to_open" = "Dodirnite za otvaranje";
+"screen_post_try_again_later" = "Objavu trenutačno nije moguće otvoriti. Pokušajte ponovno";
+"screen_interactive_post_move_not_counted" = "Netko je odigrao prije vas pa vaš potez nije uračunat.";
 "screen_interactive_catalog_all_count" = "Sve (%1$d)";
 "screen_interactive_catalog_error_title" = "Nije moguće učitati katalog";
 "screen_interactive_catalog_error_hint" = "Provjerite vezu i pokušajte ponovno.";
@@ -608,6 +610,7 @@
 "screen_native_call_assistants_new_translation_others" = "Vaš asistent prevodi: %1$@. Ostali se već prevode, besplatno.";
 "screen_native_call_assistants_start_translation" = "Pokreni prijevod";
 "screen_native_call_assistants_start_translation_detail" = "Troši vaše ograničenje. Svatko tko odabere ovaj jezik sluša besplatno.";
+"screen_native_call_assistants_start_translation_alone" = "Prijevod možete pokrenuti kad se netko pridruži.";
 "screen_native_call_assistants_listen_language" = "Slušaj na jeziku: %1$@";
 "screen_native_call_assistants_listen_free_by" = "Besplatno: asistent %1$@ već prevodi.";
 "screen_native_call_assistants_listen_free" = "Besplatno: drugi asistent već prevodi.";
@@ -755,6 +758,9 @@
 "screen_feed_author_block_message" = "Nećete vidjeti objave jedno drugoga i ta vam osoba neće moći slati poruke. Time je blokirate posvuda u aplikaciji Spiral, ne samo u novostima. Možete je odblokirati u Postavkama.";
 "screen_feed_author_block_failed" = "Nije moguće blokirati. Pokušajte ponovno.";
 "screen_feed_author_chat_failed" = "Nije moguće otvoriti razgovor. Pokušajte ponovno.";
+"screen_feed_author_chat_agent_paused" = "Vaš je agent pauziran. Nastavite ga da biste s njim razgovarali.";
+"screen_feed_author_chat_rate_limited" = "Previše pokušaja. Pričekajte minutu i pokušajte ponovno.";
+"screen_feed_author_chat_setup_failed" = "Razgovor s vašim agentom nije moguće postaviti. Pišite na support@spiral.md.";
 "screen_feed_author_no_posts" = "Još nema objava";
 "screen_feed_author_not_available" = "Objave ovog računa nisu dostupne.";
 "screen_feed_author_posts_load_failed" = "Nije moguće učitati objave";
@@ -1024,6 +1030,8 @@
 "screen_your_data_export_failed" = "Nije moguće izvesti vaše podatke. Pokušajte ponovno.";
 "screen_native_call_tile_incoming" = "Dolazni poziv";
 "screen_room_interactive_post_publish_new" = "Objavi kao novo";
+"screen_room_interactive_draft_checking" = "Provjera…";
+"screen_room_interactive_draft_live_post_unknown" = "Provjera nije uspjela";
 "screen_approval_detail_not_found_message" = "Zahtjev je zatvoren i ništa nije poslano.";
 "screen_room_interactive_draft_by_agent" = "Izradio vaš agent";
 "screen_your_data_call_ongoing" = "Tekuće";
@@ -1042,7 +1050,6 @@
 "notification_interactive_post_result" = "Kraj igre";
 "screen_agent_tools_list_needs_update_title" = "Ažurirajte aplikaciju kako biste uredili ovaj alat";
 "screen_agent_activity_action_summarised_chat" = "Sažeo razgovor";
-"notification_spiral_app_post" = "Interaktivno: %1$@";
 "notification_interactive_post_mention" = "Netko vas je spomenuo";
 "screen_approval_detail_target_blocked_title" = "Nije poslano — blokirali ste ovu osobu";
 "screen_agent_detail_add_to_chat_empty_title" = "Nema razgovora u koji ga možete dodati";
@@ -1068,6 +1075,8 @@
 "screen_room_interactive_post_pick_agent_title" = "Tko će je izraditi?";
 "screen_agent_settings_visitor_ask_first_description" = "Nova osoba čeka dok ne pristanete";
 "screen_ai_consent_prompt_failed" = "Nije moguće spremiti vaš izbor. Provjerite vezu i pokušajte ponovno.";
+/* AGENT-PLATFORM (operator, 2026-12-03): the consent sheet over a room tool's arm, the line on top; %1$@ is the tool's name. English until translated. Localazy: change %1$@ -> %1$s */
+"screen_ai_consent_prompt_tool_context" = "Alat „%1$@” radi uz AI. Da biste ga uključili, dopustite AI.";
 "screen_legal_information_source_request_spiral" = "Zatraži izvorni kod";
 "screen_notifications_hub_visitor_missed_call" = "Propušteni poziv";
 "screen_native_call_status_on_hold_detail" = "Telefonski poziv prekinuo je ovaj. Nastavlja se kad prekinete.";
@@ -1096,6 +1105,7 @@
 "a11y_native_call_disable_speaker" = "Isključi zvučnik";
 "a11y_native_call_end" = "Završi poziv";
 "screen_agent_activity_action_published_post" = "Objavio objavu";
+"screen_agent_activity_action_record_call" = "Snimanje poziva";
 "screen_arm_tool_turn_off_confirm_message" = "Agent to prestaje raditi u ovom razgovoru za sve. Možete ga ponovno uključiti bilo kada.";
 "spiral_app_card_line_by" = "Od: %1$@";
 "state_event_spiral_tool_language_changed_by_you" = "Promijenili ste Prevedi: %1$@ → %2$@";
@@ -1103,6 +1113,13 @@
 "screen_room_thread_list_load_failed" = "Nije moguće učitati niti";
 "screen_agent_activity_action_unblocked_someone" = "Deblokirao nekoga";
 "screen_room_interactive_post_no_origin" = "Ova je objava nastala prije nego što se mogla mijenjati iz svoje niti.";
+"screen_room_interactive_post_change_too_large" = "Ova je objava prevelika za slanje vašem asistentu.";
+"screen_room_interactive_post_update_too_large" = "Ovo je ažuriranje preveliko za slanje.";
+"screen_room_interactive_post_update_deleted" = "Ova je objava izbrisana, pa se ne može ažurirati.";
+"screen_room_interactive_post_update_not_possible" = "Ova se objava ne može ažurirati.";
+"screen_room_interactive_post_publish_too_large" = "Ova je objava prevelika za objavljivanje.";
+"screen_room_spiral_post_moves_paused" = "Tvoji potezi u ovom razgovoru pauzirani su zbog sigurnosne promjene.";
+"screen_room_spiral_post_moves_paused_review" = "Pregledaj";
 "screen_native_call_tile_cancelled" = "Otkazani poziv";
 "screen_agent_detail_add_to_chat_failure" = "Nije moguće dodati agenta u ovaj razgovor";
 "screen_agent_activity_reason_already_asked_owner" = "Već vas je pitao";
@@ -1115,6 +1132,7 @@
 "notice_summary_moved_body" = "Nisam ga mogao objaviti u sobi poziva, pa ga šaljem ovdje.";
 "spiral_app_viewer_subtitle" = "Interaktivna objava";
 "screen_native_call_agent_center_error_gone" = "Ta je sesija agenta već završila.";
+"screen_native_call_agent_center_error_agent_left" = "Asistent je napustio ovaj chat.";
 "a11y_native_call_agent_block_airing" = "%1$@, prevodi na %2$@";
 "state_event_spiral_tool_on_by_you" = "Uključili ste %1$@";
 "screen_native_call_agent_block_recording" = "Snima";
@@ -1122,6 +1140,11 @@
 "screen_agent_detail_pause" = "Pauziraj";
 "screen_security_messages_section" = "Poruke";
 "screen_agent_activity_reason_relationship_unavailable" = "Nije moguće provjeriti kontakt";
+"screen_agent_activity_reason_recording_covered" = "Poziv već snima drugi asistent";
+"screen_agent_activity_reason_e2ee_state_unknown" = "Nije moguće provjeriti šifriranje razgovora";
+"screen_agent_activity_reason_owner_dm_unreachable" = "Niste bili u razgovoru sa svojim asistentom";
+"screen_agent_activity_reason_agent_not_joined" = "Vaš asistent se još nije pridružio razgovoru";
+"screen_agent_activity_reason_tool_member_unavailable" = "Osoba s njegova popisa više nije dostupna";
 "screen_ai_consent_prompt_allow" = "Dopusti";
 "screen_arm_tool_turn_off_confirm_title" = "Isključiti ovaj alat?";
 "screen_agent_activity_action_replied_in_chat" = "Odgovorio u razgovoru";
@@ -1146,6 +1169,7 @@
 "notice_referral_joined_hint" = "Otvara profil";
 "screen_agent_blocked_load_failure" = "Nije moguće učitati blokirane";
 "screen_room_interactive_draft_published_into" = "Objavljeno u %1$@";
+"screen_room_interactive_draft_updated_into" = "Ažurirano u %1$@";
 "state_event_spiral_tool_off_by_system" = "%1$@ je isključen za %2$@";
 "a11y_native_call_swap_to_held_call" = "Prebaci na poziv s %@";
 "screen_native_call_audio_route_iphone" = "iPhone";
@@ -1220,6 +1244,8 @@
 "screen_agent_settings_visitor_off_description" = "Jednom kaže da je poruku proslijedio vama, a vi je vidite u Obavijestima";
 "action_add_agent_to_chat" = "Dodaj u razgovor";
 "screen_deactivate_account_spiral_failed" = "Nije moguće izbrisati račun. Pokušajte ponovno za minutu.";
+"screen_deactivate_account_spiral_confirmation" = "Izbrisati račun %1$@? To se ne može poništiti.";
+"screen_deactivate_account_spiral_account_header" = "Izbrisat će se";
 "screen_agent_activity_action_changed_call_mode" = "Promijenio način sudjelovanja u pozivu";
 "a11y_native_call_unmute_microphone" = "Uključi mikrofon";
 "screen_media_viewer_position" = "%1$d od %2$d";
@@ -1232,6 +1258,9 @@
 "screen_approval_detail_block_explainer" = "Ako je blokirate, vaš agent posvuda ignorira poruke te osobe. Ona o tome neće biti obaviještena.";
 "screen_start_invited" = "Pozvani ste u Spiral";
 "screen_agent_tools_list_unavailable_message" = "Ovaj alat ne radi za ovog agenta u ovom razgovoru. Možete ga isključiti.";
+"screen_agent_tools_list_not_editable_subtitle" = "Ovdje se ne može promijeniti";
+"screen_agent_tools_list_not_editable_title" = "Ovaj alat ovdje se ne može promijeniti";
+"screen_agent_tools_list_not_editable_message" = "Postavljen je na način koji ovaj zaslon ne može prikazati. Možete ga isključiti.";
 "screen_agent_in_room_tool_unavailable_message" = "Njegove postavke mogu se pročitati samo unutar razgovora. Otvorite razgovor iz Razgovora i ondje promijenite alat.";
 "screen_agent_settings_visitor_ask_first" = "Pitaj me";
 "screen_room_interactive_post_marker_published" = "Objavljeno u „%1$@”";
@@ -1290,7 +1319,7 @@
 "screen_agent_activity_action_left_call" = "Napustio poziv";
 "screen_your_data_memory_description" = "Da biste izbrisali ono što vaši asistenti znaju o nekome, otvorite profil te osobe.";
 "screen_room_interactive_generating_failed" = "Nije ga bilo moguće izraditi";
-"screen_settings_new_phrase_message" = "Upotrijebite ovo ako ste izgubili frazu za prijavu. Odabrat ćete 12 novih riječi, a stara fraza prestat će raditi. Ključevi za prijavu (passkeys) bit će opozvani. Na ovom uređaju ostajete prijavljeni, a vaše poruke nisu zahvaćene.";
+"screen_settings_new_phrase_message" = "Upotrijebite ovo ako ste izgubili frazu za prijavu. Odabrat ćete 12 novih riječi, a stara fraza prestat će raditi. Ključevi za prijavu (passkeys) bit će opozvani, a prijava putem Googlea ili Applea bit će odspojena — ovdje je možete ponovno dodati. Na ovom uređaju ostajete prijavljeni, a vaše poruke nisu zahvaćene.";
 "screen_security_this_device_section" = "Ovaj uređaj";
 "screen_room_interactive_draft_version" = "Nacrt v%1$d";
 "screen_agent_activity_action_remembered" = "Zapamtio nešto o kontaktu";
@@ -1325,9 +1354,10 @@
 "screen_agent_spaces_assistant_pending" = "Vaš se asistent još postavlja";
 "screen_room_member_details_erase_assistant_memory_alert_title" = "Izbrisati ono što vaši asistenti znaju o osobi %1$@?";
 "screen_settings_new_phrase_failed" = "Nije moguće započeti promjenu fraze. Pokušajte ponovno.";
+"screen_settings_new_phrase_unconfirmed" = "Promjenu nije moguće potvrditi. Ako ste spremili novu frazu, prijavite se njome.";
 /* AGENT-PLATFORM (1.0.3): sign-in methods — the first phrase for an account made with Apple, Sign in with Apple for a phrase account. */
 "screen_settings_add_phrase_title" = "Dodaj frazu za prijavu";
-"screen_settings_add_phrase_message" = "Odabrat ćete 12 riječi. One otvaraju vaš račun na bilo kojem uređaju, uz prijavu putem Applea. Na ovom uređaju ostajete prijavljeni, a vaše poruke nisu zahvaćene.";
+"screen_settings_add_phrase_message" = "Odabrat ćete 12 riječi. One otvaraju vaš račun na bilo kojem uređaju, uz vaše ostale načine prijave. Na ovom uređaju ostajete prijavljeni, a vaše poruke nisu zahvaćene.";
 "screen_settings_add_phrase_auth_reason" = "Potvrdite da ste to vi kako biste dodali frazu za prijavu";
 "screen_settings_add_phrase_done" = "Fraza za prijavu dodana";
 "screen_settings_add_phrase_failed" = "Nije moguće započeti dodavanje fraze. Pokušajte ponovno.";
@@ -1337,8 +1367,16 @@
 "screen_settings_apple_add_title" = "Dodaj prijavu putem Applea";
 "screen_settings_apple_auth_reason" = "Potvrdite da ste to vi kako biste dodali prijavu putem Applea";
 "screen_settings_apple_linked" = "Prijava putem Applea dodana";
-"screen_settings_apple_taken" = "Ovaj Apple ID već koristi drugi Spiral račun";
+"screen_settings_apple_taken" = "Ovaj Apple ID već je povezan s drugim Spiral računom.";
 "screen_settings_apple_failed" = "Nije moguće započeti dodavanje prijave putem Applea. Pokušajte ponovno.";
+/* AGENT-PLATFORM (1.0.4, G7): Sign in with Google for an account, shaped like the Apple keys. */
+"screen_settings_google_title" = "Prijava putem Googlea";
+"screen_settings_google_connected" = "Povezano";
+"screen_settings_google_add_title" = "Dodaj prijavu putem Googlea";
+"screen_settings_google_auth_reason" = "Potvrdite da ste to vi kako biste dodali prijavu putem Googlea";
+"screen_settings_google_linked" = "Prijava putem Googlea dodana";
+"screen_settings_google_taken" = "Ovaj Google račun već je povezan s drugim Spiral računom.";
+"screen_settings_google_failed" = "Nije moguće započeti dodavanje prijave putem Googlea. Pokušajte ponovno.";
 "screen_deactivate_account_spiral_description" = "Brisanje računa je %1$@. Ono će:";
 "screen_agent_activity_action_set_reminder" = "Postavio podsjetnik";
 "screen_agent_activity_action_cancelled_reminder" = "Otkazao podsjetnik";
@@ -1355,18 +1393,35 @@
 "screen_native_call_agent_block_not_delivered" = "Nije isporučeno";
 "screen_native_call_participant_reconnecting" = "Ponovno povezivanje…";
 "notification_approval_action_agent_paused_body" = "Ništa nije poslano. Isključite pauzu, a zatim ponovno odobrite.";
+"notification_approval_action_unconfirmed_title" = "Vaša odluka možda nije stigla";
+"notification_approval_action_unconfirmed_body" = "Otvorite zahtjev da provjerite.";
+"notification_approval_action_send_failed_title" = "Odobreno, ali poruka nije poslana.";
+"notification_approval_action_not_sent_title" = "Vaša odluka nije poslana";
+"notification_approval_action_not_sent_signed_out_body" = "Odjavljeni ste s računa na koji je ovo stiglo. Prijavite se na njega, pa otvorite zahtjev.";
+"notification_approval_action_not_sent_no_account_body" = "Otvorite zahtjev u Spiralu da odlučite.";
+"screen_account_route_end_call_to_switch" = "Završite poziv da biste promijenili račun.";
+"screen_call_back_sign_in_to_account" = "Prijavite se na taj račun da biste uzvratili poziv.";
+"screen_call_back_open_chat" = "Otvorite razgovor da biste uzvratili poziv.";
+"screen_account_route_not_opened" = "Prebacite se na taj račun da biste to vidjeli.";
+"screen_account_route_still_loading" = "Taj se račun još učitava. Pokušajte ponovno za trenutak.";
+"screen_account_switcher_title" = "Računi";
+"screen_add_account_already_signed_in" = "Već ste prijavljeni kao %1$@. Odaberite drugi račun za dodavanje.";
 "screen_invite_people_share_message" = "Pridruži mi se u aplikaciji Spiral — %1$@";
+"screen_invite_people_share_message_with_clip" = "Pridruži mi se u aplikaciji Spiral — %1$@\nNa iPhoneu: %2$@";
 "screen_native_call_status_everyone_left" = "Svi su otišli";
 "screen_approval_detail_block_action_block" = "Blokiraj";
 "screen_agent_activity_action_answered_call" = "Javio se na poziv";
 "screen_agent_activity_action_said_reply_not_sent" = "Rekao da odgovor nije poslan";
 "notice_ai_consent_needed_title" = "Za odgovore je potreban AI";
+"notice_ai_consent_needed_allowed_title" = "AI je uključen";
 "screen_advanced_settings_ai_consent_title" = "AI trećih strana";
 "screen_native_call_camera_denied_settings" = "Otvori Postavke";
 "notification_approval_action_agent_paused_title" = "Agent je pauziran";
 "screen_room_thread_list_empty_title" = "Još nema niti";
 "screen_agent_edit_persona_empty" = "Obavezno. Ispunite da biste spremili.";
 "screen_native_call_failure_join" = "Nije moguće pridružiti se pozivu.";
+"screen_native_call_failure_join_connection" = "Poziv nije moguće započeti — provjerite vezu.";
+"screen_native_call_failure_joining_connection" = "Pridruživanje pozivu nije uspjelo — provjerite vezu.";
 "screen_native_call_control_sound" = "Zvuk";
 "screen_native_call_status_reconnecting" = "Ponovno povezivanje…";
 "notice_phrase_changed_body" = "Stara fraza više ne služi za prijavu.";
@@ -1375,6 +1430,7 @@
 "screen_settings_new_phrase_passcode_required" = "Najprije postavite šifru uređaja — ona štiti promjenu fraze";
 "screen_deactivate_account_spiral_handle_prompt" = "Ovaj telefon nema šifru, stoga upišite svoje korisničko ime, %1$@, da biste izbrisali račun.";
 "screen_security_sign_in_footer" = "Fraza za prijavu otvara vaš račun na novom uređaju. Uređaji i sesije otvaraju stranicu vašeg računa u pregledniku.";
+"screen_security_sign_in_footer_no_phrase" = "Vaši načini prijave otvaraju vaš račun na novom uređaju. Uređaji i sesije otvaraju stranicu vašeg računa u pregledniku.";
 "screen_agent_settings_visitor_reply" = "Odgovori odmah";
 "screen_agent_activity_action_formatted_reply" = "Poslao oblikovani odgovor";
 "common_terms_of_use_spiral" = "Uvjeti korištenja";
@@ -1442,9 +1498,12 @@
 "screen_arm_tool_error_agent_does_not_join_calls" = "Ovaj se agent ne pridružuje pozivima, pa alati za pozive za njega nisu dostupni.";
 "screen_room_interactive_generating_hint" = "Obično manje od minute";
 "notice_phrase_changed_on_device" = "Promijenjeno na uređaju „%1$@”.";
-/* AGENT-PLATFORM (1.0.3): the owner-DM card when Sign in with Apple is added. It names no device (security review); a new phrase disconnects Apple. */
+/* AGENT-PLATFORM (1.0.3): the owner-DM card when Sign in with Apple is added. It names no device (security review); changing the phrase disconnects Apple, adding a first one doesn't (1.0.4). */
 "notice_apple_linked_title" = "Prijava putem Applea dodana";
-"notice_apple_linked_body" = "Ako to niste bili vi, promijenite frazu za prijavu: to odspaja Apple.";
+"notice_apple_linked_body" = "Ako to niste bili vi, otvorite Sigurnost i postavite novu frazu za prijavu (ako je nemate, dodajte je, a zatim je promijenite): to odspaja Apple.";
+/* AGENT-PLATFORM (1.0.4, G7): the owner-DM card when Sign in with Google is added. It names no device; changing the phrase disconnects Google, adding a first one doesn't. */
+"notice_google_linked_title" = "Prijava putem Googlea dodana";
+"notice_google_linked_body" = "Ako to niste bili vi, otvorite Sigurnost i postavite novu frazu za prijavu (ako je nemate, dodajte je, a zatim je promijenite): to odspaja Google.";
 "screen_ai_consent_prompt_openai" = "OpenAI: poruke koje asistenti čitaju, vaš glas u pozivima s njima i snimke koje transkribiraju.";
 "screen_agent_activity_action_used_tool" = "Upotrijebio alat na poruci";
 "screen_approval_detail_escalation_first_contact" = "Netko je prvi put pisao vašem agentu, pa vas pita prije nego što odgovori.";
@@ -1458,6 +1517,8 @@
 "screen_agent_room_tool_audience_anyone" = "za sve";
 "screen_native_call_video_paused" = "Video pauziran";
 "screen_room_interactive_post_updated" = "Objava ažurirana";
+"screen_room_interactive_post_too_large" = "Ova objava veća je od 2 MB, pa je nitko ne bi mogao otvoriti. Nije objavljena.";
+"screen_room_interactive_post_too_large_to_send" = "Ova objava veća je od 2 MB, pa se ne može poslati.";
 "screen_native_call_camera_failed_message" = "Kamera se nije mogla pokrenuti, pa se poziv nastavlja sa zvukom. Za trenutak ponovno pokušajte gumb kamere.";
 "screen_media_viewer_open" = "Otvori";
 "screen_agent_room_tool_audience_except_named" = "za sve osim %1$@";
@@ -1485,6 +1546,7 @@
 "screen_room_details_agents" = "Agenti";
 "state_event_spiral_tool_off_by_you" = "Isključili ste %1$@";
 "screen_agent_detail_control_section" = "Upravljanje";
+"screen_agent_detail_owner_dm_unreachable" = "Napustili ste razgovor s %1$@, pa vas ne može kontaktirati. Dodirnite „Poruka” da biste se vratili u razgovor.";
 "screen_agent_activity_reason_escalation_rule_match" = "Pravilo kaže da vas prvo pita";
 "screen_room_member_details_erase_assistant_memory_alert_message" = "Vaši asistenti trajno brišu ono što čuvaju o osobi %1$@ — bilješke, kontaktiranje, odobrenja i njezine retke u transkriptima vaših poziva — i uklanjaju je iz vaših alata u sobama. Vaši razgovori s njom ostaju. Ovo se ne može poništiti.";
 "screen_notifications_hub_visitors_section" = "Od ljudi";
@@ -1548,3 +1610,9 @@
 "screen_invites_assistant_decline_warning_spiral" = "Ako je ovo vaš vlastiti asistent, njegov se razgovor nakon odbijanja ne može vratiti.";
 "a11y_roomlist_remove_filter" = "Ukloni filtar: %1$@";
 "a11y_settings_share_profile" = "Podijeli moj profil";
+"screen_room_agents_cancel_invite_message" = "Otkazuje pozivnicu za %1$@. Vlasnik ga može ponovno pozvati.";
+"screen_room_agents_remove_from_chat_message" = "Uklanja %1$@ iz ovog razgovora. Njegovi alati u ovom razgovoru prestaju raditi. Vlasnik ga može ponovno dodati.";
+"screen_room_timeline_not_translated" = "Nije prevedeno";
+"crypto_identity_change_pin_violation_got_it_spiral" = "Razumijem";
+"screen_room_interactive_post_accept_invite_first" = "Prihvatite pozivnicu svog asistenta, a zatim ponovno izradite objavu.";
+"screen_room_header_connecting" = "Povezivanje…";

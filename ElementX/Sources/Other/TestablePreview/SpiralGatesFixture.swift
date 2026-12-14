@@ -115,7 +115,7 @@ struct SpiralGatesFixtureScreen: View {
 }
 
 /// What contrast triage K (the runner's reading of an element's own pixels) must not rescue: each is under 4.5:1, so
-/// Apple's audit fails it and the runner must let the failure stand (Opus review of the harness lane, 2026-11-14).
+/// Apple's audit fails it and the runner must let the failure stand (review of the harness lane, 2026-11-14).
 struct SpiralGatesPixelFixture: View {
     /// About 4:1 on the Mist where it sits (#DFEAFB light, #2649A0 dark).
     private static let mistText = Color(uiColor: UIColor { traits in

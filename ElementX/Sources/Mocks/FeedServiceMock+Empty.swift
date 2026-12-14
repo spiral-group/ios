@@ -30,12 +30,3 @@ extension FeedServiceMock {
         return mock
     }
 }
-
-extension PlatformSyncServiceMock {
-    /// No sync on this backend: the stream stays closed.
-    static func unavailable() -> PlatformSyncServiceMock {
-        let mock = PlatformSyncServiceMock()
-        mock.openSinceReturnValue = .failure(.unavailable)
-        return mock
-    }
-}

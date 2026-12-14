@@ -14,8 +14,8 @@ protocol CallTranslationToolServiceProtocol: AnyObject {
     func languages() async -> [VoiceControlsCatalogLanguage]?
     /// `.success(nil)` when the chat has no such tool.
     func translationTool() async -> Result<NativeCallTranslationTool?, NativeCallTranslationPortError>
-    /// False when it wasn't stored.
-    func storeTranslationTool(_ tool: NativeCallTranslationTool) async -> Bool
+    /// Stores the tool. With `consent`, an arm that needs AI asks the person first (operator, 2026-12-03).
+    func storeTranslationTool(_ tool: NativeCallTranslationTool, consent: ToolArmingConsent?) async -> NativeCallTranslationToolWrite
 }
 
 struct CallTranslationToolScreenViewState: BindableState {
@@ -37,6 +37,8 @@ struct CallTranslationToolScreenViewState: BindableState {
 
 struct CallTranslationToolScreenViewStateBindings {
     var isLanguagePresented = false
+    /// The AI consent sheet, while an arm waits on it (operator, 2026-12-03).
+    var aiConsentPrompt: ToolAIConsentPrompt?
 }
 
 enum CallTranslationToolScreenViewAction {
@@ -45,4 +47,6 @@ enum CallTranslationToolScreenViewAction {
     /// Nil: "my language", stored as its concrete code.
     case setLanguage(String?)
     case retry
+    /// The AI consent sheet with this id went away.
+    case aiConsentPromptDismissed(id: UUID)
 }

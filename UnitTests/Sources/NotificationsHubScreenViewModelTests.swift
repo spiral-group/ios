@@ -20,7 +20,7 @@ struct NotificationsHubScreenViewModelTests {
 
     @Test
     func appearedAction_loadsActivityAndMarksSeen() async throws {
-        let (viewModel, _, platformService) = Self.makeViewModel(activity: [Self.executedEntry],
+        let (viewModel, _, platformService) = try await Self.makeViewModel(activity: [Self.executedEntry],
                                                                  nextCursor: nil)
 
         let deferred = deferFulfillment(viewModel.context.observe(\.viewState.activityState)) {
@@ -44,7 +44,7 @@ struct NotificationsHubScreenViewModelTests {
 
     @Test
     func needsActionSection_comesFromTheStore() async throws {
-        let (viewModel, _, _) = Self.makeViewModel(activity: [],
+        let (viewModel, _, _) = try await Self.makeViewModel(activity: [],
                                                    nextCursor: nil,
                                                    needsAction: [.approval(Self.approvalSummary),
                                                                  .verification(Self.verificationSummary)])
@@ -62,7 +62,7 @@ struct NotificationsHubScreenViewModelTests {
 
     @Test
     func selectNeedsAction_routesByFamily() async throws {
-        let (viewModel, _, _) = Self.makeViewModel(activity: [],
+        let (viewModel, _, _) = try await Self.makeViewModel(activity: [],
                                                    nextCursor: nil,
                                                    needsAction: [.approval(Self.approvalSummary),
                                                                  .verification(Self.verificationSummary)])
@@ -92,28 +92,28 @@ struct NotificationsHubScreenViewModelTests {
     /// `approval.changed` reads what waits again: a card decided elsewhere goes.
     @Test
     func aCardDecidedElsewhereGoes() async throws {
-        let (viewModel, store, platformService) = Self.makeViewModel(activity: [], nextCursor: nil,
-                                                                     needsAction: [.approval(Self.approvalSummary)])
+        let (viewModel, store, platformService) = try await Self.makeViewModel(activity: [], nextCursor: nil,
+                                                                     needsAction: [.approval(Self.approvalSummary)], streamed: true)
         try await Self.rendered(viewModel)
         #expect(viewModel.context.viewState.needsAction.count == 1)
 
         platformService.fetchNotificationsActivityCursorLimitReturnValue = .success(.init(needsAction: [], activity: [], nextActivityCursor: nil,
                                                                                           lastSeenAt: nil, unseenCount: 0))
         let gone = deferFulfillment(viewModel.context.observe(\.viewState.needsAction)) { $0.isEmpty }
-        store.apply([.approvalChanged(approvalID: Self.approvalSummary.id)])
+        try await store.apply([.approvalChanged(approvalID: Self.approvalSummary.id)])
         try await gone.fulfill()
     }
 
     /// `agent.activity` reads the hub's activity again, as many rows as it holds.
     @Test
     func anyAgentsActivityReadsTheHubsActivityAgain() async throws {
-        let (viewModel, store, platformService) = Self.makeViewModel(activity: [Self.executedEntry], nextCursor: nil)
+        let (viewModel, store, platformService) = try await Self.makeViewModel(activity: [Self.executedEntry], nextCursor: nil, streamed: true)
         try await Self.rendered(viewModel)
 
         platformService.fetchNotificationsActivityCursorLimitReturnValue = .success(.init(needsAction: [], activity: [Self.deniedEntry, Self.executedEntry],
                                                                                           nextActivityCursor: nil, lastSeenAt: nil, unseenCount: 0))
         let updated = deferFulfillment(viewModel.context.observe(\.viewState.activityItems)) { $0.count == 2 }
-        store.apply([.agentActivity(agentID: nil)])
+        try await store.apply([.agentActivity(agentID: nil)])
         try await updated.fulfill()
         #expect(platformService.fetchNotificationsActivityCursorLimitReceivedArguments?.limit == NotificationsHubScreenViewModel.defaultPageSize)
     }
@@ -122,7 +122,7 @@ struct NotificationsHubScreenViewModelTests {
     /// never an empty pending section; the activity's answer then brings it.
     @Test
     func aFailedNeedsActionReadIsARetryNotNothing() async throws {
-        let (viewModel, _, platformService) = Self.makeViewModel(activity: [], nextCursor: nil)
+        let (viewModel, _, platformService) = try await Self.makeViewModel(activity: [], nextCursor: nil)
         let gate = HubGate()
         platformService.fetchNotificationsActivityCursorLimitClosure = { _, limit in
             if limit == 1 {
@@ -149,7 +149,7 @@ struct NotificationsHubScreenViewModelTests {
 
     @Test
     func loadMore_appendsNextPageAndExhausts() async throws {
-        let (viewModel, _, platformService) = Self.makeViewModel(activity: [Self.executedEntry],
+        let (viewModel, _, platformService) = try await Self.makeViewModel(activity: [Self.executedEntry],
                                                                  nextCursor: "cursor-1")
 
         let firstPage = deferFulfillment(viewModel.context.observe(\.viewState.activityState)) {
@@ -180,7 +180,7 @@ struct NotificationsHubScreenViewModelTests {
 
     @Test
     func loadMoreFailure_preservesItemsAndCursor() async throws {
-        let (viewModel, _, platformService) = Self.makeViewModel(activity: [Self.executedEntry],
+        let (viewModel, _, platformService) = try await Self.makeViewModel(activity: [Self.executedEntry],
                                                                  nextCursor: "cursor-1")
         let firstPage = deferFulfillment(viewModel.context.observe(\.viewState.activityState)) {
             if case .loaded(_, .idle) = $0 { return true }
@@ -204,7 +204,7 @@ struct NotificationsHubScreenViewModelTests {
 
     @Test
     func firstPageFailure_surfacesErrorState() async throws {
-        let (viewModel, _, platformService) = Self.makeViewModel(activity: [], nextCursor: nil)
+        let (viewModel, _, platformService) = try await Self.makeViewModel(activity: [], nextCursor: nil)
         platformService.fetchNotificationsActivityCursorLimitReturnValue = .failure(.serverError(status: 500))
 
         let deferred = deferFulfillment(viewModel.context.observe(\.viewState.activityState)) {
@@ -222,7 +222,7 @@ struct NotificationsHubScreenViewModelTests {
     /// row names none.
     @Test
     func roomsAreNamedNeverShownByID() async throws {
-        let (viewModel, _, _) = Self.makeViewModel(activity: [Self.executedEntry, Self.deniedEntry],
+        let (viewModel, _, _) = try await Self.makeViewModel(activity: [Self.executedEntry, Self.deniedEntry],
                                                    nextCursor: nil,
                                                    needsAction: [.approval(Self.approvalSummary)],
                                                    roomNames: ["!room:spiral.md": "Book club"])
@@ -250,7 +250,7 @@ struct NotificationsHubScreenViewModelTests {
                                     createdAt: Date(timeIntervalSinceNow: -120), counterpartMXID: "@carol:spiral.md")
         let nameless = ApprovalSummary(id: "approval-dave", agentID: "agent-1", draftBody: "to dave", targetRoomID: "!dave-dm:spiral.md",
                                        createdAt: Date(timeIntervalSinceNow: -180), counterpartMXID: "@dave:spiral.md")
-        let (viewModel, _, _) = Self.makeViewModel(activity: [],
+        let (viewModel, _, _) = try await Self.makeViewModel(activity: [],
                                                    nextCursor: nil,
                                                    needsAction: [.approval(bob), .approval(carol), .approval(nameless), .approval(Self.approvalSummary)],
                                                    profileNames: ["@bob:spiral.md": "Bob", "@carol:spiral.md": "Carol"])
@@ -289,7 +289,7 @@ struct NotificationsHubScreenViewModelTests {
 
     @Test
     func visitorsEntriesAreRowsWithTheirNames() async throws {
-        let (viewModel, _, _) = Self.makeViewModel(activity: [], nextCursor: nil, profileNames: ["@bob:spiral.md": "Bob"],
+        let (viewModel, _, _) = try await Self.makeViewModel(activity: [], nextCursor: nil, profileNames: ["@bob:spiral.md": "Bob"],
                                                    visitorMessages: [Self.message, Self.missedCall])
         try await appeared(viewModel)
         let named = deferFulfillment(viewModel.context.observe(\.viewState.visitorMessages)) { $0.first?.visitorName == "Bob" }
@@ -308,7 +308,7 @@ struct NotificationsHubScreenViewModelTests {
     func aNewerKindIsAGenericRow() async throws {
         let newer = VisitorMessage(id: "v3", kind: .init(serverValue: "voicemail"), agentID: "agent-1", visitorMXID: "@dave:spiral.md",
                                    roomID: "!dave:spiral.md", body: "…", createdAt: .now)
-        let (viewModel, _, _) = Self.makeViewModel(activity: [], nextCursor: nil, visitorMessages: [newer])
+        let (viewModel, _, _) = try await Self.makeViewModel(activity: [], nextCursor: nil, visitorMessages: [newer])
         try await appeared(viewModel)
 
         let row = try #require(viewModel.context.viewState.visitorMessages.first)
@@ -319,7 +319,7 @@ struct NotificationsHubScreenViewModelTests {
 
     @Test
     func aTapOpensTheChatWhenThisDeviceHasIt() async throws {
-        let (viewModel, _, _) = Self.makeViewModel(activity: [], nextCursor: nil, visitorMessages: [Self.message],
+        let (viewModel, _, _) = try await Self.makeViewModel(activity: [], nextCursor: nil, visitorMessages: [Self.message],
                                                    joinedRoomIDs: [Self.message.roomID])
         try await appeared(viewModel)
 
@@ -330,7 +330,7 @@ struct NotificationsHubScreenViewModelTests {
 
     @Test
     func aTapOpensTheAssistantsPeopleSettingsOtherwise() async throws {
-        let (viewModel, _, _) = Self.makeViewModel(activity: [], nextCursor: nil, visitorMessages: [Self.message], agents: [Self.assistant])
+        let (viewModel, _, _) = try await Self.makeViewModel(activity: [], nextCursor: nil, visitorMessages: [Self.message], agents: [Self.assistant])
         try await appeared(viewModel)
 
         let opened = deferFulfillment(viewModel.actionsPublisher) {
@@ -342,7 +342,7 @@ struct NotificationsHubScreenViewModelTests {
 
     @Test
     func aDismissRemovesTheRowAndAsksTheServer() async throws {
-        let (viewModel, _, platformService) = Self.makeViewModel(activity: [], nextCursor: nil, visitorMessages: [Self.message, Self.missedCall])
+        let (viewModel, _, platformService) = try await Self.makeViewModel(activity: [], nextCursor: nil, visitorMessages: [Self.message, Self.missedCall])
         platformService.dismissVisitorMessageIdReturnValue = .success(())
         try await appeared(viewModel)
 
@@ -358,7 +358,7 @@ struct NotificationsHubScreenViewModelTests {
     /// A refused dismiss puts the row back where it was.
     @Test
     func aFailedDismissReverts() async throws {
-        let (viewModel, _, platformService) = Self.makeViewModel(activity: [], nextCursor: nil, visitorMessages: [Self.message, Self.missedCall])
+        let (viewModel, _, platformService) = try await Self.makeViewModel(activity: [], nextCursor: nil, visitorMessages: [Self.message, Self.missedCall])
         platformService.dismissVisitorMessageIdReturnValue = .failure(.serverError(status: 500))
         try await appeared(viewModel)
 
@@ -372,7 +372,7 @@ struct NotificationsHubScreenViewModelTests {
     /// One already gone on the server (dismissed elsewhere, expired) stays gone.
     @Test
     func aDismissOfAnEntryAlreadyGoneStaysGone() async throws {
-        let (viewModel, _, platformService) = Self.makeViewModel(activity: [], nextCursor: nil, visitorMessages: [Self.message])
+        let (viewModel, _, platformService) = try await Self.makeViewModel(activity: [], nextCursor: nil, visitorMessages: [Self.message])
         platformService.dismissVisitorMessageIdReturnValue = .failure(.notFound)
         try await appeared(viewModel)
 
@@ -393,7 +393,8 @@ struct NotificationsHubScreenViewModelTests {
                               profileNames: [String: String] = [:],
                               visitorMessages: [VisitorMessage] = [],
                               joinedRoomIDs: Set<String> = [],
-                              agents: [AgentSpaceAgentCard] = []) -> (NotificationsHubScreenViewModel, AgentsStore, AgentPlatformServiceMock) {
+                              agents: [AgentSpaceAgentCard] = [],
+                              streamed: Bool = false) async throws -> (NotificationsHubScreenViewModel, AgentsStore, AgentPlatformServiceMock) {
         let platformService = AgentPlatformServiceMock()
         platformService.fetchNotificationsActivityCursorLimitReturnValue = .success(.init(needsAction: needsAction,
                                                                                           activity: activity,
@@ -416,7 +417,8 @@ struct NotificationsHubScreenViewModelTests {
         clientProxy.roomSummaryForIdentifierClosure = { roomID in roomNames[roomID].map { .mock(id: roomID, name: $0) } }
         clientProxy.profileForClosure = { userID in .success(UserProfile(userID: userID, displayName: profileNames[userID])) }
         clientProxy.roomForIdentifierClosure = { roomID in joinedRoomIDs.contains(roomID) ? .joined(JoinedRoomProxyMock(.init(id: roomID))) : nil }
-        let store = AgentsStore(service: platformService)
+        // 1.0.4 R1: a test that sends the stream's changes needs the store over a stream.
+        let store = streamed ? try await AgentsStore.streamed(service: platformService) : AgentsStore.standalone(service: platformService)
         let viewModel = NotificationsHubScreenViewModel(store: store,
                                                         agentPlatformService: platformService,
                                                         clientProxy: clientProxy,

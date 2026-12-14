@@ -117,6 +117,8 @@ struct InteractivePostCatalogYoursView: View {
 struct InteractivePostThreadRow: View {
     let thread: InteractivePostThreadItem
     let open: () -> Void
+    /// Pinned in snapshots (`EnvironmentValues.relativeTimeAnchor`); the clock otherwise.
+    @Environment(\.relativeTimeAnchor) private var timeAnchor
 
     var body: some View {
         Button(action: open) {
@@ -128,7 +130,7 @@ struct InteractivePostThreadRow: View {
                         .font(.compound.bodyLG)
                         .foregroundColor(.compound.textPrimary)
                         .lineLimit(1)
-                    Text(Self.description(of: thread))
+                    Text(Self.description(of: thread, now: timeAnchor ?? .now))
                         .font(.compound.bodySM)
                         .foregroundColor(.compound.textSecondary)
                         .lineLimit(1)
@@ -146,8 +148,8 @@ struct InteractivePostThreadRow: View {
     }
 
     /// «for «Група» · 44 minutes ago», or the last word when it was no draft.
-    static func description(of thread: InteractivePostThreadItem) -> String {
-        let when = thread.lastActivity.formatted(.relative(presentation: .named))
+    static func description(of thread: InteractivePostThreadItem, now: Date) -> String {
+        let when = Date.AnchoredRelativeFormatStyle(anchor: thread.lastActivity, presentation: .named).format(now)
         if thread.title != nil {
             return "\(UntranslatedL10n.screenInteractiveCatalogRoomNameQuoted(thread.madeForRoomName)) · \(when)"
         }
@@ -178,6 +180,8 @@ struct InteractivePostCatalogYoursScreen_Previews: PreviewProvider, TestablePrev
             InteractivePostCatalogYoursScreen(context: viewModel.context)
         }
         .environment(\.spiralPreloaderDelay, .zero)
+        // The threads are dated from `PreviewClock.now`; both suites count from it, however late they render.
+        .environment(\.relativeTimeAnchor, PreviewClock.now)
         .previewDisplayName(name)
     }
 }

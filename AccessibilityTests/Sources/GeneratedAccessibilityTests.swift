@@ -11,6 +11,14 @@ extension AccessibilityTests {
         try await performAccessibilityAudit(named: "AIConsentPromptScreen_Previews")
     }
 
+    func testAIConsentToolPromptScreen() async throws {
+        try await performAccessibilityAudit(named: "AIConsentToolPromptScreen_Previews")
+    }
+
+    func testAccountSwitcherScreen() async throws {
+        try await performAccessibilityAudit(named: "AccountSwitcherScreen_Previews")
+    }
+
     func testActiveCallTimelineItemView() async throws {
         try await performAccessibilityAudit(named: "ActiveCallTimelineItemView_Previews")
     }
@@ -763,6 +771,10 @@ extension AccessibilityTests {
         try await performAccessibilityAudit(named: "RoomAvatarImage_Previews")
     }
 
+    func testRoomCallControlsToolbar() async throws {
+        try await performAccessibilityAudit(named: "RoomCallControlsToolbar_Previews")
+    }
+
     func testRoomChangePermissionsScreen() async throws {
         try await performAccessibilityAudit(named: "RoomChangePermissionsScreen_Previews")
     }
@@ -879,6 +891,14 @@ extension AccessibilityTests {
         try await performAccessibilityAudit(named: "ScanStateMediaEventsTimelineViews_Previews")
     }
 
+    func testSearchScreenHistoryLimitSheet() async throws {
+        try await performAccessibilityAudit(named: "SearchScreenHistoryLimitSheet_Previews")
+    }
+
+    func testSearchScreenMessagesNoResultsView() async throws {
+        try await performAccessibilityAudit(named: "SearchScreenMessagesNoResultsView_Previews")
+    }
+
     func testSearchScreen() async throws {
         try await performAccessibilityAudit(named: "SearchScreen_Previews")
     }
@@ -945,10 +965,6 @@ extension AccessibilityTests {
 
     func testShimmerOverlay() async throws {
         try await performAccessibilityAudit(named: "ShimmerOverlay_Previews")
-    }
-
-    func testSoftLogoutScreen() async throws {
-        try await performAccessibilityAudit(named: "SoftLogoutScreen_Previews")
     }
 
     func testSpaceAddRoomsScreenSelectedItem() async throws {

@@ -10,7 +10,8 @@ import Foundation
 import UIKit
 
 final class PresenceService {
-    private let clientProxy: ClientProxyProtocol
+    /// AGENT-PLATFORM (1.0.4): the account's, held by its session, so this flow's sends and the next flow's are in order.
+    private let presenceLane: PresenceLane
     private let userSettings: UserSettings
     private let notificationCenter: NotificationCenter
     
@@ -23,11 +24,11 @@ final class PresenceService {
     
     private var cancellables = Set<AnyCancellable>()
     
-    init(clientProxy: ClientProxyProtocol,
+    init(presenceLane: PresenceLane, // AGENT-PLATFORM (1.0.4): in place of the client proxy.
          userSettings: UserSettings,
          notificationCenter: NotificationCenter = .default,
          initialApplicationState: UIApplication.State = UIApplication.shared.applicationState) {
-        self.clientProxy = clientProxy
+        self.presenceLane = presenceLane
         self.userSettings = userSettings
         self.notificationCenter = notificationCenter
         isForegroundActive = initialApplicationState != .background // AGENT-PLATFORM: inactive is on screen (e.g. Face ID at launch)
@@ -55,17 +56,33 @@ final class PresenceService {
         cancellables.removeAll()
     }
     
+    /// AGENT-PLATFORM (1.0.4, multi-account): ends the service of an account that stays signed in while another one is
+    /// shown. It reports what the background would (away, or offline when not sharing), after any send on its way, so
+    /// that the account's own sync, still running, stops saying online; then it sends nothing again. The account's lane
+    /// drops the away if the account is shown again, or signs out, before it goes out.
+    func stopReportingAway() {
+        guard !isStopped else { return }
+        isForegroundActive = false
+        let away = desiredPresence
+        stop()
+        presenceLane.sendAway(away)
+    }
+    
     private var desiredPresence: ClientProxyPresence {
         switch (isForegroundActive, userSettings.account.sharePresence) {
         case (true, true):
             .online
         case (true, false):
             .offline
-        case (false, true):
-            .unavailable
-        case (false, false):
-            .offline
+        case (false, _): // AGENT-PLATFORM (1.0.4, multi-account): one away state, `awayPresence`
+            Self.awayPresence(sharePresence: userSettings.account.sharePresence)
         }
+    }
+    
+    /// AGENT-PLATFORM (1.0.4, multi-account): what an account not on screen reports: away, or offline when not sharing.
+    /// The background's, a switched-away account's and an account's restored behind the shown one.
+    static func awayPresence(sharePresence: Bool) -> ClientProxyPresence {
+        sharePresence ? .unavailable : .offline
     }
     
     private func observeApplicationState() {
@@ -115,13 +132,13 @@ final class PresenceService {
             return
         }
         
-        sendTask = Task { [weak self, clientProxy] in
+        sendTask = Task { [weak self, presenceLane] in
             while !Task.isCancelled {
                 guard let presence = self?.nextPendingPresence() else {
                     break
                 }
                 
-                _ = await clientProxy.configurePresence(presence, sendImmediately: true)
+                await presenceLane.send(presence) // AGENT-PLATFORM (1.0.4): in order with the account's other flows.
                 
                 guard !Task.isCancelled else {
                     break

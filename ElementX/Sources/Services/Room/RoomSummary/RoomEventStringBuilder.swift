@@ -62,9 +62,9 @@ nonisolated struct RoomEventStringBuilder {
             }
         case .failedToParseMessageLike, .failedToParseState:
             return prefix(L10n.commonUnsupportedEvent, with: displayName, isOutgoing: isOutgoing)
-        case .state(_, let state):
+        case .state(let stateKey, let state):
             return stateEventStringBuilder
-                .buildString(for: state, sender: sender, isOutgoing: isOutgoing)
+                .buildString(for: state, stateKey: stateKey, sender: sender, isOutgoing: isOutgoing) // AGENT-PLATFORM: stateKey
                 .map(AttributedString.init)
         case .roomMembership(let userID, let displayName, let change, let reason):
             return stateEventStringBuilder
@@ -102,8 +102,9 @@ nonisolated struct RoomEventStringBuilder {
     
     static func pinnedEventStringBuilder(userID: String) -> Self {
         RoomEventStringBuilder(stateEventStringBuilder: .init(userID: userID),
-                               messageEventStringBuilder: .init(attributedStringBuilder: AttributedStringBuilder(cacheKey: "pinnedEvents", mentionBuilder: PlainMentionBuilder()),
+                               messageEventStringBuilder: .init(attributedStringBuilder: AttributedStringBuilder(cacheKey: "pinnedEvents", mentionBuilder: PlainMentionBuilder(), rendersEmoticonsAsImages: false),
                                                                 style: .typeBolded,
+                                                                ownUserID: userID, // AGENT-PLATFORM (1.0.4)
                                                                 templateTitle: readerLanguageTemplateTitle), // AGENT-PLATFORM
                                shouldPrefixSenderName: false)
     }
@@ -111,12 +112,79 @@ nonisolated struct RoomEventStringBuilder {
     // periphery:ignore - might be useful to have
     static func threadListEventStringBuilder(userID: String) -> Self {
         RoomEventStringBuilder(stateEventStringBuilder: .init(userID: userID),
-                               messageEventStringBuilder: .init(attributedStringBuilder: AttributedStringBuilder(cacheKey: "threadList", mentionBuilder: PlainMentionBuilder()),
+                               messageEventStringBuilder: .init(attributedStringBuilder: AttributedStringBuilder(cacheKey: "threadList", mentionBuilder: PlainMentionBuilder(), rendersEmoticonsAsImages: false),
                                                                 style: .plain,
+                                                                ownUserID: userID, // AGENT-PLATFORM (1.0.4)
                                                                 templateTitle: readerLanguageTemplateTitle), // AGENT-PLATFORM
                                shouldPrefixSenderName: false)
     }
     
     /// AGENT-PLATFORM: the app's previews title a template's post as its card does.
     static let readerLanguageTemplateTitle: @Sendable (String) -> String? = { SpiralAppTemplateTitles.standard.title(forAppID: $0) }
+}
+
+// MARK: - AGENT-PLATFORM (1.0.4, SDK spiral.14; spiral.23)
+
+/// The room list's last line and the time it is shown under (ms).
+nonisolated struct LatestEventLine {
+    let text: AttributedString?
+    let timestamp: UInt64
+}
+
+nonisolated extension RoomEventStringBuilder {
+    /// The room list's last line for the room's latest event, `content` at `timestamp`. When it is an agent's
+    /// `com.spiral.tools` state event, the line is the row the timeline draws for it, worded by the timeline's own
+    /// formatter: complete, naming its actor, so no sender prefix, in group rooms too. Rust reads that row with the
+    /// event it was decided for in one read (`latestToolsRow`: `Room.spiralLatestToolsRowWithEvent()`). The row names
+    /// no agent of its own: its actor is `sender`, `latestEvent()`'s. So the row is drawn only for that same event,
+    /// known by its time and its sender together (`LatestEventValue.remote` has no id; spiral.25): two tools changes
+    /// in one millisecond by different agents never draw one's row under the other's name. A row under another time
+    /// or sender is another event; the line stays `content`'s until the next room list diff brings it. Without a row,
+    /// `content` reads as any other event, under its own time.
+    func buildLatestEventLine(for content: TimelineItemContent,
+                              sender: TimelineItemSender,
+                              isOutgoing: Bool,
+                              timestamp: UInt64,
+                              latestToolsRow: () -> SpiralLatestEventToolsRow?) -> LatestEventLine {
+        if case .state(_, .custom(let eventType)) = content,
+           eventType == SpiralToolsTimeline.stateEventType,
+           let latest = latestToolsRow(),
+           latest.timestamp == timestamp,
+           latest.sender == sender.id,
+           let row = latest.row {
+            return LatestEventLine(text: AttributedString(stateEventStringBuilder.buildSpiralToolsRowString(row, sender: sender)),
+                                   timestamp: timestamp)
+        }
+        return LatestEventLine(text: buildAttributedString(for: content, sender: sender, isOutgoing: isOutgoing), timestamp: timestamp)
+    }
+}
+
+// MARK: - AGENT-PLATFORM (1.0.4, Q1)
+
+nonisolated extension RoomEventStringBuilder {
+    /// The room list's last line when the room's latest event is an Interactive Post's move: Rust's line for the
+    /// reader (`Room.spiralLatestMoveLine`), drawn here. Nil for any other latest event, and for a move Rust has no
+    /// line for: no Swift fallback.
+    func buildLatestMoveAttributedString(for content: TimelineItemContent,
+                                         moveLine: () async -> SpiralMoveLine?) async -> AttributedString? {
+        guard case .msgLike(let messageLike) = content,
+              case .other(let eventType) = messageLike.kind,
+              eventType.description == SpiralAppPostSession.actionEventType,
+              let move = await moveLine() else {
+            return nil
+        }
+        return buildMoveAttributedString(move)
+    }
+
+    /// A move's line as the room list draws a message: Rust names the mover in every room, DMs included
+    /// (spiral.21, operator 2026-12-08), and the mover is drawn as a message's sender is — «You» for the
+    /// reader's own, else the name, bold, then «: ». Rust has already isolated and disambiguated the name.
+    /// No mover (an event with no sender to name): the line alone.
+    func buildMoveAttributedString(_ move: SpiralMoveLine) -> AttributedString {
+        let line = AttributedString(move.line.trimmingCharacters(in: .whitespacesAndNewlines))
+        guard let sender = move.sender else { return line }
+        var name = AttributedString((sender.isOwn ? L10n.commonYou : sender.displayName) + ":")
+        name.bold()
+        return name + " " + line
+    }
 }

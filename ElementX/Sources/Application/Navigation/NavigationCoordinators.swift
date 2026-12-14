@@ -30,6 +30,10 @@ enum KeyboardDismissal {
 /// into a single navigation stack on compact layouts
 @Observable class NavigationSplitCoordinator: CoordinatorProtocol, CustomStringConvertible {
     fileprivate let placeholderModule: NavigationModule
+
+    /// AGENT-PLATFORM (1.0.4, defect #30's remainder): whether this split's screens are what the person sees, as the tab
+    /// that holds it says (`NavigationTabCoordinator.isShowingTab(_:)`, observable). A split in no tab is always showing.
+    @ObservationIgnored var isShowing: () -> Bool = { true }
     
     fileprivate var sidebarModule: NavigationModule? {
         didSet {

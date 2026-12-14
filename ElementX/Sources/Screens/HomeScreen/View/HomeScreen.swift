@@ -48,6 +48,13 @@ struct HomeScreen: View {
                     .onAppear { context.send(viewAction: .multiAccountAnnouncementAppeared) }
             }
             .onAppear { context.send(viewAction: .screenAppeared) }
+            // AGENT-PLATFORM (operator 2026-12-12): a title change isn't read out, and the offline toast it replaces
+            // was; VoiceOver hears «Connecting…» once each time it starts.
+            .onChange(of: context.viewState.isConnecting, initial: true) { _, isConnecting in
+                if isConnecting {
+                    AccessibilityNotification.Announcement(UntranslatedL10n.screenRoomHeaderConnecting).post()
+                }
+            }
     }
     
     // MARK: - Private
@@ -65,7 +72,11 @@ struct HomeScreen: View {
     }
     
     private var title: String {
-        if let selectedSpace = context.viewState.selectedSpaceFilter {
+        // AGENT-PLATFORM (operator 2026-12-12): while sync isn't live the title says so, as in Telegram, in place of
+        // Element's toasts over the bar. The room header's own words.
+        if context.viewState.isConnecting {
+            UntranslatedL10n.screenRoomHeaderConnecting
+        } else if let selectedSpace = context.viewState.selectedSpaceFilter {
             selectedSpace.room.name
         } else {
             L10n.screenRoomlistMainSpaceTitle

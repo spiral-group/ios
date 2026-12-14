@@ -30,6 +30,7 @@ struct ThreadTimelineScreen: View {
             .timelineUnderHeader(isEnabled: !isVoiceOverEnabled) // AGENT-PLATFORM (Brief 0083, question 359): as in the room
             .chatBackground() // AGENT-PLATFORM (Brief 0083, question 357)
             .toolbarRole(RoomHeaderView.toolbarRole)
+            .fixesTitleViewOnCancelledPop()
             .navigationTitle(L10n.commonThread)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { toolbar }
@@ -66,6 +67,7 @@ struct ThreadTimelineScreen: View {
             } floating: {
                 composerSuggestions
             }
+            .particleEffect(timelineContext.viewState.particleEffect)
     }
     
     private var isMessageSelectionActive: Bool {

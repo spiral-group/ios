@@ -48,11 +48,14 @@ struct PresenceObserverServiceTests {
     static let me = "@me:spiral.md"
     static let alice = "@alice:spiral.md"
     static let bob = "@bob:spiral.md"
+    static let carol = "@carol:spiral.md"
     
     let clientProxy: ClientProxyMock
     let notificationCenter = NotificationCenter()
     fileprivate let answers = PresenceAnswers()
     let requestsSubject = PassthroughSubject<String, Never>()
+    /// The screen that observes, unless a test needs two.
+    private let screen = ObservingScreen()
     
     init() {
         clientProxy = ClientProxyMock(.init(userID: Self.me))
@@ -91,13 +94,13 @@ struct PresenceObserverServiceTests {
     
     // MARK: - Tests
     
-    @Test
+    @Test("An observed user is polled and published")
     func anObservedUserIsPolledAndPublished() async throws {
         answers.set(Self.alice, .success(Self.online(Self.alice)))
         let service = makeService()
         
         let deferred = deferFulfillment(service.presencePublisher) { $0[Self.alice]?.isOnline == true }
-        service.observe(Self.alice)
+        service.observe(Self.alice, by: ObjectIdentifier(screen))
         let presences = try await deferred.fulfill()
         
         #expect(presences[Self.alice]?.state == .online)
@@ -105,31 +108,31 @@ struct PresenceObserverServiceTests {
         _ = service
     }
     
-    @Test
+    @Test("Polling repeats, and stops when nobody observes")
     func pollingRepeatsAndStopsWhenNobodyObserves() async throws {
         answers.set(Self.alice, .success(Self.online(Self.alice)))
         let service = makeService()
         
-        service.observe(Self.alice)
+        service.observe(Self.alice, by: ObjectIdentifier(screen))
         _ = try await nextRequest(Self.alice)
         _ = try await nextRequest(Self.alice)
         #expect(answers.requestCount(Self.alice) >= 2, "polls repeat while observed")
         
-        service.stopObserving(Self.alice)
+        service.stopObserving(Self.alice, by: ObjectIdentifier(screen))
         let before = answers.requestCount(Self.alice)
         try await Task.sleep(for: .milliseconds(400))
         #expect(answers.requestCount(Self.alice) == before, "no poll after the last observer left")
         _ = service
     }
     
-    @Test
+    @Test("A forbidden user is dropped and isn't asked again within the cooldown")
     func aForbiddenUserIsDroppedAndNotAskedAgainWithinTheCooldown() async throws {
         answers.set(Self.alice, .success(Self.online(Self.alice)))
         answers.set(Self.bob, .failure(.forbiddenAccess))
         let service = makeService()
         
-        service.observe(Self.alice)
-        service.observe(Self.bob)
+        service.observe(Self.alice, by: ObjectIdentifier(screen))
+        service.observe(Self.bob, by: ObjectIdentifier(screen))
         _ = try await nextRequest(Self.bob)
         _ = try await nextRequest(Self.alice)
         _ = try await nextRequest(Self.alice)
@@ -141,7 +144,7 @@ struct PresenceObserverServiceTests {
         _ = service
     }
     
-    @Test
+    @Test("Neither the user nor agents nor bridge contacts are polled")
     func neitherTheUserNorAgentsNorBridgeContactsArePolled() async throws {
         let nobodies = [Self.me,
                         "@telegram_123456:spiral.md", "@whatsapp_380501234567:spiral.md", "@instagram_17841400:spiral.md",
@@ -152,10 +155,10 @@ struct PresenceObserverServiceTests {
         let service = makeService()
         
         for userID in nobodies {
-            service.observe(userID)
+            service.observe(userID, by: ObjectIdentifier(screen))
         }
         service.setObserved(Set(nobodies), scope: "list")
-        service.observe(Self.alice)
+        service.observe(Self.alice, by: ObjectIdentifier(screen))
         _ = try await nextRequest(Self.alice)
         try await Task.sleep(for: .milliseconds(150))
         
@@ -163,12 +166,12 @@ struct PresenceObserverServiceTests {
         _ = service
     }
     
-    @Test
+    @Test("Nothing is polled in the background, and polling resumes in the foreground")
     func nothingIsPolledInTheBackgroundAndPollingResumesInTheForeground() async throws {
         answers.set(Self.alice, .success(Self.online(Self.alice)))
         let service = makeService(initialApplicationState: .background)
         
-        service.observe(Self.alice)
+        service.observe(Self.alice, by: ObjectIdentifier(screen))
         try await Task.sleep(for: .milliseconds(300))
         #expect(answers.requested.isEmpty, "the background does not poll")
         
@@ -182,7 +185,7 @@ struct PresenceObserverServiceTests {
         _ = service
     }
     
-    @Test
+    @Test("A scope replaces its previous set")
     func aScopeReplacesItsPreviousSet() async throws {
         answers.set(Self.alice, .success(Self.online(Self.alice)))
         answers.set(Self.bob, .success(Self.online(Self.bob)))
@@ -205,14 +208,14 @@ struct PresenceObserverServiceTests {
         _ = service
     }
     
-    @Test
+    @Test("The focused user is asked more often than a list row")
     func theFocusedUserIsAskedMoreOftenThanAListRow() async throws {
         answers.set(Self.alice, .success(Self.online(Self.alice)))
         answers.set(Self.bob, .success(Self.online(Self.bob)))
         let service = makeService(focusedInterval: 0.1, listInterval: 60)
         
         service.setObserved([Self.bob], scope: "list")
-        service.observe(Self.alice)
+        service.observe(Self.alice, by: ObjectIdentifier(screen))
         for _ in 0..<4 {
             _ = try await nextRequest(Self.alice)
         }
@@ -221,13 +224,13 @@ struct PresenceObserverServiceTests {
         _ = service
     }
     
-    @Test
+    @Test("A newly shown user is asked without waiting for the next tick")
     func aNewlyShownUserIsAskedWithoutWaitingForTheNextTick() async throws {
         answers.set(Self.alice, .success(Self.online(Self.alice)))
         answers.set(Self.bob, .success(Self.online(Self.bob)))
         let service = makeService(tickInterval: 60, focusedInterval: 60, listInterval: 60)
         
-        service.observe(Self.alice)
+        service.observe(Self.alice, by: ObjectIdentifier(screen))
         _ = try await nextRequest(Self.alice)
         
         let clock = ContinuousClock()
@@ -238,7 +241,7 @@ struct PresenceObserverServiceTests {
         _ = service
     }
     
-    @Test
+    @Test("An answer that shows the same isn't published again")
     func anAnswerThatShowsTheSameIsNotPublishedAgain() async throws {
         answers.set(Self.alice) { .success(Self.offline(Self.alice, ago: 120)) }
         let service = makeService()
@@ -247,7 +250,7 @@ struct PresenceObserverServiceTests {
             .dropFirst()
             .sink { _ in publications += 1 }
         
-        service.observe(Self.alice)
+        service.observe(Self.alice, by: ObjectIdentifier(screen))
         for _ in 0..<4 {
             _ = try await nextRequest(Self.alice)
         }
@@ -267,7 +270,7 @@ struct PresenceObserverServiceTests {
     /// because screens of the ended session outlived it. A stopped service
     /// never asks again: not on the next foreground, not for a screen that
     /// still calls in.
-    @Test
+    @Test("A stopped service never polls again")
     func aStoppedServiceNeverPollsAgain() async throws {
         answers.set(Self.alice, .success(Self.online(Self.alice)))
         answers.set(Self.bob, .success(Self.online(Self.bob)))
@@ -276,7 +279,7 @@ struct PresenceObserverServiceTests {
         
         service.stop()
         notificationCenter.post(name: UIApplication.didBecomeActiveNotification, object: nil)
-        service.observe(Self.bob)
+        service.observe(Self.bob, by: ObjectIdentifier(screen))
         service.setObserved([Self.alice, Self.bob], scope: "homeScreen")
         notificationCenter.post(name: UIApplication.willResignActiveNotification, object: nil)
         notificationCenter.post(name: UIApplication.didBecomeActiveNotification, object: nil)
@@ -286,7 +289,7 @@ struct PresenceObserverServiceTests {
         _ = service
     }
     
-    @Test
+    @Test("Stopping a polling service ends the poll")
     func stoppingAPollingServiceEndsThePoll() async throws {
         answers.set(Self.alice, .success(Self.online(Self.alice)))
         let service = makeService()
@@ -301,4 +304,183 @@ struct PresenceObserverServiceTests {
         #expect(answers.requestCount(Self.alice) == before, "the poll outlived the stop")
         _ = service
     }
+    
+    // MARK: - Pausing (AGENT-PLATFORM, 1.0.4, multi-account)
+    
+    @Test("Resuming asks the shown users at once, not when their interval comes round")
+    func resumingAsksAtOnce() async throws {
+        answers.set(Self.alice, .success(Self.online(Self.alice)))
+        let service = makeService(tickInterval: 60, focusedInterval: 60, listInterval: 60)
+        let answered = deferFulfillment(service.presencePublisher) { $0[Self.alice] != nil }
+        service.observe(Self.alice, by: ObjectIdentifier(screen))
+        _ = try await answered.fulfill() // The round is over, not just on its way.
+        
+        service.pause()
+        let clock = ContinuousClock()
+        let start = clock.now
+        let asked = deferFulfillment(requestsSubject) { $0 == Self.alice }
+        service.resume()
+        service.observe(Self.alice, by: ObjectIdentifier(screen)) // The returning flow's screen.
+        _ = try await asked.fulfill()
+        
+        #expect(clock.now - start < .seconds(5), "asked at once, not an interval (60 s) later")
+        _ = service
+    }
+    
+    @Test("A screen of the stopped flow that never said it stopped isn't polled after the account is shown again")
+    func aLeakedObserverIsForgotten() async throws {
+        answers.set(Self.alice, .success(Self.online(Self.alice)))
+        answers.set(Self.bob, .success(Self.online(Self.bob)))
+        let service = makeService()
+        service.observe(Self.alice, by: ObjectIdentifier(screen)) // A leaked screen: no `stopObserving` ever comes.
+        service.setObserved([Self.alice], scope: "homeScreen")
+        _ = try await nextRequest(Self.alice)
+        
+        service.pause()
+        service.resume()
+        let leaked = deferFailure(requestsSubject, timeout: .milliseconds(300)) { $0 == Self.alice }
+        try await leaked.fulfill()
+        
+        let asked = deferFulfillment(requestsSubject) { $0 == Self.bob }
+        service.observe(Self.bob, by: ObjectIdentifier(screen)) // The returning flow's own screen.
+        _ = try await asked.fulfill()
+        _ = service
+    }
+    
+    @Test("Pausing in the middle of a round asks nobody further")
+    func pausingMidRoundAsksNoFurther() async throws {
+        let gate = PresenceGate()
+        let held = Self.alice
+        clientProxy.userPresenceForClosure = { [answers, requestsSubject] userID in
+            let result = answers.answer(userID)
+            requestsSubject.send(userID)
+            if userID == held {
+                await gate.wait()
+            }
+            return result
+        }
+        for userID in [Self.alice, Self.bob, Self.carol] {
+            answers.set(userID, .success(Self.online(userID)))
+        }
+        let service = makeService() // Two requests at a time: Alice and Bob first, then Carol.
+        
+        let firstChunk = deferFulfillment(requestsSubject) { $0 == Self.alice }
+        service.setObserved([Self.alice, Self.bob, Self.carol], scope: "list")
+        _ = try await firstChunk.fulfill()
+        service.pause()
+        let carol = deferFailure(requestsSubject, timeout: .milliseconds(300)) { $0 == Self.carol }
+        gate.open()
+        try await carol.fulfill()
+        
+        #expect(answers.requestCount(Self.carol) == 0)
+        _ = service
+    }
+    
+    @Test("Resuming a stopped service does nothing")
+    func resumingAStoppedServiceDoesNothing() async throws {
+        answers.set(Self.alice, .success(Self.online(Self.alice)))
+        let service = makeService()
+        service.pause()
+        service.stop()
+        
+        service.resume()
+        service.observe(Self.alice, by: ObjectIdentifier(screen))
+        let nothing = deferFailure(requestsSubject, timeout: .milliseconds(300)) { _ in true }
+        try await nothing.fulfill()
+        
+        #expect(answers.requested.isEmpty)
+        _ = service
+    }
+    
+    @Test("What a screen observes while the account is hidden isn't polled after it's shown again")
+    func observingWhilePausedIsIgnored() async throws {
+        answers.set(Self.alice, .success(Self.online(Self.alice)))
+        answers.set(Self.bob, .success(Self.online(Self.bob)))
+        let service = makeService()
+        service.pause()
+        service.observe(Self.alice, by: ObjectIdentifier(screen)) // A leaked screen of the stopped flow.
+        service.setObserved([Self.alice], scope: "homeScreen")
+        
+        service.resume()
+        let ignored = deferFailure(requestsSubject, timeout: .milliseconds(300)) { $0 == Self.alice }
+        try await ignored.fulfill()
+        
+        let asked = deferFulfillment(requestsSubject) { $0 == Self.bob }
+        service.observe(Self.bob, by: ObjectIdentifier(screen))
+        _ = try await asked.fulfill()
+        _ = service
+    }
+    
+    // AGENT-PLATFORM (1.0.4, review round 2): a round on its way across a pause and a resume asks no further and holds
+    // its own users only; the round after the resume asks nobody it is still asking, and the rest at once.
+    @Test("A pause and a resume while a round waits on its first requests ask nobody twice, and everyone again later")
+    func pauseAndResumeMidRoundAskNobodyTwice() async throws {
+        let gate = PresenceGate()
+        let held = Self.alice
+        clientProxy.userPresenceForClosure = { [answers, requestsSubject] userID in
+            let result = answers.answer(userID)
+            requestsSubject.send(userID)
+            if userID == held {
+                await gate.wait()
+            }
+            return result
+        }
+        let everyone: Set<String> = [Self.alice, Self.bob, Self.carol]
+        for userID in everyone {
+            answers.set(userID, .success(Self.online(userID)))
+        }
+        // Two at a time: Alice and Bob, then Carol. No tick comes round in the test: what is asked is asked at once.
+        let service = makeService(tickInterval: 60, focusedInterval: 60, listInterval: 60)
+        
+        let firstRequests = deferFulfillment(requestsSubject) { $0 == Self.alice }
+        service.setObserved(everyone, scope: "list")
+        _ = try await firstRequests.fulfill()
+        service.pause()
+        service.resume()
+        let carol = deferFulfillment(requestsSubject) { $0 == Self.carol }
+        service.setObserved(everyone, scope: "list") // The returning flow's list.
+        gate.open()
+        _ = try await carol.fulfill()
+        try await Task.sleep(for: .milliseconds(200))
+        
+        #expect(answers.requestCount(Self.alice) == 1)
+        #expect(answers.requestCount(Self.bob) == 1)
+        #expect(answers.requestCount(Self.carol) == 1)
+        
+        // Nobody is left marked as being asked: the next resume asks all three again.
+        service.pause()
+        service.resume()
+        let again = deferFulfillment(requestsSubject.collect(3).first()) { Set($0) == everyone }
+        service.setObserved(everyone, scope: "list")
+        _ = try await again.fulfill()
+        _ = service
+    }
+    
+    // AGENT-PLATFORM (1.0.4, review round 3): the stopped flow's screen says it stopped after the returning flow's
+    // screen observed the same person.
+    @Test("A late stop from the stopped flow's screen doesn't end the returning flow's observation")
+    func aLateStopFromTheStoppedFlowIsIgnored() async throws {
+        answers.set(Self.alice, .success(Self.online(Self.alice)))
+        let service = makeService(tickInterval: 0.05, focusedInterval: 0.1, listInterval: 60)
+        let oldScreen = ObservingScreen()
+        service.observe(Self.alice, by: ObjectIdentifier(oldScreen))
+        _ = try await nextRequest(Self.alice)
+        
+        service.pause()
+        service.resume()
+        let newScreen = ObservingScreen()
+        service.observe(Self.alice, by: ObjectIdentifier(newScreen))
+        _ = try await nextRequest(Self.alice)
+        service.stopObserving(Self.alice, by: ObjectIdentifier(oldScreen))
+        
+        // A user nobody observes is no longer the focused one (asked every 0.1 s); Alice still is.
+        _ = try await nextRequest(Self.alice)
+        service.stopObserving(Self.alice, by: ObjectIdentifier(newScreen))
+        let after = deferFailure(requestsSubject, timeout: .milliseconds(300)) { $0 == Self.alice }
+        try await after.fulfill()
+        _ = service
+    }
 }
+
+/// Whoever observes: a screen's view model.
+private final class ObservingScreen {}

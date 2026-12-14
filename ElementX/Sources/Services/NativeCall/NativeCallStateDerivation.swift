@@ -64,8 +64,6 @@ nonisolated struct NativeCallDerivationInputs: Equatable {
     var transportLocalIdentity: String?
     /// Our MatrixRTC identity (`<mxid>:<device>`).
     var ownIdentity = ""
-    /// Agent MXIDs from the room's member hints (live, not a snapshot).
-    var serviceMembers: Set<String> = []
     /// The user's personal listening switch (client-only, per call).
     var listeningChoice: NativeCallListeningChoice = .original
     /// Brief 0066 rev. 2 — the one piece of HISTORY the ducking rule
@@ -425,17 +423,23 @@ nonisolated enum NativeCallStateDerivation {
         return inputs
     }
 
-    /// The union of the room's service members, every member the call
-    /// scope's agent rule names (`NativeCallConfiguration.isAgent`) and
-    /// every identity that is an agent on the SFU or publishes an agent
-    /// document. Returned as USER ids, the key the roster and the presence
-    /// rules work in. The rule matters where the hints are silent: the DM
-    /// with one's own assistant (backend `02043c5e`), whose participant can
-    /// arrive with a standard kind before its document — it rang out there.
+    /// The union of every member the call scope's agent rule names
+    /// (`NativeCallConfiguration.isAgent`) and every identity that is an
+    /// agent on the SFU or publishes an agent document. Returned as USER ids,
+    /// the key the roster and the presence rules work in. The rule matters
+    /// where the room's member hints are silent: the DM with one's own
+    /// assistant (backend `02043c5e`), whose participant can arrive with a
+    /// standard kind before its document — it rang out there.
+    ///
+    /// The hints themselves are not read (defect 4, adjacent): adding an
+    /// agent opens `io.element.functional_members` to default-level members,
+    /// so they could name a person, and every agent they could truly add —
+    /// one of this server's — the rule already names wherever the call meets
+    /// it, by its membership or its SFU identity.
     private static func agentUserIDs(_ inputs: NativeCallDerivationInputs,
                                      membershipsByIdentity: [String: MatrixRTCParticipant],
                                      ownUserID: String) -> Set<String> {
-        var agents = inputs.serviceMembers
+        var agents = Set<String>()
         for membership in inputs.memberships where NativeCallConfiguration.isAgent(membership.userID, ownUserID: ownUserID) {
             agents.insert(membership.userID)
         }

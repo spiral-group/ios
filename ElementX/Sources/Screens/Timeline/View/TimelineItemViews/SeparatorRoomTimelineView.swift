@@ -10,9 +10,10 @@ import SwiftUI
 
 struct SeparatorRoomTimelineView: View {
     let timelineItem: SeparatorRoomTimelineItem
-    
+    @Environment(\.timelineToday) private var today // AGENT-PLATFORM (1.0.4)
+
     var body: some View {
-        Text(timelineItem.timestamp.formattedDateSeparator())
+        Text(timelineItem.timestamp.formattedDateSeparator(now: today?.date ?? .now)) // AGENT-PLATFORM (1.0.4)
             .font(.compound.bodyXSSemibold) // AGENT-PLATFORM (Brief 0083): Messages' small day line
             .foregroundColor(.compound.textSecondary) // AGENT-PLATFORM (Brief 0083): quieter, as the reviewer-path storyboard draws it
             .chatBackgroundChip() // AGENT-PLATFORM (Brief 0083, question 357)
@@ -24,6 +25,7 @@ struct SeparatorRoomTimelineView: View {
             .padding(.horizontal, 36.0)
             .padding(.top, 16) // AGENT-PLATFORM (Brief 0083): a day starts with more room above than below
             .padding(.bottom, 4)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 

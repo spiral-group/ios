@@ -19,6 +19,8 @@ class NativeCallScreenViewModel: NativeCallScreenViewModelType, NativeCallScreen
     private let callKitService: CallKitServiceProtocol
     private let agentCenter: NativeAgentCenterController
     private let roomID: String
+    /// The account the screen calls as (1.0.4, multi-account iOS-3): a call placed here is that account's in CallKit.
+    private let ownUserID: String?
     /// The CallKit call this screen ends when it stops: the one it was
     /// opened for, then the one it registered (follow-up N1). By room alone
     /// its late teardown took whatever call the room had by then.
@@ -104,7 +106,7 @@ class NativeCallScreenViewModel: NativeCallScreenViewModelType, NativeCallScreen
          mediaProvider: MediaProviderProtocol? = nil,
          peerSettleDuration: Duration = NativeCallVideoStage.settleDuration,
          isVideoCall: Bool,
-         roomID: String,
+         roomID: String, ownUserID: String? = nil, // AGENT-PLATFORM (1.0.4): the account the screen calls as
          roomName: String,
          scope: NativeCallScope = .direct,
          roomAvatar: RoomAvatar = .room(id: "", name: nil, avatarURL: nil),
@@ -120,6 +122,7 @@ class NativeCallScreenViewModel: NativeCallScreenViewModelType, NativeCallScreen
         self.audioRouting = audioRouting
         self.peerSettleDuration = peerSettleDuration
         self.roomID = roomID
+        self.ownUserID = ownUserID
         self.myLanguageStore = myLanguageStore
         callKitID = callKitService.callKitID(forRoomID: roomID)
 
@@ -426,14 +429,24 @@ class NativeCallScreenViewModel: NativeCallScreenViewModelType, NativeCallScreen
         case .cancelAgentJoin(let sessionID):
             runAgentAction(.session(sessionID, .remove)) { await self.agentCenter.cancelJoin(sessionID: sessionID) }
         case .setAgentSwitch(let sessionID, let control, let enabled):
-            let row: NativeAgentCenterErrorScope.Row = switch control {
-            case .recording: .recording
-            case .summary: .summary
-            case .conversation: .mainJob
+            let (row, job): (NativeAgentCenterErrorScope.Row, NativeCallAssistantJob) = switch control {
+            case .recording: (.recording, .recording)
+            case .summary: (.summary, .summary)
+            case .conversation: (.mainJob, .conversation)
             }
-            runAgentAction(.session(sessionID, row)) { await self.agentCenter.setSwitch(sessionID: sessionID, control: control, enabled: enabled) }
+            // The latest tap wins (review, 2026-11-30): a second tap while the write is out replaces it. One for the state
+            // already being written is dropped here, before it could free the button the write still holds.
+            let key = NativeCallAgentAction.session(sessionID, row)
+            guard (switchStatesOut[key] ?? agentCenter.switchWriteOut(sessionID: sessionID, control: control)) != enabled else {
+                MXLog.info("Agent Center: the same \(control.rawValue) write is already out; dropping the tap")
+                return
+            }
+            runAgentAction(key, recording: (job, enabled), replacing: enabled) {
+                await self.agentCenter.setSwitch(sessionID: sessionID, control: control, enabled: enabled)
+            }
         case .applyAgentTranslation(let sessionID, let params):
-            runAgentAction(.session(sessionID, .translation)) {
+            // A start or a move to other languages: «Try again» on Translation repeats a write that turns it on.
+            runAgentAction(.session(sessionID, .translation), recording: (.translation, true)) {
                 await self.agentCenter.setTranslation(sessionID: sessionID, params: params)
             } then: { isWritten in
                 if isWritten {
@@ -442,7 +455,10 @@ class NativeCallScreenViewModel: NativeCallScreenViewModelType, NativeCallScreen
             }
         case .disableAgentTranslation(let sessionID):
             state.pickedTranslationLanguage = nil
-            runAgentAction(.session(sessionID, .translation)) { await self.agentCenter.disableTranslation(sessionID: sessionID) }
+            // Defect 10: whichever control sent the stop (its button, the sheet's row, the capsule), «Try again» repeats it.
+            runAgentAction(.session(sessionID, .translation), recording: (.translation, false)) {
+                await self.agentCenter.disableTranslation(sessionID: sessionID)
+            }
         case .resumeAgent(let agentID):
             runAgentAction(.resume(agentID: agentID)) { await self.agentCenter.resume(agentID: agentID) }
         case .allowAI:
@@ -659,21 +675,52 @@ class NativeCallScreenViewModel: NativeCallScreenViewModelType, NativeCallScreen
 
     /// A refusal's «Try again»: the refused write again. A failed language switch already moved your language, so the
     /// running translation follows it; otherwise the last write of that job says which way it went, and a write that
-    /// went through after all (a lost answer) is left alone rather than reversed.
+    /// went through after all (a lost answer) is left alone rather than reversed. A refused stop is always stopped again,
+    /// never turned into a language move (defect 10).
     private func retryAssistantJob(_ job: NativeCallAssistantJob) {
         state.bindings.assistantConfirmation = nil
-        if job == .translation, isJobOn(.translation),
+        let record = lastWrite(of: job)
+        let isStopRetried = record?.job == .translation && record?.isEnabling == false
+        if job == .translation, !isStopRetried, isJobOn(.translation),
            let translating = state.translation.ownLanguage, translating != state.myLanguage {
             followMyLanguage()
             return
         }
-        let wasEnabling = lastJobWrite?.job == job ? lastJobWrite?.isEnabling == true : !isJobOn(job)
+        let wasEnabling = record?.job == job ? record?.isEnabling == true : !isJobOn(job)
         guard wasEnabling != isJobOn(job) else { return }
         toggleAssistantJob(job)
     }
 
-    /// The last start or turn-off a job button sent, so «Try again» repeats that one.
-    private var lastJobWrite: (job: NativeCallAssistantJob, isEnabling: Bool)?
+    /// The last start or turn-off of a job that was actually sent, so «Try again» repeats that one. Only a write its
+    /// control took is recorded: one dropped behind a write in flight (a language move during a stop, a tap during a
+    /// switch) never replaces the record of the write that then fails. The controller holding the error is made with
+    /// this view model and goes with it (`NativeCallScreenCoordinator`), so the record never outlives its error, nor the
+    /// error its record.
+    /// Translation and the talk share one record, because a switch between them is one tap on either. Notes and
+    /// Recording keep their own (`lastSwitchWrite`), so a Notes write taken between a failed stop and its «Try again»
+    /// never turns that stop into a language move.
+    private var lastJobWrite: JobWrite?
+
+    /// The last write of Notes or Recording that was actually sent; only those two jobs set and read it.
+    private var lastSwitchWrite: JobWrite?
+
+    private typealias JobWrite = (job: NativeCallAssistantJob, isEnabling: Bool)
+
+    /// Keeps `write` in its job's record: Notes and Recording apart from Translation and the talk.
+    private func recordJobWrite(_ write: JobWrite) {
+        switch write.job {
+        case .summary, .recording: lastSwitchWrite = write
+        case .translation, .conversation: lastJobWrite = write
+        }
+    }
+
+    /// The record «Try again» on `job` reads.
+    private func lastWrite(of job: NativeCallAssistantJob) -> JobWrite? {
+        switch job {
+        case .summary, .recording: lastSwitchWrite
+        case .translation, .conversation: lastJobWrite
+        }
+    }
 
     /// Translation is off and nothing blocks it: its question can stand under the buttons.
     private var isTranslationOffAndOpen: Bool {
@@ -823,7 +870,11 @@ class NativeCallScreenViewModel: NativeCallScreenViewModelType, NativeCallScreen
             return
         }
         let translation = state.translation
-        guard translation.block == nil else {
+        // Blocked, the sheet opens on the reason. Alone in the call, nobody to translate: every way in («Continue», an
+        // assistant picked for it, «Try again») opens it on the disabled Start and its line rather than doing nothing
+        // (operator, 2026-12-07). After the pocket interpreter, whose page is the private call alone by design: it
+        // translates the person beside you, who isn't in the call.
+        guard translation.block == nil, !translation.isAlone else {
             state.bindings.agentCenterPage = nil
             presentAgentCenter()
             return
@@ -1058,6 +1109,7 @@ class NativeCallScreenViewModel: NativeCallScreenViewModelType, NativeCallScreen
     /// off and says why on «Перевод», as any failed start does; the talk is never turned back on behind your back.
     private func switchToInterpreter(_ control: NativeCallAgentPresentation.Control, params: VoiceTranslationParams) {
         guard beginSwitch(to: .translation, sessionID: control.sessionID) else { return }
+        lastJobWrite = (.translation, true)
         let sessionID = control.sessionID
         switchTask = Task { [weak self, agentCenter] in
             var isWritten = false
@@ -1094,9 +1146,11 @@ class NativeCallScreenViewModel: NativeCallScreenViewModelType, NativeCallScreen
     /// mode), so the second write waits for that — a bounded wait; a talk still refused then says why on «Разговор».
     private func switchToConversation(_ control: NativeCallAgentPresentation.Control) {
         guard beginSwitch(to: .conversation, sessionID: control.sessionID) else { return }
+        lastJobWrite = (.conversation, true)
         let sessionID = control.sessionID
         switchTask = Task { [weak self, agentCenter] in
-            if await agentCenter.disableTranslation(sessionID: sessionID) {
+            // The stop is half of the tap on «Разговор»: refused, it says why there, and its «Try again» switches again.
+            if await agentCenter.disableTranslation(sessionID: sessionID, errorRow: .mainJob) {
                 await Self.waitUntilTalkIsAvailable(sessionID: sessionID, agentCenter: agentCenter)
                 if self?.isSwitchGoingOn == true {
                     _ = await agentCenter.setSwitch(sessionID: sessionID, control: .conversation, enabled: true)
@@ -1144,11 +1198,13 @@ class NativeCallScreenViewModel: NativeCallScreenViewModelType, NativeCallScreen
 
     /// One of the four buttons: on or off for the assistant in the call (or on its way); with none, the tap brings
     /// one for that job (scenario 2.1).
+    /// A write on the assistant's session records itself once its control takes it (`runAgentAction`, `beginSwitch`).
     private func toggleAssistantJob(_ job: NativeCallAssistantJob) {
-        lastJobWrite = (job, !isJobOn(job))
         // L11: a switch between talking and translating is under way; it ends on its own.
         guard state.switchingAssistantJob == nil || job == .summary || job == .recording else { return }
         guard let control = ownControl else {
+            // No assistant yet: the tap brings one for the job, and «Try again» brings it again.
+            recordJobWrite((job, true))
             if job == .translation {
                 produceTranslation()
             } else {
@@ -1201,21 +1257,43 @@ class NativeCallScreenViewModel: NativeCallScreenViewModelType, NativeCallScreen
     /// the snapshot (`lastError`, rendered by the sheet), so the discarded
     /// Bool here loses nothing the user was owed.
     /// `then` runs with the write's result once the control is free again, so it may write the same control.
+    /// `jobWrite` becomes the last job write only when the write is taken, not when it is dropped.
+    /// `replacing`: a switch's state. A second switch action on the control while one is out goes too, and the
+    /// control is free once the newest ends (the controller cancels the older write).
     private func runAgentAction(_ key: NativeCallAgentAction,
+                                recording jobWrite: JobWrite? = nil,
+                                replacing switchState: Bool? = nil,
                                 _ action: @escaping () async -> Bool,
                                 then: ((Bool) -> Void)? = nil) {
-        guard state.agentActionsInFlight.insert(key).inserted else {
+        guard state.agentActionsInFlight.insert(key).inserted || switchState != nil && switchStatesOut[key] != nil else {
             // The same control is already writing: its row shows progress and takes no second tap.
             MXLog.warning("Agent Center action arrived while the same one is in flight; dropping it")
             return
         }
+        if let jobWrite {
+            recordJobWrite(jobWrite)
+        }
+        agentActionGeneration += 1
+        let generation = agentActionGeneration
+        agentActionGenerations[key] = generation
+        switchStatesOut[key] = switchState
 
         Task {
             let result = await action()
-            state.agentActionsInFlight.remove(key)
+            if agentActionGenerations[key] == generation {
+                agentActionGenerations[key] = nil
+                switchStatesOut[key] = nil
+                state.agentActionsInFlight.remove(key)
+            }
             then?(result)
         }
     }
+
+    /// The newest `runAgentAction` on each control, so only it frees the control.
+    private var agentActionGenerations: [NativeCallAgentAction: Int] = [:]
+    private var agentActionGeneration = 0
+    /// The state of the newest switch action out on each control, which a tap for the same state doesn't replace.
+    private var switchStatesOut: [NativeCallAgentAction: Bool] = [:]
 
     /// The button does NOT write the mute state: a failed
     /// `setMicrophone` would then show "muted" while the microphone is
@@ -1536,7 +1614,7 @@ extension NativeCallScreenViewModel: NativeCallSessionDelegate {
         if let registered = await callKitService.setupCallSession(roomID: roomID,
                                                                   roomDisplayName: state.roomName,
                                                                   isVoiceCall: !state.isVideoCall,
-                                                                  callKitID: openedFor) {
+                                                                  callKitID: openedFor, userID: ownUserID) {
             callKitID = registered
             // The screen stopped while CallKit was registering.
             if isStopping {

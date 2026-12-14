@@ -18,11 +18,20 @@ import Synchronization
 /// How the post's content goes out, when the caller wants a say (§ 5.87:
 /// asking the user when encryption refuses a verified user's devices). The
 /// upload is done by then and is not repeated.
-typealias RawSend = (String) async -> Result<String, RoomProxyError>
+typealias RawSend = (String) async -> RawSendOutcome<String>
 
 enum SpiralAppPublishError: Error {
+    /// Past what every reader opens (`spiralPostArtifactOpens`): a
+    /// post nobody could open. Nothing was encrypted or uploaded.
+    case tooLarge(Int)
     case upload
+    /// A template's manifest that can't be read.
     case content
+    /// AGENT-PLATFORM (1.0.4, post budget): Rust built no content for the post (`spiralPostContentJson`), past the
+    /// encrypted budget: uploaded, as the content needs the upload's file, and never sent.
+    case contentTooLarge
+    /// The person said «Not now» on the resolve sheet: nothing was sent.
+    case notNow
     case send(RoomProxyError)
 }
 
@@ -37,8 +46,12 @@ enum SpiralAppPublisher {
                         into room: JoinedRoomProxyProtocol,
                         clientProxy: ClientProxyProtocol,
                         send: RawSend? = nil) async -> Result<String, SpiralAppPublishError> {
-        guard case .success(let upload) = await clientProxy.uploadEncryptedMedia(packed) else {
-            return .failure(.upload)
+        let upload: EncryptedUpload
+        switch await self.upload(packed, clientProxy: clientProxy) {
+        case .success(let uploaded):
+            upload = uploaded
+        case .failure(let error):
+            return .failure(error)
         }
         let post = InteractivePostContent(body: title,
                                           appId: appID,
@@ -49,14 +62,62 @@ enum SpiralAppPublisher {
                                           sha256: sha256,
                                           url: nil,
                                           fileJson: upload.fileJson)
-        guard let raw = rawPostContent(post) else { return .failure(.content) }
-        let send = send ?? { await room.sendSpiralRawEventReturningEventID(type: "m.room.message", content: $0) }
+        guard let raw = content(of: post, fileJSON: upload.fileJson) else { return .failure(.contentTooLarge) }
+        let send = send ?? { await RawSendOutcome(room.sendSpiralRawEventReturningEventID(type: "m.room.message", content: $0, transactionID: nil)) }
         switch await send(raw) {
-        case .success(let eventID):
+        case .sent(let eventID):
             return .success(eventID)
-        case .failure(let error):
+        case .notNow:
+            return .failure(.notNow)
+        case .failed(let error):
             return .failure(.send(error))
         }
+    }
+
+    /// AGENT-PLATFORM (1.0.4, post budget): a new post's content, as Rust writes it (`spiralPostContentJson`, the same
+    /// call as Android's), carrying the upload's `EncryptedFile`. Nil past the encrypted budget, Rust's
+    /// `MAX_POST_CONTENT_BYTES` (or for content no reader's SDK reads as a post): nothing may be sent then.
+    nonisolated static func content(of post: InteractivePostContent, fileJSON: String) -> String? {
+        guard let content = spiralPostContentJson(post: post, fileJson: fileJSON) else {
+            MXLog.error("[SpiralApp] Rust built no content for a post titled with \(post.title.utf8.count) bytes; nothing is sent")
+            return nil
+        }
+        return content
+    }
+
+    /// Encrypt and upload a post's packed bytes, for every way a post goes
+    /// out (a template here, an agent's draft from its card). Bytes past what
+    /// every reader opens are refused first, with nothing encrypted or sent:
+    /// published, they would be a post nobody can open (decision of
+    /// 2026-12-07: refused before upload on both platforms).
+    static func upload(_ packed: Data, clientProxy: ClientProxyProtocol) async -> Result<EncryptedUpload, SpiralAppPublishError> {
+        guard spiralPostArtifactOpens(byteCount: UInt64(packed.count)) else {
+            MXLog.error("[SpiralApp] a post's artifact is \(packed.count) bytes, past what any reader opens; nothing was uploaded")
+            return .failure(.tooLarge(packed.count))
+        }
+        guard case .success(let upload) = await clientProxy.uploadEncryptedMedia(packed) else {
+            return .failure(.upload)
+        }
+        return .success(upload)
+    }
+
+    /// What the person is told when a post is refused as too large. The
+    /// string names «2 MB» itself, the same on Android (operator, 2026-12-07).
+    nonisolated static var tooLargeMessage: String {
+        UntranslatedL10n.screenRoomInteractivePostTooLarge
+    }
+
+    /// AGENT-PLATFORM (1.0.4, post budget): what the person is told when a new post's content is past the encrypted
+    /// budget, so Rust built none and nothing was sent.
+    nonisolated static var contentTooLargeMessage: String {
+        UntranslatedL10n.screenRoomInteractivePostPublishTooLarge
+    }
+
+    /// The same refusal said up front, beside a Send that is off before
+    /// anything was tapped: nothing «wasn't published» yet. «2 MB» is
+    /// written into both strings, as the operator approved for the first.
+    nonisolated static var tooLargeToSendMessage: String {
+        UntranslatedL10n.screenRoomInteractivePostTooLargeToSend
     }
 
     /// Pack a template's manifest TEXT and source and publish them — the
@@ -79,336 +140,62 @@ enum SpiralAppPublisher {
                              clientProxy: clientProxy,
                              send: send)
     }
+}
 
-    /// A post's content as JSON — the same fields, in the same shape, as
-    /// `InteractivePostContent` becomes in the SDK (`ruma.rs`), plus
-    /// `msgtype` and `body`.
-    nonisolated static func rawPostContent(_ post: InteractivePostContent) -> String? {
-        var content: [String: Any] = ["msgtype": SpiralAppPost.msgtype,
-                                      "body": post.body,
-                                      "app_id": post.appId,
-                                      "runtime": post.runtime,
-                                      "title": post.title,
-                                      "aspect": post.aspect,
-                                      "state_channel": post.stateChannel,
-                                      "sha256": post.sha256]
-        if let url = post.url {
-            content["url"] = url
-        }
-        if let fileJSON = post.fileJson {
-            guard let file = try? JSONSerialization.jsonObject(with: Data(fileJSON.utf8)) else { return nil }
-            content["file"] = file
-        }
-        guard let data = try? JSONSerialization.data(withJSONObject: content) else { return nil }
-        return String(data: data, encoding: .utf8)
+/// A catalogue template is Rust's `SpiralCatalogItem` (P4): `/catalog/index.json` read in the
+/// app's languages, its title, description, ask, still and facts already chosen there.
+nonisolated extension SpiralCatalogItem: @retroactive Identifiable { }
+
+/// A shelf: one of the catalogue's sections, with the templates this build runs of it.
+nonisolated extension SpiralCatalogSection: @retroactive Identifiable {
+    /// Whether the shelf holds this template.
+    func holds(_ templateID: String) -> Bool {
+        items.contains { $0.id == templateID }
     }
 }
 
-/// A catalogue template, as `/catalog/index.json` lists it (§ 5.56).
-///
-/// `title` and `description` are the base text (Ukrainian); `titles` and
-/// `descriptions` carry the other languages the app ships, keyed by language
-/// code, and the app's own is shown (§ 5.59). A catalogue written before
-/// them decodes the same.
-nonisolated struct SpiralAppTemplate: Identifiable, Equatable, Decodable {
-    let id: String
-    let title: String
-    let titles: [String: String]?
-    let description: String
-    let descriptions: [String: String]?
-    let aspect: String
-    /// The template's source: what a thread with the agent starts from.
-    let source: String
-    /// The same template compiled at `catalog:pack` (question 374): what is
-    /// published and run, so its frame never loads the compiler. A catalogue
-    /// packed before it has none, and `source` is published instead.
-    var module: String?
-    let manifest: String
-    /// A picture of the row, from before the catalogue ran the template
-    /// itself (§ 5.61). Not read; a catalogue may still carry it.
-    let row: String?
-    /// The card at rest (question 376): the template drawn once at
-    /// `catalog:pack`, light, with sample names, once per language the
-    /// catalogue is written in (question 412), keyed by language code. A touch
-    /// runs the template. `still(for:)` picks the one a card shows.
-    var stills: [String: String]?
-    /// Hex SHA-256 of `module` and of each of `stills` as packed. What is
-    /// fetched is checked against it, so a stale file is never published or
-    /// shown as the template's. A catalogue packed before them has none.
-    var sha256: Digests?
-    /// What the agent asks first, by language — for a template that is only
-    /// a shape until someone fills it (a poll's question and options, a
-    /// card's recipient). Such a template is never published as is: it opens
-    /// with the agent, who asks this beside Draft v1 (§ 5.60).
-    let asks: [String: String]?
-    /// The runtime the template needs — `1.1` for one importing a name the
-    /// runtime gained later (§ 5.75). Absent is `1`.
-    let runtime: String?
-    /// Who the template is for (question 412): the post page's first fact.
-    /// Absent in a catalogue packed before it, or a value this build doesn't know.
-    var players: Players?
-    /// How it plays, most telling first (question 412): the post page's
-    /// other facts. Only the values this build knows; any other is skipped (decision 96).
-    var traits: [Trait] = []
-
-    /// Whether this build carries what the template imports.
-    var isRuntimeSupported: Bool {
-        SpiralAppPost.supportedRuntimes.contains(runtime ?? "1")
-    }
-
-    var localizedTitle: String {
-        SpiralAppCatalog.localized(title, titles)
-    }
-
-    /// The question in the app's language, nil for a template that needs none.
-    var localizedAsk: String? {
-        guard let asks, let base = asks[SpiralAppCatalog.baseLanguage] ?? asks["en"] ?? asks.values.first else {
-            return nil
-        }
-        return SpiralAppCatalog.localized(base, asks)
-    }
-
-    var localizedDescription: String {
-        SpiralAppCatalog.localized(description, descriptions)
-    }
-
-    /// A still to fetch: its path in the catalogue, and the digest it must have when the index gives one.
-    struct Still: Equatable {
-        let path: String
-        let sha256: String?
-    }
-
-    /// The languages a still is drawn in (question 412). A reader of any other sees the English one.
-    static let stillLanguages = ["uk", "ru", "en"]
-
-    /// The still a card shows to a reader of `languages` (the app's, best first): the first of them the
-    /// catalogue draws stills in, as `localized` picks a title, else English. A template without that
-    /// one shows the English still, and without English whichever it has (decision 96); one with no
-    /// stills at all, nil, and its card has no picture.
-    func still(for languages: [String] = SpiralAppCatalog.appLanguages) -> Still? {
-        guard let stills else { return nil }
-        let wanted = SpiralAppCatalog.firstLanguage(of: languages, among: Self.stillLanguages) ?? "en"
-        guard let language = [wanted, "en"].first(where: { stills[$0] != nil }) ?? stills.keys.sorted().first,
-              let path = stills[language] else {
-            return nil
-        }
-        return Still(path: path, sha256: sha256?.stills?[language])
-    }
-
-    struct Digests: Equatable, Decodable {
-        var module: String?
-        /// By language, as `stills`.
-        var stills: [String: String]?
-    }
-
-    /// `players` in `index.json` (`catalog-facts.mjs` in spiral-app-shell).
-    enum Players: String, Equatable, CaseIterable {
-        /// Each plays alone; the chat keeps the table.
-        case solo = "1"
-        /// Two take the seats, anyone in the chat can watch.
-        case two = "2"
-        /// The whole chat takes part.
-        case group = "2+"
-    }
-
-    /// `traits` in `index.json`: a closed set the app phrases itself, so no
-    /// template carries words to translate (`catalog-facts.mjs`).
-    enum Trait: String, Equatable, CaseIterable {
-        /// A move or an answer stays hidden until everyone has chosen.
-        case sealed
-        /// Something only one person sees: a fleet, a secret word, your guesses.
-        case secret
-        case turns
-        /// It changes on every phone at once as people act.
-        case live
-        /// One result, the same on every phone.
-        case sameForAll
-        /// A score, a tally or a leaderboard that stays in the chat.
-        case score
-        /// The chat's people are the content: a wheel of names, a rota.
-        case names
-        /// The agent fills it in first (the template `asks`).
-        case agentFills
-        /// Everyone sees who chose what.
-        case shown
-        /// Everyone adds their own to one shared thing.
-        case together
-    }
-}
-
-nonisolated extension SpiralAppTemplate {
-    private enum CodingKeys: String, CodingKey {
-        case id, title, titles, description, descriptions, aspect, source, module, manifest, row, stills, sha256, asks, runtime, players, traits
-    }
-
-    /// As the synthesised decoder read it, plus the facts, which never fail a
-    /// template: a value from a newer catalogue is skipped, not an error (decision 96).
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        id = try container.decode(String.self, forKey: .id)
-        title = try container.decode(String.self, forKey: .title)
-        titles = try container.decodeIfPresent([String: String].self, forKey: .titles)
-        description = try container.decode(String.self, forKey: .description)
-        descriptions = try container.decodeIfPresent([String: String].self, forKey: .descriptions)
-        aspect = try container.decode(String.self, forKey: .aspect)
-        source = try container.decode(String.self, forKey: .source)
-        module = try container.decodeIfPresent(String.self, forKey: .module)
-        manifest = try container.decode(String.self, forKey: .manifest)
-        row = try container.decodeIfPresent(String.self, forKey: .row)
-        stills = try container.decodeIfPresent([String: String].self, forKey: .stills)
-        sha256 = try container.decodeIfPresent(Digests.self, forKey: .sha256)
-        asks = try container.decodeIfPresent([String: String].self, forKey: .asks)
-        runtime = try container.decodeIfPresent(String.self, forKey: .runtime)
-        players = (try? container.decodeIfPresent(String.self, forKey: .players)).flatMap { $0 }.flatMap(Players.init(rawValue:))
-        traits = (try? container.decodeIfPresent([LenientString].self, forKey: .traits)).flatMap { $0 }?
-            .compactMap { $0.value.flatMap(Trait.init(rawValue:)) } ?? []
-    }
-}
-
-/// A string in a list that may hold something else: anything else reads as nil
-/// instead of failing the list.
-private nonisolated struct LenientString: Decodable {
-    let value: String?
-
-    init(from decoder: Decoder) throws {
-        value = try? decoder.singleValueContainer().decode(String.self)
-    }
-}
-
-nonisolated struct SpiralAppCatalog: Equatable, Decodable {
-    struct Section: Equatable, Decodable, Identifiable {
-        let id: String
-        let title: String
-        let titles: [String: String]?
-        let items: [String]
-
-        var localizedTitle: String {
-            SpiralAppCatalog.localized(title, titles)
-        }
-    }
-
-    /// The text in the first of the app's languages the catalogue carries,
-    /// then English, then the base text — the order `UntranslatedL10n`
-    /// resolves in, so a German reader sees the English the rest of the app
-    /// shows them rather than the Ukrainian the catalogue is written in.
-    static func localized(_ base: String, _ translations: [String: String]?, languages: [String] = appLanguages) -> String {
-        guard let translations, !translations.isEmpty else { return base }
-        let all = translations.merging([baseLanguage: base]) { translated, _ in translated }
-        if let language = firstLanguage(of: languages, among: all.keys) {
-            return all[language] ?? base
-        }
-        return all["en"] ?? base
-    }
-
-    /// The app's languages, best first.
+/// The catalogue, from the homeserver host (Caddy, like /brand/). Rust reads it
+/// (`spiralCatalogParse`): which templates this build runs, the shelves and their
+/// order, search, the introduction, what is new, the facts and every language
+/// choice. What stays here is reading the files and keeping the titles.
+nonisolated enum SpiralAppCatalog {
+    /// The app's languages, best first: what the catalogue is read in. Rust adds
+    /// English and the base Ukrainian after them itself.
     static var appLanguages: [String] {
         Bundle.overrideLocalizations ?? Bundle.app.preferredLocalizations
     }
 
-    /// The first of `languages` that `available` holds, by its full code or its first two letters
-    /// (`uk-UA` reads as `uk`): the code `available` holds it under, or nil when it holds none.
-    static func firstLanguage(of languages: [String], among available: some Collection<String>) -> String? {
-        for language in languages {
-            for code in [language, String(language.prefix(2))] where available.contains(code) {
-                return code
-            }
-        }
-        return nil
-    }
-
-    /// The language a catalogue's base `title`/`description` is written in.
-    static let baseLanguage = "uk"
-
-    let runtime: String
-    let sections: [Section]
-    let items: [SpiralAppTemplate]
-    /// What is new, in order (question 412): the catalogue's «New» slider
-    /// shows them in this order, each wears a «New» badge. `new` in `index.json`; only ids
-    /// of templates this catalogue holds.
-    let newIDs: [String]
-    /// The templates `runnable` dropped because this build predates their
-    /// runtime: a link to one asks for an update rather than saying the
-    /// template is gone (decisions 96, 111).
-    private(set) var needsNewerBuild: Set<String> = []
-
-    private enum CodingKeys: String, CodingKey {
-        case runtime, sections, items
-        case newIDs = "new"
-    }
-
-    init(runtime: String, sections: [Section], items: [SpiralAppTemplate], newIDs: [String] = [], needsNewerBuild: Set<String> = []) {
-        self.runtime = runtime
-        self.sections = sections
-        self.items = items
-        let ids = Set(items.map(\.id))
-        var seen = Set<String>()
-        self.newIDs = newIDs.filter { ids.contains($0) && seen.insert($0).inserted }
-        self.needsNewerBuild = needsNewerBuild
-    }
-
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        // What is new never fails a catalogue: absent, or not a list, is nothing new (decision 96).
-        let newIDs = (try? container.decodeIfPresent([LenientString].self, forKey: .newIDs)).flatMap { $0 }?.compactMap(\.value) ?? []
-        try self.init(runtime: container.decode(String.self, forKey: .runtime),
-                      sections: container.decode([Section].self, forKey: .sections),
-                      items: container.decode([SpiralAppTemplate].self, forKey: .items),
-                      newIDs: newIDs)
-    }
-
-    func template(_ id: String) -> SpiralAppTemplate? {
-        items.first { $0.id == id }
-    }
-
-    /// The catalogue format this build reads (`index.json`'s own `runtime`).
-    static let supportedRuntime = "1"
-
     /// What reading `index.json` gave.
     enum Fetched {
-        case catalog(SpiralAppCatalog)
+        case catalog(SpiralCatalog)
         /// A catalogue format newer than this build: update, not an error (decision 96).
         case newerFormat
         case unavailable
     }
 
-    /// Only the format version, read before the rest: a newer catalogue may
-    /// not decode as this build's, and must not read as a broken one.
-    private struct Format: Decodable {
-        let runtime: String
+    /// The catalogue in the app's languages. Every read keeps its titles, so a
+    /// template's post is titled in the reader's language (`SpiralAppTemplateTitles`).
+    static func fetch(from base: URL) async -> Fetched {
+        await fetch(from: base, languages: appLanguages, titles: .standard)
     }
 
-    /// The catalogue, from the homeserver host (Caddy, like /brand/). Only
-    /// templates for the runtime this build carries.
-    static func fetch(from base: URL) async -> Fetched {
-        guard let index = await data(at: "index.json", from: base),
-              let format = try? JSONDecoder().decode(Format.self, from: index) else {
+    static func fetch(from base: URL, languages: [String], titles: SpiralAppTemplateTitles) async -> Fetched {
+        guard let index = await data(at: "index.json", from: base) else { return .unavailable }
+        do {
+            let catalog = try spiralCatalogParse(indexJson: String(decoding: index, as: UTF8.self), languages: languages)
+            titles.store(titlesJSON: catalog.titlesJson())
+            return .catalog(catalog)
+        } catch SpiralCatalogRefusal.NewerFormat {
+            return .newerFormat
+        } catch {
+            MXLog.error("[SpiralApp] catalogue index.json can't be read: \(error)")
             return .unavailable
         }
-        guard format.runtime == supportedRuntime else { return .newerFormat }
-        guard let catalog = try? JSONDecoder().decode(SpiralAppCatalog.self, from: index) else { return .unavailable }
-        SpiralAppTemplateTitles.standard.store(catalog)
-        return .catalog(catalog.runnable)
-    }
-
-    static func load(from base: URL) async -> SpiralAppCatalog? {
-        guard case .catalog(let catalog) = await fetch(from: base) else { return nil }
-        return catalog
-    }
-
-    /// Only the templates this build can run — a newer catalogue may carry
-    /// games this build predates (§ 5.75) — and sections left with none go.
-    var runnable: SpiralAppCatalog {
-        let kept = items.filter(\.isRuntimeSupported)
-        let ids = Set(kept.map(\.id))
-        let sections = sections.map { Section(id: $0.id, title: $0.title, titles: $0.titles, items: $0.items.filter(ids.contains)) }
-            .filter { !$0.items.isEmpty }
-        let dropped = Set(items.map(\.id)).subtracting(ids)
-        return SpiralAppCatalog(runtime: runtime, sections: sections, items: kept, newIDs: newIDs, needsNewerBuild: needsNewerBuild.union(dropped))
     }
 
     /// What a catalogue link's template id is to this build (decision 111).
     enum Resolution: Equatable {
-        case template(SpiralAppTemplate)
+        case template(SpiralCatalogItem)
         /// In the catalogue, for a runtime this build doesn't carry.
         case needsNewerApp
         /// Not in the catalogue (any more).
@@ -418,16 +205,14 @@ nonisolated struct SpiralAppCatalog: Equatable, Decodable {
         case unavailable
     }
 
-    func resolve(_ id: String) -> Resolution {
-        if let template = template(id) {
-            return .template(template)
-        }
-        return needsNewerBuild.contains(id) ? .needsNewerApp : .unknown
-    }
-
     static func resolve(_ id: String, from base: URL) async -> Resolution {
         switch await fetch(from: base) {
-        case .catalog(let catalog): catalog.resolve(id)
+        case .catalog(let catalog):
+            switch catalog.resolve(id: id) {
+            case .template(let item): .template(item)
+            case .needsNewerApp: .needsNewerApp
+            case .unknown: .unknown
+            }
         case .newerFormat: .needsNewerApp
         case .unavailable: .unavailable
         }
@@ -435,7 +220,7 @@ nonisolated struct SpiralAppCatalog: Equatable, Decodable {
 
     /// A template packed exactly as `publish(template:)` will pack it, for a
     /// preview that is the post the room would get (§ 5.60).
-    static func artifact(of template: SpiralAppTemplate, from base: URL) async -> SpiralAppArtifact? {
+    static func artifact(of template: SpiralCatalogItem, from base: URL) async -> SpiralAppArtifact? {
         guard let files = await files(of: template, from: base),
               let manifest = SpiralAppManifest(json: Data(files.manifestJSON.utf8)) else {
             return nil
@@ -447,14 +232,13 @@ nonisolated struct SpiralAppCatalog: Equatable, Decodable {
     /// A template's module and manifest text, as they are published: the
     /// compiled module when the catalogue has one (question 374).
     /// A module that is not the one the catalogue describes is nil.
-    static func files(of template: SpiralAppTemplate, from base: URL) async -> (module: String, manifestJSON: String)? {
-        let path = template.module ?? template.source
-        guard let module = await data(at: path, from: base),
+    static func files(of template: SpiralCatalogItem, from base: URL) async -> (module: String, manifestJSON: String)? {
+        guard let module = await data(at: template.module, from: base),
               let manifest = await data(at: template.manifest, from: base) else {
             return nil
         }
-        if template.module != nil, let expected = template.sha256?.module, SpiralAppArtifact.digest(of: module) != expected {
-            MXLog.error("[SpiralApp] catalogue \(path) is not the module its index describes")
+        if let expected = template.moduleSha256, !spiralCatalogDigestMatches(bytes: module, expected: expected) {
+            MXLog.error("[SpiralApp] catalogue \(template.module) is not the module its index describes")
             return nil
         }
         return (String(decoding: module, as: UTF8.self), String(decoding: manifest, as: UTF8.self))
@@ -462,12 +246,8 @@ nonisolated struct SpiralAppCatalog: Equatable, Decodable {
 
     /// A template's source, for a thread with the agent: the agent edits
     /// source, never the compiled module.
-    static func source(of template: SpiralAppTemplate, from base: URL) async -> String? {
-        await text(at: template.source, from: base)
-    }
-
-    private static func text(at path: String, from base: URL) async -> String? {
-        await data(at: path, from: base).map { String(decoding: $0, as: UTF8.self) }
+    static func source(of template: SpiralCatalogItem, from base: URL) async -> String? {
+        await data(at: template.source, from: base).map { String(decoding: $0, as: UTF8.self) }
     }
 
     /// A catalogue file's bytes, or nil when it couldn't be read.
@@ -501,51 +281,79 @@ nonisolated struct SpiralAppCatalog: Equatable, Decodable {
 /// read refreshes it (`SpiralAppCatalog.fetch`), and the session's start reads
 /// the catalogue once in the background (`ChatsTabFlowCoordinator.start`), so a
 /// reader who never opened the catalogue gets the titles too. Nothing kept, or
-/// a template the catalogue no longer lists: the post's stored title.
+/// a template the catalogue no longer lists: the post's stored title. Rust picks
+/// the title (`spiralCatalogTemplateTitle`).
 nonisolated final class SpiralAppTemplateTitles: Sendable {
     /// Thread-safe, as Foundation documents; not marked `Sendable`.
     nonisolated(unsafe) let defaults: UserDefaults
-    /// The decoded titles: a row's build reads them, and a plist read per row
-    /// would cost more than the lookup it serves. Nil until first read.
-    private let memo = Mutex<[String: [String: String]]?>(nil)
+    /// The kept text and the answers given from it: a row's build asks, and Rust
+    /// parses the text on each call. A cache, not a rule; a new catalogue read resets it.
+    private let memo = Mutex(Memo())
+
+    /// How many app ids with no title are remembered. A post names its own app id, so
+    /// the untitled ones are bounded here; the titled ones are the catalogue's, bounded by it.
+    private static let maxUntitled = 16
 
     static let standard = SpiralAppTemplateTitles(defaults: .standard)
 
-    private static let key = "spiralCatalogTemplateTitles"
+    /// The titles as Rust writes them (`SpiralCatalog.titlesJson`).
+    private static let key = "spiralCatalogTemplateTitlesJSON"
+    /// The dictionary the app kept before Rust read the catalogue: removed, never read (decision 97).
+    private static let formerKey = "spiralCatalogTemplateTitles"
+
+    private nonisolated struct Memo {
+        /// Nil until first read.
+        var json: String?
+        /// Titles found: only a template the kept titles hold has one.
+        var titles: [Question: String] = [:]
+        /// Questions with no title, at most `maxUntitled`: emptied when full.
+        var untitled: Set<Question> = []
+    }
+
+    private nonisolated struct Question: Hashable {
+        let appID: String
+        let languages: [String]
+    }
 
     init(defaults: UserDefaults) {
         self.defaults = defaults
     }
 
-    /// Keeps every template's base title (under `SpiralAppCatalog.baseLanguage`)
-    /// and its translations, keyed by template id. Templates this build can't
-    /// run are kept too: their posts are still titled.
-    func store(_ catalog: SpiralAppCatalog) {
-        var all = [String: [String: String]]()
-        for template in catalog.items {
-            all[template.id] = (template.titles ?? [:]).merging([SpiralAppCatalog.baseLanguage: template.title]) { translated, _ in translated }
-        }
-        defaults.set(all, forKey: Self.key)
-        memo.withLock { $0 = all }
+    /// Keeps every template's titles, those this build can't run too: their posts are still titled.
+    func store(titlesJSON: String) {
+        defaults.set(titlesJSON, forKey: Self.key)
+        defaults.removeObject(forKey: Self.formerKey)
+        memo.withLock { $0 = Memo(json: titlesJSON) }
     }
 
     /// The card's title for a post: a catalogue template's (`app_id` `tpl-<id>`)
     /// in the first of `languages` the catalogue carries, else nil and the post's
     /// own title stands.
     func title(forAppID appID: String, languages: [String] = SpiralAppCatalog.appLanguages) -> String? {
-        guard appID.hasPrefix("tpl-"), let titles = kept[String(appID.dropFirst(4))],
-              let base = titles[SpiralAppCatalog.baseLanguage] else {
-            return nil
+        memo.withLock { memo in
+            let question = Question(appID: appID, languages: languages)
+            if let title = memo.titles[question] {
+                return title
+            }
+            if memo.untitled.contains(question) {
+                return nil
+            }
+            let json = memo.json ?? defaults.string(forKey: Self.key) ?? ""
+            memo.json = json
+            guard !json.isEmpty, let title = spiralCatalogTemplateTitle(storedTitlesJson: json, appId: appID, languages: languages) else {
+                if memo.untitled.count >= Self.maxUntitled {
+                    memo.untitled.removeAll()
+                }
+                memo.untitled.insert(question)
+                return nil
+            }
+            memo.titles[question] = title
+            return title
         }
-        return SpiralAppCatalog.localized(base, titles, languages: languages)
     }
 
-    private var kept: [String: [String: String]] {
-        memo.withLock { memo in
-            if let memo { return memo }
-            let kept = defaults.dictionary(forKey: Self.key) as? [String: [String: String]] ?? [:]
-            memo = kept
-            return kept
-        }
+    /// How many answers are remembered, titled and not: for the tests of the bound.
+    var rememberedCount: Int {
+        memo.withLock { $0.titles.count + $0.untitled.count }
     }
 }

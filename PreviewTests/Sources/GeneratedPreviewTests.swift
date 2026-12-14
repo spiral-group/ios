@@ -19,6 +19,20 @@ extension PreviewTests {
     }
 
     @Test
+    func aIConsentToolPromptScreen() async throws {
+        for (index, preview) in AIConsentToolPromptScreen_Previews._allPreviews.enumerated() {
+            try await assertSnapshots(matching: preview, step: index)
+        }
+    }
+
+    @Test
+    func accountSwitcherScreen() async throws {
+        for (index, preview) in AccountSwitcherScreen_Previews._allPreviews.enumerated() {
+            try await assertSnapshots(matching: preview, step: index)
+        }
+    }
+
+    @Test
     func activeCallTimelineItemView() async throws {
         for (index, preview) in ActiveCallTimelineItemView_Previews._allPreviews.enumerated() {
             try await assertSnapshots(matching: preview, step: index)
@@ -1336,6 +1350,13 @@ extension PreviewTests {
     }
 
     @Test
+    func roomCallControlsToolbar() async throws {
+        for (index, preview) in RoomCallControlsToolbar_Previews._allPreviews.enumerated() {
+            try await assertSnapshots(matching: preview, step: index)
+        }
+    }
+
+    @Test
     func roomChangePermissionsScreen() async throws {
         for (index, preview) in RoomChangePermissionsScreen_Previews._allPreviews.enumerated() {
             try await assertSnapshots(matching: preview, step: index)
@@ -1539,6 +1560,20 @@ extension PreviewTests {
     }
 
     @Test
+    func searchScreenHistoryLimitSheet() async throws {
+        for (index, preview) in SearchScreenHistoryLimitSheet_Previews._allPreviews.enumerated() {
+            try await assertSnapshots(matching: preview, step: index)
+        }
+    }
+
+    @Test
+    func searchScreenMessagesNoResultsView() async throws {
+        for (index, preview) in SearchScreenMessagesNoResultsView_Previews._allPreviews.enumerated() {
+            try await assertSnapshots(matching: preview, step: index)
+        }
+    }
+
+    @Test
     func searchScreen() async throws {
         for (index, preview) in SearchScreen_Previews._allPreviews.enumerated() {
             try await assertSnapshots(matching: preview, step: index)
@@ -1655,13 +1690,6 @@ extension PreviewTests {
     @Test
     func shimmerOverlay() async throws {
         for (index, preview) in ShimmerOverlay_Previews._allPreviews.enumerated() {
-            try await assertSnapshots(matching: preview, step: index)
-        }
-    }
-
-    @Test
-    func softLogoutScreen() async throws {
-        for (index, preview) in SoftLogoutScreen_Previews._allPreviews.enumerated() {
             try await assertSnapshots(matching: preview, step: index)
         }
     }

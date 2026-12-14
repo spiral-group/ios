@@ -297,12 +297,17 @@ final class NotificationManagerTests {
             NotificationConstants.Category.verification,
             // Operator question 88: a block request is tap-only.
             NotificationConstants.Category.blockRequest,
+            // Defect 8 a, d (AD48, AD49): what a lock-screen decision left behind — tap-only, no Retry.
+            NotificationConstants.Category.approvalNotice,
             NotificationConstants.Category.invite,
             NotificationConstants.Category.message
         ].sorted())
         let blockRequest = notificationCenter.setNotificationCategoriesReceivedCategories?
             .first { $0.identifier == NotificationConstants.Category.blockRequest }
         #expect(blockRequest?.actions.isEmpty == true, "no Approve or Reject on the lock screen")
+        let approvalNotice = notificationCenter.setNotificationCategoriesReceivedCategories?
+            .first { $0.identifier == NotificationConstants.Category.approvalNotice }
+        #expect(approvalNotice?.actions.isEmpty == true, "a notice about a decision offers no Approve, Reject or Retry")
     }
     
     @Test

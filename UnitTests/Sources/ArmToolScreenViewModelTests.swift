@@ -9,7 +9,9 @@
 // The Spiral feature is built on Element's `TemplateScreenViewModelTests.swift`.
 //
 
+import Combine
 import Foundation
+import MatrixRustSDK
 @testable import Spiral
 import Testing
 
@@ -18,7 +20,7 @@ struct ArmToolScreenViewModelTests {
     @Test
     func submitTranslate_armsTypedParamsAndTrigger() async throws {
         let service = AgentPlatformServiceMock()
-        service.armToolAgentIDRoomIDParamsTriggerReplacesToolIDReturnValue = .success(Self.appliedResult)
+        service.armToolAgentIDRoomIDParamsTriggerReplacesToolIDReturnValue = .success(())
 
         let viewModel = Self.makeViewModel(service: service, kind: .translate)
         viewModel.context.language = "English"
@@ -41,7 +43,7 @@ struct ArmToolScreenViewModelTests {
                       (.callRecording, .callRecording)])
     func submitCallTool_usesFixedVoiceTrigger(kind: AgentToolKind, params: ToolParams) async throws {
         let service = AgentPlatformServiceMock()
-        service.armToolAgentIDRoomIDParamsTriggerReplacesToolIDReturnValue = .success(Self.appliedResult)
+        service.armToolAgentIDRoomIDParamsTriggerReplacesToolIDReturnValue = .success(())
         let viewModel = Self.makeViewModel(service: service, kind: kind)
 
         #expect(!viewModel.context.viewState.showsScopeSelector)
@@ -62,7 +64,7 @@ struct ArmToolScreenViewModelTests {
     @Test
     func submitSpecificSenders_carriesMembersInScope() async throws {
         let service = AgentPlatformServiceMock()
-        service.armToolAgentIDRoomIDParamsTriggerReplacesToolIDReturnValue = .success(Self.appliedResult)
+        service.armToolAgentIDRoomIDParamsTriggerReplacesToolIDReturnValue = .success(())
 
         let viewModel = Self.makeViewModel(service: service, kind: .translate)
         viewModel.context.language = "English"
@@ -93,7 +95,6 @@ struct ArmToolScreenViewModelTests {
         let viewModel = Self.makeViewModel(service: AgentPlatformServiceMock(), kind: .translate)
         viewModel.context.language = "English"
         viewModel.context.scope = .specificSenders
-        #expect(viewModel.context.viewState.isMissingMembers)
         #expect(!viewModel.context.viewState.canSubmit)
     }
 
@@ -119,7 +120,7 @@ struct ArmToolScreenViewModelTests {
     @Test
     func turnOff_disablesTheEditedTool() async throws {
         let service = AgentPlatformServiceMock()
-        service.disableToolAgentIDRoomIDToolIDReturnValue = .success(Self.appliedResult)
+        service.disableToolAgentIDRoomIDToolIDReturnValue = .success(())
         let viewModel = Self.editViewModel(params: .translate(targetLanguage: "German"),
                                            trigger: .onMessage(senderScope: .anyone),
                                            service: service)
@@ -141,7 +142,7 @@ struct ArmToolScreenViewModelTests {
     @Test
     func turnOff_asksFirstAndCancelLeavesToolsOn() async throws {
         let service = AgentPlatformServiceMock()
-        service.disableToolAgentIDRoomIDToolIDReturnValue = .success(Self.appliedResult)
+        service.disableToolAgentIDRoomIDToolIDReturnValue = .success(())
         let viewModel = Self.editViewModel(params: .translate(targetLanguage: "German"),
                                            trigger: .onMessage(senderScope: .anyone),
                                            service: service)
@@ -166,7 +167,7 @@ struct ArmToolScreenViewModelTests {
     @Test
     func armFailure_showsAlertAndDoesNotFinish() async throws {
         let service = AgentPlatformServiceMock()
-        service.armToolAgentIDRoomIDParamsTriggerReplacesToolIDReturnValue = .failure(.failed(.transport(underlying: URLError(.timedOut))))
+        service.armToolAgentIDRoomIDParamsTriggerReplacesToolIDReturnValue = .failure(.unknown)
 
         let viewModel = Self.makeViewModel(service: service, kind: .translate)
         viewModel.context.language = "English"
@@ -186,10 +187,10 @@ struct ArmToolScreenViewModelTests {
     }
 
     /// Review: a failure whose cause is known says so; only the rest stay generic.
-    @Test(arguments: [(RoomToolArmError.failed(.forbidden), UntranslatedL10n.screenArmToolErrorForbidden),
-                      (.failed(.serverError(status: 503)), UntranslatedL10n.screenArmToolErrorServer),
-                      (.failed(.transport(underlying: URLError(.notConnectedToInternet))), L10n.errorUnknown)])
-    func armFailure_saysWhatIsKnown(error: RoomToolArmError, message: String) async throws {
+    @Test(arguments: [(SpiralToolWriteError.forbidden, UntranslatedL10n.screenArmToolErrorForbidden),
+                      (.server, UntranslatedL10n.screenArmToolErrorServer),
+                      (.unknown, L10n.errorUnknown)])
+    func armFailure_saysWhatIsKnown(error: SpiralToolWriteError, message: String) async throws {
         let service = AgentPlatformServiceMock()
         service.armToolAgentIDRoomIDParamsTriggerReplacesToolIDReturnValue = .failure(error)
 
@@ -223,12 +224,13 @@ struct ArmToolScreenViewModelTests {
 
     /// ADR-0088: each refusal the owner can act on says what to do, not
     /// "something went wrong".
-    @Test(arguments: [(RoomToolRefusal.capReached, UntranslatedL10n.screenArmToolErrorCapReached),
+    @Test(arguments: [(SpiralToolWriteError.capReached, UntranslatedL10n.screenArmToolErrorCapReached),
                       (.duplicate, UntranslatedL10n.screenArmToolErrorDuplicate),
-                      (.doesNotFireHere(reason: "a text tool never fires in the owner DM"), UntranslatedL10n.screenArmToolErrorDoesNotFireHere)])
-    func armRefusal_showsItsOwnMessage(refusal: RoomToolRefusal, message: String) async throws {
+                      (.doesNotFireHere, UntranslatedL10n.screenArmToolErrorDoesNotFireHere),
+                      (.agentDoesNotJoinCalls, UntranslatedL10n.screenArmToolErrorAgentDoesNotJoinCalls)])
+    func armRefusal_showsItsOwnMessage(refusal: SpiralToolWriteError, message: String) async throws {
         let service = AgentPlatformServiceMock()
-        service.armToolAgentIDRoomIDParamsTriggerReplacesToolIDReturnValue = .failure(.refused(refusal))
+        service.armToolAgentIDRoomIDParamsTriggerReplacesToolIDReturnValue = .failure(refusal)
 
         let viewModel = Self.makeViewModel(service: service, kind: .translate)
         viewModel.context.language = "English"
@@ -238,43 +240,6 @@ struct ArmToolScreenViewModelTests {
         try await deferred.fulfill()
 
         #expect(viewModel.context.viewState.bindings.alertInfo?.id == .armFailed)
-        #expect(viewModel.context.viewState.bindings.alertInfo?.message == message)
-    }
-
-    /// Decision 168: the 422 for a call tool on a company agent says the agent
-    /// doesn't join calls, not "doesn't work in this room". Told from the
-    /// kind and the catalogue, never from the refusal's English detail.
-    @Test(arguments: [
-        // The call artifacts fire in every room for an agent that joins calls.
-        (AgentToolKind.callSummary, nil as [String]?, UntranslatedL10n.screenArmToolErrorAgentDoesNotJoinCalls),
-        (.callRecording, nil, UntranslatedL10n.screenArmToolErrorAgentDoesNotJoinCalls),
-        (.translate, ["call_summary", "call_recording"], UntranslatedL10n.screenArmToolErrorDoesNotFireHere)
-    ])
-    func aCallToolRefusedForAnAgentThatJoinsNoCallsSaysSo(kind: AgentToolKind, availableToolKinds: [String]?, message: String) async throws {
-        let service = AgentPlatformServiceMock()
-        service.armToolAgentIDRoomIDParamsTriggerReplacesToolIDReturnValue = .failure(.refused(.doesNotFireHere(reason: "the backend's own words")))
-        if let availableToolKinds {
-            service.fetchToolsCatalogAgentIDRoomIDReturnValue = .success(ToolsCatalogView(agentID: "agent-1",
-                                                                                          roomID: "!room:example.com",
-                                                                                          paramsSchema: [:],
-                                                                                          triggerSchema: [:],
-                                                                                          textTranslationLanguages: [.init(code: "en", displayName: "English")],
-                                                                                          voiceTranslationLanguages: [.init(code: "en", displayName: "English")],
-                                                                                          availableToolKinds: availableToolKinds))
-        }
-
-        let viewModel = Self.makeViewModel(service: service, kind: kind)
-        // The catalogue read the form starts with has answered.
-        let read = deferFulfillment(viewModel.context.observe(\.viewState.isLoadingLanguages)) { !$0 }
-        try await read.fulfill()
-        if kind.needsLanguage {
-            viewModel.context.language = "en"
-        }
-
-        let deferred = deferFulfillment(viewModel.context.observe(\.viewState.bindings.alertInfo)) { $0 != nil }
-        viewModel.context.send(viewAction: .submit)
-        try await deferred.fulfill()
-
         #expect(viewModel.context.viewState.bindings.alertInfo?.message == message)
     }
 
@@ -372,7 +337,7 @@ struct ArmToolScreenViewModelTests {
     @Test
     func applyLanguageSelection_armsThatCode() async throws {
         let service = AgentPlatformServiceMock()
-        service.armToolAgentIDRoomIDParamsTriggerReplacesToolIDReturnValue = .success(Self.appliedResult)
+        service.armToolAgentIDRoomIDParamsTriggerReplacesToolIDReturnValue = .success(())
 
         let viewModel = Self.makeViewModel(service: service, kind: .translate)
         viewModel.applyLanguageSelection("de")
@@ -387,6 +352,96 @@ struct ArmToolScreenViewModelTests {
 
         let received = try #require(service.armToolAgentIDRoomIDParamsTriggerReplacesToolIDReceivedArguments)
         #expect(received.params == .translate(targetLanguage: "de"))
+    }
+
+    // MARK: - The people row (1.0.4 low defect #25)
+
+    /// The row under «Specific people» names the people, not their MXIDs; an MXID shows only for someone whose name
+    /// isn't known (or is blank), so nobody silently drops out of the list.
+    @Test
+    func thePeopleRowShowsNamesAndAnMXIDOnlyWhenTheNameIsUnknown() {
+        var state = ArmToolScreenViewState(kind: .translate,
+                                           isEditing: false,
+                                           agentDisplayName: "Aria",
+                                           bindings: .init(scope: .specificSenders, members: ["@bob:host", "@carol:host", "@dan:host"]))
+        state.memberDisplayNames = ["@bob:host": "Bob", "@dan:host": ""]
+
+        #expect(state.membersDescription == "Bob, @carol:host, @dan:host")
+    }
+
+    @Test
+    func thePeopleRowSaysNobodyWhenNobodyIsPicked() {
+        let state = ArmToolScreenViewState(kind: .translate, isEditing: false, agentDisplayName: "Aria",
+                                           bindings: .init(scope: .specificSenders))
+
+        #expect(state.membersDescription == UntranslatedL10n.screenArmToolMembersNone)
+    }
+
+    /// The picker knows the names of the people it offers: they come back with the selection, and the arm still
+    /// carries the MXIDs.
+    @Test
+    func peoplePickedByNameAreShownByNameAndArmedByMXID() async throws {
+        let service = AgentPlatformServiceMock()
+        service.armToolAgentIDRoomIDParamsTriggerReplacesToolIDReturnValue = .success(())
+        let viewModel = Self.makeViewModel(service: service, kind: .translate)
+        viewModel.context.language = "English"
+        viewModel.context.scope = .specificSenders
+
+        viewModel.applyMemberSelection(["@bob:host", "@carol:host"], displayNames: ["@bob:host": "Bob", "@carol:host": "Carol"])
+
+        #expect(viewModel.context.viewState.membersDescription == "Bob, Carol")
+        let deferred = deferFulfillment(viewModel.actionsPublisher) { action in
+            if case .finished = action { return true }
+            return false
+        }
+        viewModel.context.send(viewAction: .submit)
+        try await deferred.fulfill()
+        let received = try #require(service.armToolAgentIDRoomIDParamsTriggerReplacesToolIDReceivedArguments)
+        #expect(received.trigger == .onMessage(senderScope: .specificSenders(members: ["@bob:host", "@carol:host"])))
+    }
+
+    /// Two people with one name are told apart by their MXIDs; a name nobody else has stays bare.
+    @Test
+    func aNameTwoPeopleShareCarriesTheirMXIDs() {
+        var state = ArmToolScreenViewState(kind: .translate, isEditing: false, agentDisplayName: "Aria",
+                                           bindings: .init(scope: .specificSenders, members: ["@alex1:host", "@bob:host", "@alex2:host"]))
+        state.memberDisplayNames = ["@alex1:host": "Alex", "@bob:host": "Bob", "@alex2:host": "Alex"]
+
+        #expect(state.membersDescription == "Alex (@alex1:host), Bob, Alex (@alex2:host)")
+    }
+
+    /// The names come from the room's members; a member with no display name has none to give.
+    @Test
+    func theRoomsMembersGiveTheirNames() {
+        let members = [RoomMemberProxyMock(with: .init(userID: "@bob:host", displayName: "Bob", membership: .join)),
+                       RoomMemberProxyMock(with: .init(userID: "@carol:host", displayName: nil, membership: .join))]
+
+        #expect(ArmToolScreenViewState.displayNames(of: members) == ["@bob:host": "Bob"])
+    }
+
+    /// Editing a tool scoped to people shows them by their names in the room, which follow the room's members.
+    @Test
+    func anEditedToolsPeopleShowByTheirNamesInTheRoom() async throws {
+        let viewModel = Self.editViewModel(params: .translate(targetLanguage: "English"),
+                                           trigger: .onMessage(senderScope: .specificSenders(members: ["@bob:host", "@carol:host"])),
+                                           service: AgentPlatformServiceMock())
+        #expect(viewModel.context.viewState.membersDescription == "@bob:host, @carol:host", "no names before the room's")
+        let members = CurrentValueSubject<[RoomMemberProxyProtocol], Never>([RoomMemberProxyMock(with: .init(userID: "@bob:host", displayName: "Bob", membership: .join))])
+        let roomProxy = JoinedRoomProxyMock(.init())
+        roomProxy.membersPublisher = members.asCurrentValuePublisher()
+
+        viewModel.showMemberNames(from: roomProxy)
+        try await Self.eventually { viewModel.context.viewState.membersDescription == "Bob, @carol:host" }
+
+        members.send(members.value + [RoomMemberProxyMock(with: .init(userID: "@carol:host", displayName: "Carol", membership: .join))])
+        try await Self.eventually { viewModel.context.viewState.membersDescription == "Bob, Carol" }
+    }
+
+    private static func eventually(_ condition: () -> Bool, sourceLocation: SourceLocation = #_sourceLocation) async throws {
+        for _ in 0..<200 where !condition() {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(condition(), sourceLocation: sourceLocation)
     }
 
     // MARK: - Edit mode (F3c)
@@ -413,14 +468,32 @@ struct ArmToolScreenViewModelTests {
         #expect(viewModel.context.scope == .anyone)
     }
 
+    /// Rust's form says what an edit may hold (`spiralToolFormForEdit`, vectors forEdit-08, 09): a text tool on a
+    /// call's trigger, or a call tool for some speakers only, isn't opened, so a save can't rewrite what was never shown.
+    @Test(arguments: [(ToolParams.translate(targetLanguage: "uk"), TriggerKind.onVoiceCall(speakerScope: .anyone)),
+                      (.callSummary, .onVoiceCall(speakerScope: .ownerOnly))])
+    func anEditTheFormCantHoldDoesNotOpen(params: ToolParams, trigger: TriggerKind) throws {
+        let service = AgentPlatformServiceMock()
+        Self.withDefaultCatalog(service)
+        let tool = RoomToolView(toolID: "old-1", toolKind: params.kind, triggerKind: "on_voice_call", targetLanguage: nil,
+                                params: params, trigger: trigger, appliesToViewer: .yes)
+        let detail = try #require(ActiveToolDetail(tool))
+        #expect(ArmToolScreenViewModel(roomID: "!room:example.com",
+                                       agentID: "agent-1",
+                                       agentDisplayName: "Aria",
+                                       editing: detail,
+                                       agentPlatformService: service,
+                                       store: AgentsStore.standalone(service: service)) == nil)
+    }
+
     /// ADR-0088: an edit is ONE arm carrying the replaced id; the backend
     /// turns the old tool off in the same transaction, so a separate disable
     /// would only fail (the tool is already off) or race the arm.
     @Test
     func editSubmit_replacesInOneArmCall() async throws {
         let service = AgentPlatformServiceMock()
-        service.armToolAgentIDRoomIDParamsTriggerReplacesToolIDReturnValue = .success(Self.appliedResult)
-        service.disableToolAgentIDRoomIDToolIDReturnValue = .success(Self.appliedResult)
+        service.armToolAgentIDRoomIDParamsTriggerReplacesToolIDReturnValue = .success(())
+        service.disableToolAgentIDRoomIDToolIDReturnValue = .success(())
 
         let viewModel = Self.editViewModel(params: .translate(targetLanguage: "German"),
                                            trigger: .onMessage(senderScope: .anyone),
@@ -444,7 +517,7 @@ struct ArmToolScreenViewModelTests {
     @Test
     func createSubmit_replacesNothing() async throws {
         let service = AgentPlatformServiceMock()
-        service.armToolAgentIDRoomIDParamsTriggerReplacesToolIDReturnValue = .success(Self.appliedResult)
+        service.armToolAgentIDRoomIDParamsTriggerReplacesToolIDReturnValue = .success(())
 
         let viewModel = Self.makeViewModel(service: service, kind: .translate)
         viewModel.context.language = "French"
@@ -469,7 +542,7 @@ struct ArmToolScreenViewModelTests {
         let service = AgentPlatformServiceMock()
         Self.withDefaultCatalog(service)
         let trigger = TriggerKind.onVoiceCall(speakerScope: .anyone)
-        let tool = RoomToolView(toolID: "old-1", toolKind: "live_translate", triggerKind: trigger.kind, targetLanguage: nil,
+        let tool = RoomToolView(toolID: "old-1", toolKind: "live_translate", triggerKind: "on_voice_call", targetLanguage: nil,
                                 params: .liveTranslate(language: "uk"), trigger: trigger, safeSliceSalt: "t", appliesToViewer: .yes)
         func coordinator(_ mode: ArmToolScreenCoordinatorParameters.Mode) -> ArmToolScreenCoordinator? {
             ArmToolScreenCoordinator(parameters: .init(roomID: "!room:example.com",
@@ -477,7 +550,7 @@ struct ArmToolScreenViewModelTests {
                                                        agentDisplayName: "Aria",
                                                        mode: mode,
                                                        agentPlatformService: service,
-                                                       store: AgentsStore(service: service)))
+                                                       store: AgentsStore.standalone(service: service)))
         }
 
         #expect(coordinator(.create(.liveTranslate)) == nil)
@@ -487,10 +560,6 @@ struct ArmToolScreenViewModelTests {
 
     // MARK: - Helpers
 
-    private static var appliedResult: ControlSetResultView {
-        ControlSetResultView(status: .applied, actionLogID: "log-1")
-    }
-
     private static let textLanguages = [AgentLanguage(code: "en", displayName: "English"),
                                         AgentLanguage(code: "uk", displayName: "Ukrainian"),
                                         AgentLanguage(code: "fr", displayName: "French")]
@@ -498,11 +567,7 @@ struct ArmToolScreenViewModelTests {
                                          AgentLanguage(code: "de", displayName: "German")]
 
     private static var catalog: ToolsCatalogView {
-        ToolsCatalogView(agentID: "agent-1",
-                         roomID: "!room:example.com",
-                         paramsSchema: [:],
-                         triggerSchema: [:],
-                         textTranslationLanguages: textLanguages,
+        ToolsCatalogView(textTranslationLanguages: textLanguages,
                          voiceTranslationLanguages: voiceLanguages,
                          availableToolKinds: [])
     }
@@ -536,7 +601,8 @@ struct ArmToolScreenViewModelTests {
                                       trigger: TriggerKind,
                                       service: AgentPlatformServiceMock) -> ArmToolScreenViewModel {
         withDefaultCatalog(service)
-        let tool = RoomToolView(toolID: "old-1", toolKind: params.kind, triggerKind: trigger.kind, targetLanguage: nil,
+        let triggerKind = if case .onVoiceCall = trigger { "on_voice_call" } else { "on_message" }
+        let tool = RoomToolView(toolID: "old-1", toolKind: params.kind, triggerKind: triggerKind, targetLanguage: nil,
                                 params: params, trigger: trigger, safeSliceSalt: "t", appliesToViewer: .yes)
         guard let detail = ActiveToolDetail(tool),
               let viewModel = ArmToolScreenViewModel(roomID: "!room:example.com",
@@ -544,7 +610,7 @@ struct ArmToolScreenViewModelTests {
                                                      agentDisplayName: "Aria",
                                                      editing: detail,
                                                      agentPlatformService: service,
-                                                     store: AgentsStore(service: service)) else {
+                                                     store: AgentsStore.standalone(service: service)) else {
             fatalError("The test's tool is an own tool of a known kind")
         }
         return viewModel
@@ -557,6 +623,6 @@ struct ArmToolScreenViewModelTests {
                                       agentDisplayName: "Aria",
                                       kind: kind,
                                       agentPlatformService: service,
-                                      store: AgentsStore(service: service))
+                                      store: AgentsStore.standalone(service: service))
     }
 }

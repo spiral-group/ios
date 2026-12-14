@@ -279,7 +279,7 @@ final class MediaViewerAudioSession {
         Task.detached(priority: .utility) {
             do {
                 let session = AVAudioSession.sharedInstance()
-                // AGENT-PLATFORM (1.0.2, Fable review of ee42fd8a4): a call coming up closes the viewer, as CallKit
+                // AGENT-PLATFORM (1.0.2, review of ee42fd8a4): a call coming up closes the viewer, as CallKit
                 // activates the session for it. Deactivating it then, or putting the pre-video category back, left
                 // the call without sound or a microphone: a call that has taken the audio keeps it. Asked here, as
                 // late as possible, since the call claims the audio around the time the viewer closes.

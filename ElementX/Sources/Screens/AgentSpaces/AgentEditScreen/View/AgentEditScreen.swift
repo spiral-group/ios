@@ -7,6 +7,7 @@
 //
 
 import Compound
+import SpiralComponents
 import SwiftUI
 
 /// The agent's «Изменить профиль» (decision 194): pushed, the avatar with its
@@ -81,7 +82,7 @@ struct AgentEditScreen: View {
             .frame(maxWidth: .infinity, alignment: .center)
             .listRowBackground(Color.clear)
         } footer: {
-            Text(context.viewState.card.matrixUserID)
+            Text(identifier: context.viewState.card.matrixUserID)
                 .frame(maxWidth: .infinity)
                 .font(.compound.bodyLG)
                 .foregroundColor(.compound.textPrimary)
@@ -199,13 +200,14 @@ struct AgentEditScreen_Previews: PreviewProvider, TestablePreview, SpiralGatedPr
                                                                        roomCount: card.roomCount,
                                                                        activeToolCount: card.activeToolCount,
                                                                        configVersionNumber: 1,
-                                                                       persona: nil))
+                                                                       persona: nil,
+                                                                       ownerDMReachable: true))
         service.fetchAgentRoomsAgentIDReturnValue = .success([])
         service.listVerificationsForAgentAgentIDReturnValue = .success([])
         
         return AgentEditScreenViewModel(agent: card,
                                         agentPlatformService: service,
-                                        store: AgentsStore(service: service),
+                                        store: AgentsStore.standalone(service: service),
                                         userSession: UserSessionMock(.init(clientProxy: ClientProxyMock(.init()))),
                                         userIndicatorController: UserIndicatorControllerMock())
     }

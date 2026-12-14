@@ -136,7 +136,8 @@ struct SpiralAppReparentExperimentTests {
         window.rootViewController?.view.addSubview(webView)
         webView.loadHTMLString("<body style='margin:0;background:#ff0000'></body>", baseURL: nil)
         try await delegate.waitForLoad()
-        try await Task.sleep(for: .milliseconds(300))
+        // A finished load is not a painted page, and this snapshot shows only what was painted.
+        try await waitUntilPainted(webView)
 
         let configuration = WKSnapshotConfiguration()
         configuration.rect = CGRect(x: 0, y: 0, width: 20, height: 20)
@@ -156,9 +157,10 @@ struct SpiralAppReparentExperimentTests {
             try await Task.sleep(for: .milliseconds(10))
         }
 
-        MXLog.info("[experiment] takeSnapshot held the main thread \(cost), answered: \(hasAnswered)")
+        MXLog.info("[experiment] takeSnapshot held the main thread \(cost), answered: \(hasAnswered) after \(start.duration(to: .now))")
         let image = try #require(result, "no picture came back once the view had left its window")
-        #expect(try pixel(of: image) == .red)
+        let shown = try pixel(of: image)
+        #expect(shown == .red, "the picture taken on the way out lost the page: \(shown)")
     }
 
     /// The app's only way to pause a post without a shell release. WebKit
@@ -217,11 +219,33 @@ struct SpiralAppReparentExperimentTests {
         try await webView.evaluateJavaScript("frames_") as? Int ?? 0
     }
 
+    /// Waits until the web view's last committed frame shows the page, without forcing one.
+    private func waitUntilPainted(_ webView: WKWebView) async throws {
+        let start = ContinuousClock.now
+        // A fixed 300 ms was too short on a busy Mac (DEBT, 2026-12-05).
+        let deadline = start + .seconds(15)
+        var seen = "no snapshot"
+        repeat {
+            do {
+                let shown = try await snapshot(of: webView, afterScreenUpdates: false)
+                if shown == .red {
+                    MXLog.info("[experiment] first paint seen after \(start.duration(to: .now))")
+                    return
+                }
+                seen = "\(shown)"
+            } catch {
+                seen = "\(error)"
+            }
+            try await Task.sleep(for: .milliseconds(20))
+        } while ContinuousClock.now < deadline
+        throw SnapshotError.neverPainted("after \(start.duration(to: .now)) the view showed \(seen)")
+    }
+
     /// What the web view is actually showing, read from its own snapshot.
-    private func snapshot(of webView: WKWebView) async throws -> Pixel {
+    private func snapshot(of webView: WKWebView, afterScreenUpdates: Bool = true) async throws -> Pixel {
         let configuration = WKSnapshotConfiguration()
         configuration.rect = CGRect(x: 0, y: 0, width: 20, height: 20)
-        configuration.afterScreenUpdates = true
+        configuration.afterScreenUpdates = afterScreenUpdates
 
         let image: UIImage = try await withCheckedThrowingContinuation { continuation in
             webView.takeSnapshot(with: configuration) { image, error in
@@ -258,6 +282,7 @@ struct SpiralAppReparentExperimentTests {
     private enum SnapshotError: Error {
         case noImage
         case noPixels
+        case neverPainted(String)
     }
 
     private final class LoadWatcher: NSObject, WKNavigationDelegate {

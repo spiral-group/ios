@@ -46,6 +46,8 @@ struct InvitePeopleScreenViewModelTests {
         
         #expect(viewModel.context.viewState.invite?.seatsLeft == 7)
         #expect(viewModel.context.viewState.shareText?.contains("https://spiral.md/join/Qz8Hf72Kd91") == true)
+        // The build's own text, App Clip line or not (`SpiralInviteLinkTests` pins both).
+        #expect(viewModel.context.viewState.shareText == invite(used: 3).link.shareMessage(in: .current))
         #expect(viewModel.context.viewState.joined[0].displayName == "Alice")
         // A profile lookup that fails still lists the person by MXID.
         #expect(viewModel.context.viewState.joined[1].id == "@bob:spiral.md")
@@ -231,7 +233,7 @@ struct InvitePeopleScreenViewModelTests {
         try await loaded.fulfill()
     }
 
-    /// A deleted account keeps its seat counted but nameless (Fable review): it reads «Taken», never «signing up»
+    /// A deleted account keeps its seat counted but nameless (review): it reads «Taken», never «signing up»
     /// for good. So does every counted seat when the list of who came failed to load.
     @Test
     func uncountedSeatsAreJustTaken() {

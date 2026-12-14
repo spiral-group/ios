@@ -23,7 +23,7 @@ struct SpiralInviteShareLink<Label: View>: View {
     }
     
     var body: some View {
-        ShareLink(item: UntranslatedL10n.screenInvitePeopleShareMessage(invite.link.webURL.absoluteString)) {
+        ShareLink(item: invite.link.shareMessage()) {
             label
         }
     }

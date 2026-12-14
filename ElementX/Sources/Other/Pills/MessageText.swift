@@ -9,7 +9,7 @@
 import MatrixRustSDK
 import SwiftUI
 
-final class MessageTextView: UITextView, PillAttachmentViewProviderDelegate, UIGestureRecognizerDelegate, NSLayoutManagerDelegate {
+final class MessageTextView: UITextView, TextAttachmentViewProviderDelegate, UIGestureRecognizerDelegate, NSLayoutManagerDelegate {
     /// AGENT-PLATFORM (Brief 0083, question 359): text views handed back by the rows that left, for the rows coming in.
     @MainActor
     final class Pool {
@@ -114,18 +114,8 @@ final class MessageTextView: UITextView, PillAttachmentViewProviderDelegate, UIG
         }
     }
     
-    /// Stops TextKit from hyphenating code when a word doesn't fit on a line, wrapping it by
-    /// character instead. Code is meant to be verbatim, so an inserted hyphen would corrupt it.
-    nonisolated func layoutManager(_ layoutManager: NSLayoutManager, shouldBreakLineByHyphenatingBeforeCharacterAt charIndex: Int) -> Bool {
-        guard let textStorage = layoutManager.textStorage, charIndex < textStorage.length else {
-            return true
-        }
-        
-        let isCode = textStorage.attribute(.InlineCode, at: charIndex, effectiveRange: nil) != nil
-            || textStorage.attribute(.CodeBlock, at: charIndex, effectiveRange: nil) != nil
-        return !isCode
-    }
-    
+    /// AGENT-PLATFORM (Brief 0083, question 359): upstream lets UIKit drop the old pill views when the text changes, but a
+    /// text view from the pool keeps its pills until `prepareForReuse` flushes them, so they're tracked here.
     func registerPillView(_ pillView: UIView) {
         pillViews.add(pillView)
     }
@@ -136,6 +126,18 @@ final class MessageTextView: UITextView, PillAttachmentViewProviderDelegate, UIG
             view.removeFromSuperview()
         }
         pillViews.removeAllObjects()
+    }
+    
+    /// Stops TextKit from hyphenating code when a word doesn't fit on a line, wrapping it by
+    /// character instead. Code is meant to be verbatim, so an inserted hyphen would corrupt it.
+    nonisolated func layoutManager(_ layoutManager: NSLayoutManager, shouldBreakLineByHyphenatingBeforeCharacterAt charIndex: Int) -> Bool {
+        guard let textStorage = layoutManager.textStorage, charIndex < textStorage.length else {
+            return true
+        }
+        
+        let isCode = textStorage.attribute(.InlineCode, at: charIndex, effectiveRange: nil) != nil
+            || textStorage.attribute(.CodeBlock, at: charIndex, effectiveRange: nil) != nil
+        return !isCode
     }
 }
 
@@ -179,6 +181,7 @@ struct MessageText: UIViewRepresentable {
         }
         
         let combined = NSMutableAttributedString(attributedString: baseText)
+        combined.applyParagraphWritingDirections()
         if trailingReservedSize.width > 0 {
             let attachment = TransparentTextAttachment()
             attachment.isAccessibilityElement = false
@@ -194,7 +197,7 @@ struct MessageText: UIViewRepresentable {
                 ? baseText.attribute(.font, at: baseText.length - 1, effectiveRange: nil)
                 : nil
             
-            // When the last paragraph's natural text direction doesn't match the layout
+            // When the last paragraph's text direction doesn't match the layout
             // direction, the inline attachment would land on the wrong side and overlap the
             // overlaid timestamp. Force it onto its own line so the bubble just grows taller.
             if !lastParagraphDirectionMatchesLayout(in: combined) {
@@ -214,21 +217,21 @@ struct MessageText: UIViewRepresentable {
                                               range: NSRange(location: 0, length: attachmentString.length))
             }
             combined.append(attachmentString)
+            // A reserved area on its own line must follow the text's direction, otherwise
+            // lines on opposite sides stretch the bubble to the full width.
+            combined.applyParagraphWritingDirections()
         }
         
         return combined
     }
     
     private func lastParagraphDirectionMatchesLayout(in attributedText: NSAttributedString) -> Bool {
-        let string = attributedText.string as NSString
-        guard string.length > 0 else { return true }
+        guard attributedText.length > 0 else { return true }
         
-        // Isolate the last paragraph because its direction is what decides
-        // which side the trailing attachment ends up on.
-        let lastParagraphRange = string.paragraphRange(for: NSRange(location: string.length - 1, length: 0))
-        let lastParagraph = string.substring(with: lastParagraphRange)
+        // The last paragraph's direction is what decides which side the trailing attachment ends up on.
+        let paragraphStyle = attributedText.attribute(.paragraphStyle, at: attributedText.length - 1, effectiveRange: nil) as? NSParagraphStyle
         
-        let textIsRTL = lastParagraph.firstStrongCharacterIsRTL
+        let textIsRTL = paragraphStyle?.baseWritingDirection == .rightToLeft
         let layoutIsRTL = layoutDirection == .rightToLeft
         return textIsRTL == layoutIsRTL
     }

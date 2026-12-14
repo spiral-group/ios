@@ -50,11 +50,10 @@ class AddToolScreenViewModel: AddToolScreenViewModelType, AddToolScreenViewModel
     
     private func render() {
         let listState: AddToolListState = switch store.readState(resource, \.toolsCatalog) {
-        case .loading: .loading
+        case .loading: store.isWaitingForTheAgentToJoin(resource) ? .joining : .loading
         case .failed: .failed
         case .loaded(let catalog):
-            .loaded(text: AgentToolKind.offered(availableToolKinds: catalog.availableToolKinds).filter { !$0.firesOnCalls },
-                    calls: AgentToolKind.offered(availableToolKinds: catalog.availableToolKinds).filter(\.firesOnCalls))
+            .loaded(text: catalog.offer.text, calls: catalog.offer.calls)
         }
         if state.listState != listState {
             state.listState = listState

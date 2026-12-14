@@ -10,18 +10,21 @@ import Combine
 import SwiftState
 import SwiftUI
 
-protocol AuthenticationFlowCoordinatorDelegate: AnyObject {
-    func authenticationFlowCoordinator(didLoginWithSession userSession: UserSessionProtocol)
+enum AuthenticationFlowCoordinatorAction {
+    case signInComplete(userSession: UserSessionProtocol)
+    case cancelAddingAccount
+    /// AGENT-PLATFORM (1.0.3): cover the app with the logo while the OAuth callback is exchanged, or take it away.
+    case setSignInCover(isShown: Bool)
 }
 
 class AuthenticationFlowCoordinator: FlowCoordinatorProtocol {
     private let authenticationService: AuthenticationServiceProtocol
-    private let bugReportService: BugReportServiceProtocol
-    private let navigationRootCoordinator: NavigationRootCoordinator
+    private let isAddingAccount: Bool
+    private let homeserverHistoryManager: HomeserverHistoryManager
     private let navigationStackCoordinator: NavigationStackCoordinator
+    private let bugReportService: BugReportServiceProtocol
     private let appMediator: AppMediatorProtocol
     private let appSettings: AppSettings
-    private let homeserverHistoryManager: HomeserverHistoryManager
     private let appHooks: AppHooks
     private let userIndicatorController: UserIndicatorControllerProtocol
     
@@ -83,6 +86,8 @@ class AuthenticationFlowCoordinator: FlowCoordinatorProtocol {
         
         /// The user has successfully signed in. The new session can be found in the `userInfo`.
         case signedIn
+        /// The user cancelled adding another account.
+        case cancelledAddingAccount
     }
     
     private let stateMachine: StateMachine<State, Event>
@@ -93,25 +98,28 @@ class AuthenticationFlowCoordinator: FlowCoordinatorProtocol {
     // periphery:ignore - retaining purpose
     private var bugReportFlowCoordinator: BugReportFlowCoordinator?
     
-    weak var delegate: AuthenticationFlowCoordinatorDelegate?
+    private let actionsSubject: PassthroughSubject<AuthenticationFlowCoordinatorAction, Never> = .init()
+    var actionsPublisher: AnyPublisher<AuthenticationFlowCoordinatorAction, Never> {
+        actionsSubject.eraseToAnyPublisher()
+    }
     
     init(authenticationService: AuthenticationServiceProtocol,
+         isAddingAccount: Bool = false,
+         navigationStackCoordinator: NavigationStackCoordinator,
          bugReportService: BugReportServiceProtocol,
-         navigationRootCoordinator: NavigationRootCoordinator,
          appMediator: AppMediatorProtocol,
          appSettings: AppSettings,
          appHooks: AppHooks,
          userIndicatorController: UserIndicatorControllerProtocol) {
         self.authenticationService = authenticationService
+        self.isAddingAccount = isAddingAccount
+        homeserverHistoryManager = HomeserverHistoryManager(appSettings: appSettings)
+        self.navigationStackCoordinator = navigationStackCoordinator
         self.bugReportService = bugReportService
-        self.navigationRootCoordinator = navigationRootCoordinator
         self.appMediator = appMediator
         self.appSettings = appSettings
-        homeserverHistoryManager = HomeserverHistoryManager(appSettings: appSettings)
         self.appHooks = appHooks
         self.userIndicatorController = userIndicatorController
-        
-        navigationStackCoordinator = NavigationStackCoordinator()
         
         stateMachine = .init(state: .initial)
         configureStateMachine()
@@ -158,6 +166,13 @@ class AuthenticationFlowCoordinator: FlowCoordinatorProtocol {
         case .complete:
             fatalError()
         }
+    }
+    
+    /// AGENT-PLATFORM (1.0.4, lane U): the root leaves this flow for a route: a web sign-in still up is cancelled, and a
+    /// failure of one already exchanging shows nothing over what replaced the flow.
+    func abandon() {
+        oAuthPresenter?.cancel(silently: true)
+        clearRoute(animated: false)
     }
     
     func handleOAuthCallbackURL(_ url: URL) {
@@ -227,6 +242,10 @@ class AuthenticationFlowCoordinator: FlowCoordinatorProtocol {
             self?.userHasSignedIn(userSession: userSession)
         }
         
+        stateMachine.addRoutes(event: .cancelledAddingAccount, transitions: [.startScreen => .complete]) { [weak self] _ in
+            self?.actionsSubject.send(.cancelAddingAccount)
+        }
+        
         // Logging
         
         stateMachine.addAnyHandler(.any => .any) { context in
@@ -249,7 +268,7 @@ class AuthenticationFlowCoordinator: FlowCoordinatorProtocol {
     // for Element Classic's account avatar.
     private func showStartScreen(fromState: State) {
         let parameters = AuthenticationStartScreenParameters(authenticationService: authenticationService,
-                                                             isBugReportServiceEnabled: bugReportService.isEnabled,
+                                                             isAddingAccount: isAddingAccount,
                                                              appSettings: appSettings,
                                                              userIndicatorController: userIndicatorController)
         let coordinator = AuthenticationStartScreenCoordinator(parameters: parameters)
@@ -271,6 +290,9 @@ class AuthenticationFlowCoordinator: FlowCoordinatorProtocol {
                 case .loginDirectlyWithPassword(let loginHint):
                     stateMachine.tryEvent(.continueWithPassword, userInfo: loginHint)
                     
+                case .cancelAddingAccount:
+                    stateMachine.tryEvent(.cancelledAddingAccount)
+                    
                 case .reportProblem:
                     stateMachine.tryEvent(.reportProblem)
                 case .developerOptions:
@@ -280,10 +302,6 @@ class AuthenticationFlowCoordinator: FlowCoordinatorProtocol {
             .store(in: &cancellables)
         
         navigationStackCoordinator.setRootCoordinator(coordinator)
-        
-        if fromState == .initial {
-            navigationRootCoordinator.setRootCoordinator(navigationStackCoordinator)
-        }
     }
     
     // MARK: - QR Code
@@ -310,7 +328,7 @@ class AuthenticationFlowCoordinator: FlowCoordinatorProtocol {
             case .signedIn(let userSession):
                 navigationStackCoordinator.setSheetCoordinator(nil)
                 DispatchQueue.main.async {
-                    self.stateMachine.tryEvent(.signedIn, userInfo: userSession)
+                    self.completeSignIn(with: userSession) // AGENT-PLATFORM (1.0.4, lane U)
                 }
             case .cancel:
                 navigationStackCoordinator.setSheetCoordinator(nil)
@@ -358,7 +376,8 @@ class AuthenticationFlowCoordinator: FlowCoordinatorProtocol {
     /// **Note:** We have intentionally excluded this presentation from the state machine as it doesn't mutate our navigation stack and there
     /// isn't a robust way to detect why the user returned to the app when the MAS URL directly opens an external app for authentication without
     /// presenting a web authentication session.
-    private func showOAuthAuthentication(oAuthData: OAuthAuthorizationDataProxy, presentationAnchor: UIWindow) {
+    /// AGENT-PLATFORM (1.0.4, lane U): internal, for tests.
+    func showOAuthAuthentication(oAuthData: OAuthAuthorizationDataProxy, presentationAnchor: UIWindow) {
         let presenter = OAuthAuthenticationPresenter(authenticationService: authenticationService,
                                                      redirectURL: appSettings.oAuthRedirectURL,
                                                      presentationAnchor: presentationAnchor,
@@ -372,10 +391,13 @@ class AuthenticationFlowCoordinator: FlowCoordinatorProtocol {
             // exchanged. The logo onboarding opens on covers it instead and stays until onboarding covers the tabs
             // (`UserSessionFlowCoordinator`), so a new account sees one screen from the web sheet to its first step.
             let result = await presenter.authenticate(using: oAuthData) { [weak self] in
-                self?.navigationRootCoordinator.setCoverCoordinator(PlaceholderScreenCoordinator(hideBrandChrome: false))
+                self?.actionsSubject.send(.setSignInCover(isShown: true))
             }
             finishOAuthAuthentication(with: result)
-            oAuthPresenter = nil
+            // AGENT-PLATFORM (1.0.4, lane U): a cancelled presenter now ends too, maybe after a newer one started.
+            if oAuthPresenter === presenter {
+                oAuthPresenter = nil
+            }
         }
     }
     
@@ -383,12 +405,18 @@ class AuthenticationFlowCoordinator: FlowCoordinatorProtocol {
     func finishOAuthAuthentication(with result: Result<UserSessionProtocol, AuthenticationServiceError>) {
         switch result {
         case .success(let userSession):
-            if !stateMachine.tryEvent(.signedIn, userInfo: userSession) {
-                navigationRootCoordinator.setCoverCoordinator(nil, animated: true)
+            if !completeSignIn(with: userSession) { // AGENT-PLATFORM (1.0.4, lane U)
+                actionsSubject.send(.setSignInCover(isShown: false))
             }
-        case .failure:
-            navigationRootCoordinator.setCoverCoordinator(nil, animated: true)
-            // Nothing else to do, any alerts will be handled by the presenter.
+        case .failure(let error):
+            actionsSubject.send(.setSignInCover(isShown: false))
+            // AGENT-PLATFORM (1.0.4, multi-account iOS-5): an account already signed in is said on the screen the web
+            // sign-in started from, the one on top (the start screen, or server selection); the presenter handles every
+            // other alert.
+            if case .accountAlreadyLoggedIn(let userID) = error {
+                let top = navigationStackCoordinator.stackCoordinators.last ?? navigationStackCoordinator.rootCoordinator
+                (top as? AccountAlreadySignedInPresenting)?.showAccountAlreadySignedIn(userID: userID)
+            }
         }
     }
     
@@ -404,7 +432,7 @@ class AuthenticationFlowCoordinator: FlowCoordinatorProtocol {
                 
                 switch action {
                 case .signedIn(let userSession):
-                    stateMachine.tryEvent(.signedIn, userInfo: userSession)
+                    completeSignIn(with: userSession) // AGENT-PLATFORM (1.0.4, lane U)
                 case .configuredForOAuth:
                     // Pop back to the confirmation screen for OAuth login to continue.
                     navigationStackCoordinator.pop(animated: false)
@@ -420,10 +448,11 @@ class AuthenticationFlowCoordinator: FlowCoordinatorProtocol {
     // MARK: - Bug Report
     
     private func startBugReportFlow() {
-        let coordinator = BugReportFlowCoordinator(parameters: .init(presentationMode: .sheet(navigationStackCoordinator),
-                                                                     userIndicatorController: userIndicatorController,
+        let coordinator = BugReportFlowCoordinator(parameters: .init(flow: .authentication(appSettings),
+                                                                     presentationMode: .sheet(navigationStackCoordinator),
                                                                      bugReportService: bugReportService,
-                                                                     userSession: nil))
+                                                                     bugReportHook: appHooks.bugReportHook,
+                                                                     userIndicatorController: userIndicatorController))
         coordinator.actionsPublisher.sink { [weak self] action in
             switch action {
             case .complete:
@@ -460,10 +489,30 @@ class AuthenticationFlowCoordinator: FlowCoordinatorProtocol {
     
     // MARK: - Completion
     
+    /// AGENT-PLATFORM (1.0.4, lane U): a completed sign-in in a state that takes none (the flow already complete) would
+    /// be dropped with its credentials stored and its account reserved: it is discarded instead. (A sink that would
+    /// drop one when its flow is gone can't: it is cancelled with its owner.)
+    @discardableResult
+    private func completeSignIn(with userSession: UserSessionProtocol) -> Bool {
+        guard stateMachine.tryEvent(.signedIn, userInfo: userSession) else {
+            MXLog.warning("A sign-in completed with nothing to take it; discarding it.")
+            Task { [authenticationService] in await authenticationService.discardSignIn(userSession) }
+            return false
+        }
+        return true
+    }
+    
     private func userHasSignedIn(userSession: UserSessionProtocol) {
-        delegate?.authenticationFlowCoordinator(didLoginWithSession: userSession)
+        actionsSubject.send(.signInComplete(userSession: userSession))
         
         let newAccountProvider = authenticationService.homeserver.value.accountProvider
         homeserverHistoryManager.addServerToList(newAccountProvider.serverNameOrBaseURL)
     }
+}
+
+/// AGENT-PLATFORM (1.0.4, multi-account iOS-5): a screen a web sign-in starts from, which says when Add account came
+/// back to an account already signed in on this phone.
+@MainActor
+protocol AccountAlreadySignedInPresenting {
+    func showAccountAlreadySignedIn(userID: String)
 }

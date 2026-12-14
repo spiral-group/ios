@@ -45,6 +45,8 @@ nonisolated extension ClientSDKMock {
         homeserverLoginDetailsReturnValue = HomeserverLoginDetailsSDKMock(configuration: configuration)
         slidingSyncVersionReturnValue = configuration.slidingSyncVersion
         userIdServerNameThrowableError = MockError.generic
+        // AGENT-PLATFORM (1.0.4 R1): no platform sync unless a test gives one (clearing this error).
+        spiralPlatformSyncConfigMeEffectsThrowableError = MockError.generic
         serverReturnValue = "https://\(configuration.serverName)"
         homeserverReturnValue = configuration.homeserverURL
         urlForOauthOauthConfigurationPromptLoginHintDeviceIdAdditionalScopesReturnValue = OAuthAuthorizationDataSDKMock(configuration: configuration)

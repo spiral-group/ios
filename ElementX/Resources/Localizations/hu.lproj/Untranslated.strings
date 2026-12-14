@@ -1,11 +1,3 @@
-"soft_logout_clear_data_dialog_content" = "Törli az ezen az eszközön jelenleg tárolt összes adatot?\nJelentkezzen be újra a fiókadatai és üzenetei eléréséhez.";
-"soft_logout_clear_data_dialog_title" = "Adatok törlése";
-"soft_logout_clear_data_notice" = "Figyelmeztetés: A személyes adatai (beleértve a titkosítási kulcsokat is) továbbra is ezen az eszközön vannak tárolva.\n\nTörölje őket, ha befejezte az eszköz használatát, vagy egy másik fiókba szeretne bejelentkezni.";
-"soft_logout_clear_data_submit" = "Minden adat törlése";
-"soft_logout_clear_data_title" = "Személyes adatok törlése";
-"soft_logout_signin_e2e_warning_notice" = "Jelentkezzen be a kizárólag ezen az eszközön tárolt titkosítási kulcsok helyreállításához. Ezekre szüksége van, hogy bármely eszközön elolvashassa az összes biztonságos üzenetét.";
-"soft_logout_signin_notice" = "A matrix-kiszolgálója (%1$s) rendszergazdája kijelentkeztette Önt a(z) %2$s (%3$s) fiókjából.";
-"soft_logout_signin_title" = "Bejelentkezés";
 "screen_home_tab_agents" = "Ügynökök";
 "screen_agent_spaces_title" = "Ügynökök";
 "screen_agent_spaces_kind_personal" = "Személyes";
@@ -17,6 +9,7 @@
 "screen_agent_detail_error_title" = "Nem sikerült betölteni ezt az ügynököt";
 /* AGENT-PLATFORM (1.0.2 critic polish): Spiral's “Couldn't load …” for each failed read, the recovery key's unknown state, the catalogue's setting-up and update actions, and a room's name in quotes. Localazy: change %1$@ -> %1$s */
 "screen_add_tool_load_failed" = "Nem sikerült betölteni az eszközöket";
+"screen_add_tool_agent_joining" = "Az asszisztens csatlakozik a csevegéshez…";
 "screen_agent_sheet_load_failed" = "Nem sikerült betölteni a csevegés ügynökeit";
 "screen_agent_activity_load_failed" = "Nem sikerült betölteni a tevékenységet";
 "screen_notifications_hub_load_failed" = "Nem sikerült betölteni az értesítéseit";
@@ -30,7 +23,6 @@
 "screen_interactive_catalog_room_name_quoted" = "„%1$@”";
 "screen_agent_detail_no_rooms" = "Még egyetlen csevegésben sincs. Koppintson a „Hozzáadás csevegéshez” gombra, hogy hozzáadja egyhez.";
 "screen_agent_detail_no_tools" = "Nincs eszköz";
-"screen_agent_detail_verification_banner" = "%1$d ellenőrzési kéréshez szükség van Önre";
 "screen_agent_in_room_section_title" = "Eszközök";
 "screen_agent_in_room_remove" = "Ügynök eltávolítása a csevegésből";
 "screen_agent_in_room_remove_alert_title" = "Eltávolítja az ügynököt?";
@@ -104,7 +96,17 @@
 "screen_approval_detail_action_edit" = "Vázlat szerkesztése";
 "screen_approval_detail_action_save" = "Mentés és küldés";
 "screen_approval_detail_send_failed_title" = "Nem sikerült kézbesíteni az üzenetet";
-"screen_approval_detail_send_failed_subtitle" = "A döntését rögzítettük, de az üzenet nem érkezett meg a szobába. Újrapróbálhatja, vagy elvetheti, és az irányító automatikusan újrapróbálkozik.";
+"screen_approval_detail_send_failed_message" = "Az üzenet nem lett elküldve. Újra megírhatja a csevegésben.";
+"screen_approval_detail_send_failed_message_not_in_chat" = "Az üzenet nem lett elküldve.";
+"screen_approval_detail_closed_approved" = "Ezt jóváhagyta.";
+"screen_approval_detail_closed_edited" = "A saját módosításaival hagyta jóvá.";
+"screen_approval_detail_closed_rejected" = "Ezt elutasította.";
+"screen_approval_detail_closed_not_blocked" = "Úgy döntött, hogy nem tiltja le ezt a személyt.";
+"screen_approval_detail_closed_expired" = "Ez a kérés lezárult. Semmi sem lett elküldve.";
+"screen_approval_detail_closed_approved_not_sent" = "Ezt jóváhagyta, de az üzenet nem lett elküldve.";
+"screen_approval_detail_closed_edited_not_sent" = "A saját módosításaival hagyta jóvá, de az üzenet nem lett elküldve.";
+"screen_approval_detail_closed_expired_block" = "Ez a kérés lezárult. Senki sem lett letiltva.";
+"screen_approval_detail_sent_section_title" = "Üzenet elküldve";
 "action_approval_approve" = "Jóváhagyás";
 "action_approval_reject" = "Elutasítás";
 "notification_approval_action_failed_title" = "Nem sikerült kézbesíteni a döntést";
@@ -278,7 +280,7 @@
 "screen_identity_confirmation_cannot_confirm_spiral" = "Nincs eszköze vagy helyreállítási kulcsa?";
 "screen_identity_confirmation_sign_out_spiral" = "Kijelentkezés";
 "screen_identity_confirmation_sign_out_title_spiral" = "Kijelentkezik?";
-"screen_identity_confirmation_sign_out_content_spiral" = "Ezen az eszközön kijelentkezik a Spiral alkalmazásból. A bejelentkezési jelmondatával újra bejelentkezhet.";
+"screen_identity_confirmation_sign_out_content_spiral" = "Ezen az eszközön kijelentkezik a Spiral alkalmazásból. A fiókja itteni használatához újra be kell jelentkeznie.";
 "screen_identity_confirmation_sign_out_submit_spiral" = "Kijelentkezés";
 "screen_recovery_key_confirm_title_spiral" = "Oldja fel az üzeneteit";
 "screen_recovery_key_confirm_description_spiral" = "Adja meg a helyreállítási kulcsát. Győződjön meg róla, hogy senki sem látja a képernyőjét.";
@@ -290,13 +292,10 @@
 "screen_recovery_key_confirm_success_spiral" = "Üzenetek feloldva";
 "screen_recovery_key_setup_title_spiral" = "Hozza létre a helyreállítási kulcsát";
 "screen_recovery_key_setup_description_spiral" = "Ezzel oldhatja fel az üzenetelőzményeit egy új eszközön. Ha elveszíti, a Beállításokban újat hozhat létre.";
-"screen_recovery_key_setup_generate_key_spiral" = "Helyreállítási kulcs létrehozása";
 "screen_recovery_key_setup_generate_key_description_spiral" = "Ne ossza meg senkivel.";
 "screen_recovery_key_change_title_spiral" = "Új helyreállítási kulcsot hoz létre?";
 "screen_recovery_key_change_description_spiral" = "Akkor tegye ezt, ha elvesztette a jelenlegi kulcsát. Amint újat hoz létre, a régi kulcs többé nem működik.";
-"screen_recovery_key_change_generate_key_spiral" = "Új kulcs létrehozása";
 "screen_recovery_key_change_generate_key_description_spiral" = "Ne ossza meg senkivel.";
-"screen_recovery_key_generating_key_spiral" = "Létrehozás…";
 "screen_recovery_key_save_title_spiral" = "Tartsa a kulcsot biztonságos helyen";
 "screen_recovery_key_save_description_spiral" = "Mentse el egy jelszókezelőbe vagy titkosított jegyzetbe, vagy írja le, és tartsa biztonságos helyen.";
 "screen_recovery_key_save_key_description_spiral" = "Mielőtt folytatná, másolja ki vagy mentse el.";
@@ -304,8 +303,6 @@
 "screen_recovery_key_copied_to_clipboard_spiral" = "Helyreállítási kulcs másolva";
 "screen_recovery_key_setup_confirmation_title_spiral" = "Elmentette a kulcsot?";
 "screen_recovery_key_setup_confirmation_description_spiral" = "E lépés után ezt a kulcsot többé nem láthatja.";
-"screen_recovery_key_setup_success_spiral" = "Helyreállítási kulcs létrehozva";
-"screen_recovery_key_change_success_spiral" = "Új helyreállítási kulcs létrehozva";
 "screen_encryption_reset_title_spiral" = "Titkosítás visszaállítása";
 "screen_encryption_reset_footer_spiral" = "Csak akkor állítsa vissza, ha nem tudja megerősíteni egy másik eszközön, és nincs meg a helyreállítási kulcsa.";
 "screen_encryption_reset_bullet_1_spiral" = "A fiókja, a kapcsolatai, a beállításai és a csevegéslistája megmarad.";
@@ -349,7 +346,7 @@
 "confirm_recovery_key_banner_secondary_button_title_spiral" = "Elvesztette a kulcsot?";
 /* AGENT-PLATFORM (Brief 0083): Settings' sign-out alert, in the identity screen's words, and the profile, call and filter labels that fell back to English. */
 "screen_signout_confirmation_dialog_title_spiral" = "Kijelentkezik?";
-"screen_signout_confirmation_dialog_content_spiral" = "Ezen az eszközön kijelentkezik a Spiral alkalmazásból. A bejelentkezési jelmondatával újra bejelentkezhet.";
+"screen_signout_confirmation_dialog_content_spiral" = "Ezen az eszközön kijelentkezik a Spiral alkalmazásból. A fiókja itteni használatához újra be kell jelentkeznie.";
 "screen_signout_confirmation_dialog_submit_spiral" = "Kijelentkezés";
 "screen_profile_action_call" = "Hívás";
 "screen_profile_action_more" = "Több";
@@ -418,6 +415,11 @@
 "spiral_app_open_full_screen" = "Megnyitás teljes képernyőn";
 "a11y_spiral_app_post" = "Interaktív, %1$@";
 "spiral_app_needs_update" = "A megnyitáshoz frissítse az alkalmazást";
+/* AGENT-PLATFORM (1.0.4, lane AY; operator, 2026-12-05): a live post that fails. failed_to_start: its code didn't load or come up, with Retry; try_again_later: a temporary failure; tap_to_open: Android's waiting card only, unused on iOS. */
+"screen_post_failed_to_start" = "Ezt a bejegyzést nem sikerült elindítani";
+"screen_post_tap_to_open" = "Koppintson a megnyitáshoz";
+"screen_post_try_again_later" = "A bejegyzést most nem sikerült megnyitni. Próbálja újra";
+"screen_interactive_post_move_not_counted" = "Valaki előbb lépett, ezért az Ön lépése nem számított.";
 "screen_interactive_catalog_all_count" = "Összes (%1$d)";
 "screen_interactive_catalog_error_title" = "Nem sikerült betölteni a katalógust";
 "screen_interactive_catalog_error_hint" = "Ellenőrizze a kapcsolatot, és próbálja újra.";
@@ -608,6 +610,7 @@
 "screen_native_call_assistants_new_translation_others" = "Az asszisztensed fordítja: %1$@. A többieket már fordítják, ingyen.";
 "screen_native_call_assistants_start_translation" = "Fordítás indítása";
 "screen_native_call_assistants_start_translation_detail" = "A kereted fogy. Aki ezt a nyelvet választja, ingyen hallgatja.";
+"screen_native_call_assistants_start_translation_alone" = "Akkor indíthatod a fordítást, amikor valaki csatlakozik.";
 "screen_native_call_assistants_listen_language" = "Hallgatás: %1$@";
 "screen_native_call_assistants_listen_free_by" = "Ingyenes: %1$@ asszisztense már fordít.";
 "screen_native_call_assistants_listen_free" = "Ingyenes: egy másik asszisztens már fordít.";
@@ -755,6 +758,9 @@
 "screen_feed_author_block_message" = "Nem látják egymás bejegyzéseit, és ő nem küldhet Önnek üzenetet. Ez mindenhol letiltja őt a Spiralon, nem csak a hírfolyamban. A letiltást a Beállításokban oldhatja fel.";
 "screen_feed_author_block_failed" = "Nem sikerült letiltani. Próbálja újra.";
 "screen_feed_author_chat_failed" = "Nem sikerült megnyitni a csevegést. Próbálja újra.";
+"screen_feed_author_chat_agent_paused" = "Az ügynököd szüneteltetve van. Folytasd, hogy cseveghess vele.";
+"screen_feed_author_chat_rate_limited" = "Túl sok próbálkozás. Várj egy percet, és próbáld újra.";
+"screen_feed_author_chat_setup_failed" = "Nem sikerült beállítani a csevegést az ügynököddel. Írj a support@spiral.md címre.";
 "screen_feed_author_no_posts" = "Még nincsenek bejegyzések";
 "screen_feed_author_not_available" = "Ennek a fióknak a bejegyzései nem érhetők el.";
 "screen_feed_author_posts_load_failed" = "Nem sikerült betölteni a bejegyzéseket";
@@ -1024,6 +1030,8 @@
 "screen_your_data_export_failed" = "Nem sikerült exportálni az adatait. Próbálja újra.";
 "screen_native_call_tile_incoming" = "Bejövő hívás";
 "screen_room_interactive_post_publish_new" = "Közzététel újként";
+"screen_room_interactive_draft_checking" = "Ellenőrzés…";
+"screen_room_interactive_draft_live_post_unknown" = "Nem sikerült ellenőrizni";
 "screen_approval_detail_not_found_message" = "Lezárták, és semmi sem lett elküldve.";
 "screen_room_interactive_draft_by_agent" = "Az ügynöke készítette";
 "screen_your_data_call_ongoing" = "Folyamatban";
@@ -1042,7 +1050,6 @@
 "notification_interactive_post_result" = "Vége a játéknak";
 "screen_agent_tools_list_needs_update_title" = "Az eszköz szerkesztéséhez frissítse az alkalmazást";
 "screen_agent_activity_action_summarised_chat" = "Összefoglalt egy csevegést";
-"notification_spiral_app_post" = "Interaktív: %1$@";
 "notification_interactive_post_mention" = "Megemlítették Önt";
 "screen_approval_detail_target_blocked_title" = "Nincs elküldve – letiltotta ezt a személyt";
 "screen_agent_detail_add_to_chat_empty_title" = "Nincs csevegés, amelyhez hozzáadhatná";
@@ -1068,6 +1075,8 @@
 "screen_room_interactive_post_pick_agent_title" = "Ki készítse el?";
 "screen_agent_settings_visitor_ask_first_description" = "Egy új személy vár, amíg Ön bele nem egyezik";
 "screen_ai_consent_prompt_failed" = "Nem sikerült menteni a választását. Ellenőrizze a kapcsolatot, és próbálja újra.";
+/* AGENT-PLATFORM (operator, 2026-12-03): the consent sheet over a room tool's arm, the line on top; %1$@ is the tool's name. English until translated. Localazy: change %1$@ -> %1$s */
+"screen_ai_consent_prompt_tool_context" = "A(z) „%1$@” eszköz MI-vel működik. A bekapcsolásához engedélyezze az MI-t.";
 "screen_legal_information_source_request_spiral" = "Forráskód kérése";
 "screen_notifications_hub_visitor_missed_call" = "Nem fogadott hívás";
 "screen_native_call_status_on_hold_detail" = "Egy telefonhívás megszakította ezt a hívást. Akkor folytatódik, ha leteszi.";
@@ -1096,6 +1105,7 @@
 "a11y_native_call_disable_speaker" = "Kihangosító kikapcsolása";
 "a11y_native_call_end" = "Hívás befejezése";
 "screen_agent_activity_action_published_post" = "Közzétett egy bejegyzést";
+"screen_agent_activity_action_record_call" = "Hívásrögzítés";
 "screen_arm_tool_turn_off_confirm_message" = "Az ügynök ebben a csevegésben mindenki számára abbahagyja ezt. Bármikor újra bekapcsolhatja.";
 "spiral_app_card_line_by" = "Írta: %1$@";
 "state_event_spiral_tool_language_changed_by_you" = "Ön módosította a fordítást: %1$@ → %2$@";
@@ -1103,6 +1113,13 @@
 "screen_room_thread_list_load_failed" = "Nem sikerült betölteni az üzenetszálakat";
 "screen_agent_activity_action_unblocked_someone" = "Feloldotta valakinek a letiltását";
 "screen_room_interactive_post_no_origin" = "Ez a bejegyzés még azelőtt készült, hogy az üzenetszálából módosítani lehetett volna.";
+"screen_room_interactive_post_change_too_large" = "Ez a bejegyzés túl nagy ahhoz, hogy elküldhető legyen az asszisztensednek.";
+"screen_room_interactive_post_update_too_large" = "Ez a frissítés túl nagy ahhoz, hogy elküldhető legyen.";
+"screen_room_interactive_post_update_deleted" = "Ez a bejegyzés törölve lett, ezért nem frissíthető.";
+"screen_room_interactive_post_update_not_possible" = "Ez a bejegyzés nem frissíthető.";
+"screen_room_interactive_post_publish_too_large" = "Ez a bejegyzés túl nagy ahhoz, hogy közzé lehessen tenni.";
+"screen_room_spiral_post_moves_paused" = "A lépéseid ebben a csevegésben szünetelnek egy biztonsági változás miatt.";
+"screen_room_spiral_post_moves_paused_review" = "Áttekintés";
 "screen_native_call_tile_cancelled" = "Megszakított hívás";
 "screen_agent_detail_add_to_chat_failure" = "Nem sikerült hozzáadni az ügynököt ehhez a csevegéshez";
 "screen_agent_activity_reason_already_asked_owner" = "Már megkérdezte Önt";
@@ -1115,6 +1132,7 @@
 "notice_summary_moved_body" = "Nem tudtam közzétenni a hívás szobájában, ezért itt van.";
 "spiral_app_viewer_subtitle" = "Interaktív bejegyzés";
 "screen_native_call_agent_center_error_gone" = "Ez az ügynökmunkamenet már véget ért.";
+"screen_native_call_agent_center_error_agent_left" = "Az asszisztens kilépett ebből a csevegésből.";
 "a11y_native_call_agent_block_airing" = "%1$@, fordít erre: %2$@";
 "state_event_spiral_tool_on_by_you" = "Ön bekapcsolta: %1$@";
 "screen_native_call_agent_block_recording" = "Rögzít";
@@ -1122,6 +1140,11 @@
 "screen_agent_detail_pause" = "Szüneteltetés";
 "screen_security_messages_section" = "Üzenetek";
 "screen_agent_activity_reason_relationship_unavailable" = "Nem sikerült ellenőrizni a kapcsolatot";
+"screen_agent_activity_reason_recording_covered" = "Egy másik asszisztens már rögzíti a hívást";
+"screen_agent_activity_reason_e2ee_state_unknown" = "Nem sikerült ellenőrizni a csevegés titkosítását";
+"screen_agent_activity_reason_owner_dm_unreachable" = "Nem voltál a csevegésben az asszisztenseddel";
+"screen_agent_activity_reason_agent_not_joined" = "Az asszisztensed még nem csatlakozott a csevegéshez";
+"screen_agent_activity_reason_tool_member_unavailable" = "A listáján szereplő egyik személy már nem érhető el";
 "screen_ai_consent_prompt_allow" = "Engedélyezés";
 "screen_arm_tool_turn_off_confirm_title" = "Kikapcsolja ezt az eszközt?";
 "screen_agent_activity_action_replied_in_chat" = "Válaszolt egy csevegésben";
@@ -1146,6 +1169,7 @@
 "notice_referral_joined_hint" = "Megnyitja a profilját";
 "screen_agent_blocked_load_failure" = "Nem sikerült betölteni, ki van letiltva";
 "screen_room_interactive_draft_published_into" = "Közzétéve itt: %1$@";
+"screen_room_interactive_draft_updated_into" = "Frissítve itt: %1$@";
 "state_event_spiral_tool_off_by_system" = "%2$@: %1$@ kikapcsolva";
 "a11y_native_call_swap_to_held_call" = "Váltás a várakoztatott hívásra: %@";
 "screen_native_call_audio_route_iphone" = "iPhone";
@@ -1220,6 +1244,8 @@
 "screen_agent_settings_visitor_off_description" = "Egyszer jelzi, hogy továbbította Önnek az üzenetet, Ön pedig az Értesítések között látja";
 "action_add_agent_to_chat" = "Hozzáadás csevegéshez";
 "screen_deactivate_account_spiral_failed" = "Nem sikerült törölni a fiókot. Próbálja újra egy perc múlva.";
+"screen_deactivate_account_spiral_confirmation" = "Törlöd a(z) %1$@ fiókot? Ez nem vonható vissza.";
+"screen_deactivate_account_spiral_account_header" = "Törlésre kerül";
 "screen_agent_activity_action_changed_call_mode" = "Módosította, hogyan vesz részt egy hívásban";
 "a11y_native_call_unmute_microphone" = "Mikrofon bekapcsolása";
 "screen_media_viewer_position" = "%1$d / %2$d";
@@ -1232,6 +1258,9 @@
 "screen_approval_detail_block_explainer" = "Ha letiltja, az ügynöke mindenhol figyelmen kívül hagyja az üzeneteit. Ő erről nem kap értesítést.";
 "screen_start_invited" = "Meghívást kapott a Spiralra";
 "screen_agent_tools_list_unavailable_message" = "Ez az eszköz ebben a csevegésben nem fut ennél az ügynöknél. Kikapcsolhatja.";
+"screen_agent_tools_list_not_editable_subtitle" = "Itt nem módosítható";
+"screen_agent_tools_list_not_editable_title" = "Ez az eszköz itt nem módosítható";
+"screen_agent_tools_list_not_editable_message" = "Úgy van beállítva, ahogy ez a képernyő nem tudja megjeleníteni. Kikapcsolhatod.";
 "screen_agent_in_room_tool_unavailable_message" = "A beállításai a csevegésen belülről olvashatók. Nyissa meg a csevegést a Csevegések lapról, és ott módosítsa az eszközt.";
 "screen_agent_settings_visitor_ask_first" = "Kérdezzen meg";
 "screen_room_interactive_post_marker_published" = "Közzétéve itt: „%1$@”";
@@ -1290,7 +1319,7 @@
 "screen_agent_activity_action_left_call" = "Kilépett egy hívásból";
 "screen_your_data_memory_description" = "Ha törölni szeretné, amit az asszisztensei valakiről tudnak, nyissa meg az illető profilját.";
 "screen_room_interactive_generating_failed" = "Nem sikerült elkészíteni";
-"screen_settings_new_phrase_message" = "Akkor használja, ha elvesztette a bejelentkezési jelmondatát. 12 új szót választ, és a régi jelmondat nem működik többé. A bejelentkezési kulcsokat (jelkulcsokat) visszavonjuk. Ezen az eszközön bejelentkezve marad, és az üzeneteit ez nem érinti.";
+"screen_settings_new_phrase_message" = "Akkor használja, ha elvesztette a bejelentkezési jelmondatát. 12 új szót választ, és a régi jelmondat nem működik többé. A bejelentkezési kulcsokat (jelkulcsokat) visszavonjuk, a Google- vagy Apple-bejelentkezést pedig leválasztjuk – itt újra hozzáadhatja. Ezen az eszközön bejelentkezve marad, és az üzeneteit ez nem érinti.";
 "screen_security_this_device_section" = "Ez az eszköz";
 "screen_room_interactive_draft_version" = "Piszkozat v%1$d";
 "screen_agent_activity_action_remembered" = "Megjegyzett valamit egy kapcsolatról";
@@ -1325,9 +1354,10 @@
 "screen_agent_spaces_assistant_pending" = "Az asszisztense még beállítás alatt áll";
 "screen_room_member_details_erase_assistant_memory_alert_title" = "Törli, amit az asszisztensei tudnak róla (%1$@)?";
 "screen_settings_new_phrase_failed" = "Nem sikerült elindítani a jelmondat módosítását. Próbálja újra.";
+"screen_settings_new_phrase_unconfirmed" = "Nem sikerült megerősíteni a módosítást. Ha mentett új jelmondatot, azzal jelentkezzen be.";
 /* AGENT-PLATFORM (1.0.3): sign-in methods — the first phrase for an account made with Apple, Sign in with Apple for a phrase account. */
 "screen_settings_add_phrase_title" = "Bejelentkezési jelmondat hozzáadása";
-"screen_settings_add_phrase_message" = "12 szót választ. Ezek bármely eszközön megnyitják a fiókját, az Apple-bejelentkezés mellett. Ezen az eszközön bejelentkezve marad, és az üzeneteit ez nem érinti.";
+"screen_settings_add_phrase_message" = "12 szót választ. Ezek bármely eszközön megnyitják a fiókját, a többi bejelentkezési módja mellett. Ezen az eszközön bejelentkezve marad, és az üzeneteit ez nem érinti.";
 "screen_settings_add_phrase_auth_reason" = "Bejelentkezési jelmondat hozzáadásához erősítse meg, hogy Ön az";
 "screen_settings_add_phrase_done" = "Bejelentkezési jelmondat hozzáadva";
 "screen_settings_add_phrase_failed" = "Nem sikerült elindítani a jelmondat hozzáadását. Próbálja újra.";
@@ -1337,8 +1367,16 @@
 "screen_settings_apple_add_title" = "Bejelentkezés az Apple-lel hozzáadása";
 "screen_settings_apple_auth_reason" = "Az Apple-bejelentkezés hozzáadásához erősítse meg, hogy Ön az";
 "screen_settings_apple_linked" = "Apple-bejelentkezés hozzáadva";
-"screen_settings_apple_taken" = "Ezt az Apple ID-t már egy másik Spiral-fiók használja";
+"screen_settings_apple_taken" = "Ez az Apple ID már egy másik Spiral-fiókhoz van kapcsolva.";
 "screen_settings_apple_failed" = "Nem sikerült elindítani az Apple-bejelentkezés hozzáadását. Próbálja újra.";
+/* AGENT-PLATFORM (1.0.4, G7): Sign in with Google for an account, shaped like the Apple keys. */
+"screen_settings_google_title" = "Bejelentkezés a Google-lal";
+"screen_settings_google_connected" = "Csatlakoztatva";
+"screen_settings_google_add_title" = "Bejelentkezés a Google-lal hozzáadása";
+"screen_settings_google_auth_reason" = "A Google-bejelentkezés hozzáadásához erősítse meg, hogy Ön az";
+"screen_settings_google_linked" = "Google-bejelentkezés hozzáadva";
+"screen_settings_google_taken" = "Ez a Google-fiók már egy másik Spiral-fiókhoz van kapcsolva.";
+"screen_settings_google_failed" = "Nem sikerült elindítani a Google-bejelentkezés hozzáadását. Próbálja újra.";
 "screen_deactivate_account_spiral_description" = "A fiókja törlése %1$@. A törlés:";
 "screen_agent_activity_action_set_reminder" = "Beállított egy emlékeztetőt";
 "screen_agent_activity_action_cancelled_reminder" = "Törölt egy emlékeztetőt";
@@ -1355,18 +1393,35 @@
 "screen_native_call_agent_block_not_delivered" = "Nincs kézbesítve";
 "screen_native_call_participant_reconnecting" = "Újrakapcsolódás…";
 "notification_approval_action_agent_paused_body" = "Semmi sem lett elküldve. Kapcsolja ki a szüneteltetést, majd hagyja jóvá újra.";
+"notification_approval_action_unconfirmed_title" = "Lehet, hogy a döntésed nem ment át";
+"notification_approval_action_unconfirmed_body" = "Nyisd meg a kérést, és ellenőrizd.";
+"notification_approval_action_send_failed_title" = "Jóváhagyva, de az üzenet nem lett elküldve.";
+"notification_approval_action_not_sent_title" = "A döntésed nem lett elküldve";
+"notification_approval_action_not_sent_signed_out_body" = "Kijelentkeztél abból a fiókból, amelyre ez érkezett. Jelentkezz be, majd nyisd meg a kérést.";
+"notification_approval_action_not_sent_no_account_body" = "Nyisd meg a kérést a Spiralban, és dönts.";
+"screen_account_route_end_call_to_switch" = "Fejezd be a hívást a fiókváltáshoz.";
+"screen_call_back_sign_in_to_account" = "Jelentkezz be abba a fiókba a visszahíváshoz.";
+"screen_call_back_open_chat" = "Nyisd meg a csevegést a visszahíváshoz.";
+"screen_account_route_not_opened" = "Válts arra a fiókra, hogy lásd.";
+"screen_account_route_still_loading" = "Az a fiók még töltődik. Próbáld újra egy pillanat múlva.";
+"screen_account_switcher_title" = "Fiókok";
+"screen_add_account_already_signed_in" = "Már be vagy jelentkezve ezzel: %1$@. Válassz egy másik fiókot a hozzáadáshoz.";
 "screen_invite_people_share_message" = "Csatlakozz hozzám a Spiralon — %1$@";
+"screen_invite_people_share_message_with_clip" = "Csatlakozz hozzám a Spiralon — %1$@\niPhone-on: %2$@";
 "screen_native_call_status_everyone_left" = "Mindenki kilépett";
 "screen_approval_detail_block_action_block" = "Letiltás";
 "screen_agent_activity_action_answered_call" = "Fogadott egy hívást";
 "screen_agent_activity_action_said_reply_not_sent" = "Jelezte, hogy egy válasz nem ment el";
 "notice_ai_consent_needed_title" = "A válaszokhoz MI kell";
+"notice_ai_consent_needed_allowed_title" = "Az MI be van kapcsolva";
 "screen_advanced_settings_ai_consent_title" = "Külső MI";
 "screen_native_call_camera_denied_settings" = "Beállítások megnyitása";
 "notification_approval_action_agent_paused_title" = "Az ügynök szünetel";
 "screen_room_thread_list_empty_title" = "Még nincsenek üzenetszálak";
 "screen_agent_edit_persona_empty" = "Kötelező. A mentéshez töltse ki.";
 "screen_native_call_failure_join" = "Nem sikerült csatlakozni a híváshoz.";
+"screen_native_call_failure_join_connection" = "Nem sikerült elindítani a hívást – ellenőrizd a kapcsolatot.";
+"screen_native_call_failure_joining_connection" = "Nem sikerült csatlakozni a híváshoz – ellenőrizd a kapcsolatot.";
 "screen_native_call_control_sound" = "Hang";
 "screen_native_call_status_reconnecting" = "Újrakapcsolódás…";
 "notice_phrase_changed_body" = "A régi jelmondattal már nem lehet bejelentkezni.";
@@ -1375,6 +1430,7 @@
 "screen_settings_new_phrase_passcode_required" = "Előbb állítson be eszközjelkódot — ez védi a jelmondat módosítását";
 "screen_deactivate_account_spiral_handle_prompt" = "Ezen a telefonon nincs jelkód, ezért a fiókja törléséhez írja be az azonosítóját: %1$@.";
 "screen_security_sign_in_footer" = "A bejelentkezési jelmondata egy új eszközön nyitja meg a fiókját. Az Eszközök és munkamenetek a böngészőben nyitja meg a fiókoldalát.";
+"screen_security_sign_in_footer_no_phrase" = "A bejelentkezési módjai egy új eszközön nyitják meg a fiókját. Az Eszközök és munkamenetek a böngészőben nyitja meg a fiókoldalát.";
 "screen_agent_settings_visitor_reply" = "Azonnali válasz";
 "screen_agent_activity_action_formatted_reply" = "Formázott választ küldött";
 "common_terms_of_use_spiral" = "Felhasználási feltételek";
@@ -1442,9 +1498,12 @@
 "screen_arm_tool_error_agent_does_not_join_calls" = "Ez az ügynök nem csatlakozik hívásokhoz, ezért a hívási eszközök nem érhetők el hozzá.";
 "screen_room_interactive_generating_hint" = "Általában egy percen belül";
 "notice_phrase_changed_on_device" = "Módosítva ezen: „%1$@”.";
-/* AGENT-PLATFORM (1.0.3): the owner-DM card when Sign in with Apple is added. It names no device (security review); a new phrase disconnects Apple. */
+/* AGENT-PLATFORM (1.0.3): the owner-DM card when Sign in with Apple is added. It names no device (security review); changing the phrase disconnects Apple, adding a first one doesn't (1.0.4). */
 "notice_apple_linked_title" = "Apple-bejelentkezés hozzáadva";
-"notice_apple_linked_body" = "Ha nem Ön volt, módosítsa a bejelentkezési jelmondatát: ez leválasztja az Apple-t.";
+"notice_apple_linked_body" = "Ha nem Ön volt, nyissa meg a Biztonság részt, és állítson be új bejelentkezési jelmondatot (ha nincs ilyenje, adjon hozzá egyet, majd módosítsa): ez leválasztja az Apple-t.";
+/* AGENT-PLATFORM (1.0.4, G7): the owner-DM card when Sign in with Google is added. It names no device; changing the phrase disconnects Google, adding a first one doesn't. */
+"notice_google_linked_title" = "Google-bejelentkezés hozzáadva";
+"notice_google_linked_body" = "Ha nem Ön volt, nyissa meg a Biztonság részt, és állítson be új bejelentkezési jelmondatot (ha nincs ilyenje, adjon hozzá egyet, majd módosítsa): ez leválasztja a Google-t.";
 "screen_ai_consent_prompt_openai" = "OpenAI: az asszisztensek által olvasott üzenetek, az Ön hangja a velük folytatott hívásokban, és az általuk átírt felvételek.";
 "screen_agent_activity_action_used_tool" = "Eszközt használt egy üzeneten";
 "screen_approval_detail_escalation_first_contact" = "Valaki először írt az ügynökének, ezért a válasz előtt megkérdezi Önt.";
@@ -1458,6 +1517,8 @@
 "screen_agent_room_tool_audience_anyone" = "mindenkinek";
 "screen_native_call_video_paused" = "Videó szüneteltetve";
 "screen_room_interactive_post_updated" = "Bejegyzés frissítve";
+"screen_room_interactive_post_too_large" = "Ez a bejegyzés nagyobb, mint 2 MB, így senki sem tudná megnyitni. Nem lett közzétéve.";
+"screen_room_interactive_post_too_large_to_send" = "Ez a bejegyzés nagyobb, mint 2 MB, így nem küldhető el.";
 "screen_native_call_camera_failed_message" = "A kamera nem indult el, ezért a hívás hanggal folytatódik. Egy kis idő múlva próbálja újra a kamera gombot.";
 "screen_media_viewer_open" = "Megnyitás";
 "screen_agent_room_tool_audience_except_named" = "mindenkinek, kivéve: %1$@";
@@ -1485,6 +1546,7 @@
 "screen_room_details_agents" = "Ügynökök";
 "state_event_spiral_tool_off_by_you" = "Ön kikapcsolta: %1$@";
 "screen_agent_detail_control_section" = "Vezérlés";
+"screen_agent_detail_owner_dm_unreachable" = "Kiléptél a csevegésből, amelyben %1$@ van, ezért nem tud elérni. Koppints az „Üzenet” gombra, hogy visszatérj a csevegésbe.";
 "screen_agent_activity_reason_escalation_rule_match" = "Egy szabály szerint előbb Önt kell megkérdezni";
 "screen_room_member_details_erase_assistant_memory_alert_message" = "Az asszisztensei véglegesen törlik, amit róla (%1$@) tárolnak — jegyzeteket, megkereséseket, jóváhagyásokat és az ő sorait a hívásátirataiban —, és eltávolítják a szobaeszközeiből. A vele folytatott csevegései megmaradnak. Ez nem vonható vissza.";
 "screen_notifications_hub_visitors_section" = "Emberektől";
@@ -1548,3 +1610,9 @@
 "screen_invites_assistant_decline_warning_spiral" = "Ha ez a saját asszisztensed, a csevegése az elutasítás után nem állítható vissza.";
 "a11y_roomlist_remove_filter" = "Szűrő eltávolítása: %1$@";
 "a11y_settings_share_profile" = "Profilom megosztása";
+"screen_room_agents_cancel_invite_message" = "Visszavonja a meghívást (%1$@). A tulajdonosa újra meghívhatja.";
+"screen_room_agents_remove_from_chat_message" = "Eltávolítja őt (%1$@) ebből a csevegésből. Az eszközei ebben a csevegésben leállnak. A tulajdonosa újra hozzáadhatja.";
+"screen_room_timeline_not_translated" = "Nincs lefordítva";
+"crypto_identity_change_pin_violation_got_it_spiral" = "Értem";
+"screen_room_interactive_post_accept_invite_first" = "Fogadd el az asszisztensed meghívását, majd készítsd el újra a bejegyzést.";
+"screen_room_header_connecting" = "Kapcsolódás…";

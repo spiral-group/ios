@@ -122,7 +122,7 @@ struct MediaViewerPlaybackTests {
         #expect(playback.settledPageUpdated(isNewSettle: false, hasFile: true) == .none)
     }
     
-    /// AGENT-PLATFORM (1.0.2, Fable review of ee42fd8a4): a call coming up closes the viewer as CallKit activates the
+    /// AGENT-PLATFORM (1.0.2, review of ee42fd8a4): a call coming up closes the viewer as CallKit activates the
     /// session for it. Handing the audio back after a video then deactivated the call's session or put the
     /// pre-video category back: the viewer leaves a session a call has taken alone.
     @Test

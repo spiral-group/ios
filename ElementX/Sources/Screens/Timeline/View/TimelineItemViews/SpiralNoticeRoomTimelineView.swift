@@ -36,7 +36,7 @@ struct SpiralNoticeRoomTimelineView: View {
     private var card: some View {
         // Brief 0083, question 359: a card in the chat's family, on the incoming side.
         VStack(alignment: .trailing, spacing: 2) {
-            ChatCardRow(icon: icon, systemSymbol: systemSymbol, isCritical: timelineItem.notice.kind.isFailure, title: title) {
+            ChatCardRow(icon: icon, systemSymbol: systemSymbol, brandMark: brandMark, isCritical: timelineItem.notice.kind.isFailure, title: title) {
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(Array(paragraphs.enumerated()), id: \.offset) { _, paragraph in
                         Text(paragraph)
@@ -84,6 +84,7 @@ struct SpiralNoticeRoomTimelineView: View {
         case .welcome: \.chat
         case .phraseChanged: \.key
         case .appleLinked: \.key // The fallback; `systemSymbol` draws Apple's logo.
+        case .googleLinked: \.key // Not drawn: `brandMark` is Google's G.
         case .replyFailed: \.error
         case .replyWithheld: \.info
         case .aiBudgetReached: \.time
@@ -102,12 +103,18 @@ struct SpiralNoticeRoomTimelineView: View {
         if case .appleLinked = timelineItem.notice.kind { ("apple.logo", "Apple") } else { nil }
     }
     
+    /// Google's G in its colours, as the Security screen's Google row draws it.
+    private var brandMark: Image? {
+        if case .googleLinked = timelineItem.notice.kind { Image(asset: Asset.Images.googleG) } else { nil }
+    }
+    
     private var title: String {
         switch timelineItem.notice.kind {
         case .referralJoined: UntranslatedL10n.noticeReferralJoinedTitle
         case .welcome(let ownerDisplayName, _, _): UntranslatedL10n.noticeWelcomeTitle(SpiralNotice.firstName(of: ownerDisplayName))
         case .phraseChanged: UntranslatedL10n.noticePhraseChangedTitle
         case .appleLinked: UntranslatedL10n.noticeAppleLinkedTitle
+        case .googleLinked: UntranslatedL10n.noticeGoogleLinkedTitle
         case .replyFailed: UntranslatedL10n.noticeReplyFailedTitle
         case .replyWithheld: UntranslatedL10n.noticeReplyWithheldTitle
         case .aiBudgetReached: UntranslatedL10n.noticeAiBudgetReachedTitle
@@ -120,7 +127,7 @@ struct SpiralNoticeRoomTimelineView: View {
             Self.relayedTitle(fromUserID: fromUserID,
                               ownUserID: context?.viewState.ownUserID,
                               displayName: relayedSenderName(fromUserID))
-        case .aiConsentNeeded: UntranslatedL10n.noticeAiConsentNeededTitle
+        case .aiConsentNeeded: Self.aiConsentTitle(readerAllowsAI: readerAllowsAI)
         }
     }
     
@@ -136,9 +143,12 @@ struct SpiralNoticeRoomTimelineView: View {
             } else {
                 UntranslatedL10n.noticePhraseChangedBody
             }
-        // No device: see `SpiralNotice.Kind.appleLinked`. A new phrase disconnects Apple, so the line says how to undo it.
+        // No device: see `SpiralNotice.Kind.appleLinked`. Changing the phrase disconnects Apple (adding a first one
+        // doesn't, 1.0.4), so the line says how to undo it.
         case .appleLinked:
             UntranslatedL10n.noticeAppleLinkedBody
+        case .googleLinked:
+            UntranslatedL10n.noticeGoogleLinkedBody
         case .replyFailed:
             UntranslatedL10n.noticeReplyFailedBody
         case .replyWithheld:
@@ -173,6 +183,14 @@ struct SpiralNoticeRoomTimelineView: View {
         subtitle.components(separatedBy: "\n\n")
     }
     
+    /// The title agrees with the body (operator, 2026-12-08): a reader who
+    /// has allowed AI is not told that replies need it.
+    static func aiConsentTitle(readerAllowsAI: Bool?) -> String {
+        readerAllowsAI == true
+            ? UntranslatedL10n.noticeAiConsentNeededAllowedTitle
+            : UntranslatedL10n.noticeAiConsentNeededTitle
+    }
+
     /// Decision 150. Someone who has allowed AI since — or anyone else reading
     /// the room who has — is not asked to; a failed read still offers the way.
     static func aiConsentBody(agentName: String, readerAllowsAI: Bool?) -> String {
@@ -193,7 +211,7 @@ struct SpiralNoticeRoomTimelineView: View {
         case .referralJoined, .introSuggestion: true
         case .relayedToOwner(_, let fromUserID, _): fromUserID != context?.viewState.ownUserID
         case .aiConsentNeeded: readerAllowsAI != true
-        case .welcome, .phraseChanged, .appleLinked, .replyFailed, .replyWithheld, .aiBudgetReached, .aiCategoryPaused, .messagePassedToOwner,
+        case .welcome, .phraseChanged, .appleLinked, .googleLinked, .replyFailed, .replyWithheld, .aiBudgetReached, .aiCategoryPaused, .messagePassedToOwner,
              .summaryMovedToDM, .recordingMovedToDM: false
         }
     }
@@ -282,7 +300,7 @@ struct SpiralNoticeRoomTimelineView: View {
         case .relayedToOwner(_, let fromUserID, _):
             guard isActionable else { return }
             userID = fromUserID
-        case .welcome, .phraseChanged, .appleLinked, .replyFailed, .replyWithheld, .aiBudgetReached, .aiCategoryPaused, .messagePassedToOwner,
+        case .welcome, .phraseChanged, .appleLinked, .googleLinked, .replyFailed, .replyWithheld, .aiBudgetReached, .aiCategoryPaused, .messagePassedToOwner,
              .summaryMovedToDM, .recordingMovedToDM:
             return
         }
@@ -319,6 +337,9 @@ struct SpiralNoticeRoomTimelineView_Previews: PreviewProvider, TestablePreview, 
             .previewLayout(.sizeThatFits)
         notice(#"{"kind":"apple_linked"}"#)
             .previewDisplayName("Apple linked")
+            .previewLayout(.sizeThatFits)
+        notice(#"{"kind":"google_linked"}"#)
+            .previewDisplayName("Google linked")
             .previewLayout(.sizeThatFits)
         notice(#"{"kind":"reply_failed"}"#)
             .previewDisplayName("Reply failed")

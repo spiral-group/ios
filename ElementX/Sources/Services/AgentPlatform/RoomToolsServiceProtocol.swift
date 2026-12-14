@@ -24,6 +24,7 @@
 
 import AgentPlatformClient
 import Foundation
+import MatrixRustSDK
 
 @MainActor
 protocol RoomToolsServiceProtocol: AnyObject {
@@ -81,17 +82,23 @@ protocol RoomToolsServiceProtocol: AnyObject {
     /// An edit passes `replacesToolID`: the backend turns that tool off in
     /// the same transaction (ADR-0088), so an edit works at the cap and an
     /// unchanged save is not a duplicate. The cap, duplicate and
-    /// does-not-fire-here refusals come back as their own `RoomToolArmError`.
+    /// does-not-fire-here refusals come back as Rust reads them (A3).
     func armTool(agentID: String,
                  roomID: String,
                  params: ToolParams,
                  trigger: TriggerKind,
-                 replacesToolID: String?) async -> Result<ControlSetResultView, RoomToolArmError>
+                 replacesToolID: String?) async -> Result<Void, SpiralToolWriteError>
 
     /// `DELETE /api/v1/agents/:id/rooms/:room_id/tools/:tool_id`. Turns a
     /// Tool off through the gate via `tool.disable` (the owner's own
     /// tool id comes from `fetchRoomTools`).
     func disableTool(agentID: String,
                      roomID: String,
-                     toolID: String) async -> Result<ControlSetResultView, AgentPlatformError>
+                     toolID: String) async -> Result<Void, SpiralToolWriteError>
+
+    /// `disableTool`'s answer as it came, after the `401` retry, for Rust to read: the HTTP status (`0` when none
+    /// came) and the body.
+    func disableToolAnswer(agentID: String,
+                           roomID: String,
+                           toolID: String) async -> ToolWriteAnswer
 }

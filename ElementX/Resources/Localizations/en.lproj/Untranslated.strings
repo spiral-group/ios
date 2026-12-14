@@ -1,12 +1,3 @@
-"soft_logout_clear_data_dialog_content" = "Clear all data currently stored on this device?\nSign in again to access your account data and messages.";
-"soft_logout_clear_data_dialog_title" = "Clear data";
-"soft_logout_clear_data_notice" = "Warning: Your personal data (including encryption keys) is still stored on this device.\n\nClear it if you’re finished using this device, or want to sign in to another account.";
-"soft_logout_clear_data_submit" = "Clear all data";
-"soft_logout_clear_data_title" = "Clear personal data";
-"soft_logout_signin_e2e_warning_notice" = "Sign in to recover encryption keys stored exclusively on this device. You need them to read all of your secure messages on any device.";
-"soft_logout_signin_notice" = "Your homeserver (%1$s) admin has signed you out of your account %2$s (%3$s).";
-"soft_logout_signin_title" = "Sign in";
-
 /* Test fixture for LocalizationTests.untranslated — NOT dead (Brief 0041
    phase B pruned it by mistake; the strings-scan can't see test-only keys
    accessed via the L10n constant). Keep alongside untranslated_plural. */
@@ -28,6 +19,7 @@
 "screen_agent_detail_error_title" = "Couldn't load this agent";
 /* AGENT-PLATFORM (1.0.2 critic polish): Spiral's “Couldn't load …” for each failed read, the recovery key's unknown state, the catalogue's setting-up and update actions, and a room's name in quotes. Localazy: change %1$@ -> %1$s */
 "screen_add_tool_load_failed" = "Couldn't load the tools";
+"screen_add_tool_agent_joining" = "The assistant is joining this chat…";
 "screen_agent_sheet_load_failed" = "Couldn't load this chat's agents";
 "screen_agent_activity_load_failed" = "Couldn't load the activity";
 "screen_notifications_hub_load_failed" = "Couldn't load your notifications";
@@ -46,7 +38,6 @@
 "screen_agent_room_tool_trigger_calls" = "Every call";
 /* AGENT-PLATFORM (agents-tab B7): the owner's own DM with the agent, in the agent's room list. */
 "screen_agent_room_owner_dm" = "Your direct chat";
-"screen_agent_detail_verification_banner" = "%1$d verification request needs you";
 "screen_agent_in_room_section_title" = "Tools";
 "screen_agent_in_room_no_tools" = "No tools in this chat yet.";
 "screen_agent_in_room_remove" = "Remove agent from chat";
@@ -193,7 +184,19 @@
 "screen_approval_detail_action_edit" = "Edit draft";
 "screen_approval_detail_action_save" = "Save and send";
 "screen_approval_detail_send_failed_title" = "Couldn't deliver the message";
-"screen_approval_detail_send_failed_subtitle" = "Your decision was recorded, but the message didn't reach the room. You can retry, or dismiss and the orchestrator will retry automatically.";
+"screen_approval_detail_send_failed_message" = "The message wasn't sent. You can write it again in the chat.";
+/* AGENT-PLATFORM (defects 2026-11-25 § 9, § 12): a send failure where the owner can't write in the chat (cold outreach, a visitor's DM); how a closed card ended. */
+"screen_approval_detail_send_failed_message_not_in_chat" = "The message wasn't sent.";
+"screen_approval_detail_closed_approved" = "You approved this.";
+"screen_approval_detail_closed_edited" = "You approved it with your edits.";
+"screen_approval_detail_closed_rejected" = "You rejected this.";
+"screen_approval_detail_closed_not_blocked" = "You chose not to block this person.";
+"screen_approval_detail_closed_expired" = "This request closed. Nothing was sent.";
+/* AGENT-PLATFORM (review 2026-11-28): an approved card whose send failed; a block request that closed unapproved; the heading over a sent message. */
+"screen_approval_detail_closed_approved_not_sent" = "You approved this, but the message wasn't sent.";
+"screen_approval_detail_closed_edited_not_sent" = "You approved it with your edits, but the message wasn't sent.";
+"screen_approval_detail_closed_expired_block" = "This request closed. Nobody was blocked.";
+"screen_approval_detail_sent_section_title" = "Message sent";
 /* AGENT-PLATFORM (Brief 0078): what the card says for each escalation_reason tag. */
 "screen_approval_detail_escalation_first_contact" = "Someone wrote to your agent for the first time, so it asks you before replying.";
 "screen_approval_detail_escalation_cold_outreach" = "Your agent wants to write to someone for the first time.";
@@ -344,6 +347,7 @@
 "screen_agent_activity_action_drafted_post" = "Drafted a post";
 "screen_agent_activity_action_worked_on_post" = "Worked on a post with you";
 "screen_agent_activity_action_published_post" = "Published a post";
+"screen_agent_activity_action_record_call" = "Call recording";
 "screen_agent_activity_action_other" = "Other action";
 /* AGENT-PLATFORM (re-walk R3): why, keyed by the backend's stable policy reason code. */
 "screen_agent_activity_reason_owner_bypass" = "You asked";
@@ -378,6 +382,11 @@
 "screen_agent_activity_reason_already_asked_owner" = "Already asked you";
 "screen_agent_activity_reason_booth_displacement_voice_master" = "Another translation took over";
 "screen_agent_activity_reason_relationship_unavailable" = "Couldn't check the contact";
+"screen_agent_activity_reason_recording_covered" = "Another assistant is recording the call";
+"screen_agent_activity_reason_e2ee_state_unknown" = "Couldn't check the chat's encryption";
+"screen_agent_activity_reason_owner_dm_unreachable" = "You weren't in the chat with your assistant";
+"screen_agent_activity_reason_agent_not_joined" = "Your assistant hadn't joined the chat yet";
+"screen_agent_activity_reason_tool_member_unavailable" = "A person on its list is no longer available";
 /* AGENT-PLATFORM (re-walk R3): an outcome tag newer than this build. */
 "screen_agent_activity_outcome_other" = "Other";
 
@@ -570,6 +579,9 @@
 "screen_agent_tools_list_needs_update_title" = "Update the app to edit this tool";
 "screen_agent_tools_list_needs_update_message" = "This version of the app can't show when the tool runs. You can still turn it off.";
 "screen_agent_tools_list_unavailable_message" = "This tool doesn't run for this agent in this chat. You can turn it off.";
+"screen_agent_tools_list_not_editable_subtitle" = "Can't be changed here";
+"screen_agent_tools_list_not_editable_title" = "This tool can't be changed here";
+"screen_agent_tools_list_not_editable_message" = "It was set up in a way this screen can't show. You can turn it off.";
 /* %1$@ = a comma-separated MXID list. */
 
 /* AGENT-PLATFORM: the room-member multi-select for a member-carrying audience
@@ -603,6 +615,8 @@
 "screen_native_call_status_connection_lost" = "Connection lost";
 "screen_native_call_error_title" = "Call failed";
 "screen_native_call_failure_join" = "Could not join the call.";
+"screen_native_call_failure_join_connection" = "Couldn't start the call — check your connection.";
+"screen_native_call_failure_joining_connection" = "Couldn't join the call — check your connection.";
 "screen_native_call_failure_server" = "Could not reach the call server.";
 "screen_native_call_failure_connect" = "Could not connect to the call.";
 "screen_native_call_failure_audio_reset" = "The call audio was reset by the system.";
@@ -619,6 +633,7 @@
 "screen_native_call_agent_center_error_not_owner" = "Only the owner of this session can change it.";
 "screen_native_call_agent_center_error_conflict" = "Someone changed this first. Please try again.";
 "screen_native_call_agent_center_error_gone" = "That agent session has already ended.";
+"screen_native_call_agent_center_error_agent_left" = "The assistant has left this chat.";
 "screen_native_call_agent_center_error_unavailable" = "The agent platform is unreachable.";
 "a11y_native_call_mute_microphone" = "Mute microphone";
 "a11y_native_call_unmute_microphone" = "Unmute microphone";
@@ -720,7 +735,6 @@
    strings, because one of them will be reworded eventually and the other must
    not follow it. */
 "a11y_spiral_app_post" = "Interactive, %1$@";
-"notification_spiral_app_post" = "Interactive: %1$@";
 "common_interactive_post" = "Interactive";
 "spiral_app_not_running" = "Interactive";
 
@@ -745,11 +759,32 @@
 "screen_room_interactive_post_link_needs_update" = "This post needs a newer version of Spiral. Update the app to use it.";
 "screen_room_interactive_post_request_body" = "Interactive post for «%1$@»";
 "screen_room_interactive_draft_published_into" = "Published in %1$@";
+"screen_room_interactive_draft_updated_into" = "Updated in %1$@";
 "screen_room_interactive_post_edit" = "Change";
 "screen_room_interactive_post_update" = "Update the post";
 "screen_room_interactive_post_publish_new" = "Publish as new";
+/* AGENT-PLATFORM (1.0.4, spiral.21): a draft's «Send» reads its thread's published post from the server first; the button meanwhile. */
+"screen_room_interactive_draft_checking" = "Checking…";
+/* AGENT-PLATFORM (1.0.4, spiral.21): that read failed, so «Update» and «Send» are both withheld; Retry and «Publish as new» are offered. */
+"screen_room_interactive_draft_live_post_unknown" = "Couldn't check";
 "screen_room_interactive_post_updated" = "Post updated";
+"screen_room_interactive_post_too_large" = "This post is larger than 2 MB, so no one could open it. It wasn't published.";
+"screen_room_interactive_post_too_large_to_send" = "This post is over 2 MB, so it can't be sent.";
 "screen_room_interactive_post_no_origin" = "This post was made before it could be changed from its thread.";
+/* AGENT-PLATFORM (1.0.4, post budget): shows when Change on a big post sends nothing to the assistant, because the seed would not fit an encrypted event. */
+"screen_room_interactive_post_change_too_large" = "This post is too large to send to your assistant.";
+/* AGENT-PLATFORM (1.0.4): shows when an update to a published post is over the size budget. */
+"screen_room_interactive_post_update_too_large" = "This update is too large to send.";
+/* AGENT-PLATFORM (1.0.4): shows when an update targets a post that was deleted. */
+"screen_room_interactive_post_update_deleted" = "This post was deleted, so it can't be updated.";
+/* AGENT-PLATFORM (1.0.4): shows when an update cannot apply (not the author, not a post, not editable). */
+"screen_room_interactive_post_update_not_possible" = "This post can't be updated.";
+/* AGENT-PLATFORM (1.0.4, post budget): shows as a toast when a new post from a draft or a catalogue template is over the encrypted budget; nothing is sent. */
+"screen_room_interactive_post_publish_too_large" = "This post is too large to publish.";
+/* AGENT-PLATFORM (1.0.4, posts moves simplified): a post move refused for a security change in the room; the line, at most once per room per change. */
+"screen_room_spiral_post_moves_paused" = "Your moves in this chat are paused by a security change.";
+/* AGENT-PLATFORM (1.0.4): the line's one action, opening Element's resolve screen. */
+"screen_room_spiral_post_moves_paused_review" = "Review";
 "screen_room_interactive_post_marker_published" = "Published in «%1$@»";
 "screen_room_interactive_post_marker_updated" = "Updated «%1$@» in «%2$@»";
 "screen_room_interactive_post_marker_editing" = "Changing «%1$@» in «%2$@»";
@@ -771,6 +806,12 @@
 "notification_interactive_post_result" = "Game over";
 "notification_interactive_post_mention" = "You were mentioned";
 "spiral_app_needs_update" = "Update the app to open it";
+/* AGENT-PLATFORM (1.0.4, lane AY; operator, 2026-12-05): a live post that fails. failed_to_start: its code didn't load or come up, with Retry; try_again_later: a temporary failure; tap_to_open: Android's waiting card only, unused on iOS. */
+"screen_post_failed_to_start" = "Couldn't start this post";
+"screen_post_tap_to_open" = "Tap to open";
+"screen_post_try_again_later" = "Couldn't open this post right now. Try again";
+/* AGENT-PLATFORM (1.0.4, lane CD; operator 2026-12-06, «Повтор, інакше підказка»): the person's own move in a post lost its place to someone else's and was not sent again (W9 own_write, refused). Shown as a short toast over the post. */
+"screen_interactive_post_move_not_counted" = "Someone moved first, so your move didn't count.";
 "screen_room_interactive_generating_hint" = "Usually under a minute";
 "screen_room_interactive_generating_failed" = "Could not create it";
 "screen_room_interactive_generating_failed_hint" = "Write again — I will try once more";
@@ -853,6 +894,7 @@
 "screen_start_invited_hint" = "Create an account to join.";
 "invite_link_opened_while_signed_in" = "That is an invitation to join Spiral — you already have.";
 "screen_invite_people_share_message" = "Join me on Spiral — %1$@";
+"screen_invite_people_share_message_with_clip" = "Join me on Spiral — %1$@\nOn iPhone: %2$@";
 "screen_invite_people_seats_left" = "%1$d of %2$d invitations left";
 "screen_invite_people_exhausted" = "All %1$d invitations have been used. Every person has one link with a fixed number of seats.";
 "screen_invite_people_title" = "Invite to Spiral";
@@ -873,14 +915,16 @@
 
 /* AGENT-PLATFORM (Brief 0075): a new account phrase from a signed-in device. */
 "screen_settings_new_phrase_title" = "New sign-in phrase";
-"screen_settings_new_phrase_message" = "Use this if you lost your sign-in phrase. You will choose 12 new words and the old phrase will stop working. Sign-in keys (passkeys) will be revoked. You stay signed in on this device, and your messages are not affected.";
+"screen_settings_new_phrase_message" = "Use this if you lost your sign-in phrase. You will choose 12 new words and the old phrase will stop working. Sign-in keys (passkeys) will be revoked, and Sign in with Google or Apple will be disconnected — you can add it again here. You stay signed in on this device, and your messages are not affected.";
 "screen_settings_new_phrase_auth_reason" = "Confirm it's you to change your sign-in phrase";
 "screen_settings_new_phrase_passcode_required" = "Set a device passcode first — it protects changing the phrase";
 "screen_settings_new_phrase_done" = "Sign-in phrase changed";
 "screen_settings_new_phrase_failed" = "Couldn't start changing the phrase. Try again.";
+/* AGENT-PLATFORM (1.0.4, lane BU; operator 2026-12-07 «Чесний текст»): the change's page opened, then the flow failed; whether the phrase changed is unknown. */
+"screen_settings_new_phrase_unconfirmed" = "Couldn't confirm the change. If you saved a new phrase, use it to sign in.";
 /* AGENT-PLATFORM (1.0.3): sign-in methods — the first phrase for an account made with Apple, Sign in with Apple for a phrase account. */
 "screen_settings_add_phrase_title" = "Add sign-in phrase";
-"screen_settings_add_phrase_message" = "You will choose 12 words. They open your account on any device, alongside Sign in with Apple. You stay signed in on this device, and your messages are not affected.";
+"screen_settings_add_phrase_message" = "You will choose 12 words. They open your account on any device, alongside your other ways in. You stay signed in on this device, and your messages are not affected.";
 "screen_settings_add_phrase_auth_reason" = "Confirm it's you to add a sign-in phrase";
 "screen_settings_add_phrase_done" = "Sign-in phrase added";
 "screen_settings_add_phrase_failed" = "Couldn't start adding the phrase. Try again.";
@@ -890,8 +934,16 @@
 "screen_settings_apple_add_title" = "Add Sign in with Apple";
 "screen_settings_apple_auth_reason" = "Confirm it's you to add Sign in with Apple";
 "screen_settings_apple_linked" = "Sign in with Apple added";
-"screen_settings_apple_taken" = "This Apple ID is already used by another Spiral account";
+"screen_settings_apple_taken" = "This Apple ID is already linked to another Spiral account.";
 "screen_settings_apple_failed" = "Couldn't start adding Sign in with Apple. Try again.";
+/* AGENT-PLATFORM (1.0.4, G7): Sign in with Google for an account, shaped like the Apple keys. */
+"screen_settings_google_title" = "Sign in with Google";
+"screen_settings_google_connected" = "Connected";
+"screen_settings_google_add_title" = "Add Sign in with Google";
+"screen_settings_google_auth_reason" = "Confirm it's you to add Sign in with Google";
+"screen_settings_google_linked" = "Sign in with Google added";
+"screen_settings_google_taken" = "This Google account is already linked to another Spiral account.";
+"screen_settings_google_failed" = "Couldn't start adding Sign in with Google. Try again.";
 // Localazy: change %1$@ -> %1$s
 "screen_deactivate_account_spiral_description" = "Deleting your account is %1$@. It will:";
 "screen_deactivate_account_spiral_description_bold_part" = "irreversible";
@@ -908,12 +960,17 @@
 "screen_deactivate_account_spiral_handle_placeholder" = "Your handle";
 "screen_deactivate_account_spiral_handle_mismatch" = "That isn't your handle. Nothing was deleted.";
 "screen_deactivate_account_spiral_failed" = "Couldn't delete the account. Try again in a minute.";
+"screen_deactivate_account_spiral_confirmation" = "Delete the account %1$@? This can't be undone.";
+"screen_deactivate_account_spiral_account_header" = "This will delete";
 "notice_phrase_changed_title" = "Sign-in phrase changed";
 "notice_phrase_changed_body" = "The old phrase no longer signs in.";
 "notice_phrase_changed_on_device" = "Changed on “%1$@”.";
-/* AGENT-PLATFORM (1.0.3): the owner-DM card when Sign in with Apple is added. It names no device (security review); a new phrase disconnects Apple. */
+/* AGENT-PLATFORM (1.0.3): the owner-DM card when Sign in with Apple is added. It names no device (security review); changing the phrase disconnects Apple, adding a first one doesn't (1.0.4). */
 "notice_apple_linked_title" = "Sign in with Apple added";
-"notice_apple_linked_body" = "If it wasn't you, change your sign-in phrase: that disconnects Apple.";
+"notice_apple_linked_body" = "If it wasn't you, open Security and set a new sign-in phrase (if you have none, add one, then change it): that disconnects Apple.";
+/* AGENT-PLATFORM (1.0.4, G7): the owner-DM card when Sign in with Google is added. It names no device; changing the phrase disconnects Google, adding a first one doesn't. */
+"notice_google_linked_title" = "Sign in with Google added";
+"notice_google_linked_body" = "If it wasn't you, open Security and set a new sign-in phrase (if you have none, add one, then change it): that disconnects Google.";
 
 /* AGENT-PLATFORM (Brief 0079): notices the server used to write in English. Localazy: change %1$@ -> %1$s */
 "notice_reply_failed_title" = "Couldn't answer";
@@ -941,6 +998,7 @@
 
 /* AGENT-PLATFORM (decision 150): to a person who has not allowed AI and wrote to an assistant; %1$@ is the assistant. Localazy: change %1$@ -> %1$s */
 "notice_ai_consent_needed_title" = "Replies need AI";
+"notice_ai_consent_needed_allowed_title" = "AI is on";
 "notice_ai_consent_needed_body" = "%1$@ works with AI. To get replies, allow AI in Settings.";
 "notice_ai_consent_needed_action" = "Open Settings";
 "notice_ai_consent_needed_allowed_body" = "You allowed AI. %1$@ answers your new messages.";
@@ -956,6 +1014,8 @@
 "screen_ai_consent_prompt_privacy_policy" = "Privacy policy";
 "screen_ai_consent_prompt_allow" = "Allow";
 "screen_ai_consent_prompt_failed" = "Couldn't save your choice. Check your connection and try again.";
+/* AGENT-PLATFORM (operator, 2026-12-03): the consent sheet over a room tool's arm, the line on top; %1$@ is the tool's name. Localazy: change %1$@ -> %1$s */
+"screen_ai_consent_prompt_tool_context" = "%1$@ works with AI. To turn it on, allow AI.";
 "screen_advanced_settings_ai_consent_title" = "Third-party AI";
 "screen_advanced_settings_ai_consent_description" = "Let assistants process what you write and say with OpenAI and Google. When off, your assistant stays off and other people's assistants ignore your messages.";
 
@@ -1108,10 +1168,11 @@
 "screen_security_messages_section" = "Messages";
 "screen_security_this_device_section" = "This device";
 "screen_security_sign_in_footer" = "Your sign-in phrase opens your account on a new device. Devices & sessions opens your account page in the browser.";
+"screen_security_sign_in_footer_no_phrase" = "Your ways in open your account on a new device. Devices & sessions opens your account page in the browser.";
 "screen_security_messages_footer" = "Your recovery key unlocks your message history on a new device. It is not your sign-in phrase.";
 "screen_signout_preference_item_spiral" = "Sign out";
 "screen_signout_confirmation_dialog_title_spiral" = "Sign out?";
-"screen_signout_confirmation_dialog_content_spiral" = "This device will be signed out of Spiral. You can sign in again with your sign-in phrase.";
+"screen_signout_confirmation_dialog_content_spiral" = "This device will be signed out of Spiral. You'll need to sign in again to use your account here.";
 "screen_signout_confirmation_dialog_submit_spiral" = "Sign out";
 "screen_agent_room_tool_audience_anyone" = "for everyone";
 "screen_agent_room_tool_audience_others" = "for everyone but me";
@@ -1141,6 +1202,8 @@
 "screen_agent_detail_pause_description" = "Answers no one, runs no tools and joins no calls";
 "screen_agent_detail_blocked" = "Blocked";
 "screen_agent_detail_control_section" = "Control";
+/* AGENT-PLATFORM (1.0.4, operator 2026-11-29): the agent's screen when its person left their DM with it; the agent's name. Localazy: change %1$@ -> %1$s */
+"screen_agent_detail_owner_dm_unreachable" = "You left your chat with %1$@, so it can't reach you. Tap Message to rejoin the chat.";
 "screen_agent_settings_people_title" = "Talking to people";
 "screen_agent_settings_calls_title" = "Calls";
 "screen_agent_settings_visitor_section" = "When someone else writes to your assistant";
@@ -1179,6 +1242,24 @@
 "screen_native_call_agent_center_error_agent_paused" = "The agent is paused — turn off its pause to add it to a call.";
 "notification_approval_action_agent_paused_title" = "The agent is paused";
 "notification_approval_action_agent_paused_body" = "Nothing was sent. Turn off its pause, then approve again.";
+/* AGENT-PLATFORM (defect 8 a, d; AD48, AD49): what a lock-screen decision left behind. Tap-only; nothing resends it. */
+"notification_approval_action_unconfirmed_title" = "Your decision may not have gone through";
+"notification_approval_action_unconfirmed_body" = "Open the request to check it.";
+"notification_approval_action_send_failed_title" = "Approved, but the message wasn't sent.";
+"notification_approval_action_not_sent_title" = "Your decision wasn't sent";
+"notification_approval_action_not_sent_signed_out_body" = "You're signed out of the account this came to. Sign in to it, then open the request.";
+"notification_approval_action_not_sent_no_account_body" = "Open the request in Spiral to decide.";
+/* AGENT-PLATFORM (1.0.4, multi-account): a tapped push of another account that wasn't opened, said as a toast. The first while a call is live (a switch would end it); the wait for the account's session ending is said below. */
+"screen_account_route_end_call_to_switch" = "End the call to switch accounts.";
+/* AGENT-PLATFORM (1.0.4, multi-account iOS-3): a call back from Recents that opens nothing, said as a toast. The first when the entry's account isn't signed in, the second for an entry from before 1.0.4 that more than one account has. */
+"screen_call_back_sign_in_to_account" = "Sign in to that account to call back.";
+"screen_call_back_open_chat" = "Open the chat to call back.";
+/* AGENT-PLATFORM (1.0.4, multi-account): a tapped push of another account whose 10 s wait for the account's session ended, said as a toast. The first when the account came up just then (the switcher offers it), the second while it is still restoring (the switcher doesn't list it yet; trying again means switching to it in a moment — the push is spent). */
+"screen_account_route_not_opened" = "Switch to that account to see it.";
+"screen_account_route_still_loading" = "That account is still loading. Try again in a moment.";
+/* AGENT-PLATFORM (1.0.4, multi-account iOS-5): the switcher's title over the signed-in accounts (the menu on the own avatar in Chats), and Add account arriving back at an account already signed in on this phone (the web page remembered it). Localazy: change %1$@ -> %1$s */
+"screen_account_switcher_title" = "Accounts";
+"screen_add_account_already_signed_in" = "You're already signed in as %1$@. Choose another account to add.";
 
 // AGENT-PLATFORM: feed (Brief 0082)
 "screen_home_tab_feed" = "Feed";
@@ -1216,6 +1297,9 @@
 "screen_feed_author_block_message" = "You won't see each other's posts, and they can't message you. This blocks them everywhere in Spiral, not only in the feed. You can unblock them in Settings.";
 "screen_feed_author_block_failed" = "Couldn't block. Try again.";
 "screen_feed_author_chat_failed" = "Couldn't open the chat. Try again.";
+"screen_feed_author_chat_agent_paused" = "Your agent is paused. Resume it to chat with it.";
+"screen_feed_author_chat_rate_limited" = "Too many tries. Wait a minute and try again.";
+"screen_feed_author_chat_setup_failed" = "Couldn't set up the chat with your agent. Write to support@spiral.md.";
 "screen_feed_author_no_posts" = "No posts yet";
 "screen_feed_author_not_available" = "This account's posts aren't available.";
 "screen_feed_author_posts_load_failed" = "Couldn't load the posts";
@@ -1512,7 +1596,7 @@
 "screen_identity_confirmation_cannot_confirm_spiral" = "No device or recovery key?";
 "screen_identity_confirmation_sign_out_spiral" = "Sign out";
 "screen_identity_confirmation_sign_out_title_spiral" = "Sign out?";
-"screen_identity_confirmation_sign_out_content_spiral" = "This device will be signed out of Spiral. You can sign in again with your sign-in phrase.";
+"screen_identity_confirmation_sign_out_content_spiral" = "This device will be signed out of Spiral. You'll need to sign in again to use your account here.";
 "screen_identity_confirmation_sign_out_submit_spiral" = "Sign out";
 "screen_recovery_key_confirm_title_spiral" = "Unlock your messages";
 "screen_recovery_key_confirm_description_spiral" = "Enter your recovery key. Make sure no one can see your screen.";
@@ -1524,13 +1608,10 @@
 "screen_recovery_key_confirm_success_spiral" = "Messages unlocked";
 "screen_recovery_key_setup_title_spiral" = "Create your recovery key";
 "screen_recovery_key_setup_description_spiral" = "It unlocks your message history on a new device. If you lose it, you can create a new one in Settings.";
-"screen_recovery_key_setup_generate_key_spiral" = "Create recovery key";
 "screen_recovery_key_setup_generate_key_description_spiral" = "Don't share it with anyone.";
 "screen_recovery_key_change_title_spiral" = "Create a new recovery key?";
 "screen_recovery_key_change_description_spiral" = "Do this if you lost your current key. Once you create a new one, the old key stops working.";
-"screen_recovery_key_change_generate_key_spiral" = "Create new key";
 "screen_recovery_key_change_generate_key_description_spiral" = "Don't share it with anyone.";
-"screen_recovery_key_generating_key_spiral" = "Creating…";
 "screen_recovery_key_save_title_spiral" = "Keep your key somewhere safe";
 "screen_recovery_key_save_description_spiral" = "Save it in a password manager or an encrypted note, or write it down and keep it in a safe place.";
 "screen_recovery_key_save_key_description_spiral" = "Copy or save it before you continue.";
@@ -1538,8 +1619,6 @@
 "screen_recovery_key_copied_to_clipboard_spiral" = "Recovery key copied";
 "screen_recovery_key_setup_confirmation_title_spiral" = "Saved your key?";
 "screen_recovery_key_setup_confirmation_description_spiral" = "After this step, you can't see this key again.";
-"screen_recovery_key_setup_success_spiral" = "Recovery key created";
-"screen_recovery_key_change_success_spiral" = "New recovery key created";
 "screen_encryption_reset_title_spiral" = "Reset encryption";
 "screen_encryption_reset_footer_spiral" = "Reset only if you can't confirm on another device and don't have your recovery key.";
 "screen_encryption_reset_bullet_1_spiral" = "Your account, contacts, settings and chat list stay.";
@@ -1794,6 +1873,7 @@
 "screen_native_call_assistants_new_translation_others" = "Your assistant translates %1$@. The others are already translated, free.";
 "screen_native_call_assistants_start_translation" = "Start translation";
 "screen_native_call_assistants_start_translation_detail" = "Uses your limit. Anyone who picks this language listens free.";
+"screen_native_call_assistants_start_translation_alone" = "You can start translation when someone joins.";
 "screen_native_call_assistants_listen_language" = "Listen in %1$@";
 "screen_native_call_assistants_listen_free_by" = "Free: %1$@'s assistant already translates.";
 "screen_native_call_assistants_listen_free" = "Free: another assistant already translates.";
@@ -1901,3 +1981,15 @@
 "a11y_roomlist_remove_filter" = "Remove filter: %1$@";
 /* AGENT-PLATFORM (1.0.3): VoiceOver's name for the Settings bar's share button, which shares the person's own profile link. */
 "a11y_settings_share_profile" = "Share my profile";
+/* AGENT-PLATFORM (1.0.4): the confirmation under «Remove from chat» on an agent invited to a chat that hasn't joined yet, in the chat's Agents screen: removing it cancels the invite. Localazy: change %1$@ -> %1$s */
+"screen_room_agents_cancel_invite_message" = "Cancels the invite to %1$@. Its owner can invite it again.";
+/* AGENT-PLATFORM (1.0.4): the confirmation under «Remove from chat» on someone else's agent, in a chat's Agents screen, for a room moderator. Localazy: change %1$@ -> %1$s */
+"screen_room_agents_remove_from_chat_message" = "Removes %1$@ from this chat. Its tools in this chat stop. Its owner can add it again.";
+/* AGENT-PLATFORM (1.0.4, lane AU): a quiet line under a message an agent's translation Tool skipped (the «Not translated» marker). No reason, no tap target. */
+"screen_room_timeline_not_translated" = "Not translated";
+/* AGENT-PLATFORM (1.0.4): the only button of the banner shown when a contact resets their digital identity; it accepts the new identity and hides the banner (Element's «Dismiss» reads as «reject» in some languages). */
+"crypto_identity_change_pin_violation_got_it_spiral" = "Got it";
+/* AGENT-PLATFORM (1.0.4): a toast over the join screen when a post's agent DM is still an invite: the post's request wasn't sent, the person accepts the invite and makes the post again. */
+"screen_room_interactive_post_accept_invite_first" = "Accept your assistant's invite, then make the post again.";
+/* AGENT-PLATFORM (operator 2026-12-12): the room header's line while sync isn't live, so presence and typing can't be trusted. */
+"screen_room_header_connecting" = "Connecting…";

@@ -61,6 +61,8 @@ targets:
         appGroupIdentifier: $(APP_GROUP_IDENTIFIER)
         # The server the Clip talks to: spiral.md, or staging.spiral.md in Staging (ClipInviteLink.host).
         spiralServerName: $(SPIRAL_ASSOCIATED_DOMAIN)
+        # Its own bundle ID, the `p` of Apple's default App Clip link (ClipInviteLink.clipBundleIdentifier), as in the app.
+        appClipBundleIdentifier: $(APP_CLIP_BUNDLE_IDENTIFIER)
         ITSAppUsesNonExemptEncryption: false
         NSAppClip:
           NSAppClipRequestEphemeralUserNotification: false
@@ -81,7 +83,7 @@ targets:
     settings:
       base:
         PRODUCT_NAME: SpiralClip
-        PRODUCT_BUNDLE_IDENTIFIER: $(BASE_BUNDLE_IDENTIFIER).Clip
+        PRODUCT_BUNDLE_IDENTIFIER: $(APP_CLIP_BUNDLE_IDENTIFIER)
         MARKETING_VERSION: $(MARKETING_VERSION)
         CURRENT_PROJECT_VERSION: $(CURRENT_PROJECT_VERSION)
         DEVELOPMENT_TEAM: $(DEVELOPMENT_TEAM)
@@ -122,7 +124,7 @@ targets:
     settings:
       base:
         PRODUCT_NAME: SpiralClipTests
-        PRODUCT_BUNDLE_IDENTIFIER: $(BASE_BUNDLE_IDENTIFIER).Clip.tests
+        PRODUCT_BUNDLE_IDENTIFIER: $(APP_CLIP_BUNDLE_IDENTIFIER).tests
         GENERATE_INFOPLIST_FILE: YES
         TEST_HOST: $(BUILT_PRODUCTS_DIR)/SpiralClip.app/SpiralClip
         BUNDLE_LOADER: $(TEST_HOST)

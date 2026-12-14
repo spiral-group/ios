@@ -25,10 +25,18 @@ struct DeactivateAccountScreenViewState: BindableState {
     // off (decision 60).
     let isSpiralAccount: Bool
     let infoPointAssistant: AttributedString?
+    /// AGENT-PLATFORM (1.0.4): the account this screen deletes, drawn as the account switcher draws it, so with two accounts
+    /// on the phone it's plain which one goes.
+    var account: UserProfile
+    /// AGENT-PLATFORM (1.0.4): the account's display name as the row and the confirmation say it; `nil` without one.
+    var accountDisplayName: String? {
+        Self.normalisedName(account.displayName)
+    }
     
     var bindings = DeactivateAccountScreenViewStateBindings()
     
-    init(isSpiralAccount: Bool = false) {
+    init(account: UserProfile, isSpiralAccount: Bool = false) {
+        self.account = account
         self.isSpiralAccount = isSpiralAccount
         infoPoint4 = AttributedString(isSpiralAccount ? UntranslatedL10n.screenDeactivateAccountSpiralListItemMessages : L10n.screenDeactivateAccountListItem4)
         infoPointAssistant = isSpiralAccount ? AttributedString(UntranslatedL10n.screenDeactivateAccountSpiralListItemAssistant) : nil
@@ -45,6 +53,16 @@ struct DeactivateAccountScreenViewState: BindableState {
             infoPoint2 = AttributedString(L10n.screenDeactivateAccountListItem2)
             infoPoint3 = AttributedString(L10n.screenDeactivateAccountListItem3)
         }
+    }
+    
+    /// AGENT-PLATFORM (1.0.4): a display name trimmed, `nil` when it is missing or only spaces.
+    static func normalisedName(_ name: String?) -> String? {
+        // Bidi embeddings, overrides and isolates (U+202A–202E, U+2066–2069) are dropped: a pop or an isolate's end in
+        // the name would close the confirmation's isolate early and let an override reorder the ID and the text after it.
+        guard let name else { return nil }
+        let scalars = name.unicodeScalars.filter { !(0x202A...0x202E).contains($0.value) && !(0x2066...0x2069).contains($0.value) }
+        let cleaned = String(String.UnicodeScalarView(scalars)).trimmingCharacters(in: .whitespacesAndNewlines)
+        return cleaned.isEmpty ? nil : cleaned
     }
     
     private static func bolding(_ template: (String) -> String, _ boldPart: String) -> AttributedString {

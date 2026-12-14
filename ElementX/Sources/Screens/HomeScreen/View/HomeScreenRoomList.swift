@@ -91,7 +91,7 @@ struct HomeScreenRoomList: View {
                             Label(L10n.commonSettings, icon: \.settings)
                         }
                         
-                        if context.viewState.reportRoomEnabled {
+                        if context.viewState.reportRoomEnabled, room.offersLeave { // AGENT-PLATFORM (1.0.4): Report can leave
                             Button(role: .destructive) {
                                 context.send(viewAction: .reportRoom(roomIdentifier: room.id))
                             } label: {

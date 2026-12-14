@@ -61,6 +61,8 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
         static let focusTimelineToastIndicatorID = "RoomScreenFocusTimelineToastIndicator"
         static let toastErrorID = "RoomScreenToastError"
         static let selectionLimitIndicatorID = "RoomScreenSelectionLimitIndicator"
+        static let particleEffectDuration = Duration.seconds(5)
+        static let pendingReactionEffectTimeout = Duration.seconds(2)
     }
     
     // AGENT-PLATFORM (Brief 0066): `TimelineViewModel+InteractiveDraft` is
@@ -89,6 +91,11 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
     
     private var paginateBackwardsTask: Task<Void, Never>?
     private var paginateForwardsTask: Task<Void, Never>?
+    @CancellableTask private var particleEffectTask: Task<Void, Never>?
+    
+    private let reactionEffectsStartDate = Date()
+    private var playedReactionEffects: Set<ReactionSender> = []
+    @CancellableTask private var pendingReactionEffectTask: Task<Void, Never>?
     
     /// Takes this room's apps down when the timeline goes. See its own doc.
     private var spiralAppTeardown: SpiralAppTeardown?
@@ -99,8 +106,22 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
     private var seenRows: TimelineSeenRows
     /// When the chat opened or the app last became active.
     private var cameBackAt = Date.now
-    /// You've left the chat, so going to the background has no visit left to end.
-    private var hasStopped = false
+    /// You've left the chat, so going to the background has no visit left to end. AGENT-PLATFORM (1.0.4, spiral.21): a
+    /// draft's live-post read that comes back after it sends nothing.
+    private(set) var hasStopped = false
+    /// AGENT-PLATFORM (1.0.4, spiral.21): the thread's live post was read when its first draft card appeared, once.
+    var hasReadSpiralLivePostForFirstCard = false
+    /// AGENT-PLATFORM (1.0.4 low defect #30): no sheet, pushed screen or full-screen cover is over the chat, as the room's
+    /// flow tells it.
+    private(set) var isChatOnTopInFlow = true
+    /// What the room's own screen shows over the chat: the media viewer, a post played full screen, a timeline sheet.
+    private var coveringScreens = Set<TimelineCoveringScreen>()
+    /// The newest row the screen reached while covered, read once the chat is on top again. Kept until a receipt goes.
+    private var lastVisibleItemIDUnderCover: TimelineItemIdentifier?
+    /// Nothing covers the chat. Under a cover, a row arriving isn't watched and the screen reaching a row isn't reading it.
+    private var isChatOnTop: Bool {
+        isChatOnTopInFlow && coveringScreens.isEmpty
+    }
     /// The unread may reach further back than the loaded rows, as the chat opened with some or a limited sync left a gap. Writing ends that.
     private var opensWithUnread: Bool
     /// You wrote since these rows loaded, or read to the end once the app gave up on what's above, which ends what `m.fully_read` waits for.
@@ -183,7 +204,7 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
                                                        pinnedEventIDs: roomProxy.infoPublisher.value.pinnedEventIDs,
                                                        emojiProvider: emojiProvider,
                                                        linkMetadataProvider: hideTimelineMedia ? nil : linkMetadataProvider,
-                                                       mapTilerConfiguration: userSettings.app.mapTilerConfiguration.publisher.value,
+                                                       mapTilerConfiguration: userSettings.account.mapTilerConfiguration.publisher.value,
                                                        bindings: .init(reactionsCollapsed: [:])),
                    mediaProvider: userSession.mediaProvider,
                    contentScannerService: userSession.contentScannerService)
@@ -205,26 +226,20 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
         // through this registry being freed, which it measurably was not
         // (§5.25). The hosts are unbound: the registry's pool binds each one
         // to a post's session per mount.
-        state.spiralAppHosts = SpiralAppHostRegistry(artifacts: .init(mediaLoader: userSession.clientProxy.mediaLoader),
+        let clientProxy = userSession.clientProxy
+        state.spiralAppHosts = SpiralAppHostRegistry(artifacts: .init { await clientProxy.spiralPostArtifact(source: $0) },
                                                      roomProxy: roomProxy,
-                                                     mediaProvider: userSession.mediaProvider) {
+                                                     mediaProvider: userSession.mediaProvider,
+                                                     // AGENT-PLATFORM (1.0.4, spiral.25): a post's writes on the way are
+                                                     // the room's, shared with its threads and pinned list.
+                                                     postWrites: .shared) {
             SpiralAppWebViewHost()
         }
 
         if let registry = state.spiralAppHosts {
             spiralAppTeardown = SpiralAppTeardown(registry: registry)
-            // AGENT-PLATFORM (§ 5.87): a post's refused action asks the user — only where this
-            // timeline's coordinator shows the resolve sheet; pinned events and
-            // media drop the action, and a question nobody sees would hold every
-            // later move for ever.
-            switch timelineController.timelineKind {
-            case .live, .detached, .thread:
-                registry.sendRefusals = SpiralAppSendRefusals(roomProxy: roomProxy) { [weak self] failure, resolver in
-                    self?.actionsSubject.send(.displayResolveSendFailure(failure: failure, resolver: resolver))
-                }
-            case .pinned, .media:
-                break
-            }
+            tellMovesNotCounted(by: registry)
+            tellMovesPaused(by: registry)
         }
 
         state.audioPlayerStateProvider = { [weak self] itemID -> AudioPlayerState? in
@@ -283,16 +298,16 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
             Task { await publishInteractiveDraft(itemID: itemID) }
         case .publishInteractiveDraftAsNew(let itemID):
             Task { await publishInteractiveDraft(itemID: itemID, asNew: true) }
+        case .retrySpiralLivePostCheck(let itemID): Task { await retrySpiralLivePostCheck(itemID: itemID) } // AGENT-PLATFORM (1.0.4, spiral.21)
+        case .spiralDraftCardAppeared(let itemID): Task { await readSpiralLivePostForFirstCard(itemID: itemID) } // AGENT-PLATFORM (1.0.4, spiral.21)
         case .toggleReaction(let emoji, let itemID):
             emojiProvider.markEmojiAsFrequentlyUsed(emoji)
-            
-            guard case let .event(_, eventOrTransactionID) = itemID else {
-                fatalError()
-            }
-            
-            Task { await timelineController.toggleReaction(emoji, to: eventOrTransactionID) }
+            Task { await timelineInteractionHandler.toggleReaction(emoji, on: itemID) }
+        case .playReactionEffect(let origin):
+            playReactionEffect(at: origin)
         case .sendReadReceiptIfNeeded(let lastVisibleItemID):
             Task { await sendReadReceiptIfNeeded(for: lastVisibleItemID) }
+        case .coveringScreen(let screen, let isShowing): setCovered(by: screen, isShowing) // AGENT-PLATFORM (1.0.4 low defect #30)
         case .paginateBackwards:
             paginateBackwards()
         case .paginateForwards:
@@ -456,6 +471,31 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
         markSeenRowsAsRead()
     }
     
+    /// AGENT-PLATFORM (1.0.4 low defect #30): a sheet, a pushed screen or a full-screen cover went over the chat, or went.
+    /// "New" a row got under it stays; what the screen reached under it is read now, as it's in front of you.
+    func setChatOnTop(_ isOnTop: Bool) {
+        updateChatOnTop { isChatOnTopInFlow = isOnTop }
+    }
+    
+    private func setCovered(by screen: TimelineCoveringScreen, _ isShowing: Bool) {
+        updateChatOnTop {
+            if isShowing {
+                coveringScreens.insert(screen)
+            } else {
+                coveringScreens.remove(screen)
+            }
+        }
+    }
+    
+    /// When the last cover goes, the row the screen reached under it is read, if the app is active and the chat open;
+    /// otherwise it waits for the table's next receipt, which then goes for it or a newer row.
+    private func updateChatOnTop(_ change: () -> Void) {
+        let wasOnTop = isChatOnTop
+        change()
+        guard !wasOnTop, isChatOnTop, let itemID = lastVisibleItemIDUnderCover else { return }
+        Task { await sendReadReceiptIfNeeded(for: itemID) }
+    }
+    
     /// AGENT-PLATFORM (Brief 0083, question 359): going to the background ends the visit, as leaving does (the operator,
     /// 2026-11-12). The receipts go now, while the app still runs, so a launch after iOS ends it finds no "New" above what
     /// you read and answered. "New" from before goes in the same pass, unseen, so coming back shows nothing jump: what
@@ -482,12 +522,20 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
         NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)
             .sink { [weak self] _ in
                 self?.cameBackAt = .now
+                self?.state.today.moveOn() // AGENT-PLATFORM (1.0.4): a night in the background
             }
             .store(in: &cancellables)
-        
+
         NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)
             .sink { [weak self] _ in
                 self?.endVisit()
+            }
+            .store(in: &cancellables)
+
+        // AGENT-PLATFORM (1.0.4): midnight, or another time zone, with the chat open.
+        NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)
+            .sink { [weak self] _ in
+                self?.state.today.moveOn()
             }
             .store(in: &cancellables)
     }
@@ -634,8 +682,8 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
             Task { await timelineInteractionHandler.cancelRecordingVoiceMessage() }
         case .deleteRecording:
             Task { await timelineInteractionHandler.deleteCurrentVoiceMessage() }
-        case .send:
-            Task { await timelineInteractionHandler.sendCurrentVoiceMessage() }
+        case .send(let inReplyToEventID):
+            Task { await timelineInteractionHandler.sendCurrentVoiceMessage(inReplyToEventID: inReplyToEventID) }
         case .startPlayback:
             Task { await timelineInteractionHandler.startPlayingRecordedVoiceMessage() }
         case .pausePlayback:
@@ -674,7 +722,7 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
         updateReadOwnItems(dmUserID: roomInfo.dmUserID)
         
         if let powerLevels = roomInfo.powerLevels {
-            updateState(\.canCurrentUserSendMessage, to: powerLevels.canOwnUser(sendMessage: .roomMessage))
+            updateState(\.canCurrentUserSendMessage, to: powerLevels.canOwnUserSendMessage(isEncrypted: roomInfo.isEncrypted))
             updateState(\.canCurrentUserRedactOthers, to: powerLevels.canOwnUserRedactOther())
             updateState(\.canCurrentUserRedactSelf, to: powerLevels.canOwnUserRedactOwn())
             updateState(\.canCurrentUserPin, to: powerLevels.canOwnUserPinOrUnpin())
@@ -698,8 +746,12 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
                 
                 switch callback {
                 case .updatedTimelineItems(let updatedItems, let isSwitchingTimelines):
+                    // AGENT-PLATFORM (1.0.4): a new day's first message brings its separator; the one before it is
+                    // named again with it, whatever the clock's notifications did.
+                    state.today.moveOn()
                     buildTimelineViews(timelineItems: updatedItems, isSwitchingTimelines: isSwitchingTimelines)
                     reconcileSelection(with: updatedItems, isSwitchingTimelines: isSwitchingTimelines)
+                    prepareIncomingReactionEffects(in: updatedItems)
                     
                     if !updatedItems.isEmpty {
                         analyticsService.signpost.finishTransaction(.openRoom)
@@ -764,6 +816,8 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
                     displayErrorToast(title)
                 case .displayEmojiPicker(let selectedEmojis, let continuation):
                     actionsSubject.send(.displayEmojiPicker(selectedEmojis: selectedEmojis, continuation: continuation))
+                case .willAddReaction(let key, let itemID):
+                    prepareReactionEffect(for: key, on: itemID)
                 case .displayMessageForwarding(let itemID):
                     Task { await self.forwardMessage(itemID: itemID) }
                 case .displayEditPollForm(let eventID, let poll):
@@ -972,6 +1026,11 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
     
     func sendReadReceiptIfNeeded(for lastVisibleItemID: TimelineItemIdentifier) async {
         guard appMediator.appState == .active, state.timelineState.opening == .settled else { return }
+        // AGENT-PLATFORM (1.0.4 low defect #30): a row reached under a covering screen wasn't seen yet.
+        guard isChatOnTop else {
+            lastVisibleItemIDUnderCover = lastVisibleItemID
+            return
+        }
         
         // AGENT-PLATFORM (Brief 0083, question 364): the read receipt follows what you've seen, as `m.fully_read` does.
         if tracksSeenRows {
@@ -982,6 +1041,7 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
             seenRows.noteOnScreen(lastVisibleItemID)
         }
         
+        lastVisibleItemIDUnderCover = nil // AGENT-PLATFORM (1.0.4 low defect #30): this receipt reads it, or a newer row.
         await timelineController.sendReadReceipt(for: lastVisibleItemID)
         await moveFullyReadIfNeeded()
     }
@@ -993,6 +1053,7 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
     /// This runs after the receipt's round trip, so it asks again whether the app is still active.
     private func moveFullyReadIfNeeded() async {
         guard appMediator.appState == .active,
+              isChatOnTop, // AGENT-PLATFORM (1.0.4 low defect #30)
               state.timelineKind == .live,
               state.isAtBottomAndLive,
               !isNewShowing,
@@ -1235,9 +1296,9 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
         let timelineItems = applySeenRows(to: timelineItems, isSwitchingTimelines: isSwitchingTimelines)
         var timelineItemsDictionary = OrderedDictionary<TimelineItemIdentifier.UniqueID, RoomTimelineItemViewState>()
         
-        updateSpiralLivePost(timelineItems) // AGENT-PLATFORM (§ 5.55)
         updateSpiralWelcome(timelineItems) // AGENT-PLATFORM (1.0.3 A3)
         updateReadProgress() // AGENT-PLATFORM (Brief 0083, question 359): before the rows, which take their ticks from it.
+        updateNotTranslated() // AGENT-PLATFORM (1.0.4, lane AU): before the rows, which take their line from it.
         
         // AGENT-PLATFORM (Brief 0083, question 359): read once, as `state` is a copy of the whole view state.
         let currentRows = state.timelineState.itemsDictionary
@@ -1328,6 +1389,14 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
         updateReadOwnItems(dmUserID: roomProxy.infoPublisher.value.dmUserID)
     }
     
+    // AGENT-PLATFORM (1.0.4, lane AU)
+    private func updateNotTranslated() {
+        let notTranslatedEventIDs = timelineController.notTranslatedEventIDs
+        if state.timelineState.notTranslatedEventIDs != notTranslatedEventIDs {
+            state.timelineState.notTranslatedEventIDs = notTranslatedEventIDs
+        }
+    }
+    
     // AGENT-PLATFORM (Brief 0083, question 357): once per update, so a row only looks itself up.
     private func updateReadOwnItems(dmUserID: String?) {
         let ownUserID = roomProxy.ownUserID
@@ -1370,7 +1439,8 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
         guard tracksSeenRows else { return timelineItems }
         
         let moment = TimelineSeenRows.Moment(isAtEnd: state.bindings.isScrolledToBottom,
-                                             isWatching: state.bindings.isScrolledToBottom && appMediator.appState == .active,
+                                             isAppActive: appMediator.appState == .active,
+                                             isChatOnTop: isChatOnTop, // AGENT-PLATFORM (1.0.4 low defect #30)
                                              cameBackAt: cameBackAt,
                                              isNewShowing: isNewShowing)
         let arrivals = seenRows.noteArrivals(in: timelineItems,
@@ -1717,6 +1787,78 @@ extension TimelineViewModel {
     }
 }
 
+// MARK: - Reaction effects
+
+private extension TimelineViewModel {
+    // Keys without variation selectors, see `reactionEffectType(for:)`.
+    static let reactionEffects: [String: ParticleEmitterType] = [
+        "🎉": .confetti, "🎊": .confetti, "🥳": .confetti,
+        "❤": .hearts(colors: [.systemRed, .systemPink]), "❣": .hearts(colors: [.systemRed, .systemPink]), "♥": .hearts(colors: [.systemRed, .systemPink]),
+        "🩷": .hearts(colors: [.systemPink]), "💖": .hearts(colors: [.systemPink]), "💗": .hearts(colors: [.systemPink]), "💓": .hearts(colors: [.systemPink]),
+        "💞": .hearts(colors: [.systemPink]), "💕": .hearts(colors: [.systemPink]), "💘": .hearts(colors: [.systemPink]), "💝": .hearts(colors: [.systemPink]),
+        "🧡": .hearts(colors: [.systemOrange]), "💛": .hearts(colors: [.systemYellow]), "💚": .hearts(colors: [.systemGreen]),
+        "💙": .hearts(colors: [.systemBlue]), "🩵": .hearts(colors: [.systemCyan]), "💜": .hearts(colors: [.systemPurple]),
+        "🤎": .hearts(colors: [.brown]), "🩶": .hearts(colors: [.systemGray]),
+        // Paired with a contrasting shade so that they still show on a background of the same colour.
+        "🖤": .hearts(colors: [.black, .darkGray]), "🤍": .hearts(colors: [.white, .lightGray]),
+        "❄": .snowfall, "🌧": .rainfall, "⛈": .rainfall, "🌦": .rainfall, "☔": .rainfall,
+        "🔥": .fire,
+        "✨": .sparkles, "❇": .sparkles, "🌟": .sparkles, "🎆": .fireworks, "🎇": .fireworks, "🧨": .fireworks
+    ]
+    
+    func prepareIncomingReactionEffects(in timelineItems: [RoomTimelineItemProtocol]) {
+        guard userSettings.app.reactionCelebrationsEnabled else { return }
+        
+        for case let item as EventBasedTimelineItemProtocol in timelineItems {
+            for reaction in item.properties.reactions where reactionEffectType(for: reaction.key) != nil {
+                for sender in reaction.senders where sender.id != roomProxy.ownUserID && sender.timestamp > reactionEffectsStartDate {
+                    if playedReactionEffects.insert(sender).inserted {
+                        prepareReactionEffect(for: reaction.key, on: item.id)
+                    }
+                }
+            }
+        }
+    }
+    
+    func prepareReactionEffect(for key: String, on itemID: TimelineItemIdentifier) {
+        guard userSettings.app.reactionCelebrationsEnabled,
+              !UIAccessibility.isReduceMotionEnabled,
+              !ProcessInfo.processInfo.isLowPowerModeEnabled,
+              let type = reactionEffectType(for: key) else {
+            return
+        }
+        
+        state.pendingReactionEffect = .init(itemID: itemID, key: key, type: type)
+        
+        // Otherwise a reaction that never shows up on screen (failed to send, scrolled away)
+        // would play its effect whenever its pill is next displayed.
+        pendingReactionEffectTask = Task {
+            guard await (try? Task.sleep(for: Constants.pendingReactionEffectTimeout)) != nil else { return }
+            state.pendingReactionEffect = nil
+        }
+    }
+    
+    // Clients disagree on emoji variation selectors (`❤` vs `❤️`), so they're ignored when matching.
+    func reactionEffectType(for key: String) -> ParticleEmitterType? {
+        Self.reactionEffects[key.replacingOccurrences(of: "\u{FE0F}", with: "")]
+    }
+    
+    func playReactionEffect(at origin: CGPoint?) {
+        guard let pendingReactionEffect = state.pendingReactionEffect else { return }
+        state.pendingReactionEffect = nil
+        
+        guard let origin else { return }
+        
+        state.particleEffect = ParticleEffect(type: pendingReactionEffect.type, origin: origin)
+        
+        // Cleared so that a rebuilt timeline doesn't play it again. A newer effect cancels this one.
+        particleEffectTask = Task {
+            guard await (try? Task.sleep(for: Constants.particleEffectDuration)) != nil else { return }
+            state.particleEffect = nil
+        }
+    }
+}
+
 // MARK: - Selection
 
 extension TimelineViewModel {
@@ -1835,4 +1977,29 @@ extension EnvironmentValues {
 
 private enum SlashCommand: String, CaseIterable {
     case join = "/join "
+}
+
+// AGENT-PLATFORM (1.0.4, lane CD; operator 2026-12-06, «Повтор, інакше підказка»): a move of the person's that lost its
+// place and wasn't sent again is told as the posts' other short notices are: a toast on the app-wide indicator window,
+// over the card and the full-screen viewer alike.
+private extension TimelineViewModel {
+    func tellMovesNotCounted(by registry: SpiralAppHostRegistry) {
+        registry.onMoveNotCounted = { [weak self] _ in
+            self?.userIndicatorController.submitIndicator(.init(id: "spiral-move-not-counted", type: .toast,
+                                                                title: UntranslatedL10n.screenInteractivePostMoveNotCounted))
+        }
+    }
+
+    // AGENT-PLATFORM (1.0.4, SDK spiral.28; docs DESIGNS/posts-moves-simplified.md): a move refused for a security
+    // change is said where the person is, every refusal: a toast on the app-wide indicator window, over the full-screen
+    // viewer, a thread, the pins and the generation sheet alike, which the indicator controller also reads to
+    // VoiceOver. The room's banner (`RoomScreenViewModel.showSpiralMovesPaused`) is where «Review» is.
+    func tellMovesPaused(by registry: SpiralAppHostRegistry) {
+        registry.onMovesPaused = { [weak self] paused in
+            guard let self else { return }
+            userIndicatorController.submitIndicator(.init(id: "spiral-moves-paused", type: .toast,
+                                                          title: UntranslatedL10n.screenRoomSpiralPostMovesPaused))
+            actionsSubject.send(.spiralMovesPaused(paused))
+        }
+    }
 }

@@ -15,6 +15,8 @@ import SwiftUI
 
 struct ApprovalDetailScreen: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// Pinned in snapshots (`EnvironmentValues.relativeTimeAnchor`); the clock otherwise.
+    @Environment(\.relativeTimeAnchor) private var timeAnchor
 
     @Bindable var context: ApprovalDetailScreenViewModel.Context
 
@@ -26,6 +28,7 @@ struct ApprovalDetailScreen: View {
             case .failed:
                 failedSection
             case .loaded(let detail):
+                closedStatusSection(detail)
                 if case .blockSender(let request) = detail.context {
                     blockRequestSections(detail, request)
                 } else {
@@ -44,6 +47,7 @@ struct ApprovalDetailScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .alert(item: $context.alertInfo)
         .onAppear { context.send(viewAction: .appeared) }
+        .onDisappear { context.send(viewAction: .disappeared) }
     }
 
     // MARK: - Sections
@@ -96,6 +100,35 @@ struct ApprovalDetailScreen: View {
         }
     }
 
+    /// A card that is no longer pending says first how it ended and when (operator, 2026-11-28: «Статус угорі»), in
+    /// the Context rows' style. An approved block request reads "Blocked" in its banner instead.
+    @ViewBuilder
+    private func closedStatusSection(_ detail: ApprovalDetail) -> some View {
+        if context.viewState.isReadingBlocks {
+            // AGENT-PLATFORM (review 2026-11-28): the blocks decide between this row and the "Blocked" banner. An
+            // expired request most likely reads "nobody was blocked": its row holds the place, the banner is held below.
+            if detail.state == .expired {
+                Section {
+                    SpiralPreloader(label: L10n.commonLoading) {
+                        statusRow(ApprovalDetailScreenClosedOutcome.closedNobodyBlocked, detail)
+                    }
+                    .accessibilityHidden(true)
+                }
+            }
+        } else if let outcome = context.viewState.closedOutcome, !context.viewState.isBlocked {
+            Section {
+                statusRow(outcome, detail)
+            }
+        }
+    }
+
+    private func statusRow(_ outcome: ApprovalDetailScreenClosedOutcome, _ detail: ApprovalDetail) -> some View {
+        ListRow(label: .default(title: outcome.text,
+                                description: detail.decidedAt.map { AgentRelativeTime.string(for: $0, now: timeAnchor ?? .now) },
+                                icon: outcome.icon),
+                kind: .label)
+    }
+
     /// Context-type-specific banner. The three layouts diverge
     /// here: cold-outreach lists its warnings under the heading,
     /// first-contact names the visitor, generic shows nothing (the
@@ -108,10 +141,12 @@ struct ApprovalDetailScreen: View {
 
         case .personalAgentFirstContact(let visitor):
             Section {
+                // AGENT-PLATFORM (1.0.4): «…if you approve» is about a decision still to make; a closed card says how it
+                // ended at the top instead, as Android's.
                 ApprovalHeading(icon: \.userProfile,
                                 title: UntranslatedL10n.screenApprovalDetailVisitorTitle,
                                 subtitle: visitor,
-                                explainer: UntranslatedL10n.screenApprovalDetailVisitorExplainer)
+                                explainer: context.viewState.isClosed ? nil : UntranslatedL10n.screenApprovalDetailVisitorExplainer)
                     .accessibilityIdentifier(A11yIdentifiers.approvalDetailScreen.kind("first_contact")) // AGENT-PLATFORM (decision 148)
             }
 
@@ -157,6 +192,7 @@ struct ApprovalDetailScreen: View {
                                     description: context.viewState.targetRoomName?.lineBreakableIfMatrixIdentifier,
                                     icon: \.chat),
                     kind: .label)
+                .environment(\.listRowDescriptionIsIdentifier, context.viewState.targetRoomName?.looksLikeMatrixIdentifier == true)
                 .accessibilityLabel(targetRoomAccessibilityLabel)
             // Brief 0078: human copy per tag, never the tag itself.
             if let reason = detail.escalationReason, !reason.isEmpty {
@@ -165,7 +201,8 @@ struct ApprovalDetailScreen: View {
                                         icon: \.info),
                         kind: .label)
             }
-            if let expiry = detail.expiresAt {
+            // AGENT-PLATFORM (defects 2026-11-25 § 12): a closed card expires no more.
+            if let expiry = detail.expiresAt, !context.viewState.isClosed {
                 ListRow(label: .default(title: UntranslatedL10n.screenApprovalDetailExpiresTitle,
                                         description: relativeDate(expiry),
                                         icon: \.time),
@@ -201,43 +238,58 @@ struct ApprovalDetailScreen: View {
         } else {
             Section {
                 ListRow(kind: .custom {
-                    Text(detail.draftBody)
+                    Text(finalBody(detail))
                         .font(.compound.bodyLG)
                         .foregroundStyle(.compound.textPrimary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(CompoundDesignTokens.space4X)
                 })
             } header: {
-                draftHeader()
+                draftHeader(title: context.viewState.draftSectionTitle, isClosed: context.viewState.isClosed)
             }
         }
+    }
+
+    /// The text the card ended with: an edited card's is the owner's edit (defects 2026-11-25 § 12).
+    private func finalBody(_ detail: ApprovalDetail) -> String {
+        if case .edited(let newBody) = detail.state { newBody } else { detail.draftBody }
     }
 
     /// The heading with "Edit draft" beside it, or under it at accessibility sizes.
     /// - Parameter isPlaceholder: a preloader's: its button carries no identifier and is hidden itself. In a list's
     ///   section header or the decision bar the preloader's own `accessibilityHidden` didn't reach the buttons, and the
     ///   redacted «􀮷􀮷􀮷» buttons stayed in the tree: the audit failed their contrast, and a UI test could find them.
-    private func draftHeader(isPlaceholder: Bool = false) -> some View {
+    /// - Parameter title: "Draft message", or "Message sent" over one that went out.
+    /// - Parameter isClosed: the card was decided: the heading alone, no Edit (defects 2026-11-25 § 12).
+    private func draftHeader(title: String = UntranslatedL10n.screenApprovalDetailDraftSectionTitle,
+                             isPlaceholder: Bool = false,
+                             isClosed: Bool = false) -> some View {
         let layout = dynamicTypeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
             : AnyLayout(HStackLayout(alignment: .center, spacing: CompoundDesignTokens.space2X))
         return layout {
-            Text(UntranslatedL10n.screenApprovalDetailDraftSectionTitle)
+            Text(title)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Button { context.send(viewAction: .beginEdit) } label: {
-                Text(UntranslatedL10n.screenApprovalDetailActionEdit)
-                    .font(.compound.bodyMDSemibold)
-                    .foregroundStyle(.compound.textActionAccent)
-                    .textCase(nil)
-                    .frame(minHeight: CompoundDesignTokens.space11X)
-                    .contentShape(.rect)
+            if !isClosed {
+                editButton(isPlaceholder: isPlaceholder)
             }
-            .buttonStyle(.plain)
-            .disabled(context.viewState.isDecideInFlight)
-            .accessibilityIdentifier(A11yIdentifiers.approvalDetailScreen.edit, isEnabled: !isPlaceholder) // AGENT-PLATFORM (decision 148)
-            .accessibilityHidden(isPlaceholder)
         }
         .compoundListSectionHeader()
+    }
+
+    private func editButton(isPlaceholder: Bool) -> some View {
+        Button { context.send(viewAction: .beginEdit) } label: {
+            Text(UntranslatedL10n.screenApprovalDetailActionEdit)
+                .font(.compound.bodyMDSemibold)
+                .foregroundStyle(.compound.textActionAccent)
+                .textCase(nil)
+                .frame(minHeight: CompoundDesignTokens.space11X)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .disabled(context.viewState.isDecideInFlight)
+        .accessibilityIdentifier(A11yIdentifiers.approvalDetailScreen.edit, isEnabled: !isPlaceholder) // AGENT-PLATFORM (decision 148)
+        .accessibilityHidden(isPlaceholder)
     }
 
     // MARK: - Decision bar (decision 308)
@@ -256,13 +308,33 @@ struct ApprovalDetailScreen: View {
                 .accessibilityHidden(true)
             }
         case .loaded(let detail):
-            decisionBarContent {
-                if case .blockSender = detail.context {
-                    blockDecisionButtons
-                } else if context.viewState.bindings.isEditing {
-                    editDecisionButtons
-                } else {
-                    approvalDecisionButtons()
+            if context.viewState.isReadingBlocks {
+                // An approved block most likely still reads "Blocked", with Done: it holds that place.
+                if detail.state == .approved {
+                    decisionBarContent {
+                        // A preloader's button takes no tap (see `draftHeader`).
+                        SpiralPreloader(label: L10n.commonLoading) {
+                            Button { } label: { DecisionLabel(title: L10n.actionDone) }
+                                .buttonStyle(.compound(.primary))
+                                .disabled(true)
+                                .accessibilityHidden(true)
+                        }
+                        .accessibilityHidden(true)
+                    }
+                }
+            } else if context.viewState.isClosed, !context.viewState.isBlocked {
+                // AGENT-PLATFORM (defects 2026-11-25 § 12): decided before it opened or while it was open; every tap
+                // ended in "already closed". No bar: the status row at the top says how it ended (2026-11-28).
+                EmptyView()
+            } else {
+                decisionBarContent {
+                    if case .blockSender = detail.context {
+                        blockDecisionButtons
+                    } else if context.viewState.bindings.isEditing {
+                        editDecisionButtons
+                    } else {
+                        approvalDecisionButtons()
+                    }
                 }
             }
         case .failed:
@@ -374,9 +446,20 @@ private extension ApprovalDetailScreen {
     func blockRequestSections(_ detail: ApprovalDetail, _ request: ApprovalBlockRequest) -> some View {
         let isBlocked = context.viewState.isBlocked
 
-        Section {
-            ListRow(kind: .custom { blockBanner(request, isBlocked: isBlocked) })
-                .accessibilityIdentifier(A11yIdentifiers.approvalDetailScreen.kind("block_request")) // AGENT-PLATFORM (decision 148)
+        if context.viewState.isReadingBlocks {
+            if detail.state == .approved {
+                Section {
+                    SpiralPreloader(label: L10n.commonLoading) {
+                        ListRow(kind: .custom { blockBanner(request, isBlocked: true) })
+                    }
+                    .accessibilityHidden(true)
+                }
+            }
+        } else if context.viewState.showsBlockBanner {
+            Section {
+                ListRow(kind: .custom { blockBanner(request, isBlocked: isBlocked) })
+                    .accessibilityIdentifier(A11yIdentifiers.approvalDetailScreen.kind("block_request")) // AGENT-PLATFORM (decision 148)
+            }
         }
 
         Section {
@@ -384,7 +467,7 @@ private extension ApprovalDetailScreen {
                                     description: blockRoomText(request),
                                     icon: \.chat),
                     kind: .label)
-            if let expiry = detail.expiresAt, !isBlocked {
+            if let expiry = detail.expiresAt, !isBlocked, !context.viewState.isClosed {
                 ListRow(label: .default(title: UntranslatedL10n.screenApprovalDetailExpiresTitle,
                                         description: relativeDate(expiry),
                                         icon: \.time),
@@ -417,7 +500,7 @@ private extension ApprovalDetailScreen {
                         .font(.compound.bodyMD)
                         .foregroundStyle(.compound.textPrimary)
                 }
-                Text(request.targetMXID.lineBreakableIdentifier)
+                Text(identifier: request.targetMXID.lineBreakableIdentifier)
                     .font(.compound.bodySM)
                     .foregroundStyle(.compound.textSecondary)
                     .accessibilityLabel(request.targetMXID)
@@ -461,9 +544,9 @@ private extension ApprovalDetailScreen {
 // MARK: - Identifiers (Brief 0083, critique F3)
 
 private extension String {
-    /// A Matrix ID as it shows: it may break only after ":" and ".", never inside a part, where the text system
-    /// would hyphenate it ("@stranger:exam-ple.com") and show a wrong identifier on a consent decision. VoiceOver
-    /// reads the raw ID.
+    /// A Matrix ID as it shows: it breaks after ":" and "." first, and a part too long for a line breaks at a
+    /// character under `Text(identifier:)`, never with a hyphen ("@stranger:exam-ple.com" showed a wrong identifier on
+    /// a consent decision). VoiceOver reads the raw ID.
     var lineBreakableIdentifier: String {
         reduce(into: "") { result, character in
             result.append(character)
@@ -475,8 +558,23 @@ private extension String {
 
     /// The same, for a name that is a Matrix ID (a person without a display name); any other name as it is.
     var lineBreakableIfMatrixIdentifier: String {
-        guard let sigil = first, "@#!".contains(sigil), contains(":") else { return self }
+        guard looksLikeMatrixIdentifier else { return self }
         return lineBreakableIdentifier
+    }
+}
+
+// MARK: - Closed status (2026-11-28)
+
+private extension ApprovalDetailScreenClosedOutcome {
+    /// The status row's glyph: how the card ended.
+    var icon: KeyPath<CompoundIcons, Image> {
+        switch self {
+        case .approved: \.checkCircle
+        case .approvedWithEdits: \.edit
+        case .approvedNotSent, .approvedWithEditsNotSent: \.warning
+        case .rejected, .notBlocked: \.close
+        case .closedUnsent, .closedNobodyBlocked: \.time
+        }
     }
 }
 
@@ -501,7 +599,7 @@ private struct ApprovalHeading: View {
                     .foregroundStyle(.compound.textPrimary)
                     .accessibilityAddTraits(.isHeader)
             }
-            Text(subtitle.lineBreakableIdentifier)
+            Text(identifier: subtitle.lineBreakableIdentifier)
                 .font(.compound.bodyLG)
                 .foregroundStyle(.compound.textPrimary)
                 .accessibilityLabel(subtitle)
@@ -582,14 +680,21 @@ struct ApprovalDetailScreen_Previews: PreviewProvider, TestablePreview, SpiralGa
     static let coldOutreachViewModel = makeViewModel(state: .loaded(Self.coldOutreachFixture))
     static let editingViewModel = makeViewModel(state: .loaded(Self.genericFixture),
                                                 isEditing: true)
+    // The decision stands, the send didn't: the approved card behind the alert.
     static let sendFailedViewModel = makeViewModel(state: .loaded(Self.genericFixture),
-                                                   sendFailedReason: "Matrix homeserver unreachable")
+                                                   delivery: .sendFailed(reason: "Matrix homeserver unreachable"),
+                                                   decidedAs: .approved)
     static let blockRequestViewModel = makeViewModel(state: .loaded(Self.blockRequestFixture))
     static let blockRequestInGroupViewModel = makeViewModel(state: .loaded(Self.blockRequestInGroupFixture),
                                                             knownRoomName: "Book club")
     static let blockedViewModel = makeViewModel(state: .loaded(Self.blockRequestFixture),
                                                 delivery: .applied)
     static let inAgentsTabViewModel = makeViewModel(state: .loaded(Self.firstContactFixture))
+    // Defects 2026-11-25 § 12: Activity opens decided cards too; each final state, without the decision bar.
+    static let approvedViewModel = makeViewModel(state: .loaded(decided(.approved)))
+    static let rejectedViewModel = makeViewModel(state: .loaded(decided(.rejected)))
+    static let editedViewModel = makeViewModel(state: .loaded(decided(.edited(newBody: "Hi Bob, thanks for reaching out. Could we talk tomorrow at 4pm instead?"))))
+    static let expiredViewModel = makeViewModel(state: .loaded(decided(.expired)))
     static let agentsTab = makeAgentsTab(showing: inAgentsTabViewModel)
 
     // Brief 0078: the loaded previews wait for their fetch; until then every snapshot showed the spinner.
@@ -627,7 +732,7 @@ struct ApprovalDetailScreen_Previews: PreviewProvider, TestablePreview, SpiralGa
         ElementNavigationStack {
             ApprovalDetailScreen(context: sendFailedViewModel.context)
         }
-        .snapshotPreferences(expect: sendFailedViewModel.context.observe(\.viewState.loadState).map { if case .loading = $0 { false } else { true } })
+        .snapshotPreferences(expect: sendFailedViewModel.context.observe(\.viewState.decideState).map { if case .sendFailed = $0 { true } else { false } })
         .previewDisplayName("Send failed")
 
         // Decision 38: the names arrive after the card; the snapshots wait for them.
@@ -648,6 +753,30 @@ struct ApprovalDetailScreen_Previews: PreviewProvider, TestablePreview, SpiralGa
         }
         .snapshotPreferences(expect: blockedViewModel.context.observe(\.viewState.isBlockedAndNamed))
         .previewDisplayName("Blocked")
+
+        ElementNavigationStack {
+            ApprovalDetailScreen(context: approvedViewModel.context)
+        }
+        .snapshotPreferences(expect: approvedViewModel.context.observe(\.viewState.isClosed))
+        .previewDisplayName("Approved")
+
+        ElementNavigationStack {
+            ApprovalDetailScreen(context: rejectedViewModel.context)
+        }
+        .snapshotPreferences(expect: rejectedViewModel.context.observe(\.viewState.isClosed))
+        .previewDisplayName("Rejected")
+
+        ElementNavigationStack {
+            ApprovalDetailScreen(context: editedViewModel.context)
+        }
+        .snapshotPreferences(expect: editedViewModel.context.observe(\.viewState.isClosed))
+        .previewDisplayName("Edited")
+
+        ElementNavigationStack {
+            ApprovalDetailScreen(context: expiredViewModel.context)
+        }
+        .snapshotPreferences(expect: expiredViewModel.context.observe(\.viewState.isClosed))
+        .previewDisplayName("Expired")
 
         // Decision 308: the decision sits above the tab bar, where Reject used to be under it.
         agentsTab.toPresentable()
@@ -758,12 +887,45 @@ struct ApprovalDetailScreen_Previews: PreviewProvider, TestablePreview, SpiralGa
                                                            decidedBy: nil,
                                                            escalationReason: "block_sender")
 
+    /// A card (the generic one unless given), decided five minutes before the snapshots' now (`PreviewClock`).
+    static func decided(_ state: ApprovalState, from base: ApprovalDetail = genericFixture) -> ApprovalDetail {
+        var card = ApprovalDetail(id: base.id,
+                                  agentID: base.agentID,
+                                  ownerUserID: base.ownerUserID,
+                                  draftBody: base.draftBody,
+                                  targetRoomID: base.targetRoomID,
+                                  state: state,
+                                  context: base.context,
+                                  createdAt: base.createdAt,
+                                  updatedAt: base.updatedAt,
+                                  expiresAt: base.expiresAt,
+                                  decidedAt: PreviewClock.now.addingTimeInterval(-300),
+                                  decidedBy: state == .expired ? nil : base.ownerUserID,
+                                  escalationReason: base.escalationReason)
+        card.messageDelivery = wasSent(state, base) ? .sent : nil
+        return card
+    }
+
+    /// An approved or edited message went out, as the platform says (the send-failed preview's card says otherwise).
+    private static func wasSent(_ state: ApprovalState, _ base: ApprovalDetail) -> Bool {
+        guard !base.isBlockRequest else { return false }
+        switch state {
+        case .approved, .edited: return true
+        case .pending, .rejected, .expired: return false
+        }
+    }
+
+    /// - Parameter delivery: the card is approved once read, and the decide answers this.
+    /// - Parameter decidedAs: the state the decide leaves the card in (approved unless given).
     static func makeViewModel(state: ApprovalDetailScreenLoadState,
                               isEditing: Bool = false,
-                              sendFailedReason: String? = nil,
                               knownRoomName: String? = nil,
-                              delivery: ApprovalDeliveryOutcome? = nil) -> ApprovalDetailScreenViewModel {
+                              delivery: ApprovalDeliveryOutcome? = nil,
+                              decidedAs: ApprovalState? = nil) -> ApprovalDetailScreenViewModel {
         let service = AgentPlatformServiceMock()
+        // The person a block request names is blocked by its agent once approved.
+        service.listAgentBlocksOfContactReturnValue = .success([.init(agentID: "agent-1", agentMXID: "@assistant-1:example.com",
+                                                                      agentName: "Assistant", blockedAt: PreviewClock.now)])
         let clientProxy = ClientProxyMock(.init())
         clientProxy.profileForReturnValue = .success(.init(userID: "@max.deals:example.com", displayName: "Max Deals"))
         if let knownRoomName {
@@ -788,7 +950,16 @@ struct ApprovalDetailScreen_Previews: PreviewProvider, TestablePreview, SpiralGa
                                                       agentPlatformService: service,
                                                       clientProxy: clientProxy)
         if let delivery, case .loaded(let detail) = state {
-            service.decideApprovalIdDecisionReturnValue = .success(.init(approval: detail, delivery: delivery))
+            var decidedCard = decided(decidedAs ?? .approved, from: detail)
+            if case .sendFailed = delivery {
+                decidedCard.messageDelivery = .notSent
+            }
+            service.decideApprovalIdDecisionClosure = { [service] _, _ in
+                // A later read (the screen re-reads a loaded card when it appears again) finds it decided, as the
+                // platform would: both snapshot suites render this view model, so the card mustn't go back to pending.
+                service.fetchApprovalIdClosure = { _ in .success(decidedCard) }
+                return .success(.init(approval: decidedCard, delivery: delivery))
+            }
             // A decision waits for the card.
             Task {
                 for await loadState in viewModel.context.observe(\.viewState.loadState) where loadState == .loaded(detail) {
@@ -801,20 +972,6 @@ struct ApprovalDetailScreen_Previews: PreviewProvider, TestablePreview, SpiralGa
             viewModel.context.editBuffer = detail.draftBody
             viewModel.context.isEditing = true
         }
-        // We can't directly seed `decideState` from outside (it's
-        // private state on the view model). For the send-failed
-        // preview we synthesise the state via a `failure`-
-        // returning decide mock + a force-decide path; simpler in
-        // practice is to just mutate `state` after construction
-        // via a debug-only seam — but `state` itself is
-        // `private(set)` on StateStoreViewModelV2. For now the
-        // preview matches the visual by setting `loadState` and
-        // letting the action surface live on tap. The sendFailed
-        // preview is rendered only when the operator taps Approve;
-        // for snapshots we settle for the same render minus the
-        // banner (acceptable — the banner pattern is exercised in
-        // the Cold Outreach + edit previews).
-        _ = sendFailedReason
         return viewModel
     }
 }

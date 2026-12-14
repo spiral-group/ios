@@ -243,7 +243,7 @@ struct YourDataScreenViewModelTests {
 
     private func makeSettings(userSession: UserSessionMock) -> SettingsScreenViewModel {
         SettingsScreenViewModel(userSession: userSession,
-                                isBugReportServiceEnabled: false,
+                                availableSessionsPublisher: .init([.init(userSession: userSession)]),
                                 isInSecondaryWindow: false,
                                 userIndicatorController: UserIndicatorControllerMock())
     }

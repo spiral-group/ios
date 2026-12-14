@@ -271,8 +271,8 @@ struct NativeCallScreenViewModelTests {
 
         viewModel.nativeCallSession(session, didChangeState: .connected)
 
-        try await waitFor { callKitService.setupCallSessionRoomIDRoomDisplayNameIsVoiceCallCallKitIDCalled }
-        #expect(callKitService.setupCallSessionRoomIDRoomDisplayNameIsVoiceCallCallKitIDReceivedArguments?.isVoiceCall == false)
+        try await waitFor { callKitService.setupCallSessionRoomIDRoomDisplayNameIsVoiceCallCallKitIDUserIDCalled }
+        #expect(callKitService.setupCallSessionRoomIDRoomDisplayNameIsVoiceCallCallKitIDUserIDReceivedArguments?.isVoiceCall == false)
         // The kind is asserted again for an answered incoming call, whose CallKit
         // metadata was guessed from the push payload.
         try await waitFor { callKitService.updateCallVideoStateHasVideoCallKitIDCalled }
@@ -295,7 +295,7 @@ struct NativeCallScreenViewModelTests {
         viewModel.nativeCallSession(session, didChangeState: .connected)
 
         try await waitFor {
-            callKitService.setupCallSessionRoomIDRoomDisplayNameIsVoiceCallCallKitIDCalled
+            callKitService.setupCallSessionRoomIDRoomDisplayNameIsVoiceCallCallKitIDUserIDCalled
                 && callKitService.updateCallVideoStateHasVideoCallKitIDReceivedInvocations.count == 2
         }
         #expect(callKitService.updateCallVideoStateHasVideoCallKitIDReceivedInvocations.last?.hasVideo == true)
@@ -348,27 +348,27 @@ struct NativeCallScreenViewModelTests {
     @Test
     func aDMWithOnlyTheAssistantIsAnAssistantCall() {
         // Me + my assistant, flagged by the member hints.
-        #expect(NativeCallConfiguration.scope(isDM: true, joinedMembersCount: 2, activeServiceMembersCount: 1,
+        #expect(NativeCallConfiguration.scope(isDM: true, joinedMembersCount: 2, activeAgentHintsCount: 1,
                                               otherMemberIDs: [], ownUserID: Self.me) == .assistant)
         // Me + a human.
-        #expect(NativeCallConfiguration.scope(isDM: true, joinedMembersCount: 2, activeServiceMembersCount: 0,
+        #expect(NativeCallConfiguration.scope(isDM: true, joinedMembersCount: 2, activeAgentHintsCount: 0,
                                               otherMemberIDs: [Self.human], ownUserID: Self.me) == .direct)
         // Me + a human + the human's translating agent: the HUMAN answers,
         // whether or not the heroes leave the service member out.
-        #expect(NativeCallConfiguration.scope(isDM: true, joinedMembersCount: 3, activeServiceMembersCount: 1,
+        #expect(NativeCallConfiguration.scope(isDM: true, joinedMembersCount: 3, activeAgentHintsCount: 1,
                                               otherMemberIDs: [Self.human], ownUserID: Self.me) == .direct)
-        #expect(NativeCallConfiguration.scope(isDM: true, joinedMembersCount: 3, activeServiceMembersCount: 1,
+        #expect(NativeCallConfiguration.scope(isDM: true, joinedMembersCount: 3, activeAgentHintsCount: 1,
                                               otherMemberIDs: [Self.human, Self.humansAgent], ownUserID: Self.me) == .direct)
         // Not a DM at all.
-        #expect(NativeCallConfiguration.scope(isDM: false, joinedMembersCount: 2, activeServiceMembersCount: 1,
+        #expect(NativeCallConfiguration.scope(isDM: false, joinedMembersCount: 2, activeAgentHintsCount: 1,
                                               otherMemberIDs: [Self.assistant], ownUserID: Self.me) == .group)
-        #expect(NativeCallConfiguration.scope(isDM: false, joinedMembersCount: 2, activeServiceMembersCount: 0,
+        #expect(NativeCallConfiguration.scope(isDM: false, joinedMembersCount: 2, activeAgentHintsCount: 0,
                                               otherMemberIDs: [Self.assistant], ownUserID: Self.me) == .group)
         // A DM whose agent has not joined the room yet has no callee to
         // answer; it rings out as a direct call.
-        #expect(NativeCallConfiguration.scope(isDM: true, joinedMembersCount: 1, activeServiceMembersCount: 0,
+        #expect(NativeCallConfiguration.scope(isDM: true, joinedMembersCount: 1, activeAgentHintsCount: 0,
                                               otherMemberIDs: [], ownUserID: Self.me) == .direct)
-        #expect(NativeCallConfiguration.scope(isDM: true, joinedMembersCount: 1, activeServiceMembersCount: 0,
+        #expect(NativeCallConfiguration.scope(isDM: true, joinedMembersCount: 1, activeAgentHintsCount: 0,
                                               otherMemberIDs: [Self.assistant], ownUserID: Self.me) == .direct)
         #expect(NativeCallScope.assistant.isOneToOne && NativeCallScope.direct.isOneToOne && !NativeCallScope.group.isOneToOne)
     }
@@ -380,22 +380,22 @@ struct NativeCallScreenViewModelTests {
     /// decides, not the hints.
     @Test
     func aDMWithOnlyTheAssistantIsAnAssistantCallWithoutMemberHints() {
-        #expect(NativeCallConfiguration.scope(isDM: true, joinedMembersCount: 2, activeServiceMembersCount: 0,
+        #expect(NativeCallConfiguration.scope(isDM: true, joinedMembersCount: 2, activeAgentHintsCount: 0,
                                               otherMemberIDs: [Self.assistant], ownUserID: Self.me) == .assistant)
         // A company agent is an agent too.
-        #expect(NativeCallConfiguration.scope(isDM: true, joinedMembersCount: 2, activeServiceMembersCount: 0,
+        #expect(NativeCallConfiguration.scope(isDM: true, joinedMembersCount: 2, activeAgentHintsCount: 0,
                                               otherMemberIDs: ["@agent-acme-1:localhost"], ownUserID: Self.me) == .assistant)
         // A human in the DM, unhinted agent beside them: still the human's call.
-        #expect(NativeCallConfiguration.scope(isDM: true, joinedMembersCount: 3, activeServiceMembersCount: 0,
+        #expect(NativeCallConfiguration.scope(isDM: true, joinedMembersCount: 3, activeAgentHintsCount: 0,
                                               otherMemberIDs: [Self.human, Self.humansAgent], ownUserID: Self.me) == .direct)
         // My assistant joined, a human only invited: someone may yet answer.
-        #expect(NativeCallConfiguration.scope(isDM: true, joinedMembersCount: 2, activeServiceMembersCount: 0,
+        #expect(NativeCallConfiguration.scope(isDM: true, joinedMembersCount: 2, activeAgentHintsCount: 0,
                                               otherMemberIDs: [Self.assistant, Self.human], ownUserID: Self.me) == .direct)
         // Another server's `@assistant-…` is a person: agents live on ours.
-        #expect(NativeCallConfiguration.scope(isDM: true, joinedMembersCount: 2, activeServiceMembersCount: 0,
+        #expect(NativeCallConfiguration.scope(isDM: true, joinedMembersCount: 2, activeAgentHintsCount: 0,
                                               otherMemberIDs: ["@assistant-walkb:elsewhere.org"], ownUserID: Self.me) == .direct)
         // A name that merely contains the word is not the namespace.
-        #expect(NativeCallConfiguration.scope(isDM: true, joinedMembersCount: 2, activeServiceMembersCount: 0,
+        #expect(NativeCallConfiguration.scope(isDM: true, joinedMembersCount: 2, activeAgentHintsCount: 0,
                                               otherMemberIDs: ["@my-assistant-bob:localhost"], ownUserID: Self.me) == .direct)
     }
 
@@ -409,11 +409,42 @@ struct NativeCallScreenViewModelTests {
 
         roomInfo.heroes = []
         roomInfo.activeServiceMembersCount = 1
+        roomInfo.serviceMembers = [Self.assistant]
         #expect(Self.configuration(roomInfo).scope == .assistant)
 
         roomInfo.heroes = [Self.hero(Self.human)]
         roomInfo.activeServiceMembersCount = 0
+        roomInfo.serviceMembers = []
         #expect(Self.configuration(roomInfo).scope == .direct)
+    }
+
+    /// Defect 4, adjacent: adding an agent opens `io.element.functional_members` to default-level members. In
+    /// a DM of me and a human with my assistant, the human names themself in the hints: the SDK counts 2 of 3
+    /// joined as service members, which read as an assistant call. Only this server's agents count, so the human
+    /// still answers it — before the members load and after.
+    @Test
+    func aPersonWhoNamesThemselfInTheMemberHintsStaysThePeer() {
+        let roomInfo = Self.dm()
+        roomInfo.joinedMembersCount = 3
+        roomInfo.activeServiceMembersCount = 2
+        roomInfo.serviceMembers = [Self.assistant, Self.human]
+        roomInfo.heroes = [Self.hero(Self.human)]
+        #expect(NativeCallConfiguration.activeAgentHintsCount(roomInfo: roomInfo, members: [], ownUserID: Self.me) == 1)
+        #expect(Self.configuration(roomInfo).scope == .direct)
+
+        let members = [Self.member(Self.me), Self.member(Self.human), Self.member(Self.assistant)]
+        #expect(NativeCallConfiguration.activeAgentHintsCount(roomInfo: roomInfo, members: members, ownUserID: Self.me) == 1)
+        #expect(Self.configuration(roomInfo, members: members).scope == .direct)
+
+        // Loaded members say who is still there: a hinted agent that left isn't counted, nor one only invited
+        // (operator, 2026-11-29: only joined agents count).
+        let leftAndInvited = [Self.member(Self.me), Self.member(Self.human), Self.member(Self.humansAgent),
+                              Self.member(Self.assistant, membership: .leave)]
+        roomInfo.serviceMembers = [Self.assistant, Self.human, Self.humansAgent]
+        #expect(NativeCallConfiguration.activeAgentHintsCount(roomInfo: roomInfo, members: leftAndInvited, ownUserID: Self.me) == 1)
+        let invited = [Self.member(Self.me), Self.member(Self.human), Self.member(Self.humansAgent),
+                       Self.member(Self.assistant, membership: .invite)]
+        #expect(NativeCallConfiguration.activeAgentHintsCount(roomInfo: roomInfo, members: invited, ownUserID: Self.me) == 1)
     }
 
     /// Review 2026-10-11: heroes are a naming hint — the server sends them
@@ -466,7 +497,9 @@ struct NativeCallScreenViewModelTests {
         roomInfo.isDM = true
         roomInfo.isSpace = false
         roomInfo.joinedMembersCount = 2
+        roomInfo.invitedMembersCount = 0
         roomInfo.activeServiceMembersCount = 0
+        roomInfo.serviceMembers = []
         roomInfo.joinRule = .invite
         return roomInfo
     }
@@ -499,6 +532,7 @@ struct NativeCallScreenViewModelTests {
         roomInfo.isSpace = false
         roomInfo.joinedMembersCount = 3
         roomInfo.activeServiceMembersCount = 0
+        roomInfo.serviceMembers = []
         roomInfo.joinRule = .invite
 
         let configuration = Self.configuration(roomInfo)
@@ -544,13 +578,26 @@ struct NativeCallScreenViewModelTests {
         roomInfo.isDM = false
         roomInfo.isSpace = false
         roomInfo.joinedMembersCount = 9
+        roomInfo.invitedMembersCount = 0
         roomInfo.activeServiceMembersCount = 2
+        roomInfo.serviceMembers = ["@assistant-a:localhost", "@agent-acme-1:localhost"]
         roomInfo.joinRule = .invite
+        let people = [Self.member(Self.me)] + (1...6).map { Self.member("@person-\($0):localhost") }
+        let members = people + [Self.member("@assistant-a:localhost"), Self.member("@agent-acme-1:localhost")]
 
-        #expect(Self.configuration(roomInfo).freshCallNotification == .ring)
+        #expect(Self.configuration(roomInfo, members: members).freshCallNotification == .ring)
+        // Before the members load a group takes no hinted agent off (lane BA).
+        #expect(Self.configuration(roomInfo).freshCallNotification == .notification)
 
         roomInfo.activeServiceMembersCount = 0
-        #expect(Self.configuration(roomInfo).freshCallNotification == .notification)
+        roomInfo.serviceMembers = []
+        #expect(Self.configuration(roomInfo, members: members).freshCallNotification == .notification)
+
+        // People who name themselves in the hints still count (defect 4, adjacent).
+        roomInfo.activeServiceMembersCount = 2
+        roomInfo.serviceMembers = ["@bob:localhost", "@carol:localhost"]
+        let withBobAndCarol = people + [Self.member("@bob:localhost"), Self.member("@carol:localhost")]
+        #expect(Self.configuration(roomInfo, members: withBobAndCarol).freshCallNotification == .notification)
     }
 
     @Test
@@ -708,13 +755,12 @@ struct NativeCallScreenViewModelTests {
         let session = NativeCallSession(rtcSession: rtcSession,
                                         isRoomEncrypted: true,
                                         notifyRoom: false,
-                                        configuration: .init(media: .audio, scope: .group),
-                                        serviceMembers: ["@agent:matrix.org"])
+                                        configuration: .init(media: .audio, scope: .group))
 
         let bob = MatrixRTCParticipant(userID: "@bob:matrix.org",
                                        deviceID: "BOB",
                                        identity: "bob-identity")
-        let agent = MatrixRTCParticipant(userID: "@agent:matrix.org",
+        let agent = MatrixRTCParticipant(userID: "@agent-acme-1:matrix.org",
                                          deviceID: "AGENT",
                                          identity: "agent-identity")
         updates.send(.participantsChanged([bob, agent]))
@@ -724,7 +770,7 @@ struct NativeCallScreenViewModelTests {
         let remotes = session.participants.filter { !$0.isLocal }
         #expect(remotes.count == 2)
         #expect(remotes.allSatisfy { $0.mediaState == .connecting })
-        #expect(remotes.first { $0.userID == "@agent:matrix.org" }?.role == .agent)
+        #expect(remotes.first { $0.userID == "@agent-acme-1:matrix.org" }?.role == .agent)
         #expect(remotes.first { $0.userID == "@bob:matrix.org" }?.role == .human)
         #expect(session.participants.first?.isLocal == true)
         #expect(session.participants.first?.role == .human)
@@ -738,7 +784,7 @@ struct NativeCallScreenViewModelTests {
 
         // Leaving removes the membership and with it the snapshot entry.
         updates.send(.participantsChanged([agent]))
-        #expect(session.participants.filter { !$0.isLocal }.map(\.userID) == ["@agent:matrix.org"])
+        #expect(session.participants.filter { !$0.isLocal }.map(\.userID) == ["@agent-acme-1:matrix.org"])
     }
 
     /// Bug S2: the SDK takes a kicked assistant's membership out, while its runtime is still on the SFU. The
@@ -819,27 +865,33 @@ struct NativeCallScreenViewModelTests {
     }
 
     @Test
-    func anAgentAttachedMidCallGetsItsBadgeWhenTheMemberHintsUpdate() {
+    func anAgentAttachedMidCallIsBadgedAsAnAgentByItsID() {
         // Brief 0064 defect: the roster used the creation-time member-hints
         // snapshot, so an agent added via the Agent Center mid-call rendered
-        // as a human. The live hints update must re-badge it.
+        // as a human. One of this server's agents is an agent by its ID alone
+        // (the call no longer reads the hints, defect 4), so it is badged the
+        // moment its membership lands, and another server's look-alike isn't.
         let updates = PassthroughSubject<MatrixRTCSessionUpdate, Never>()
         let rtcSession = makeSession()
         rtcSession.underlyingUpdates = updates.eraseToAnyPublisher()
         let session = NativeCallSession(rtcSession: rtcSession,
                                         isRoomEncrypted: false,
                                         notifyRoom: false,
-                                        configuration: .init(media: .audio, scope: .group),
-                                        serviceMembers: [])
+                                        configuration: .init(media: .audio, scope: .group))
 
-        let agent = MatrixRTCParticipant(userID: "@assistant:matrix.org",
+        let bob = MatrixRTCParticipant(userID: "@bob:matrix.org", deviceID: "BOB", identity: "bob-identity")
+        updates.send(.participantsChanged([bob]))
+        #expect(session.participants.first { $0.userID == "@bob:matrix.org" }?.role == .human)
+
+        let agent = MatrixRTCParticipant(userID: "@assistant-bob:matrix.org",
                                          deviceID: "AGENT",
                                          identity: "agent-identity")
-        updates.send(.participantsChanged([agent]))
-        #expect(session.participants.first { $0.userID == "@assistant:matrix.org" }?.role == .human)
-
-        session.updateServiceMembers(["@assistant:matrix.org"])
-        #expect(session.participants.first { $0.userID == "@assistant:matrix.org" }?.role == .agent)
+        let stranger = MatrixRTCParticipant(userID: "@assistant-bob:elsewhere.org",
+                                            deviceID: "AGENT",
+                                            identity: "stranger-identity")
+        updates.send(.participantsChanged([bob, agent, stranger]))
+        #expect(session.participants.first { $0.userID == "@assistant-bob:matrix.org" }?.role == .agent)
+        #expect(session.participants.first { $0.userID == "@assistant-bob:elsewhere.org" }?.role == .human)
     }
 
     @Test
@@ -1200,13 +1252,17 @@ struct NativeCallScreenViewModelTests {
     /// Start and teardown bounds small enough for a test to wait them out — the
     /// shipped ones are seconds, sized for a slow network rather than a wedge.
     private func makeBoundedSession(rtcSession: MatrixRTCSessionMock,
-                                    transport: NativeCallTransportProtocol) -> NativeCallSession {
+                                    transport: NativeCallTransportProtocol,
+                                    notifyRoom: Bool = false,
+                                    isAnswer: Bool = false) -> NativeCallSession {
         NativeCallSession(rtcSession: rtcSession,
                           isRoomEncrypted: false,
-                          notifyRoom: false,
+                          notifyRoom: notifyRoom,
+                          isAnswer: isAnswer,
                           configuration: .init(media: .audio, scope: .direct),
                           transport: transport,
-                          joinTimeout: .milliseconds(50),
+                          joinCeiling: .milliseconds(50),
+                          startReadTimeout: .milliseconds(50),
                           credentialsTimeout: .milliseconds(50),
                           transportConnectTimeout: .milliseconds(50),
                           mediaPublishTimeout: .milliseconds(50),
@@ -1819,6 +1875,27 @@ struct MatrixRTCSessionProxyTests {
         #expect(session.updatedCallIntent == .video)
     }
 
+    /// The ring bound: Rust's member read and its ring start are the connection's, the rest the SDK's.
+    @Test
+    func aJoinThatCouldNotReachTheRoomIsTheConnections() async {
+        for (error, isConnection) in [(MatrixRtcJoinError.MembersUnavailable, true), (.TimedOut, true),
+                                      (.Client(source: .Generic(msg: "refused", details: nil)), false)] {
+            let session = MatrixRtcSessionSpy()
+            session.joinError = error
+            let proxy = MatrixRTCSessionProxy(session: session)
+
+            let result = await proxy.join(encryptMedia: true, notification: .ring, media: .audio, language: nil)
+
+            switch result {
+            case .failure(.joinConnection): #expect(isConnection, "\(error)")
+            case .failure(.sdkError(let source)):
+                #expect(!isConnection, "\(error)")
+                #expect(source as? ClientError == .Generic(msg: "refused", details: nil))
+            default: Issue.record("\(error) became \(result)")
+            }
+        }
+    }
+
     /// ADR-0094 A.1, row 9: a new language republishes the membership through the SDK.
     @Test
     func theLanguageCanChangeAfterJoining() async throws {
@@ -1833,6 +1910,7 @@ struct MatrixRTCSessionProxyTests {
 
 private final class MatrixRtcSessionSpy: MatrixRustSDK.MatrixRtcSessionProtocol, @unchecked Sendable {
     var joinConfiguration: MatrixRtcJoinConfiguration?
+    var joinError: Error?
     var updatedCallIntent: MatrixRtcCallIntent?
 
     func isJoined() async -> Bool {
@@ -1841,6 +1919,7 @@ private final class MatrixRtcSessionSpy: MatrixRustSDK.MatrixRtcSessionProtocol,
 
     func join(configuration: MatrixRtcJoinConfiguration) async throws {
         joinConfiguration = configuration
+        if let joinError { throw joinError }
     }
 
     func updateCallIntent(callIntent: MatrixRtcCallIntent) async throws {
@@ -2351,9 +2430,75 @@ extension NativeCallScreenViewModelTests {
     // them left the screen on "connecting" forever — no alert, no dismissal, no
     // way out. Each step below now fails the call the ordinary way instead.
 
-    /// The MatrixRTC join: a state-event round trip through the SDK.
+    /// The MatrixRTC join: Rust bounds it, and a join the SDK doesn't answer past the ceiling is the connection's.
     @Test
     func aWedgedJoinFailsTheStartInsteadOfHangingOnConnecting() async {
+        let rtcSession = makeSession()
+        rtcSession.joinEncryptMediaNotificationMediaLanguageClosure = { _, _, _, _ in
+            try? await Task.sleep(for: .seconds(30))
+            return .success(())
+        }
+
+        let session = makeBoundedSession(rtcSession: rtcSession, transport: makeTransportMock(), notifyRoom: true)
+
+        await session.start()
+
+        #expect(session.state == .ended(reason: .failed(.couldNotConnectToCall)))
+        #expect(rtcSession.leaveCallsCount == 1)
+    }
+
+    /// The ring bound: a join whose member read or ring start timed out in Rust says to check the connection.
+    @Test
+    func aJoinThatCouldNotReachTheRoomSaysToCheckTheConnection() async {
+        let rtcSession = makeSession()
+        rtcSession.joinEncryptMediaNotificationMediaLanguageReturnValue = .failure(.joinConnection)
+
+        let session = makeBoundedSession(rtcSession: rtcSession, transport: makeTransportMock(), notifyRoom: true)
+
+        await session.start()
+
+        #expect(session.state == .ended(reason: .failed(.couldNotConnectToCall)))
+        #expect(NativeCallFailure.couldNotConnectToCall.localizedDescription == UntranslatedL10n.screenNativeCallFailureJoinConnection)
+        #expect(!rtcSession.rtcNotificationEventIDCalled)
+    }
+
+    /// The person joined a call already running, or answered a ring: they started nothing, so the words are the
+    /// joiner's, not «Couldn't start the call».
+    @Test
+    func aJoinerWhoseJoinCouldNotReachTheRoomIsToldTheyCouldNotJoin() async {
+        for isAnswer in [false, true] {
+            let rtcSession = makeSession() // Bob is in the room's call: a join, not a fresh call.
+            rtcSession.joinEncryptMediaNotificationMediaLanguageReturnValue = .failure(.joinConnection)
+
+            let session = makeBoundedSession(rtcSession: rtcSession, transport: makeTransportMock(), isAnswer: isAnswer)
+
+            await session.start()
+
+            #expect(session.state == .ended(reason: .failed(.couldNotConnectToJoin)), "answer: \(isAnswer)")
+        }
+        #expect(NativeCallFailure.couldNotConnectToJoin.localizedDescription == UntranslatedL10n.screenNativeCallFailureJoiningConnection)
+        #expect(UntranslatedL10n.screenNativeCallFailureJoiningConnection != UntranslatedL10n.screenNativeCallFailureJoinConnection)
+    }
+
+    /// The room's call is only this device's own lingering membership, so the join becomes a fresh call: the
+    /// person started it, and a join that couldn't reach the room gets the starter's words.
+    @Test
+    func aFreshCallFromAJoinWhoseJoinCouldNotReachTheRoomIsToldItCouldNotStart() async {
+        let rtcSession = makeSession()
+        rtcSession.membershipsReturnValue = .success([.init(userID: "@alice:matrix.org", deviceID: "DEVICE", identity: "@alice:matrix.org:DEVICE")])
+        rtcSession.joinEncryptMediaNotificationMediaLanguageReturnValue = .failure(.joinConnection)
+
+        let session = makeBoundedSession(rtcSession: rtcSession, transport: makeTransportMock(), notifyRoom: false)
+
+        await session.start()
+
+        #expect(rtcSession.joinEncryptMediaNotificationMediaLanguageReceivedArguments?.notification != nil, "the join became a fresh call")
+        #expect(session.state == .ended(reason: .failed(.couldNotConnectToCall)))
+    }
+
+    /// A joiner silent past the ceiling is told the same.
+    @Test
+    func aJoinerPastTheCeilingIsToldTheyCouldNotJoin() async {
         let rtcSession = makeSession()
         rtcSession.joinEncryptMediaNotificationMediaLanguageClosure = { _, _, _, _ in
             try? await Task.sleep(for: .seconds(30))
@@ -2364,7 +2509,74 @@ extension NativeCallScreenViewModelTests {
 
         await session.start()
 
+        #expect(session.state == .ended(reason: .failed(.couldNotConnectToJoin)))
+        #expect(rtcSession.leaveCallsCount == 1)
+    }
+
+    /// A hang-up while the join was out, which then failed for the connection: the reason on screen is the hang-up's.
+    @Test
+    func aHangUpDuringAJoinThatThenFailsKeepsTheHangUpsReason() async {
+        let rtcSession = makeSession()
+        // Inside the 50 ms ceiling, so the join's own failure is what the start reads.
+        rtcSession.joinEncryptMediaNotificationMediaLanguageClosure = { _, _, _, _ in
+            try? await Task.sleep(for: .milliseconds(20))
+            return .failure(.joinConnection)
+        }
+        let session = makeBoundedSession(rtcSession: rtcSession, transport: makeTransportMock(), notifyRoom: true)
+
+        async let started: Void = session.start()
+        while !rtcSession.joinEncryptMediaNotificationMediaLanguageCalled {
+            await Task.yield()
+        }
+        await session.stop(reason: .userHungUp)
+        await started
+
+        #expect(session.state == .ended(reason: .userHungUp))
+        #expect(rtcSession.joinEncryptMediaNotificationMediaLanguageCallsCount == 1)
+    }
+
+    /// Any other failed join is still one that couldn't join.
+    @Test
+    func anotherFailedJoinStillCouldNotJoin() async {
+        let rtcSession = makeSession()
+        rtcSession.joinEncryptMediaNotificationMediaLanguageReturnValue = .failure(.sdkError(MatrixRTCTestError.refused))
+
+        let session = makeBoundedSession(rtcSession: rtcSession, transport: makeTransportMock())
+
+        await session.start()
+
         #expect(session.state == .ended(reason: .failed(.couldNotJoin)))
+    }
+
+    /// CG's finding: a join the start gave up on and left answers later. Rust published and rang nothing (the leave
+    /// made its join return without joining); nothing here may act as if it had.
+    @Test
+    func nothingIsRungOrPublishedAfterTheStartGaveUpOnTheJoin() async throws {
+        let rtcSession = makeSession()
+        rtcSession.updateLanguageReturnValue = .success(())
+        rtcSession.joinEncryptMediaNotificationMediaLanguageClosure = { _, _, _, _ in
+            try? await Task.sleep(for: .milliseconds(300))
+            return .success(())
+        }
+        let delegate = NativeCallSessionDelegateSpy()
+        let session = makeBoundedSession(rtcSession: rtcSession, transport: makeTransportMock(), notifyRoom: true)
+        session.delegate = delegate
+
+        await session.start()
+        #expect(session.state == .ended(reason: .failed(.couldNotConnectToCall)))
+        #expect(rtcSession.leaveCallsCount == 1)
+
+        // The join's late success lands.
+        try await Task.sleep(for: .milliseconds(600))
+        // A membership the start thought published would be republished with a new language.
+        await session.setLanguage("de")
+
+        #expect(!rtcSession.updateLanguageCalled)
+        #expect(!rtcSession.rtcNotificationEventIDCalled)
+        #expect(delegate.ringNotificationIDs.isEmpty)
+        #expect(rtcSession.joinEncryptMediaNotificationMediaLanguageCallsCount == 1)
+        #expect(rtcSession.leaveCallsCount == 1)
+        #expect(session.state == .ended(reason: .failed(.couldNotConnectToCall)))
     }
 
     /// The SFU authorization round trip.
@@ -2553,4 +2765,187 @@ struct RoomRemovalTests {
         #expect((try? result.get()) != nil)
         #expect(!roomProxy.membershipOfCalled)
     }
+}
+
+// MARK: - Only joined agents make an assistant call (operator, 2026-11-29)
+
+extension NativeCallScreenViewModelTests {
+    /// Operator, 2026-11-29 («Лише приєднаних»): only a joined agent makes a call an assistant call. In Alice and Bob's
+    /// DM with Alice's assistant only invited, the loaded members say it hasn't joined: Bob's call. Before they load the
+    /// SDK counts the invite among the active hinted members, which can't be told apart from a joined one; the DM waits
+    /// for its members there (`NativeCallMemberWaitTests`), and the count stays the SDK's.
+    @Test
+    func anInvitedAgentDoesNotMakeTheCallAnAssistantCall() {
+        let roomInfo = Self.dm()
+        roomInfo.invitedMembersCount = 1
+        roomInfo.activeServiceMembersCount = 1
+        roomInfo.serviceMembers = [Self.assistant]
+        roomInfo.heroes = [Self.hero(Self.human)]
+        #expect(NativeCallConfiguration.activeAgentHintsCount(roomInfo: roomInfo, members: [], ownUserID: Self.me) == 1)
+
+        let members = [Self.member(Self.me), Self.member(Self.human), Self.member(Self.assistant, membership: .invite)]
+        #expect(NativeCallConfiguration.activeAgentHintsCount(roomInfo: roomInfo, members: members, ownUserID: Self.me) == 0)
+        #expect(Self.configuration(roomInfo, members: members).scope == .direct)
+    }
+
+    /// The same agent once it joined: with only me beside it, the call is with the assistant, before the members load
+    /// and after.
+    @Test
+    func aJoinedAgentMakesTheCallAnAssistantCall() {
+        let roomInfo = Self.dm()
+        roomInfo.activeServiceMembersCount = 1
+        roomInfo.serviceMembers = [Self.assistant]
+        #expect(NativeCallConfiguration.activeAgentHintsCount(roomInfo: roomInfo, members: [], ownUserID: Self.me) == 1)
+        #expect(Self.configuration(roomInfo).scope == .assistant)
+
+        let members = [Self.member(Self.me), Self.member(Self.assistant)]
+        #expect(NativeCallConfiguration.activeAgentHintsCount(roomInfo: roomInfo, members: members, ownUserID: Self.me) == 1)
+        #expect(Self.configuration(roomInfo, members: members).scope == .assistant)
+
+        // Beside Bob it only attaches: Bob answers.
+        roomInfo.joinedMembersCount = 3
+        roomInfo.heroes = [Self.hero(Self.human)]
+        #expect(NativeCallConfiguration.activeAgentHintsCount(roomInfo: roomInfo, members: [], ownUserID: Self.me) == 1)
+        #expect(Self.configuration(roomInfo).scope == .direct)
+    }
+
+    /// review, 2026-11-30: someone else's pending invite says nothing about the agent. A joined assistant beside an
+    /// invited Bob is still counted, before the members load and after.
+    @Test
+    func aJoinedAgentBesideSomeoneElsesInviteIsCounted() {
+        let roomInfo = Self.dm()
+        roomInfo.invitedMembersCount = 1
+        roomInfo.activeServiceMembersCount = 1
+        roomInfo.serviceMembers = [Self.assistant]
+        #expect(NativeCallConfiguration.activeAgentHintsCount(roomInfo: roomInfo, members: [], ownUserID: Self.me) == 1)
+        #expect(Self.configuration(roomInfo).scope == .assistant)
+
+        let members = [Self.member(Self.me), Self.member(Self.assistant), Self.member(Self.human, membership: .invite)]
+        #expect(NativeCallConfiguration.activeAgentHintsCount(roomInfo: roomInfo, members: members, ownUserID: Self.me) == 1)
+        #expect(Self.configuration(roomInfo, members: members).scope == .assistant)
+    }
+
+    /// review, 2026-11-30: a hinted person who left takes no agent off the count. Their hint stays, the SDK counts only
+    /// the joined assistant: an assistant call, before the members load and after.
+    @Test
+    func aHintedPersonWhoLeftBesideAJoinedAgentTakesNoAgentOff() {
+        let roomInfo = Self.dm()
+        roomInfo.activeServiceMembersCount = 1
+        roomInfo.serviceMembers = [Self.assistant, Self.human]
+        #expect(NativeCallConfiguration.activeAgentHintsCount(roomInfo: roomInfo, members: [], ownUserID: Self.me) == 1)
+        #expect(Self.configuration(roomInfo).scope == .assistant)
+
+        let members = [Self.member(Self.me), Self.member(Self.assistant), Self.member(Self.human, membership: .leave)]
+        #expect(NativeCallConfiguration.activeAgentHintsCount(roomInfo: roomInfo, members: members, ownUserID: Self.me) == 1)
+        #expect(Self.configuration(roomInfo, members: members).scope == .assistant)
+    }
+
+    /// review, 2026-11-28: a stale hint for an agent that left, with Bob naming himself, made one active hinted member
+    /// and one hinted agent: an assistant call. Once the members load (the DM waits for them, `NativeCallMemberWaitTests`)
+    /// the agent that left is no agent.
+    @Test
+    func aStaleHintFromAnAgentThatLeftIsNotCounted() {
+        let roomInfo = Self.dm()
+        roomInfo.activeServiceMembersCount = 1
+        roomInfo.serviceMembers = [Self.assistant, Self.human]
+        roomInfo.heroes = [Self.hero(Self.human)]
+
+        let members = [Self.member(Self.me), Self.member(Self.human), Self.member(Self.assistant, membership: .leave)]
+        #expect(NativeCallConfiguration.activeAgentHintsCount(roomInfo: roomInfo, members: members, ownUserID: Self.me) == 0)
+        #expect(Self.configuration(roomInfo, members: members).scope == .direct)
+    }
+
+    /// The ring limit counts joined people. Before the members load no hinted agent comes off it (lane BA): an
+    /// invited agent can't be told from a joined one, nor from a made-up id. Once they load, the invited agents aren't
+    /// joined either: 9 joined people beside 2 invited agents are past the limit.
+    @Test
+    func anInvitedAgentTakesNoOneOffTheRingLimitOnceMembersLoad() {
+        let roomInfo = Self.group(joined: 9, invited: 2)
+        roomInfo.activeServiceMembersCount = 2
+        roomInfo.serviceMembers = ["@assistant-a:localhost", "@agent-acme-1:localhost"]
+        #expect(Self.configuration(roomInfo).freshCallNotification == .notification)
+
+        let people = (1...8).map { Self.member("@person-\($0):localhost") }
+        let members = [Self.member(Self.me)] + people
+            + [Self.member("@assistant-a:localhost", membership: .invite), Self.member("@agent-acme-1:localhost", membership: .invite)]
+        #expect(Self.configuration(roomInfo, members: members).freshCallNotification == .notification)
+    }
+
+    /// Someone else's pending invite takes no agent off the ring limit: 10 joined with 2 agents are 8 people, a ring.
+    @Test
+    func aPendingInviteKeepsTheJoinedAgentsOffTheRingLimit() {
+        let roomInfo = Self.group(joined: 10, invited: 1)
+        roomInfo.activeServiceMembersCount = 2
+        roomInfo.serviceMembers = ["@assistant-a:localhost", "@agent-acme-1:localhost"]
+        let members = [Self.member(Self.me)] + (1...7).map { Self.member("@person-\($0):localhost") }
+            + [Self.member("@assistant-a:localhost"), Self.member("@agent-acme-1:localhost"),
+               Self.member("@person-invited:localhost", membership: .invite)]
+        #expect(Self.configuration(roomInfo, members: members).freshCallNotification == .ring)
+    }
+}
+
+// MARK: - The ring fallback trusts no hinted id outside DMs (lane BA)
+
+extension NativeCallScreenViewModelTests {
+    /// Lane BA (review on the Android twin, 2026-12-05): since SDK spiral.8 a hinted id without a stored member event
+    /// counts as active, so a moderator who names made-up agents in a 10-person private group's hint would take them
+    /// off the ring limit while the members can't be read, and ring everyone. Outside DMs that fallback counts none:
+    /// it rings too few, never too many.
+    @Test
+    func madeUpAgentsInAGroupsHintTakeNoOneOffTheRingLimitWhileMembersCantBeRead() {
+        let roomInfo = Self.group(joined: 10, invited: 0)
+        roomInfo.serviceMembers = ["@agent-madeup-1:localhost", "@agent-madeup-2:localhost", "@assistant-madeup:localhost"]
+        roomInfo.activeServiceMembersCount = 3
+
+        #expect(NativeCallConfiguration.activeAgentHintsCount(roomInfo: roomInfo, members: [], ownUserID: Self.me) == 0)
+        #expect(Self.configuration(roomInfo).freshCallNotification == .notification)
+
+        // A partial first list (`membersNoSync`, just me) is no read of the members either.
+        let partial = [Self.member(Self.me)]
+        #expect(NativeCallConfiguration.activeAgentHintsCount(roomInfo: roomInfo, members: partial, ownUserID: Self.me) == 0)
+        #expect(Self.configuration(roomInfo, members: partial).freshCallNotification == .notification)
+    }
+
+    /// The same group once its members are read: only the hinted agents that joined come off, not the made-up one.
+    /// 10 joined with 2 agents are 8 people, a ring.
+    @Test
+    func aGroupWithItsMembersReadTakesOnlyTheJoinedAgentsOff() {
+        let roomInfo = Self.group(joined: 10, invited: 0)
+        roomInfo.serviceMembers = ["@assistant-a:localhost", "@agent-acme-1:localhost", "@agent-madeup-1:localhost"]
+        roomInfo.activeServiceMembersCount = 3
+        let members = [Self.member(Self.me)] + (1...7).map { Self.member("@person-\($0):localhost") }
+            + [Self.member("@assistant-a:localhost"), Self.member("@agent-acme-1:localhost")]
+
+        #expect(NativeCallConfiguration.activeAgentHintsCount(roomInfo: roomInfo, members: members, ownUserID: Self.me) == 2)
+        #expect(Self.configuration(roomInfo, members: members).freshCallNotification == .ring)
+    }
+
+    /// A DM keeps the SDK's count held to the hinted agents before its members load: a made-up id leaves it
+    /// ambiguous, and a call dialled from a profile waits longer for the members (lane AZ). A DM always rings.
+    @Test
+    func aDMKeepsTheSDKsCountWhileMembersCantBeRead() {
+        let roomInfo = Self.dm()
+        roomInfo.heroes = [Self.hero(Self.human)]
+        roomInfo.serviceMembers = ["@agent-madeup-1:localhost"]
+        roomInfo.activeServiceMembersCount = 1
+
+        #expect(NativeCallConfiguration.activeAgentHintsCount(roomInfo: roomInfo, members: [], ownUserID: Self.me) == 1)
+        #expect(NativeCallConfiguration.isAgentCountAmbiguousBeforeMembersLoad(roomInfo: roomInfo, ownUserID: Self.me))
+        #expect(Self.configuration(roomInfo).freshCallNotification == .ring)
+    }
+
+    private static func group(joined: Int, invited: Int) -> RoomInfoProxyMock {
+        let roomInfo = RoomInfoProxyMock()
+        roomInfo.isDirect = false
+        roomInfo.isDM = false
+        roomInfo.isSpace = false
+        roomInfo.joinedMembersCount = joined
+        roomInfo.invitedMembersCount = invited
+        roomInfo.joinRule = .invite
+        return roomInfo
+    }
+}
+
+private enum MatrixRTCTestError: Error {
+    case refused
 }

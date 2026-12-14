@@ -8,12 +8,19 @@
 // word that the reader had asked. These pin the native answer: a touch the
 // host saw itself, recently, and buckets that let a tap's burst through and
 // a flood not.
+// AGENT-PLATFORM (1.0.4, posts crate P6): the touch rules and whom a write
+// pushes are Rust's (`SpiralPostTouches`, `writeSummary`), held by the shared
+// vectors (`SpiralPostTouchesVectorsTests`). These pin that the app hands Rust
+// its clock and its writes on the way, through the session.
 //
 
 import Foundation
+import MatrixRustSDK
 @testable import Spiral
 import SwiftUI
 import Testing
+import UIKit
+import WebKit
 
 extension SpiralAppActivation {
     /// A reader who has just touched the post.
@@ -22,6 +29,39 @@ extension SpiralAppActivation {
         activation.recordTouch()
         return activation
     }
+}
+
+/// A key, or a button, as UIKit hands it to a recogniser.
+private final class Press: UIPress {
+    private nonisolated let pressType: Int
+    private nonisolated(unsafe) let pressKey: UIKey?
+
+    nonisolated init(type: Int, key: UIKey?) {
+        pressType = type
+        pressKey = key
+        super.init()
+    }
+
+    nonisolated override init() {
+        pressType = 0
+        pressKey = nil
+        super.init()
+    }
+
+    nonisolated override var type: UIPress.PressType { UIPress.PressType(rawValue: pressType) ?? .select }
+    nonisolated override var key: UIKey? { pressKey }
+}
+
+/// The event that carries it.
+private final class Presses: UIPressesEvent {
+    private let presses: Set<UIPress>
+
+    init(_ presses: Set<UIPress>) {
+        self.presses = presses
+        super.init()
+    }
+
+    override var allPresses: Set<UIPress> { presses }
 }
 
 @MainActor
@@ -42,20 +82,105 @@ struct SpiralAppActivationTests {
 
     @Test
     func noTouchIsNoActivation() {
-        #expect(!Self.activation(Clock()).hasRecentTouch)
+        #expect(Self.activation(Clock()).isRecent == false)
     }
 
+    /// The crate's window, 5 s, on the app's clock.
     @Test
     func aTouchCountsForTheWindowAndNoLonger() {
         let clock = Clock()
         let activation = Self.activation(clock)
 
         activation.recordTouch()
-        clock.now += SpiralAppActivation.window
-        #expect(activation.hasRecentTouch)
+        clock.now += 5
+        #expect(activation.isRecent)
 
         clock.now += 0.01
-        #expect(!activation.hasRecentTouch)
+        #expect(activation.isRecent == false)
+    }
+
+    // MARK: - Keys (2026-12-09: an assistive action on a live post is a touch)
+
+    /// A key pressed while the post has the keyboard — a hardware keyboard's
+    /// key, or Full Keyboard Access's Space on a control inside it — reaches
+    /// the recogniser on the post's own view as a `UIPress`, which a page
+    /// cannot make.
+    @Test
+    func aKeyPressedOnThePostIsATouch() {
+        let activation = Self.activation(Clock())
+        let recorder = SpiralAppTouchRecorder(activation: activation)
+
+        let key = Press(type: 2027, key: UIKey())
+
+        recorder.pressesBegan([key], with: Presses([key]))
+
+        #expect(activation.isRecent)
+    }
+
+    /// A controller's d-pad shares its press types with a keyboard's arrows.
+    /// After an arrow key taught the recorder its type, a d-pad press of the
+    /// same type is still no key: not taken, and no touch.
+    @Test
+    func aDPadAfterAnArrowKeyIsNotTaken() {
+        let activation = Self.activation(Clock())
+        let recorder = SpiralAppTouchRecorder(activation: activation)
+        let arrow = Press(type: UIPress.PressType.upArrow.rawValue, key: UIKey())
+        let dPad = Press(type: UIPress.PressType.upArrow.rawValue, key: nil)
+
+        #expect(recorder.shouldReceive(Presses([arrow])))
+        #expect(recorder.shouldReceive(Presses([dPad])) == false)
+        recorder.pressesBegan([dPad], with: Presses([dPad]))
+
+        #expect(activation.isRecent == false)
+    }
+
+    /// Like a touch, a key never takes part. What this test checks: the
+    /// recorder never recognises a press, never delays or cancels what the
+    /// web view gets, and never prevents another recogniser.
+    ///
+    /// What it does NOT check: that `pressesEnded` ends the press with
+    /// `.failed`. UIKit applies a recogniser's `state` only while it delivers
+    /// an event, so no test can see it (measured 2026-12-09: even a
+    /// `UITapGestureRecognizer` in a window stays `.possible` when `.failed`
+    /// is set directly). Only the live run on the simulator covers it: keys
+    /// typed into a post's field kept reaching the field.
+    @Test
+    func aKeyOnThePostIsNeverTakenFromIt() {
+        let recorder = SpiralAppTouchRecorder(activation: Self.activation(Clock()))
+        let other = UITapGestureRecognizer()
+
+        recorder.pressesBegan([], with: UIPressesEvent())
+        recorder.pressesEnded([], with: UIPressesEvent())
+
+        #expect(recorder.state == .possible)
+        #expect(recorder.cancelsTouchesInView == false)
+        #expect(recorder.delaysTouchesBegan == false)
+        #expect(recorder.delaysTouchesEnded == false)
+        #expect(recorder.canPrevent(other) == false)
+        #expect(recorder.canBePrevented(by: other) == false)
+    }
+
+    /// A plain recogniser takes no press type, so UIKit asked it about the
+    /// post's keys and then kept them from it. It takes a keyboard's key, as
+    /// the key arrives: what UIKit calls its type is its own business.
+    @Test
+    func theRecorderTakesTheKeyboardsKeys() {
+        let recorder = SpiralAppTouchRecorder(activation: Self.activation(Clock()))
+        let key = Press(type: 2027, key: UIKey())
+
+        #expect(recorder.shouldReceive(Presses([key])))
+
+        #expect(recorder.allowedPressTypes.map(\.intValue) == [2027])
+    }
+
+    /// A remote's or a game controller's button is not a key on the post.
+    @Test
+    func theRecorderTakesNoButtonThatIsNotAKey() {
+        let recorder = SpiralAppTouchRecorder(activation: Self.activation(Clock()))
+
+        _ = recorder.shouldReceive(Presses([Press(type: UIPress.PressType.select.rawValue, key: nil)]))
+
+        #expect(recorder.allowedPressTypes.isEmpty)
     }
 
     @Test
@@ -65,7 +190,141 @@ struct SpiralAppActivationTests {
 
         activation.revokeTouch()
 
-        #expect(!activation.hasRecentTouch)
+        #expect(activation.isRecent == false)
+    }
+
+    // MARK: - Activations the web process runs (2026-12-09, option C)
+
+    /// Counts what the relay hands on.
+    private final class Pings {
+        var count = 0
+    }
+
+    private static func relay(_ clock: Clock, for webView: WKWebView, _ pings: Pings) -> SpiralAppActivationRelay {
+        let relay = SpiralAppActivationRelay { clock.now }
+        relay.webView = webView
+        relay.onActivation = { pings.count += 1 }
+        return relay
+    }
+
+    /// VoiceOver's double-tap and Switch Control's tap run in WebKit's web
+    /// process and reach no recogniser here. The listener in the host world
+    /// of this host's own web view reports them, and that is a touch.
+    @Test
+    func aPingFromTheListenerIsATouch() {
+        let clock = Clock()
+        let activation = Self.activation(clock)
+        let webView = WKWebView()
+        let relay = SpiralAppActivationRelay { clock.now }
+        relay.webView = webView
+        relay.onActivation = { activation.recordTouch() }
+
+        relay.receive(from: SpiralAppContentWorld.host, in: webView)
+
+        #expect(activation.isRecent)
+    }
+
+    /// The page's world, any other world, another host's web view, no web
+    /// view, or a host already destroyed: never a touch.
+    @Test
+    func aPingFromAnywhereElseIsRefused() {
+        let clock = Clock()
+        let pings = Pings()
+        let webView = WKWebView()
+        let relay = Self.relay(clock, for: webView, pings)
+        let elsewhere: [(WKContentWorld, WKWebView?)] = [(.page, webView),
+                                                         (.defaultClient, webView),
+                                                         (WKContentWorld.world(name: "spiral-app-elsewhere"), webView),
+                                                         (SpiralAppContentWorld.host, WKWebView()),
+                                                         (SpiralAppContentWorld.host, nil)]
+
+        for (world, sender) in elsewhere {
+            clock.now += 1
+            relay.receive(from: world, in: sender)
+        }
+        relay.webView = nil
+        clock.now += 1
+        relay.receive(from: SpiralAppContentWorld.host, in: webView)
+
+        #expect(pings.count == 0)
+    }
+
+    /// A finger that scrolled the timeline lifts with a `touchend` the web
+    /// process reports: while the timeline is dragged, a ping is no touch.
+    @Test
+    func aPingWhileTheTimelineIsDraggedIsRefused() {
+        let clock = Clock()
+        let pings = Pings()
+        let webView = WKWebView()
+        let relay = Self.relay(clock, for: webView, pings)
+        let timeline = DraggingScrollView()
+        let row = UIView()
+        timeline.addSubview(row)
+        row.addSubview(webView)
+
+        relay.receive(from: SpiralAppContentWorld.host, in: webView)
+        #expect(pings.count == 0)
+
+        webView.removeFromSuperview()
+        clock.now += 1
+        relay.receive(from: SpiralAppContentWorld.host, in: webView)
+        #expect(pings.count == 1)
+    }
+
+    /// The report of a finger the recorder took back for a scroll may come
+    /// just after the drag ended: it doesn't put the touch back.
+    ///
+    /// After `scrollGrace` a report counts again, and must: a VoiceOver
+    /// activation has no native touch for the host to weigh it against. That
+    /// is the host's honest limit, and a post decides when its own `touchend`
+    /// arrives (it can hold its main thread past the grace). The defence
+    /// against that is the listener's: a touch that moved past the slop, or a
+    /// `touchend` gone stale, is never sent
+    /// (`SpiralAppRuntimeTests.theListenerCountsATapButNotAScrollOrALateTouchend`).
+    /// This is the second layer.
+    @Test
+    func aReportJustAfterAScrollIsNoTouch() {
+        let clock = Clock()
+        let activation = Self.activation(clock)
+        activation.recordTouch()
+        activation.revokeTouch()
+
+        clock.now += 0.3
+        activation.recordReportedActivation()
+        #expect(activation.isRecent == false)
+
+        clock.now += SpiralAppActivation.scrollGrace
+        activation.recordReportedActivation()
+        #expect(activation.isRecent)
+    }
+
+    private final class DraggingScrollView: UIScrollView {
+        override var isDragging: Bool {
+            true
+        }
+    }
+
+    /// The listener sends at most one ping every 250 ms; the host holds the
+    /// same line on its own clock, whatever the web process sends.
+    @Test
+    func pingsCloserThanAQuarterSecondAreOneTouch() {
+        let clock = Clock()
+        let pings = Pings()
+        let webView = WKWebView()
+        let relay = Self.relay(clock, for: webView, pings)
+
+        for _ in 0..<5 {
+            relay.receive(from: SpiralAppContentWorld.host, in: webView)
+        }
+        #expect(pings.count == 1)
+
+        clock.now = 1000.2
+        relay.receive(from: SpiralAppContentWorld.host, in: webView)
+        #expect(pings.count == 1)
+
+        clock.now = 1000.25
+        relay.receive(from: SpiralAppContentWorld.host, in: webView)
+        #expect(pings.count == 2)
     }
 
     // MARK: - Writes (H2, decision 235)
@@ -99,7 +358,7 @@ struct SpiralAppActivationTests {
          "content":{"m.relates_to":{"rel_type":"m.reference","event_id":"$post"},"seq":1,
                     "op":{"set":{"path":"shot","value":1}}}}
         """])
-        room.sendSpiralRawEventTypeContentReturnValue = .success(())
+        room.sendSpiralPostActionContentTransactionIDStartMayHaveSentReturnValue = .success("$sent")
         room.subscribeToSpiralEventsTypesListenerReturnValue = .failure(.sdkError(PingTestError.noSubscription))
         return room
     }
@@ -113,7 +372,7 @@ struct SpiralAppActivationTests {
     }
 
     private static func written(_ room: JoinedRoomProxyMock) -> [[String: Any]] {
-        room.sendSpiralRawEventTypeContentReceivedInvocations.compactMap {
+        room.sendSpiralPostActionContentTransactionIDStartMayHaveSentReceivedInvocations.compactMap {
             try? JSONSerialization.jsonObject(with: Data($0.content.utf8)) as? [String: Any]
         }
     }
@@ -170,6 +429,42 @@ struct SpiralAppActivationTests {
         let written = Self.written(room)
         #expect(Self.mentions(written[0]) == [Self.bob])
         #expect(Self.mentions(written[1]) == nil, "one move was answered with two pushes")
+    }
+
+    /// A write on its way carries the moves it answered (P6): a silent
+    /// write that already followed the shot leaves nothing for a ping after
+    /// it to answer, so the shooter is not pushed for a move we answered.
+    @Test
+    func aMoveAWriteOnTheWayAnsweredIsNotPingedAgain() async throws {
+        let room = Self.room()
+        let session = await Self.session(room)
+
+        _ = await session.answer(method: Self.write, args: Self.increment, activation: Self.activation(Clock()))
+        _ = await session.answer(method: Self.write, args: Self.ping([Self.bob]), activation: Self.activation(Clock()))
+
+        let written = Self.written(room)
+        #expect(written.count == 2, "a write did not go out")
+        let second = try #require(written.last)
+        #expect(Self.mentions(second) == nil, "a move already answered was answered with a push")
+        #expect((second["summary"] as? [String: Any])?["notify"] as? String == "badge")
+    }
+
+    /// A write that never left takes what it answered and whom it mentioned
+    /// with it (Rust's accepted limit): the next untouched write may ping the
+    /// same mover again.
+    @Test
+    func aWriteThatFailedToSendLeavesItsMoveToAnswer() async throws {
+        let room = Self.room()
+        let session = await Self.session(room)
+        room.sendSpiralPostActionContentTransactionIDStartMayHaveSentReturnValue = .failure(.sdkError(PingTestError.noSubscription))
+
+        let lost = await session.answer(method: Self.write, args: Self.ping([Self.bob]), activation: Self.activation(Clock()))
+        room.sendSpiralPostActionContentTransactionIDStartMayHaveSentReturnValue = .success("$sent")
+        _ = await session.answer(method: Self.write, args: Self.ping([Self.bob]), activation: Self.activation(Clock()))
+
+        #expect(lost.contains(#""ok":false"#), "\(lost)")
+        let second = try #require(Self.written(room).last)
+        #expect(Self.mentions(second) == [Self.bob], "a lost write still held the move it answered")
     }
 
     @Test
@@ -243,7 +538,7 @@ struct SpiralAppActivationTests {
         activation.viewerDismissed()
         clock.now += 0.1
         #expect(!activation.consumeForExpand(), "a touch from inside the viewer reopened it")
-        #expect(activation.hasRecentTouch, "the same touch may still write")
+        #expect(activation.isRecent, "the same touch may still write")
 
         clock.now += 0.1
         activation.recordTouch()
@@ -319,25 +614,14 @@ struct SpiralAppActivationTests {
 
     // MARK: - The bucket
 
-    @Test
-    func aBucketGivesItsCapacityThenRefillsAtItsRate() {
-        var bucket = SpiralAppTokenBucket(capacity: 3, refillInterval: 1)
-        var taken: [Bool] = []
-        for moment in [0, 0, 0, 0.5, 1.0, 1.0] {
-            taken.append(bucket.take(at: moment))
-        }
-        #expect(taken == [true, true, true, false, true, false])
-
-        // Never more than its capacity, however long it rests.
-        let rested = (0..<4).map { _ in bucket.take(at: 100) }
-        #expect(rested == [true, true, true, false])
-    }
-
+    /// The bucket's rule is the crate's (W9 vectors `bucket`, run in
+    /// `SpiralAppStateVectorsTests`); what the app needs of it is that a drag
+    /// on our SDK never meets it.
     @Test
     func theWriteBucketPassesADragOnOurSDK() {
         // One batch per 300 ms coalescing window, for a minute.
-        var bucket = SpiralAppTokenBucket.sharedWrites
-        let taken = (0..<200).map { bucket.take(at: Double($0) * 0.3) }
+        let bucket = spiralPostWriteBucket()
+        let taken = (0..<200).map { bucket.take(atS: Double($0) * 0.3) }
         #expect(!taken.contains(false))
     }
 }

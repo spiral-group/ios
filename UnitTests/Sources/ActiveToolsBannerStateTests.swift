@@ -3,10 +3,10 @@
 //
 
 // AGENT-PLATFORM (Brief 0044, ADR-0058): the all-participant tools
-// banner rotates over EACH active tool (not per agent). These pin the
-// flat-list model: SpiralToolsStateReader.flatten unrolls per-agent
-// entries into one item per tool (stable ids, agent order preserved),
-// and ActiveToolsBannerState rotates / preserves selection over them.
+// banner rotates over EACH active tool (not per agent). Rust's
+// `spiralToolsBanner` makes the items; these pin the words and icons the
+// app gives them and how ActiveToolsBannerState rotates / preserves
+// selection over them.
 
 import Compound
 import Foundation
@@ -16,49 +16,6 @@ import Testing
 
 @MainActor
 struct ActiveToolsBannerStateTests {
-    // MARK: - flatten (reader → flat tool list)
-
-    private static func entry(_ agent: String, owner: String, at: Double,
-                              tools: [ToolsBannerEntry.Tool]) -> ToolsBannerEntry {
-        ToolsBannerEntry(agentMatrixUserID: agent, ownerUserID: owner,
-                         updatedAt: Date(timeIntervalSince1970: at), tools: tools)
-    }
-
-    private static func tool(_ kind: String, id: String? = nil, language: String? = nil) -> ToolsBannerEntry.Tool {
-        ToolsBannerEntry.Tool(toolID: id, kind: kind, trigger: "on_message", targetLanguage: language)
-    }
-
-    @Test
-    func flattenUnrollsEachToolInAgentOrder() {
-        // Two agents; the first has TWO tools. Order = entry order, with
-        // each agent's tools kept together in tool order.
-        let entries = [
-            Self.entry("@a-me:host", owner: "@me:host", at: 2000,
-                       tools: [Self.tool("translate", id: "t1", language: "English"),
-                               Self.tool("summarize", id: "t2")]),
-            Self.entry("@a-bob:host", owner: "@bob:host", at: 1000,
-                       tools: [Self.tool("rephrase", id: "t3")])
-        ]
-        let flat = SpiralToolsStateReader.flatten(entries: entries)
-        #expect(flat.count == 3)
-        #expect(flat.map(\.id) == ["@a-me:host#t1", "@a-me:host#t2", "@a-bob:host#t3"])
-        #expect(flat[0].tool.kind == "translate")
-        #expect(flat[1].tool.kind == "summarize")
-        #expect(flat[2].entry.agentMatrixUserID == "@a-bob:host")
-    }
-
-    @Test
-    func flattenFallsBackToOrdinalIDWhenToolIDMissing() {
-        // Two same-kind tools without backend tool_ids must still get
-        // distinct, stable ids (ordinal-based).
-        let entries = [
-            Self.entry("@a-me:host", owner: "@me:host", at: 1,
-                       tools: [Self.tool("summarize"), Self.tool("summarize")])
-        ]
-        let flat = SpiralToolsStateReader.flatten(entries: entries)
-        #expect(flat.map(\.id) == ["@a-me:host#0", "@a-me:host#1"])
-    }
-
     // MARK: - rotation over tools
 
     private static func item(_ id: String, _ title: String,
@@ -131,7 +88,7 @@ struct ActiveToolsBannerStateTests {
             "call_summary": UntranslatedL10n.screenAgentCapabilitiesCallSummaryTitle,
             "call_recording": UntranslatedL10n.screenAgentCapabilitiesCallRecordingTitle
         ]
-        let knownKinds = AgentToolKind.allCases.map(\.rawValue)
+        let knownKinds = AgentToolKind.allCases.map(\.wire)
         for kind in knownKinds {
             let expected = try #require(expectedNames[kind],
                                         "Tool kind '\(kind)' has no localized name in ToolDisplayName")

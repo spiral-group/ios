@@ -80,7 +80,7 @@ class MediaEventsTimelineScreenViewModel: MediaEventsTimelineScreenViewModelType
             case .displayEmojiPicker, .displayReportContent, .displayCameraPicker, .displayMediaPicker,
                  .displayDocumentPicker, .displayLocationPicker, .displayLiveLocation, .displayNewPollForm, .displayEditPollForm, .displayMediaUploadPreviewScreen,
                  .displaySenderDetails, .displayMessageForwarding, .displayLocation, .displayResolveSendFailure,
-                 .displayThread, .composer, .hasScrolled, .viewInRoomTimeline, .displayRoom, .presentCallScreen, .interactivePostPublished, .editInteractivePost,
+                 .displayThread, .composer, .hasScrolled, .viewInRoomTimeline, .displayRoom, .presentCallScreen, .interactivePostPublished, .editInteractivePost, .spiralMovesPaused,
                  .displayAIConsentSettings: // AGENT-PLATFORM (decision 150)
                 break
             }
@@ -107,7 +107,7 @@ class MediaEventsTimelineScreenViewModel: MediaEventsTimelineScreenViewModelType
             case .displayEmojiPicker, .displayReportContent, .displayCameraPicker, .displayMediaPicker,
                  .displayDocumentPicker, .displayLocationPicker, .displayLiveLocation, .displayNewPollForm, .displayEditPollForm, .displayMediaUploadPreviewScreen,
                  .displaySenderDetails, .displayMessageForwarding, .displayLocation, .displayResolveSendFailure,
-                 .displayThread, .composer, .hasScrolled, .viewInRoomTimeline, .displayRoom, .presentCallScreen, .interactivePostPublished, .editInteractivePost,
+                 .displayThread, .composer, .hasScrolled, .viewInRoomTimeline, .displayRoom, .presentCallScreen, .interactivePostPublished, .editInteractivePost, .spiralMovesPaused,
                  .displayAIConsentSettings: // AGENT-PLATFORM (decision 150)
                 break
             }
@@ -236,7 +236,7 @@ class MediaEventsTimelineScreenViewModel: MediaEventsTimelineScreenViewModelType
         state.groups = newGroups
         galleryItemIDs = newGalleryItemIDs
         
-        state.isBackPaginating = timelineViewState.timelineState.paginationState.backward == .paginating
+        state.canBackPaginate = timelineViewState.timelineState.paginationState.backward != .endReached
         state.hasFailedToLoad = timelineViewState.timelineState.hasBackPaginationFailed // AGENT-PLATFORM (1.0.3 B14)
         state.shouldShowEmptyState = newGroups.isEmpty && timelineViewState.timelineState.paginationState.backward == .endReached
         backPaginateIfNecessary(backPaginationState: timelineViewState.timelineState.paginationState.backward)

@@ -210,6 +210,10 @@ internal nonisolated enum UntranslatedL10n {
   internal static func a11yTabBadgeCount(_ p1: Int) -> String {
     return UntranslatedL10n.tr("Untranslated", "a11y_tab_badge_count", p1)
   }
+  /// Plural format key: "%#@COUNT@"
+  internal static func a11yTabBadgeOtherAccounts(_ p1: Int) -> String {
+    return UntranslatedL10n.tr("Untranslated", "a11y_tab_badge_other_accounts", p1)
+  }
   /// Add to chat
   internal static var actionAddAgentToChat: String { return UntranslatedL10n.tr("Untranslated", "action_add_agent_to_chat") }
   /// Activity
@@ -286,6 +290,8 @@ internal nonisolated enum UntranslatedL10n {
   internal static var confirmRecoveryKeyBannerSecondaryButtonTitleSpiral: String { return UntranslatedL10n.tr("Untranslated", "confirm_recovery_key_banner_secondary_button_title_spiral") }
   /// Confirm your recovery key
   internal static var confirmRecoveryKeyBannerTitleSpiral: String { return UntranslatedL10n.tr("Untranslated", "confirm_recovery_key_banner_title_spiral") }
+  /// Got it
+  internal static var cryptoIdentityChangePinViolationGotItSpiral: String { return UntranslatedL10n.tr("Untranslated", "crypto_identity_change_pin_violation_got_it_spiral") }
   /// The name contains characters that can't be used.
   internal static var errorAgentNameInvalidCharacters: String { return UntranslatedL10n.tr("Untranslated", "error_agent_name_invalid_characters") }
   /// This name is reserved for Spiral's own accounts. Choose another name.
@@ -308,16 +314,22 @@ internal nonisolated enum UntranslatedL10n {
   internal static func noticeAiConsentNeededAllowedBody(_ p1: Any) -> String {
     return UntranslatedL10n.tr("Untranslated", "notice_ai_consent_needed_allowed_body", String(describing: p1))
   }
+  /// AI is on
+  internal static var noticeAiConsentNeededAllowedTitle: String { return UntranslatedL10n.tr("Untranslated", "notice_ai_consent_needed_allowed_title") }
   /// %1$@ works with AI. To get replies, allow AI in Settings.
   internal static func noticeAiConsentNeededBody(_ p1: Any) -> String {
     return UntranslatedL10n.tr("Untranslated", "notice_ai_consent_needed_body", String(describing: p1))
   }
   /// Replies need AI
   internal static var noticeAiConsentNeededTitle: String { return UntranslatedL10n.tr("Untranslated", "notice_ai_consent_needed_title") }
-  /// If it wasn't you, change your sign-in phrase: that disconnects Apple.
+  /// If it wasn't you, open Security and set a new sign-in phrase (if you have none, add one, then change it): that disconnects Apple.
   internal static var noticeAppleLinkedBody: String { return UntranslatedL10n.tr("Untranslated", "notice_apple_linked_body") }
   /// Sign in with Apple added
   internal static var noticeAppleLinkedTitle: String { return UntranslatedL10n.tr("Untranslated", "notice_apple_linked_title") }
+  /// If it wasn't you, open Security and set a new sign-in phrase (if you have none, add one, then change it): that disconnects Google.
+  internal static var noticeGoogleLinkedBody: String { return UntranslatedL10n.tr("Untranslated", "notice_google_linked_body") }
+  /// Sign in with Google added
+  internal static var noticeGoogleLinkedTitle: String { return UntranslatedL10n.tr("Untranslated", "notice_google_linked_title") }
   /// You could start with: “%1$@”
   internal static func noticeIntroSuggestionOpener(_ p1: Any) -> String {
     return UntranslatedL10n.tr("Untranslated", "notice_intro_suggestion_opener", String(describing: p1))
@@ -412,10 +424,22 @@ internal nonisolated enum UntranslatedL10n {
   internal static var notificationApprovalActionNotFoundBody: String { return UntranslatedL10n.tr("Untranslated", "notification_approval_action_not_found_body") }
   /// This request no longer exists
   internal static var notificationApprovalActionNotFoundTitle: String { return UntranslatedL10n.tr("Untranslated", "notification_approval_action_not_found_title") }
+  /// Open the request in Spiral to decide.
+  internal static var notificationApprovalActionNotSentNoAccountBody: String { return UntranslatedL10n.tr("Untranslated", "notification_approval_action_not_sent_no_account_body") }
+  /// You're signed out of the account this came to. Sign in to it, then open the request.
+  internal static var notificationApprovalActionNotSentSignedOutBody: String { return UntranslatedL10n.tr("Untranslated", "notification_approval_action_not_sent_signed_out_body") }
+  /// Your decision wasn't sent
+  internal static var notificationApprovalActionNotSentTitle: String { return UntranslatedL10n.tr("Untranslated", "notification_approval_action_not_sent_title") }
+  /// Approved, but the message wasn't sent.
+  internal static var notificationApprovalActionSendFailedTitle: String { return UntranslatedL10n.tr("Untranslated", "notification_approval_action_send_failed_title") }
   /// Your agent doesn't write to people you've blocked, so this request is closed.
   internal static var notificationApprovalActionTargetBlockedBody: String { return UntranslatedL10n.tr("Untranslated", "notification_approval_action_target_blocked_body") }
   /// Not sent — you blocked this person
   internal static var notificationApprovalActionTargetBlockedTitle: String { return UntranslatedL10n.tr("Untranslated", "notification_approval_action_target_blocked_title") }
+  /// Open the request to check it.
+  internal static var notificationApprovalActionUnconfirmedBody: String { return UntranslatedL10n.tr("Untranslated", "notification_approval_action_unconfirmed_body") }
+  /// Your decision may not have gone through
+  internal static var notificationApprovalActionUnconfirmedTitle: String { return UntranslatedL10n.tr("Untranslated", "notification_approval_action_unconfirmed_title") }
   /// Your agent is waiting for your OK on a message. Tap to review.
   internal static var notificationApprovalBody: String { return UntranslatedL10n.tr("Untranslated", "notification_approval_body") }
   /// Your agent wants to block someone. Tap to review.
@@ -448,14 +472,22 @@ internal nonisolated enum UntranslatedL10n {
   internal static var notificationMissedCall: String { return UntranslatedL10n.tr("Untranslated", "notification_missed_call") }
   /// Missed call — you were on another call
   internal static var notificationMissedCallWhileInCall: String { return UntranslatedL10n.tr("Untranslated", "notification_missed_call_while_in_call") }
-  /// Interactive: %1$@
-  internal static func notificationSpiralAppPost(_ p1: Any) -> String {
-    return UntranslatedL10n.tr("Untranslated", "notification_spiral_app_post", String(describing: p1))
-  }
   /// Update the app to see this.
   internal static var notificationSpiralNeedsUpdateBody: String { return UntranslatedL10n.tr("Untranslated", "notification_spiral_needs_update_body") }
   /// Someone wants to verify your agent. Tap to compare emojis.
   internal static var notificationVerificationBody: String { return UntranslatedL10n.tr("Untranslated", "notification_verification_body") }
+  /// End the call to switch accounts.
+  internal static var screenAccountRouteEndCallToSwitch: String { return UntranslatedL10n.tr("Untranslated", "screen_account_route_end_call_to_switch") }
+  /// Switch to that account to see it.
+  internal static var screenAccountRouteNotOpened: String { return UntranslatedL10n.tr("Untranslated", "screen_account_route_not_opened") }
+  /// That account is still loading. Try again in a moment.
+  internal static var screenAccountRouteStillLoading: String { return UntranslatedL10n.tr("Untranslated", "screen_account_route_still_loading") }
+  /// Accounts
+  internal static var screenAccountSwitcherTitle: String { return UntranslatedL10n.tr("Untranslated", "screen_account_switcher_title") }
+  /// You're already signed in as %1$@. Choose another account to add.
+  internal static func screenAddAccountAlreadySignedIn(_ p1: Any) -> String {
+    return UntranslatedL10n.tr("Untranslated", "screen_add_account_already_signed_in", String(describing: p1))
+  }
   /// You have no agents to add.
   internal static var screenAddAgentEmpty: String { return UntranslatedL10n.tr("Untranslated", "screen_add_agent_empty") }
   /// The agent will be invited to this chat. Your own agents join automatically.
@@ -466,6 +498,8 @@ internal nonisolated enum UntranslatedL10n {
   internal static var screenAddAgentPickerLoadFailed: String { return UntranslatedL10n.tr("Untranslated", "screen_add_agent_picker_load_failed") }
   /// Add an agent
   internal static var screenAddAgentTitle: String { return UntranslatedL10n.tr("Untranslated", "screen_add_agent_title") }
+  /// The assistant is joining this chat…
+  internal static var screenAddToolAgentJoining: String { return UntranslatedL10n.tr("Untranslated", "screen_add_tool_agent_joining") }
   /// Fixes mistakes without changing the meaning
   internal static var screenAddToolCorrectSubtitle: String { return UntranslatedL10n.tr("Untranslated", "screen_add_tool_correct_subtitle") }
   /// Your own instruction in your own words
@@ -526,6 +560,8 @@ internal nonisolated enum UntranslatedL10n {
   internal static var screenAgentActivityActionReadCallTranscript: String { return UntranslatedL10n.tr("Untranslated", "screen_agent_activity_action_read_call_transcript") }
   /// Recalled what it knows about a contact
   internal static var screenAgentActivityActionRecalled: String { return UntranslatedL10n.tr("Untranslated", "screen_agent_activity_action_recalled") }
+  /// Call recording
+  internal static var screenAgentActivityActionRecordCall: String { return UntranslatedL10n.tr("Untranslated", "screen_agent_activity_action_record_call") }
   /// Remembered something about a contact
   internal static var screenAgentActivityActionRemembered: String { return UntranslatedL10n.tr("Untranslated", "screen_agent_activity_action_remembered") }
   /// Replied in a chat
@@ -602,6 +638,8 @@ internal nonisolated enum UntranslatedL10n {
   internal static var screenAgentActivityReasonAgentInTargetRoom: String { return UntranslatedL10n.tr("Untranslated", "screen_agent_activity_reason_agent_in_target_room") }
   /// It isn't in that chat
   internal static var screenAgentActivityReasonAgentNotInRoom: String { return UntranslatedL10n.tr("Untranslated", "screen_agent_activity_reason_agent_not_in_room") }
+  /// Your assistant hadn't joined the chat yet
+  internal static var screenAgentActivityReasonAgentNotJoined: String { return UntranslatedL10n.tr("Untranslated", "screen_agent_activity_reason_agent_not_joined") }
   /// Weekly AI limit reached
   internal static var screenAgentActivityReasonAiBudgetNotice: String { return UntranslatedL10n.tr("Untranslated", "screen_agent_activity_reason_ai_budget_notice") }
   /// AI isn't allowed yet
@@ -620,6 +658,8 @@ internal nonisolated enum UntranslatedL10n {
   internal static var screenAgentActivityReasonCapabilityAlwaysRequiresConsent: String { return UntranslatedL10n.tr("Untranslated", "screen_agent_activity_reason_capability_always_requires_consent") }
   /// Contact not approved yet
   internal static var screenAgentActivityReasonContactNotApproved: String { return UntranslatedL10n.tr("Untranslated", "screen_agent_activity_reason_contact_not_approved") }
+  /// Couldn't check the chat's encryption
+  internal static var screenAgentActivityReasonE2eeStateUnknown: String { return UntranslatedL10n.tr("Untranslated", "screen_agent_activity_reason_e2ee_state_unknown") }
   /// A rule says to ask you first
   internal static var screenAgentActivityReasonEscalationRuleMatch: String { return UntranslatedL10n.tr("Untranslated", "screen_agent_activity_reason_escalation_rule_match") }
   /// First message from someone new
@@ -642,10 +682,14 @@ internal nonisolated enum UntranslatedL10n {
   internal static var screenAgentActivityReasonOutsideConversation: String { return UntranslatedL10n.tr("Untranslated", "screen_agent_activity_reason_outside_conversation") }
   /// You asked
   internal static var screenAgentActivityReasonOwnerBypass: String { return UntranslatedL10n.tr("Untranslated", "screen_agent_activity_reason_owner_bypass") }
+  /// You weren't in the chat with your assistant
+  internal static var screenAgentActivityReasonOwnerDmUnreachable: String { return UntranslatedL10n.tr("Untranslated", "screen_agent_activity_reason_owner_dm_unreachable") }
   /// Its owner isn't set up yet
   internal static var screenAgentActivityReasonOwnerNotConfigured: String { return UntranslatedL10n.tr("Untranslated", "screen_agent_activity_reason_owner_not_configured") }
   /// Too many at once
   internal static var screenAgentActivityReasonRateLimited: String { return UntranslatedL10n.tr("Untranslated", "screen_agent_activity_reason_rate_limited") }
+  /// Another assistant is recording the call
+  internal static var screenAgentActivityReasonRecordingCovered: String { return UntranslatedL10n.tr("Untranslated", "screen_agent_activity_reason_recording_covered") }
   /// Approved contact
   internal static var screenAgentActivityReasonRelationshipApproved: String { return UntranslatedL10n.tr("Untranslated", "screen_agent_activity_reason_relationship_approved") }
   /// Couldn't check the contact
@@ -656,6 +700,8 @@ internal nonisolated enum UntranslatedL10n {
   internal static var screenAgentActivityReasonStrategyNoOp: String { return UntranslatedL10n.tr("Untranslated", "screen_agent_activity_reason_strategy_no_op") }
   /// A tool you turned on
   internal static var screenAgentActivityReasonToolArmedByOwner: String { return UntranslatedL10n.tr("Untranslated", "screen_agent_activity_reason_tool_armed_by_owner") }
+  /// A person on its list is no longer available
+  internal static var screenAgentActivityReasonToolMemberUnavailable: String { return UntranslatedL10n.tr("Untranslated", "screen_agent_activity_reason_tool_member_unavailable") }
   /// Not something it can do
   internal static var screenAgentActivityReasonUnknownCapability: String { return UntranslatedL10n.tr("Untranslated", "screen_agent_activity_reason_unknown_capability") }
   /// You allowed answering at once
@@ -720,11 +766,15 @@ internal nonisolated enum UntranslatedL10n {
   internal static var screenAgentDetailNoRooms: String { return UntranslatedL10n.tr("Untranslated", "screen_agent_detail_no_rooms") }
   /// No tools
   internal static var screenAgentDetailNoTools: String { return UntranslatedL10n.tr("Untranslated", "screen_agent_detail_no_tools") }
+  /// You left your chat with %1$@, so it can't reach you. Tap Message to rejoin the chat.
+  internal static func screenAgentDetailOwnerDmUnreachable(_ p1: Any) -> String {
+    return UntranslatedL10n.tr("Untranslated", "screen_agent_detail_owner_dm_unreachable", String(describing: p1))
+  }
   /// Pause
   internal static var screenAgentDetailPause: String { return UntranslatedL10n.tr("Untranslated", "screen_agent_detail_pause") }
   /// Answers no one, runs no tools and joins no calls
   internal static var screenAgentDetailPauseDescription: String { return UntranslatedL10n.tr("Untranslated", "screen_agent_detail_pause_description") }
-  /// %1$d verification request needs you
+  /// Plural format key: "%#@COUNT@"
   internal static func screenAgentDetailVerificationBanner(_ p1: Int) -> String {
     return UntranslatedL10n.tr("Untranslated", "screen_agent_detail_verification_banner", p1)
   }
@@ -878,6 +928,12 @@ internal nonisolated enum UntranslatedL10n {
   internal static var screenAgentToolsListNeedsUpdateMessage: String { return UntranslatedL10n.tr("Untranslated", "screen_agent_tools_list_needs_update_message") }
   /// Update the app to edit this tool
   internal static var screenAgentToolsListNeedsUpdateTitle: String { return UntranslatedL10n.tr("Untranslated", "screen_agent_tools_list_needs_update_title") }
+  /// It was set up in a way this screen can't show. You can turn it off.
+  internal static var screenAgentToolsListNotEditableMessage: String { return UntranslatedL10n.tr("Untranslated", "screen_agent_tools_list_not_editable_message") }
+  /// Can't be changed here
+  internal static var screenAgentToolsListNotEditableSubtitle: String { return UntranslatedL10n.tr("Untranslated", "screen_agent_tools_list_not_editable_subtitle") }
+  /// This tool can't be changed here
+  internal static var screenAgentToolsListNotEditableTitle: String { return UntranslatedL10n.tr("Untranslated", "screen_agent_tools_list_not_editable_title") }
   /// Rephrase · %1$@
   internal static func screenAgentToolsListTitleRephrase(_ p1: Any) -> String {
     return UntranslatedL10n.tr("Untranslated", "screen_agent_tools_list_title_rephrase", String(describing: p1))
@@ -1094,6 +1150,10 @@ internal nonisolated enum UntranslatedL10n {
   internal static var screenAiConsentPromptPrivacyPolicy: String { return UntranslatedL10n.tr("Untranslated", "screen_ai_consent_prompt_privacy_policy") }
   /// Allow third-party AI?
   internal static var screenAiConsentPromptTitle: String { return UntranslatedL10n.tr("Untranslated", "screen_ai_consent_prompt_title") }
+  /// %1$@ works with AI. To turn it on, allow AI.
+  internal static func screenAiConsentPromptToolContext(_ p1: Any) -> String {
+    return UntranslatedL10n.tr("Untranslated", "screen_ai_consent_prompt_tool_context", String(describing: p1))
+  }
   /// Approve and send
   internal static var screenApprovalDetailActionApprove: String { return UntranslatedL10n.tr("Untranslated", "screen_approval_detail_action_approve") }
   /// Edit draft
@@ -1136,6 +1196,22 @@ internal nonisolated enum UntranslatedL10n {
   internal static var screenApprovalDetailBlockRoomTitle: String { return UntranslatedL10n.tr("Untranslated", "screen_approval_detail_block_room_title") }
   /// Block this person?
   internal static var screenApprovalDetailBlockTitle: String { return UntranslatedL10n.tr("Untranslated", "screen_approval_detail_block_title") }
+  /// You approved this.
+  internal static var screenApprovalDetailClosedApproved: String { return UntranslatedL10n.tr("Untranslated", "screen_approval_detail_closed_approved") }
+  /// You approved this, but the message wasn't sent.
+  internal static var screenApprovalDetailClosedApprovedNotSent: String { return UntranslatedL10n.tr("Untranslated", "screen_approval_detail_closed_approved_not_sent") }
+  /// You approved it with your edits.
+  internal static var screenApprovalDetailClosedEdited: String { return UntranslatedL10n.tr("Untranslated", "screen_approval_detail_closed_edited") }
+  /// You approved it with your edits, but the message wasn't sent.
+  internal static var screenApprovalDetailClosedEditedNotSent: String { return UntranslatedL10n.tr("Untranslated", "screen_approval_detail_closed_edited_not_sent") }
+  /// This request closed. Nothing was sent.
+  internal static var screenApprovalDetailClosedExpired: String { return UntranslatedL10n.tr("Untranslated", "screen_approval_detail_closed_expired") }
+  /// This request closed. Nobody was blocked.
+  internal static var screenApprovalDetailClosedExpiredBlock: String { return UntranslatedL10n.tr("Untranslated", "screen_approval_detail_closed_expired_block") }
+  /// You chose not to block this person.
+  internal static var screenApprovalDetailClosedNotBlocked: String { return UntranslatedL10n.tr("Untranslated", "screen_approval_detail_closed_not_blocked") }
+  /// You rejected this.
+  internal static var screenApprovalDetailClosedRejected: String { return UntranslatedL10n.tr("Untranslated", "screen_approval_detail_closed_rejected") }
   /// Cold outreach
   internal static var screenApprovalDetailColdOutreachTitle: String { return UntranslatedL10n.tr("Untranslated", "screen_approval_detail_cold_outreach_title") }
   /// Context
@@ -1170,10 +1246,14 @@ internal nonisolated enum UntranslatedL10n {
   internal static var screenApprovalDetailNotFoundMessage: String { return UntranslatedL10n.tr("Untranslated", "screen_approval_detail_not_found_message") }
   /// This request no longer exists
   internal static var screenApprovalDetailNotFoundTitle: String { return UntranslatedL10n.tr("Untranslated", "screen_approval_detail_not_found_title") }
-  /// Your decision was recorded, but the message didn't reach the room. You can retry, or dismiss and the orchestrator will retry automatically.
-  internal static var screenApprovalDetailSendFailedSubtitle: String { return UntranslatedL10n.tr("Untranslated", "screen_approval_detail_send_failed_subtitle") }
+  /// The message wasn't sent. You can write it again in the chat.
+  internal static var screenApprovalDetailSendFailedMessage: String { return UntranslatedL10n.tr("Untranslated", "screen_approval_detail_send_failed_message") }
+  /// The message wasn't sent.
+  internal static var screenApprovalDetailSendFailedMessageNotInChat: String { return UntranslatedL10n.tr("Untranslated", "screen_approval_detail_send_failed_message_not_in_chat") }
   /// Couldn't deliver the message
   internal static var screenApprovalDetailSendFailedTitle: String { return UntranslatedL10n.tr("Untranslated", "screen_approval_detail_send_failed_title") }
+  /// Message sent
+  internal static var screenApprovalDetailSentSectionTitle: String { return UntranslatedL10n.tr("Untranslated", "screen_approval_detail_sent_section_title") }
   /// Your agent doesn't write to people you've blocked, so this request is closed.
   internal static var screenApprovalDetailTargetBlockedMessage: String { return UntranslatedL10n.tr("Untranslated", "screen_approval_detail_target_blocked_message") }
   /// Not sent — you blocked this person
@@ -1272,6 +1352,10 @@ internal nonisolated enum UntranslatedL10n {
   internal static var screenAssistantInviteSummaries: String { return UntranslatedL10n.tr("Untranslated", "screen_assistant_invite_summaries") }
   /// Hi! I’m your assistant
   internal static var screenAssistantInviteTitle: String { return UntranslatedL10n.tr("Untranslated", "screen_assistant_invite_title") }
+  /// Open the chat to call back.
+  internal static var screenCallBackOpenChat: String { return UntranslatedL10n.tr("Untranslated", "screen_call_back_open_chat") }
+  /// Sign in to that account to call back.
+  internal static var screenCallBackSignInToAccount: String { return UntranslatedL10n.tr("Untranslated", "screen_call_back_sign_in_to_account") }
   /// All tools
   internal static var screenChatToolsAllTools: String { return UntranslatedL10n.tr("Untranslated", "screen_chat_tools_all_tools") }
   /// %1$@'s agent
@@ -1324,8 +1408,14 @@ internal nonisolated enum UntranslatedL10n {
   internal static var screenCreateCompanyWebsiteExample: String { return UntranslatedL10n.tr("Untranslated", "screen_create_company_website_example") }
   /// Website (optional)
   internal static var screenCreateCompanyWebsitePlaceholder: String { return UntranslatedL10n.tr("Untranslated", "screen_create_company_website_placeholder") }
+  /// This will delete
+  internal static var screenDeactivateAccountSpiralAccountHeader: String { return UntranslatedL10n.tr("Untranslated", "screen_deactivate_account_spiral_account_header") }
   /// Confirm it's you to delete your account
   internal static var screenDeactivateAccountSpiralAuthReason: String { return UntranslatedL10n.tr("Untranslated", "screen_deactivate_account_spiral_auth_reason") }
+  /// Delete the account %1$@? This can't be undone.
+  internal static func screenDeactivateAccountSpiralConfirmation(_ p1: Any) -> String {
+    return UntranslatedL10n.tr("Untranslated", "screen_deactivate_account_spiral_confirmation", String(describing: p1))
+  }
   /// Deleting your account is %1$@. It will:
   internal static func screenDeactivateAccountSpiralDescription(_ p1: Any) -> String {
     return UntranslatedL10n.tr("Untranslated", "screen_deactivate_account_spiral_description", String(describing: p1))
@@ -1438,8 +1528,14 @@ internal nonisolated enum UntranslatedL10n {
   }
   /// Blocked
   internal static var screenFeedAuthorBlocked: String { return UntranslatedL10n.tr("Untranslated", "screen_feed_author_blocked") }
+  /// Your agent is paused. Resume it to chat with it.
+  internal static var screenFeedAuthorChatAgentPaused: String { return UntranslatedL10n.tr("Untranslated", "screen_feed_author_chat_agent_paused") }
   /// Couldn't open the chat. Try again.
   internal static var screenFeedAuthorChatFailed: String { return UntranslatedL10n.tr("Untranslated", "screen_feed_author_chat_failed") }
+  /// Too many tries. Wait a minute and try again.
+  internal static var screenFeedAuthorChatRateLimited: String { return UntranslatedL10n.tr("Untranslated", "screen_feed_author_chat_rate_limited") }
+  /// Couldn't set up the chat with your agent. Write to support@spiral.md.
+  internal static var screenFeedAuthorChatSetupFailed: String { return UntranslatedL10n.tr("Untranslated", "screen_feed_author_chat_setup_failed") }
   /// No posts yet
   internal static var screenFeedAuthorNoPosts: String { return UntranslatedL10n.tr("Untranslated", "screen_feed_author_no_posts") }
   /// This account's posts aren't available.
@@ -2010,7 +2106,7 @@ internal nonisolated enum UntranslatedL10n {
   internal static var screenHomeTabFeed: String { return UntranslatedL10n.tr("Untranslated", "screen_home_tab_feed") }
   /// No device or recovery key?
   internal static var screenIdentityConfirmationCannotConfirmSpiral: String { return UntranslatedL10n.tr("Untranslated", "screen_identity_confirmation_cannot_confirm_spiral") }
-  /// This device will be signed out of Spiral. You can sign in again with your sign-in phrase.
+  /// This device will be signed out of Spiral. You'll need to sign in again to use your account here.
   internal static var screenIdentityConfirmationSignOutContentSpiral: String { return UntranslatedL10n.tr("Untranslated", "screen_identity_confirmation_sign_out_content_spiral") }
   /// Sign out
   internal static var screenIdentityConfirmationSignOutSpiral: String { return UntranslatedL10n.tr("Untranslated", "screen_identity_confirmation_sign_out_spiral") }
@@ -2146,6 +2242,8 @@ internal nonisolated enum UntranslatedL10n {
   internal static var screenInteractiveCatalogTry: String { return UntranslatedL10n.tr("Untranslated", "screen_interactive_catalog_try") }
   /// Update
   internal static var screenInteractiveCatalogUpdateAction: String { return UntranslatedL10n.tr("Untranslated", "screen_interactive_catalog_update_action") }
+  /// Someone moved first, so your move didn't count.
+  internal static var screenInteractivePostMoveNotCounted: String { return UntranslatedL10n.tr("Untranslated", "screen_interactive_post_move_not_counted") }
   /// All invitations used
   internal static var screenInvitePeopleAllUsed: String { return UntranslatedL10n.tr("Untranslated", "screen_invite_people_all_used") }
   /// One link for %1$d people, and it doesn't renew. Tap a person to open their profile.
@@ -2173,6 +2271,11 @@ internal nonisolated enum UntranslatedL10n {
   /// Join me on Spiral — %1$@
   internal static func screenInvitePeopleShareMessage(_ p1: Any) -> String {
     return UntranslatedL10n.tr("Untranslated", "screen_invite_people_share_message", String(describing: p1))
+  }
+  /// Join me on Spiral — %1$@
+  /// On iPhone: %2$@
+  internal static func screenInvitePeopleShareMessageWithClip(_ p1: Any, _ p2: Any) -> String {
+    return UntranslatedL10n.tr("Untranslated", "screen_invite_people_share_message_with_clip", String(describing: p1), String(describing: p2))
   }
   /// Invite to Spiral
   internal static var screenInvitePeopleTitle: String { return UntranslatedL10n.tr("Untranslated", "screen_invite_people_title") }
@@ -2244,6 +2347,8 @@ internal nonisolated enum UntranslatedL10n {
   internal static func screenNativeCallAgentCenterBoothYou(_ p1: Any) -> String {
     return UntranslatedL10n.tr("Untranslated", "screen_native_call_agent_center_booth_you", String(describing: p1))
   }
+  /// The assistant has left this chat.
+  internal static var screenNativeCallAgentCenterErrorAgentLeft: String { return UntranslatedL10n.tr("Untranslated", "screen_native_call_agent_center_error_agent_left") }
   /// The agent is paused — turn off its pause to add it to a call.
   internal static var screenNativeCallAgentCenterErrorAgentPaused: String { return UntranslatedL10n.tr("Untranslated", "screen_native_call_agent_center_error_agent_paused") }
   /// Someone changed this first. Please try again.
@@ -2542,6 +2647,8 @@ internal nonisolated enum UntranslatedL10n {
   internal static var screenNativeCallAssistantsSearchLanguages: String { return UntranslatedL10n.tr("Untranslated", "screen_native_call_assistants_search_languages") }
   /// Start translation
   internal static var screenNativeCallAssistantsStartTranslation: String { return UntranslatedL10n.tr("Untranslated", "screen_native_call_assistants_start_translation") }
+  /// You can start translation when someone joins.
+  internal static var screenNativeCallAssistantsStartTranslationAlone: String { return UntranslatedL10n.tr("Untranslated", "screen_native_call_assistants_start_translation_alone") }
   /// Uses your limit. Anyone who picks this language listens free.
   internal static var screenNativeCallAssistantsStartTranslationDetail: String { return UntranslatedL10n.tr("Untranslated", "screen_native_call_assistants_start_translation_detail") }
   /// Translating both ways
@@ -2678,6 +2785,10 @@ internal nonisolated enum UntranslatedL10n {
   internal static var screenNativeCallFailureDisconnected: String { return UntranslatedL10n.tr("Untranslated", "screen_native_call_failure_disconnected") }
   /// Could not join the call.
   internal static var screenNativeCallFailureJoin: String { return UntranslatedL10n.tr("Untranslated", "screen_native_call_failure_join") }
+  /// Couldn't start the call — check your connection.
+  internal static var screenNativeCallFailureJoinConnection: String { return UntranslatedL10n.tr("Untranslated", "screen_native_call_failure_join_connection") }
+  /// Couldn't join the call — check your connection.
+  internal static var screenNativeCallFailureJoiningConnection: String { return UntranslatedL10n.tr("Untranslated", "screen_native_call_failure_joining_connection") }
   /// Could not reach the call server.
   internal static var screenNativeCallFailureServer: String { return UntranslatedL10n.tr("Untranslated", "screen_native_call_failure_server") }
   /// %@ on hold
@@ -2942,6 +3053,12 @@ internal nonisolated enum UntranslatedL10n {
   internal static var screenOutreachQueueUnavailableSubtitle: String { return UntranslatedL10n.tr("Untranslated", "screen_outreach_queue_unavailable_subtitle") }
   /// Queue not available
   internal static var screenOutreachQueueUnavailableTitle: String { return UntranslatedL10n.tr("Untranslated", "screen_outreach_queue_unavailable_title") }
+  /// Couldn't start this post
+  internal static var screenPostFailedToStart: String { return UntranslatedL10n.tr("Untranslated", "screen_post_failed_to_start") }
+  /// Tap to open
+  internal static var screenPostTapToOpen: String { return UntranslatedL10n.tr("Untranslated", "screen_post_tap_to_open") }
+  /// Couldn't open this post right now. Try again
+  internal static var screenPostTryAgainLater: String { return UntranslatedL10n.tr("Untranslated", "screen_post_try_again_later") }
   /// Call
   internal static var screenProfileActionCall: String { return UntranslatedL10n.tr("Untranslated", "screen_profile_action_call") }
   /// More
@@ -2978,10 +3095,6 @@ internal nonisolated enum UntranslatedL10n {
   internal static var screenRecoveryKeyChangeDescriptionSpiral: String { return UntranslatedL10n.tr("Untranslated", "screen_recovery_key_change_description_spiral") }
   /// Don't share it with anyone.
   internal static var screenRecoveryKeyChangeGenerateKeyDescriptionSpiral: String { return UntranslatedL10n.tr("Untranslated", "screen_recovery_key_change_generate_key_description_spiral") }
-  /// Create new key
-  internal static var screenRecoveryKeyChangeGenerateKeySpiral: String { return UntranslatedL10n.tr("Untranslated", "screen_recovery_key_change_generate_key_spiral") }
-  /// New recovery key created
-  internal static var screenRecoveryKeyChangeSuccessSpiral: String { return UntranslatedL10n.tr("Untranslated", "screen_recovery_key_change_success_spiral") }
   /// Create a new recovery key?
   internal static var screenRecoveryKeyChangeTitleSpiral: String { return UntranslatedL10n.tr("Untranslated", "screen_recovery_key_change_title_spiral") }
   /// Enter your recovery key. Make sure no one can see your screen.
@@ -3002,8 +3115,6 @@ internal nonisolated enum UntranslatedL10n {
   internal static var screenRecoveryKeyConfirmTitleSpiral: String { return UntranslatedL10n.tr("Untranslated", "screen_recovery_key_confirm_title_spiral") }
   /// Recovery key copied
   internal static var screenRecoveryKeyCopiedToClipboardSpiral: String { return UntranslatedL10n.tr("Untranslated", "screen_recovery_key_copied_to_clipboard_spiral") }
-  /// Creating…
-  internal static var screenRecoveryKeyGeneratingKeySpiral: String { return UntranslatedL10n.tr("Untranslated", "screen_recovery_key_generating_key_spiral") }
   /// Save key
   internal static var screenRecoveryKeySaveActionSpiral: String { return UntranslatedL10n.tr("Untranslated", "screen_recovery_key_save_action_spiral") }
   /// Save it in a password manager or an encrypted note, or write it down and keep it in a safe place.
@@ -3020,10 +3131,6 @@ internal nonisolated enum UntranslatedL10n {
   internal static var screenRecoveryKeySetupDescriptionSpiral: String { return UntranslatedL10n.tr("Untranslated", "screen_recovery_key_setup_description_spiral") }
   /// Don't share it with anyone.
   internal static var screenRecoveryKeySetupGenerateKeyDescriptionSpiral: String { return UntranslatedL10n.tr("Untranslated", "screen_recovery_key_setup_generate_key_description_spiral") }
-  /// Create recovery key
-  internal static var screenRecoveryKeySetupGenerateKeySpiral: String { return UntranslatedL10n.tr("Untranslated", "screen_recovery_key_setup_generate_key_spiral") }
-  /// Recovery key created
-  internal static var screenRecoveryKeySetupSuccessSpiral: String { return UntranslatedL10n.tr("Untranslated", "screen_recovery_key_setup_success_spiral") }
   /// Create your recovery key
   internal static var screenRecoveryKeySetupTitleSpiral: String { return UntranslatedL10n.tr("Untranslated", "screen_recovery_key_setup_title_spiral") }
   /// Check your connection and try again.
@@ -3044,6 +3151,14 @@ internal nonisolated enum UntranslatedL10n {
   internal static var screenResetEncryptionPasswordSubtitleSpiral: String { return UntranslatedL10n.tr("Untranslated", "screen_reset_encryption_password_subtitle_spiral") }
   /// Enter your password
   internal static var screenResetEncryptionPasswordTitleSpiral: String { return UntranslatedL10n.tr("Untranslated", "screen_reset_encryption_password_title_spiral") }
+  /// Cancels the invite to %1$@. Its owner can invite it again.
+  internal static func screenRoomAgentsCancelInviteMessage(_ p1: Any) -> String {
+    return UntranslatedL10n.tr("Untranslated", "screen_room_agents_cancel_invite_message", String(describing: p1))
+  }
+  /// Removes %1$@ from this chat. Its tools in this chat stop. Its owner can add it again.
+  internal static func screenRoomAgentsRemoveFromChatMessage(_ p1: Any) -> String {
+    return UntranslatedL10n.tr("Untranslated", "screen_room_agents_remove_from_chat_message", String(describing: p1))
+  }
   /// This link doesn't lead to any chat.
   internal static var screenRoomAliasLinkNotFound: String { return UntranslatedL10n.tr("Untranslated", "screen_room_alias_link_not_found") }
   /// Agents
@@ -3052,12 +3167,18 @@ internal nonisolated enum UntranslatedL10n {
   internal static var screenRoomAttachmentInteractivePost: String { return UntranslatedL10n.tr("Untranslated", "screen_room_attachment_interactive_post") }
   /// Agents
   internal static var screenRoomDetailsAgents: String { return UntranslatedL10n.tr("Untranslated", "screen_room_details_agents") }
+  /// Connecting…
+  internal static var screenRoomHeaderConnecting: String { return UntranslatedL10n.tr("Untranslated", "screen_room_header_connecting") }
   /// This draft cannot be published: its code and its digest do not agree.
   internal static var screenRoomInteractiveDraftBadDigest: String { return UntranslatedL10n.tr("Untranslated", "screen_room_interactive_draft_bad_digest") }
   /// Generated by your agent
   internal static var screenRoomInteractiveDraftByAgent: String { return UntranslatedL10n.tr("Untranslated", "screen_room_interactive_draft_by_agent") }
+  /// Checking…
+  internal static var screenRoomInteractiveDraftChecking: String { return UntranslatedL10n.tr("Untranslated", "screen_room_interactive_draft_checking") }
   /// Code
   internal static var screenRoomInteractiveDraftCode: String { return UntranslatedL10n.tr("Untranslated", "screen_room_interactive_draft_code") }
+  /// Couldn't check
+  internal static var screenRoomInteractiveDraftLivePostUnknown: String { return UntranslatedL10n.tr("Untranslated", "screen_room_interactive_draft_live_post_unknown") }
   /// Publish to…
   internal static var screenRoomInteractiveDraftPublishTo: String { return UntranslatedL10n.tr("Untranslated", "screen_room_interactive_draft_publish_to") }
   /// Published
@@ -3068,6 +3189,10 @@ internal nonisolated enum UntranslatedL10n {
   }
   /// Publishing…
   internal static var screenRoomInteractiveDraftPublishing: String { return UntranslatedL10n.tr("Untranslated", "screen_room_interactive_draft_publishing") }
+  /// Updated in %1$@
+  internal static func screenRoomInteractiveDraftUpdatedInto(_ p1: Any) -> String {
+    return UntranslatedL10n.tr("Untranslated", "screen_room_interactive_draft_updated_into", String(describing: p1))
+  }
   /// Draft v%1$d
   internal static func screenRoomInteractiveDraftVersion(_ p1: Int) -> String {
     return UntranslatedL10n.tr("Untranslated", "screen_room_interactive_draft_version", p1)
@@ -3078,8 +3203,12 @@ internal nonisolated enum UntranslatedL10n {
   internal static var screenRoomInteractiveGeneratingFailedHint: String { return UntranslatedL10n.tr("Untranslated", "screen_room_interactive_generating_failed_hint") }
   /// Usually under a minute
   internal static var screenRoomInteractiveGeneratingHint: String { return UntranslatedL10n.tr("Untranslated", "screen_room_interactive_generating_hint") }
+  /// Accept your assistant's invite, then make the post again.
+  internal static var screenRoomInteractivePostAcceptInviteFirst: String { return UntranslatedL10n.tr("Untranslated", "screen_room_interactive_post_accept_invite_first") }
   /// Couldn't load your agents. Check your connection and try again.
   internal static var screenRoomInteractivePostAgentsFailure: String { return UntranslatedL10n.tr("Untranslated", "screen_room_interactive_post_agents_failure") }
+  /// This post is too large to send to your assistant.
+  internal static var screenRoomInteractivePostChangeTooLarge: String { return UntranslatedL10n.tr("Untranslated", "screen_room_interactive_post_change_too_large") }
   /// The post didn't reach the agent. Try again from the post.
   internal static var screenRoomInteractivePostCodeNotSent: String { return UntranslatedL10n.tr("Untranslated", "screen_room_interactive_post_code_not_sent") }
   /// Your description wasn't sent. Send it again in the thread.
@@ -3110,6 +3239,8 @@ internal nonisolated enum UntranslatedL10n {
   internal static var screenRoomInteractivePostPickAgentTitle: String { return UntranslatedL10n.tr("Untranslated", "screen_room_interactive_post_pick_agent_title") }
   /// Publish as new
   internal static var screenRoomInteractivePostPublishNew: String { return UntranslatedL10n.tr("Untranslated", "screen_room_interactive_post_publish_new") }
+  /// This post is too large to publish.
+  internal static var screenRoomInteractivePostPublishTooLarge: String { return UntranslatedL10n.tr("Untranslated", "screen_room_interactive_post_publish_too_large") }
   /// Interactive post for «%1$@»
   internal static func screenRoomInteractivePostRequestBody(_ p1: Any) -> String {
     return UntranslatedL10n.tr("Untranslated", "screen_room_interactive_post_request_body", String(describing: p1))
@@ -3118,8 +3249,18 @@ internal nonisolated enum UntranslatedL10n {
   internal static func screenRoomInteractivePostSeed(_ p1: Any) -> String {
     return UntranslatedL10n.tr("Untranslated", "screen_room_interactive_post_seed", String(describing: p1))
   }
+  /// This post is larger than 2 MB, so no one could open it. It wasn't published.
+  internal static var screenRoomInteractivePostTooLarge: String { return UntranslatedL10n.tr("Untranslated", "screen_room_interactive_post_too_large") }
+  /// This post is over 2 MB, so it can't be sent.
+  internal static var screenRoomInteractivePostTooLargeToSend: String { return UntranslatedL10n.tr("Untranslated", "screen_room_interactive_post_too_large_to_send") }
   /// Update the post
   internal static var screenRoomInteractivePostUpdate: String { return UntranslatedL10n.tr("Untranslated", "screen_room_interactive_post_update") }
+  /// This post was deleted, so it can't be updated.
+  internal static var screenRoomInteractivePostUpdateDeleted: String { return UntranslatedL10n.tr("Untranslated", "screen_room_interactive_post_update_deleted") }
+  /// This post can't be updated.
+  internal static var screenRoomInteractivePostUpdateNotPossible: String { return UntranslatedL10n.tr("Untranslated", "screen_room_interactive_post_update_not_possible") }
+  /// This update is too large to send.
+  internal static var screenRoomInteractivePostUpdateTooLarge: String { return UntranslatedL10n.tr("Untranslated", "screen_room_interactive_post_update_too_large") }
   /// Post updated
   internal static var screenRoomInteractivePostUpdated: String { return UntranslatedL10n.tr("Untranslated", "screen_room_interactive_post_updated") }
   /// Your agent asked to block them. Unblocking here doesn't change Block user, which covers all your agents.
@@ -3172,6 +3313,10 @@ internal nonisolated enum UntranslatedL10n {
   internal static var screenRoomMemberDetailsEraseAssistantMemoryRefused: String { return UntranslatedL10n.tr("Untranslated", "screen_room_member_details_erase_assistant_memory_refused") }
   /// Your agents stop ignoring them too, except where you approved an agent's own block.
   internal static var screenRoomMemberDetailsUnblockAlertAgents: String { return UntranslatedL10n.tr("Untranslated", "screen_room_member_details_unblock_alert_agents") }
+  /// Your moves in this chat are paused by a security change.
+  internal static var screenRoomSpiralPostMovesPaused: String { return UntranslatedL10n.tr("Untranslated", "screen_room_spiral_post_moves_paused") }
+  /// Review
+  internal static var screenRoomSpiralPostMovesPausedReview: String { return UntranslatedL10n.tr("Untranslated", "screen_room_spiral_post_moves_paused_review") }
   /// Reply to a message in a thread and it shows up here.
   internal static var screenRoomThreadListEmptyMessage: String { return UntranslatedL10n.tr("Untranslated", "screen_room_thread_list_empty_message") }
   /// No threads yet
@@ -3180,6 +3325,8 @@ internal nonisolated enum UntranslatedL10n {
   internal static var screenRoomThreadListLoadFailed: String { return UntranslatedL10n.tr("Untranslated", "screen_room_thread_list_load_failed") }
   /// Unsupported call. Ask if the caller can use Spiral.
   internal static var screenRoomTimelineLegacyCallSpiral: String { return UntranslatedL10n.tr("Untranslated", "screen_room_timeline_legacy_call_spiral") }
+  /// Not translated
+  internal static var screenRoomTimelineNotTranslated: String { return UntranslatedL10n.tr("Untranslated", "screen_room_timeline_not_translated") }
   /// Plural format key: "%#@COUNT@"
   internal static func screenRoomTimelineToolChanges(_ p1: Int) -> String {
     return UntranslatedL10n.tr("Untranslated", "screen_room_timeline_tool_changes", p1)
@@ -3208,6 +3355,8 @@ internal nonisolated enum UntranslatedL10n {
   internal static var screenSecurityMessagesSection: String { return UntranslatedL10n.tr("Untranslated", "screen_security_messages_section") }
   /// Your sign-in phrase opens your account on a new device. Devices & sessions opens your account page in the browser.
   internal static var screenSecuritySignInFooter: String { return UntranslatedL10n.tr("Untranslated", "screen_security_sign_in_footer") }
+  /// Your ways in open your account on a new device. Devices & sessions opens your account page in the browser.
+  internal static var screenSecuritySignInFooterNoPhrase: String { return UntranslatedL10n.tr("Untranslated", "screen_security_sign_in_footer_no_phrase") }
   /// Sign-in
   internal static var screenSecuritySignInSection: String { return UntranslatedL10n.tr("Untranslated", "screen_security_sign_in_section") }
   /// This device
@@ -3254,7 +3403,7 @@ internal nonisolated enum UntranslatedL10n {
   internal static var screenSettingsAddPhraseDone: String { return UntranslatedL10n.tr("Untranslated", "screen_settings_add_phrase_done") }
   /// Couldn't start adding the phrase. Try again.
   internal static var screenSettingsAddPhraseFailed: String { return UntranslatedL10n.tr("Untranslated", "screen_settings_add_phrase_failed") }
-  /// You will choose 12 words. They open your account on any device, alongside Sign in with Apple. You stay signed in on this device, and your messages are not affected.
+  /// You will choose 12 words. They open your account on any device, alongside your other ways in. You stay signed in on this device, and your messages are not affected.
   internal static var screenSettingsAddPhraseMessage: String { return UntranslatedL10n.tr("Untranslated", "screen_settings_add_phrase_message") }
   /// Add sign-in phrase
   internal static var screenSettingsAddPhraseTitle: String { return UntranslatedL10n.tr("Untranslated", "screen_settings_add_phrase_title") }
@@ -3270,29 +3419,45 @@ internal nonisolated enum UntranslatedL10n {
   internal static var screenSettingsAppleFailed: String { return UntranslatedL10n.tr("Untranslated", "screen_settings_apple_failed") }
   /// Sign in with Apple added
   internal static var screenSettingsAppleLinked: String { return UntranslatedL10n.tr("Untranslated", "screen_settings_apple_linked") }
-  /// This Apple ID is already used by another Spiral account
+  /// This Apple ID is already linked to another Spiral account.
   internal static var screenSettingsAppleTaken: String { return UntranslatedL10n.tr("Untranslated", "screen_settings_apple_taken") }
   /// Sign in with Apple
   internal static var screenSettingsAppleTitle: String { return UntranslatedL10n.tr("Untranslated", "screen_settings_apple_title") }
   /// Devices & sessions
   internal static var screenSettingsDevicesTitle: String { return UntranslatedL10n.tr("Untranslated", "screen_settings_devices_title") }
+  /// Add Sign in with Google
+  internal static var screenSettingsGoogleAddTitle: String { return UntranslatedL10n.tr("Untranslated", "screen_settings_google_add_title") }
+  /// Confirm it's you to add Sign in with Google
+  internal static var screenSettingsGoogleAuthReason: String { return UntranslatedL10n.tr("Untranslated", "screen_settings_google_auth_reason") }
+  /// Connected
+  internal static var screenSettingsGoogleConnected: String { return UntranslatedL10n.tr("Untranslated", "screen_settings_google_connected") }
+  /// Couldn't start adding Sign in with Google. Try again.
+  internal static var screenSettingsGoogleFailed: String { return UntranslatedL10n.tr("Untranslated", "screen_settings_google_failed") }
+  /// Sign in with Google added
+  internal static var screenSettingsGoogleLinked: String { return UntranslatedL10n.tr("Untranslated", "screen_settings_google_linked") }
+  /// This Google account is already linked to another Spiral account.
+  internal static var screenSettingsGoogleTaken: String { return UntranslatedL10n.tr("Untranslated", "screen_settings_google_taken") }
+  /// Sign in with Google
+  internal static var screenSettingsGoogleTitle: String { return UntranslatedL10n.tr("Untranslated", "screen_settings_google_title") }
   /// Confirm it's you to change your sign-in phrase
   internal static var screenSettingsNewPhraseAuthReason: String { return UntranslatedL10n.tr("Untranslated", "screen_settings_new_phrase_auth_reason") }
   /// Sign-in phrase changed
   internal static var screenSettingsNewPhraseDone: String { return UntranslatedL10n.tr("Untranslated", "screen_settings_new_phrase_done") }
   /// Couldn't start changing the phrase. Try again.
   internal static var screenSettingsNewPhraseFailed: String { return UntranslatedL10n.tr("Untranslated", "screen_settings_new_phrase_failed") }
-  /// Use this if you lost your sign-in phrase. You will choose 12 new words and the old phrase will stop working. Sign-in keys (passkeys) will be revoked. You stay signed in on this device, and your messages are not affected.
+  /// Use this if you lost your sign-in phrase. You will choose 12 new words and the old phrase will stop working. Sign-in keys (passkeys) will be revoked, and Sign in with Google or Apple will be disconnected — you can add it again here. You stay signed in on this device, and your messages are not affected.
   internal static var screenSettingsNewPhraseMessage: String { return UntranslatedL10n.tr("Untranslated", "screen_settings_new_phrase_message") }
   /// Set a device passcode first — it protects changing the phrase
   internal static var screenSettingsNewPhrasePasscodeRequired: String { return UntranslatedL10n.tr("Untranslated", "screen_settings_new_phrase_passcode_required") }
   /// New sign-in phrase
   internal static var screenSettingsNewPhraseTitle: String { return UntranslatedL10n.tr("Untranslated", "screen_settings_new_phrase_title") }
+  /// Couldn't confirm the change. If you saved a new phrase, use it to sign in.
+  internal static var screenSettingsNewPhraseUnconfirmed: String { return UntranslatedL10n.tr("Untranslated", "screen_settings_new_phrase_unconfirmed") }
   /// Privacy
   internal static var screenSettingsPrivacyTitle: String { return UntranslatedL10n.tr("Untranslated", "screen_settings_privacy_title") }
   /// Set a device passcode first — it protects your sign-in methods
   internal static var screenSettingsSignInPasscodeRequired: String { return UntranslatedL10n.tr("Untranslated", "screen_settings_sign_in_passcode_required") }
-  /// This device will be signed out of Spiral. You can sign in again with your sign-in phrase.
+  /// This device will be signed out of Spiral. You'll need to sign in again to use your account here.
   internal static var screenSignoutConfirmationDialogContentSpiral: String { return UntranslatedL10n.tr("Untranslated", "screen_signout_confirmation_dialog_content_spiral") }
   /// Sign out
   internal static var screenSignoutConfirmationDialogSubmitSpiral: String { return UntranslatedL10n.tr("Untranslated", "screen_signout_confirmation_dialog_submit_spiral") }
@@ -3442,27 +3607,6 @@ internal nonisolated enum UntranslatedL10n {
   internal static var screenYourDataMemoryTitle: String { return UntranslatedL10n.tr("Untranslated", "screen_your_data_memory_title") }
   /// Your data
   internal static var screenYourDataTitle: String { return UntranslatedL10n.tr("Untranslated", "screen_your_data_title") }
-  /// Clear all data currently stored on this device?
-  /// Sign in again to access your account data and messages.
-  internal static var softLogoutClearDataDialogContent: String { return UntranslatedL10n.tr("Untranslated", "soft_logout_clear_data_dialog_content") }
-  /// Clear data
-  internal static var softLogoutClearDataDialogTitle: String { return UntranslatedL10n.tr("Untranslated", "soft_logout_clear_data_dialog_title") }
-  /// Warning: Your personal data (including encryption keys) is still stored on this device.
-  /// 
-  /// Clear it if you’re finished using this device, or want to sign in to another account.
-  internal static var softLogoutClearDataNotice: String { return UntranslatedL10n.tr("Untranslated", "soft_logout_clear_data_notice") }
-  /// Clear all data
-  internal static var softLogoutClearDataSubmit: String { return UntranslatedL10n.tr("Untranslated", "soft_logout_clear_data_submit") }
-  /// Clear personal data
-  internal static var softLogoutClearDataTitle: String { return UntranslatedL10n.tr("Untranslated", "soft_logout_clear_data_title") }
-  /// Sign in to recover encryption keys stored exclusively on this device. You need them to read all of your secure messages on any device.
-  internal static var softLogoutSigninE2eWarningNotice: String { return UntranslatedL10n.tr("Untranslated", "soft_logout_signin_e2e_warning_notice") }
-  /// Your homeserver (%1$s) admin has signed you out of your account %2$s (%3$s).
-  internal static func softLogoutSigninNotice(_ p1: UnsafePointer<CChar>, _ p2: UnsafePointer<CChar>, _ p3: UnsafePointer<CChar>) -> String {
-    return UntranslatedL10n.tr("Untranslated", "soft_logout_signin_notice", p1, p2, p3)
-  }
-  /// Sign in
-  internal static var softLogoutSigninTitle: String { return UntranslatedL10n.tr("Untranslated", "soft_logout_signin_title") }
   /// From %1$@
   internal static func spiralAppCardLineBy(_ p1: Any) -> String {
     return UntranslatedL10n.tr("Untranslated", "spiral_app_card_line_by", String(describing: p1))

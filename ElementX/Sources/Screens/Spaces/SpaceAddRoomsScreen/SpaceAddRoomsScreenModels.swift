@@ -88,7 +88,10 @@ private extension RoomInfoProxyProtocol {
         
         var heroComponents = heroes.compactMap(\.displayName)
         
-        let othersCount = Int(activeMembersCount) - heroes.count
+        // AGENT-PLATFORM (1.0.4, lane AZ, operator's Q5): the room's agents aren't «others».
+        let othersCount = SpiralRoomPeople.othersCount(activeMembersCount: activeMembersCount,
+                                                       activeServiceMembersCount: activeServiceMembersCount,
+                                                       heroesCount: heroes.count)
         if othersCount > 0 {
             heroComponents.append(L10n.commonManyMembers(othersCount))
         }

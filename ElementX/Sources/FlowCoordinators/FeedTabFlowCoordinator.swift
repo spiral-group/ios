@@ -10,7 +10,7 @@
 // that sheet. Cross-tab moves (a chat with the author) bubble up. The tab's
 // badge is the unread activity and notices. The tab renders the session's
 // `FeedStore`, which the session's one sync stream (`PlatformSync`, decision
-// 289) feeds.
+// 289; `spiral-platform` since 1.0.4 R1) feeds.
 //
 
 import Combine
@@ -100,10 +100,11 @@ class FeedTabFlowCoordinator: FlowCoordinatorProtocol {
 
     func handleAppRoute(_ appRoute: AppRoute, animated: Bool) {
         switch appRoute {
-        case .feedPost(let postID):
-            // A link always lands on the post right above Latest, so back returns to the tab root.
+        case .feedPost(let postID, let commentID):
+            // A link or a push always lands on the post right above Latest, so back returns to the tab root; a comment
+            // or reply push opens it at its comment, as an Activity entry does.
             clearRoute(animated: false)
-            pushPost(postID: postID, post: nil)
+            pushPost(postID: postID, post: nil, focusedCommentID: commentID)
         case .feedNotices:
             clearRoute(animated: false)
             pushNotices()
@@ -461,6 +462,7 @@ class FeedTabFlowCoordinator: FlowCoordinatorProtocol {
         let stackCoordinator = NavigationStackCoordinator()
         // Started by the stack: starting it here too would double its actions.
         let coordinator = FeedComposerScreenCoordinator(parameters: .init(feedService: feedService,
+                                                                          store: engagement.store,
                                                                           clientProxy: flowParameters.userSession.clientProxy,
                                                                           mediaProvider: flowParameters.userSession.mediaProvider))
         coordinator.actionsPublisher

@@ -7,6 +7,7 @@
 //
 
 import Combine
+@preconcurrency import KeychainAccess // AGENT-PLATFORM (1.0.4): a push secret's read error carries its `OSStatus`
 import MatrixRustSDK
 import Synchronization
 @preconcurrency import UserNotifications
@@ -105,7 +106,7 @@ actor NotificationServiceExtensionActor {
                 state = Target.nse.configure(logLevel: appSettings.logLevel,
                                              traceLogPacks: appSettings.traceLogPacks,
                                              sentryURL: nil,
-                                             rageshakeURL: appSettings.bugReportRageshakeURL,
+                                             keychainController: keychainController,
                                              appHooks: appHooks)
             }
         }
@@ -122,6 +123,10 @@ actor NotificationServiceExtensionActor {
             // swiftlint:disable:next print_deprecation
             print("Device is locked after reboot.")
             
+            // AGENT-PLATFORM (1.0.4): before the first unlock the keychain is locked too, so a Spiral push here can't
+            // be matched to an account by its `cs`, nor dropped as a stranger's. It shows as upstream's fallback does:
+            // the first as the "received while offline" notice, later ones with the generic alert they came with,
+            // never with their content.
             if await Self.hasHandledFirstNotificationSinceBoot {
                 return contentHandler(request.content)
             } else {
@@ -130,6 +135,9 @@ actor NotificationServiceExtensionActor {
                 return contentHandler(.init())
             }
         }
+        
+        // Make sure the target's configuration is kept up-to-date across runs.
+        Self.targetConfiguration.withLock { $0?.context.update() }
         
         guard await !shouldDeliverReceivedWhileOfflineNotification() else {
             // Don't log until the app hooks have been run:
@@ -146,13 +154,27 @@ actor NotificationServiceExtensionActor {
         // actions route via the userInfo keys and categories
         // `SpiralPushContentBuilder` sets.
         if let subject = SpiralPushContentBuilder.extractSubject(from: request.content.userInfo) {
+            let signedInUserIDs = keychainController.restorationTokens().map(\.userID)
+            // AGENT-PLATFORM (1.0.4): the push is for the account whose secret is its `cs`; anyone else's, or one with
+            // notifications off, is shown to nobody.
+            let receiverID: String
+            switch SpiralPushContentBuilder.delivery(forPushWith: request.content.userInfo,
+                                                     signedInUserIDs: signedInUserIDs,
+                                                     storedSessionCount: keychainController.storedRestorationTokenCount(),
+                                                     appSettings: appSettings,
+                                                     accountForSecret: lookUpSpiralPushSecret) {
+            case .show(let matchedUserID):
+                receiverID = matchedUserID
+            case .discard(let reason):
+                logDiscardedSpiralPush(reason)
+                return discard(contentHandler: contentHandler)
+            }
             // Brief 0078: an approval's push names its escalation tag.
-            if let content = SpiralPushContentBuilder.build(kind: subject.kind,
-                                                            subjectID: subject.id,
+            // AGENT-PLATFORM: feed (Brief 0082), the post; 1.0.4, the account it is for.
+            if let content = SpiralPushContentBuilder.build(subject: subject,
                                                             baseContent: request.content,
-                                                            reason: subject.reason,
-                                                            post: subject.post) { // AGENT-PLATFORM: feed (Brief 0082)
-                return await deliver(content, for: subject, startedAt: pushStart, contentHandler: contentHandler) // AGENT-PLATFORM: feed (Brief 0082)
+                                                            receiverID: receiverID) {
+                return await deliver(content, for: subject, receiverID: receiverID, startedAt: pushStart, contentHandler: contentHandler) // AGENT-PLATFORM: feed (Brief 0082)
             }
             // The content could not be copied: show it as it came rather
             // than a broken SDK lookup.
@@ -180,10 +202,18 @@ actor NotificationServiceExtensionActor {
             return contentHandler(request.content)
         }
         
-        guard let credentials = keychainController.restorationTokens().first(where: { $0.restorationToken.pusherNotificationClientIdentifier == clientID }) else {
-            // Don't log until the app hooks have been run:
-            // swiftlint:disable:next print_deprecation
-            print("Credentials not found, bailing out.")
+        // AGENT-PLATFORM (1.0.4, multi-account iOS-6): a push for an account not signed in here is dropped.
+        let credentials: KeychainCredentials
+        switch SpiralPushContentBuilder.matrixPushSession(clientID: clientID,
+                                                          credentials: keychainController.restorationTokens(),
+                                                          storedSessionCount: keychainController.storedRestorationTokenCount()) {
+        case .signedIn(let matched):
+            credentials = matched
+        case .notSignedIn:
+            MXLog.info("\(tag) Discarding a push: its pusher belongs to no account signed in here.")
+            return discard(contentHandler: contentHandler)
+        case .unreadable:
+            MXLog.error("\(tag) Credentials not found among those read, some couldn't be read: showing the push as it came.")
             return contentHandler(request.content)
         }
         
@@ -225,29 +255,63 @@ actor NotificationServiceExtensionActor {
         }
     }
     
+    // AGENT-PLATFORM (1.0.4): a Spiral push nobody here should see (iOS-6: or a Matrix push for an account not signed in
+    // here). The NSE carries Apple's filtering entitlement (`com.apple.developer.usernotifications.filtering`,
+    // NSE.entitlements), with which iOS shows nothing for empty content: no alert, no sound.
+    private func discard(contentHandler: @escaping @Sendable (UNNotificationContent) -> Void) {
+        contentHandler(UNNotificationContent())
+    }
+    
+    /// The keychain's lookup of a push's `cs`, logging the error it throws (an `OSStatus`) before the push is dropped.
+    private func lookUpSpiralPushSecret(_ secret: String) throws -> String? {
+        do {
+            return try keychainController.userID(forSpiralPushSecret: secret)
+        } catch {
+            let status = (error as? KeychainAccess.Status).map { " (OSStatus \($0.rawValue))" } ?? ""
+            MXLog.error("\(tag) Couldn't look up a Spiral push's secret: \(error)\(status)")
+            throw error
+        }
+    }
+    
+    private func logDiscardedSpiralPush(_ reason: SpiralPushContentBuilder.DiscardReason) {
+        switch reason {
+        case .nobodySignedIn:
+            MXLog.info("\(tag) Discarding a Spiral push: no account is signed in.")
+        case .unreadableSessions:
+            MXLog.error("\(tag) Discarding a Spiral push: sessions or push secrets couldn't be read from the keychain.")
+        case .unknownAccount:
+            MXLog.info("\(tag) Discarding a Spiral push: its secret belongs to no account signed in here.")
+        case .notificationsOff:
+            MXLog.info("\(tag) Discarding a Spiral push: its account's notifications are off.")
+        }
+    }
+    
     // AGENT-PLATFORM: feed (Brief 0082): a Spiral push is answered once — with
     // its words, or with the generic ones when iOS ends the extension first.
     private func deliver(_ content: UNNotificationContent,
                          for subject: SpiralPushContentBuilder.Subject,
+                         receiverID: String,
                          startedAt pushStart: ContinuousClock.Instant,
                          contentHandler: @escaping @Sendable (UNNotificationContent) -> Void) async {
         let delivery = SpiralPushDelivery(generic: content, contentHandler: contentHandler)
         spiralPushDeliveries.withLock { $0.append(delivery) }
-        await delivery.deliver(feedPushContent(content, for: subject, startedAt: pushStart))
+        await delivery.deliver(feedPushContent(content, for: subject, receiverID: receiverID, startedAt: pushStart))
         spiralPushDeliveries.withLock { $0.removeAll { $0 === delivery } }
     }
     
     // AGENT-PLATFORM: feed (Brief 0082): a like, comment or reply push names
-    // who and what when the activity entry can be read with the one signed-in
-    // session's token, refreshed by the SDK after a `401`; anything else keeps
-    // the generic words the builder wrote. The reads end by the push's deadline;
-    // a refresh that started is awaited to its end (`FeedPushBudget`).
+    // who and what when the activity entry can be read with the push's account's
+    // session token (1.0.4: matched by `cs`), refreshed by the SDK after a `401`;
+    // anything else keeps the generic words the builder wrote. The reads end by
+    // the push's deadline; a refresh that started is awaited to its end (`FeedPushBudget`).
     private func feedPushContent(_ content: UNNotificationContent,
                                  for subject: SpiralPushContentBuilder.Subject,
+                                 receiverID: String,
                                  startedAt pushStart: ContinuousClock.Instant) async -> UNNotificationContent {
-        guard subject.feedPostID != nil else { return content }
-        let sessions = keychainController.restorationTokens()
-        guard sessions.count == 1, let credentials = sessions.first else { return content }
+        guard subject.feedPostID != nil,
+              let credentials = FeedPushActivityReader.credentials(forReceiver: receiverID, among: keychainController.restorationTokens()) else {
+            return content
+        }
         let session = credentials.restorationToken.session
         let refresher = FeedPushTokenRefresher(credentials: credentials,
                                                clientSessionDelegate: keychainController,

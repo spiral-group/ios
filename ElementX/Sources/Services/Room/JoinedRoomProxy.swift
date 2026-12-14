@@ -24,12 +24,17 @@ class JoinedRoomProxy: JoinedRoomProxyProtocol {
     // periphery:ignore - required for instance retention in the rust codebase
     private var typingNotificationObservationToken: TaskHandle?
     // periphery:ignore - required for instance retention in the rust codebase
+    private var memberChangesObservationToken: TaskHandle?
+    // periphery:ignore - required for instance retention in the rust codebase
     private var identityStatusChangesObservationToken: TaskHandle?
     // periphery:ignore - required for instance retention in the rust codebase
     private var knockRequestsChangesObservationToken: TaskHandle?
     
     private var innerPinnedEventsTimeline: TimelineProxyProtocol?
     private var innerPinnedEventsTimelineTask: Task<Result<TimelineProxyProtocol, RoomProxyError>, Never>?
+    
+    private var reloadMembersTask: Task<Void, Never>?
+    private var needsMembersReload = false
     
     private var subscribedForUpdates = false
     
@@ -51,6 +56,7 @@ class JoinedRoomProxy: JoinedRoomProxyProtocol {
         infoSubject.asCurrentValuePublisher()
     }
     
+    private var publishedMembers = [RoomMember]()
     private let membersSubject = CurrentValueSubject<[RoomMemberProxyProtocol], Never>([])
     var membersPublisher: CurrentValuePublisher<[RoomMemberProxyProtocol], Never> {
         membersSubject.asCurrentValuePublisher()
@@ -125,6 +131,8 @@ class JoinedRoomProxy: JoinedRoomProxyProtocol {
         
         Task {
             subscribeToRoomInfoUpdates()
+            
+            subscribeToMemberChanges()
             
             subscribeToTypingNotifications()
             
@@ -235,6 +243,17 @@ class JoinedRoomProxy: JoinedRoomProxyProtocol {
         }
     }
     
+    // AGENT-PLATFORM (1.0.4, SDK spiral.27): an event as the SDK holds it, for Rust to read. Only edits are asked
+    // for beside it, the narrowest relation the call takes.
+    func spiralRawEvent(eventID: String) async -> Result<String, SpiralRawEventError> {
+        do {
+            return try await .success(room.spiralLoadOrFetchEventWithRelations(eventId: eventID, filter: .replacement).eventJson)
+        } catch {
+            MXLog.error("Failed fetching the raw event with id: \(eventID) with error: \(error)")
+            return .failure(SpiralRawEventError(error))
+        }
+    }
+    
     func subscribeToSpiralEvents(types: [String],
                                  listener: SpiralEventListener) async -> Result<TaskHandle, RoomProxyError> {
         do {
@@ -247,13 +266,33 @@ class JoinedRoomProxy: JoinedRoomProxyProtocol {
         }
     }
     
-    func sendSpiralRawEvent(type: String, content: String) async -> Result<Void, RoomProxyError> {
-        await sendSpiralRawEventReturningEventID(type: type, content: content).map { _ in }
+    func sendSpiralRawEventReturningEventID(type: String, content: String, transactionID: String?) async -> Result<String, RoomProxyError> {
+        await sendSpiralRaw(type: type, content: content, transactionID: transactionID, start: nil, mayHaveSent: false)
     }
 
-    func sendSpiralRawEventReturningEventID(type: String, content: String) async -> Result<String, RoomProxyError> {
+    // AGENT-PLATFORM (1.0.4, SDK spiral.29): a post's edit, built in Rust for a raw send.
+    func spiralPostEditContent(post: InteractivePostContent, fileJSON: String, eventID: String) async -> Result<String, SpiralPostEditRefusal> {
         do {
-            return try await .success(room.sendRawReturningEventId(eventType: type, content: content))
+            return try await .success(room.spiralPostEditContent(post: post, fileJson: fileJSON, eventId: eventID))
+        } catch let refusal as SpiralPostEditRefusal {
+            MXLog.error("Refused building an edit of the post \(eventID): \(refusal)")
+            return .failure(refusal)
+        } catch {
+            MXLog.error("Failed building an edit of the post \(eventID) with an unexpected error: \(error)")
+            return .failure(.ReadFailed)
+        }
+    }
+
+    // AGENT-PLATFORM (1.0.4, spiral.25, spiral.26): a post's action, bounded from the host's start on it; a resend of
+    // one that may have been sent says so.
+    func sendSpiralPostAction(content: String, transactionID: String, start: SpiralWriteStart?, mayHaveSent: Bool) async -> Result<String, RoomProxyError> {
+        await sendSpiralRaw(type: SpiralAppPostSession.actionEventType, content: content, transactionID: transactionID, start: start, mayHaveSent: mayHaveSent)
+    }
+
+    private func sendSpiralRaw(type: String, content: String, transactionID: String?, start: SpiralWriteStart?, mayHaveSent: Bool) async -> Result<String, RoomProxyError> {
+        do {
+            return try await .success(room.sendRawReturningEventId(eventType: type, content: content, transactionId: transactionID, start: start,
+                                                                    mayHaveSent: mayHaveSent))
         } catch let error as RawSendError {
             // § 5.87: the refusals a send-queue item would wedge on, typed by
             // the SDK, so the user can be asked rather than told «error».
@@ -264,13 +303,59 @@ class JoinedRoomProxy: JoinedRoomProxyProtocol {
             case .IdentityViolations(let users):
                 MXLog.warning("A \(type) event was refused: verified users with a new identity \(users)")
                 return .failure(.verifiedUser(.changedIdentity(users: users)))
-            case .CrossVerificationRequired, .Generic:
+            case .MaybeSent:
+                MXLog.warning("A \(type) event may have been sent")
+                return .failure(.spiralMaybeSent)
+            case .CrossVerificationRequired: // AGENT-PLATFORM (1.0.4, SDK spiral.28)
+                MXLog.warning("A \(type) event was refused: this session isn't verified")
+                return .failure(.spiralCrossVerificationRequired)
+            case .Generic:
                 MXLog.error("Failed sending a \(type) event with error: \(error)")
                 return .failure(.sdkError(error))
             }
         } catch {
             MXLog.error("Failed sending a \(type) event with error: \(error)")
             return .failure(.sdkError(error))
+        }
+    }
+
+    // AGENT-PLATFORM (1.0.4, spiral.21): a draft thread's live post, read from the server on a tap.
+    func spiralPostLivePost(threadRoot: String, draftEventID: String) async -> Result<SpiralLivePostMarker?, SpiralThreadReadError> {
+        do {
+            return try await .success(room.spiralPostLivePost(threadRoot: threadRoot, draftEventId: draftEventID))
+        } catch let error as SpiralThreadReadError {
+            // The case only: `Unavailable`'s message may carry the server's words about the room.
+            MXLog.error("Failed reading a draft thread's live post: \(error.spiralLogName)")
+            return .failure(error)
+        } catch {
+            MXLog.error("Failed reading a draft thread's live post with an unexpected error")
+            return .failure(.Unavailable(msg: ""))
+        }
+    }
+
+    // AGENT-PLATFORM (1.0.4, lane CD): a post's lost action, redacted outside the timeline, which never shows it.
+    // Q4: under Rust's reason, so every client hides the redaction too.
+    func redactLostSpiralWrite(_ eventID: String, reason: String) async -> Result<Void, RoomProxyError> {
+        do {
+            try await room.redact(eventId: eventID, reason: reason)
+            return .success(())
+        } catch {
+            MXLog.error("Failed redacting the event \(eventID) with error: \(error)")
+            return .failure(.sdkError(error))
+        }
+    }
+
+    // AGENT-PLATFORM (1.0.4, lane CG): a membership the timeline redacted live, read with the room's member state.
+    // SDK spiral.23: a store that can't be read twice in a row is an error, never an answer.
+    func spiralToolsRedactedMembership(eventID: String, userID: String, originServerTimestamp: Int64) async -> Result<SpiralToolsTimelineEvent, SpiralToolsRedactedMembershipError> {
+        do {
+            return try await .success(room.spiralToolsRedactedMembership(eventId: eventID, userId: userID, originServerTsMs: originServerTimestamp))
+        } catch let error as SpiralToolsRedactedMembershipError {
+            MXLog.warning("Failed reading a redacted membership's member state, asking again on the next change: \(error)")
+            return .failure(error)
+        } catch {
+            MXLog.warning("Failed reading a redacted membership's member state, asking again on the next change: \(error)")
+            return .failure(.StoreUnavailable(reason: "\(error)"))
         }
     }
 
@@ -403,20 +488,13 @@ class JoinedRoomProxy: JoinedRoomProxyProtocol {
     @discardableResult func updateMembers() async -> Result<Void, RoomProxyError> { // AGENT-PLATFORM (1.0.3 B14)
         // We always update members first using the no sync API in case internet is not readily available
         // To get the members stored on disk first, this API call is very fast.
-        do {
-            let membersNoSyncIterator = try await room.membersNoSync()
-            if let members = membersNoSyncIterator.nextChunk(chunkSize: membersNoSyncIterator.len()) {
-                membersSubject.value = members.map(RoomMemberProxy.init)
-            }
-        } catch {
-            MXLog.error("Failed updating members using no sync API: \(error)")
-        }
+        await reloadMembersFromStore()
         
         do {
             // Then we update members using the sync API, this is slower but will get us the latest members
-            let membersIterator = try await room.members()
-            if let members = membersIterator.nextChunk(chunkSize: membersIterator.len()) {
-                membersSubject.value = members.map(RoomMemberProxy.init)
+            let membersIterator = try await room.membersFetchingGlobalProfiles()
+            if let members = await Self.changedMembers(in: membersIterator, from: publishedMembers) {
+                publishMembers(members)
             }
             return .success(())
         } catch {
@@ -885,6 +963,49 @@ class JoinedRoomProxy: JoinedRoomProxyProtocol {
     }
     
     // MARK: - Private
+    
+    private func subscribeToMemberChanges() {
+        memberChangesObservationToken = room.subscribeToStateEvents(eventType: .roomMember, listener: SDKListener.onMainActor { [weak self] _ in
+            guard let self else { return }
+            
+            MXLog.info("Received room member changes")
+            
+            // Changes arriving while a reload runs are folded into a single follow-up reload.
+            needsMembersReload = true
+            guard reloadMembersTask == nil else { return }
+            
+            reloadMembersTask = Task { [weak self] in
+                while let self, needsMembersReload {
+                    needsMembersReload = false
+                    await updateMembers()
+                }
+                self?.reloadMembersTask = nil
+            }
+        })
+    }
+    
+    private func reloadMembersFromStore() async {
+        do {
+            if let members = try await Self.changedMembers(in: room.membersNoSync(), from: publishedMembers) {
+                publishMembers(members)
+            }
+        } catch {
+            MXLog.error("Failed updating members using no sync API: \(error)")
+        }
+    }
+    
+    /// Reads every member off the main actor as large rooms have thousands. Returns nil when nothing changed,
+    /// which is most updates once the full list is stored, so that member screens don't rebuild for nothing.
+    @concurrent
+    private static func changedMembers(in iterator: RoomMembersIterator, from publishedMembers: [RoomMember]) async -> [RoomMember]? {
+        guard let members = iterator.nextChunk(chunkSize: iterator.len()), members != publishedMembers else { return nil }
+        return members
+    }
+    
+    private func publishMembers(_ members: [RoomMember]) {
+        publishedMembers = members
+        membersSubject.value = members.map(RoomMemberProxy.init)
+    }
     
     private func subscribeToTypingNotifications() {
         typingNotificationObservationToken = room.subscribeToTypingNotifications(listener: SDKListener.onMainActor { [weak self] typingUserIDs in

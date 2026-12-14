@@ -20,8 +20,8 @@ struct AgentsStoreTests {
     /// Stands for a screen that shows a resource.
     private let screen = Holder()
 
-    init() {
-        store = AgentsStore(service: service)
+    init() async throws {
+        store = try await AgentsStore.streamed(service: service)
         service.listMyAgentSpacesReturnValue = .success(.init(spaces: [Self.personalSpace], provisioningStatus: .ready))
         service.fetchAgentSpaceOrgIDReturnValue = .success(Self.space(agents: [Self.card()]))
         service.fetchAgentReadModelAgentIDReturnValue = .success(Self.readModel(displayName: "Anna"))
@@ -43,7 +43,7 @@ struct AgentsStoreTests {
 
     /// Each kind reads again the shown resource it names, and nothing else shown.
     @Test(arguments: [
-        (AgentsSyncChange.agentUpdated(agentID: agentID, spaceID: spaceID), [AgentsResource.spaces, .agent(agentID: agentID)]),
+        (TestSyncChange.agentUpdated(agentID: agentID, spaceID: spaceID), [AgentsResource.spaces, .agent(agentID: agentID)]),
         (.agentConfig(agentID: agentID), [.spaces, .agent(agentID: agentID)]),
         (.spaceUpdated(spaceID: spaceID), [.spaces]),
         (.agentRooms(agentID: agentID, roomID: roomID), [.spaces, .agent(agentID: agentID), .roomTools(roomID: roomID),
@@ -61,14 +61,14 @@ struct AgentsStoreTests {
         (.notificationSeen, [.needsAction]),
         (.profilePublic(agentID: agentID), [.publicProfile(userID: "@alice:spiral.md")])
     ])
-    func eachKindReadsAgainWhatItNames(change: AgentsSyncChange, named: [AgentsResource]) async {
+    func eachKindReadsAgainWhatItNames(change: TestSyncChange, named: [AgentsResource]) async throws {
         for resource in Self.everyResource {
             store.show(resource, by: screen)
         }
         await store.settle()
         let before = readCounts()
 
-        store.apply([change])
+        try await store.apply([change])
         await store.settle()
 
         let after = readCounts()
@@ -78,12 +78,12 @@ struct AgentsStoreTests {
 
     /// A change of something nobody shows reads nothing; it is read when it shows.
     @Test
-    func aChangeOffScreenIsReadWhenItShows() async {
+    func aChangeOffScreenIsReadWhenItShows() async throws {
         store.show(.usage(agentID: Self.agentID), by: screen)
         await store.settle()
         store.stopShowing(.usage(agentID: Self.agentID), by: screen)
 
-        store.apply([.agentUsage(agentID: Self.agentID)])
+        try await store.apply([.agentUsage(agentID: Self.agentID)])
         await store.settle()
         #expect(service.fetchAgentUsageAgentIDCallsCount == 1)
         #expect(store.isStale(.usage(agentID: Self.agentID)))
@@ -95,15 +95,15 @@ struct AgentsStoreTests {
 
     /// One read on its way and three changes behind it: one more read, not three.
     @Test
-    func changesDuringAReadAreReadOnceAfterIt() async {
+    func changesDuringAReadAreReadOnceAfterIt() async throws {
         let gate = Gate()
         service.fetchAgentUsageAgentIDClosure = { _ in
             await gate.wait()
             return .success(Self.usage)
         }
         store.show(.usage(agentID: Self.agentID), by: screen)
-        store.apply([.agentUsage(agentID: Self.agentID)])
-        store.apply([.agentUsage(agentID: Self.agentID), .agentUsage(agentID: Self.agentID)])
+        try await store.send([.agentUsage(agentID: Self.agentID)])
+        try await store.send([.agentUsage(agentID: Self.agentID), .agentUsage(agentID: Self.agentID)])
         gate.open()
         await store.settle()
 
@@ -112,12 +112,12 @@ struct AgentsStoreTests {
 
     /// A read that fails keeps what was shown; with nothing shown it says it failed, never "nothing".
     @Test
-    func aFailedReadKeepsWhatIsShown() async {
+    func aFailedReadKeepsWhatIsShown() async throws {
         store.show(.usage(agentID: Self.agentID), by: screen)
         await store.settle()
 
         service.fetchAgentUsageAgentIDReturnValue = .failure(.serverError(status: 503))
-        store.apply([.agentUsage(agentID: Self.agentID)])
+        try await store.apply([.agentUsage(agentID: Self.agentID)])
         await store.settle()
 
         #expect(store.value(.usage(agentID: Self.agentID)) == .usage(Self.usage))
@@ -138,13 +138,13 @@ struct AgentsStoreTests {
     /// what was shown of it goes, and the screen hears `.notFound`.
     @Test
     func anAgentDeletedElsewhereIsGone() async throws {
-        let store = AgentsStore(service: service, retryDelays: [.milliseconds(10)])
+        let store = try await AgentsStore.streamed(service: service)
         store.show(.agent(agentID: Self.agentID), by: screen)
         await store.settle()
         #expect(store.value(.agent(agentID: Self.agentID)) != nil)
 
         service.fetchAgentReadModelAgentIDReturnValue = .failure(.notFound)
-        store.apply([.agentUpdated(agentID: Self.agentID, spaceID: nil)])
+        try await store.apply([.agentUpdated(agentID: Self.agentID, spaceID: nil)])
         await store.settle()
         try await Task.sleep(for: .milliseconds(50))
 
@@ -158,20 +158,19 @@ struct AgentsStoreTests {
 
     // MARK: - Retries (review H1)
 
-    /// A shown resource whose read fails is read again after each wait, then left for the next `ready` or foreground.
+    /// A shown resource whose read fails is read again after a wait (the crate's 2, 5 and 15 s, then it is left for
+    /// the next `ready` or the foreground; the crate's tests pin the waits, which the FFI doesn't let a test shorten).
     @Test
     func aFailedReadIsRetriedAFewTimesThenWaits() async throws {
-        let store = AgentsStore(service: service, retryDelays: [.milliseconds(10), .milliseconds(10)])
+        let store = try await AgentsStore.streamed(service: service)
         service.fetchNotificationsActivityCursorLimitReturnValue = .failure(.serverError(status: 503))
         store.show(.needsAction, by: screen)
-        for _ in 0..<100 where service.fetchNotificationsActivityCursorLimitCallsCount < 3 {
-            try await Task.sleep(for: .milliseconds(5))
-        }
-        try await Task.sleep(for: .milliseconds(50))
-        #expect(service.fetchNotificationsActivityCursorLimitCallsCount == 3)
+        await store.settle()
+        #expect(service.fetchNotificationsActivityCursorLimitCallsCount == 1)
+        try await syncEventually("the first retry", seconds: 4) { service.fetchNotificationsActivityCursorLimitCallsCount == 2 }
 
         service.fetchNotificationsActivityCursorLimitReturnValue = .success(Self.snapshot(needsAction: [Self.approval]))
-        store.rereadStaleShown()
+        try await store.resumeStream()
         await store.settle()
         #expect(store.needsAction?.count == 1)
     }
@@ -179,7 +178,7 @@ struct AgentsStoreTests {
     /// Nobody shows it any more: no retry.
     @Test
     func theRetryStopsWhenNothingShowsIt() async throws {
-        let store = AgentsStore(service: service, retryDelays: [.milliseconds(30)])
+        let store = try await AgentsStore.streamed(service: service)
         service.fetchNotificationsActivityCursorLimitReturnValue = .failure(.serverError(status: 503))
         store.show(.needsAction, by: screen)
         await store.settle()
@@ -187,7 +186,7 @@ struct AgentsStoreTests {
         try await Task.sleep(for: .milliseconds(80))
 
         #expect(service.fetchNotificationsActivityCursorLimitCallsCount == 1)
-        store.rereadStaleShown()
+        try await store.resumeStream()
         await store.settle()
         #expect(service.fetchNotificationsActivityCursorLimitCallsCount == 1)
     }
@@ -227,7 +226,7 @@ struct AgentsStoreTests {
             try await Task.sleep(for: .milliseconds(5))
         }
         server.items = []
-        store.apply([.approvalChanged(approvalID: "approval-1")])
+        try await store.send([.approvalChanged(approvalID: "approval-1")])
         for _ in 0..<200 where store.needsAction?.isEmpty != true {
             try await Task.sleep(for: .milliseconds(5))
         }
@@ -259,14 +258,14 @@ struct AgentsStoreTests {
 
     /// `ready.fresh` / `limited` read again what is shown now, and the rest only when it shows.
     @Test
-    func everythingStaleReadsAgainOnlyWhatIsShown() async {
+    func everythingStaleReadsAgainOnlyWhatIsShown() async throws {
         let other = Holder()
         store.show(.usage(agentID: Self.agentID), by: screen)
         store.show(.blocks(agentID: Self.agentID), by: other)
         await store.settle()
         store.stopShowing(.blocks(agentID: Self.agentID), by: other)
 
-        store.markEverythingStale()
+        try await store.markEverythingStale()
         #expect(store.syncStatus == nil) // idle: no capsule outside a stream
         await store.settle()
 
@@ -280,7 +279,7 @@ struct AgentsStoreTests {
 
     /// The catch-up says "Updating…" at the top of a live stream until it is read.
     @Test
-    func theCatchUpSaysUpdating() async {
+    func theCatchUpSaysUpdating() async throws {
         let gate = Gate()
         store.show(.usage(agentID: Self.agentID), by: screen)
         await store.settle()
@@ -288,9 +287,7 @@ struct AgentsStoreTests {
             await gate.wait()
             return .success(Self.usage)
         }
-        store.connectionState = .live
-
-        store.markEverythingStale()
+        try await store.markEverythingStale(settling: false)
         #expect(store.syncStatus == .updating)
         gate.open()
         await store.settle()
@@ -299,7 +296,7 @@ struct AgentsStoreTests {
 
     /// A list scrolled down is read again whole, up to the server's cap.
     @Test
-    func aPagedListIsReadAgainAsLongAsItIs() async {
+    func aPagedListIsReadAgainAsLongAsItIs() async throws {
         let firstPage = (0..<25).map { Self.activityEntry(id: "row-\($0)") }
         let secondPage = (25..<40).map { Self.activityEntry(id: "row-\($0)") }
         service.listAgentActivityAgentIDFilterCursorLimitClosure = { _, _, cursor, limit in
@@ -311,7 +308,7 @@ struct AgentsStoreTests {
         await store.settle()
         await store.loadMore(resource)
 
-        store.apply([.agentActivity(agentID: Self.agentID)])
+        try await store.apply([.agentActivity(agentID: Self.agentID)])
         await store.settle()
 
         #expect(service.listAgentActivityAgentIDFilterCursorLimitReceivedArguments?.limit == 40)
@@ -326,13 +323,13 @@ struct AgentsStoreTests {
 
     /// `approval.changed` reads what waits again: the badge counts it.
     @Test
-    func theBadgeFollowsApprovalChanged() async {
+    func theBadgeFollowsApprovalChanged() async throws {
         store.show(.needsAction, by: screen)
         await store.settle()
         #expect(store.needsAction?.count == 0)
 
         service.fetchNotificationsActivityCursorLimitReturnValue = .success(Self.snapshot(needsAction: [Self.approval]))
-        store.apply([.approvalChanged(approvalID: "approval-1")])
+        try await store.apply([.approvalChanged(approvalID: "approval-1")])
         await store.settle()
 
         #expect(store.needsAction?.count == 1)
@@ -368,7 +365,7 @@ struct AgentsStoreTests {
             if case .loaded(let sections) = state { sections.first?.agents.first?.displayName == "Anna's helper" } else { false }
         }
         let detailed = deferFulfillment(detail.context.observe(\.viewState.isPaused)) { $0 }
-        store.apply([.agentUpdated(agentID: Self.agentID, spaceID: Self.spaceID)])
+        try await store.apply([.agentUpdated(agentID: Self.agentID, spaceID: Self.spaceID)])
         try await listed.fulfill()
         try await detailed.fulfill()
 
@@ -382,8 +379,7 @@ struct AgentsStoreTests {
     /// The room's tools are one read, however many screens show them.
     @Test
     func theRoomsToolsAreSharedByItsScreens() async throws {
-        service.fetchToolsCatalogAgentIDRoomIDReturnValue = .success(ToolsCatalogView(agentID: Self.agentID, roomID: Self.roomID, paramsSchema: [:], triggerSchema: [:],
-                                                                                      textTranslationLanguages: [], voiceTranslationLanguages: [],
+        service.fetchToolsCatalogAgentIDRoomIDReturnValue = .success(ToolsCatalogView(textTranslationLanguages: [], voiceTranslationLanguages: [],
                                                                                       availableToolKinds: ["summarize"]))
         let sheet = makeSheet()
         let otherSheet = makeSheet()
@@ -401,7 +397,7 @@ struct AgentsStoreTests {
         let hasTheTool: @Sendable (AgentSheetListState) -> Bool = { if case .loaded(let mine, _) = $0 { mine.count == 1 } else { false } }
         let sheetUpdated = deferFulfillment(sheet.context.observe(\.viewState.listState), until: hasTheTool)
         let otherUpdated = deferFulfillment(otherSheet.context.observe(\.viewState.listState), until: hasTheTool)
-        store.apply([.agentTools(agentID: Self.agentID, roomID: Self.roomID)])
+        try await store.apply([.agentTools(agentID: Self.agentID, roomID: Self.roomID)])
         try await sheetUpdated.fulfill()
         try await otherUpdated.fulfill()
 
@@ -425,14 +421,14 @@ struct AgentsStoreTests {
             default: .success(Self.space(agents: [Self.card(displayName: "Renamed")]))
             }
         }
-        let store = AgentsStore(service: service, retryDelays: [.milliseconds(10)])
+        let store = try await AgentsStore.streamed(service: service)
         let owner = NSObject()
         store.show(.spaces, by: owner)
         await Self.settle(store)
         #expect(store.card(agentID: Self.agentID)?.displayName == "Anna")
 
-        store.apply([.agentConfig(agentID: Self.agentID)])
-        for _ in 0..<200 where store.card(agentID: Self.agentID)?.displayName != "Renamed" {
+        try await store.apply([.agentConfig(agentID: Self.agentID)])
+        for _ in 0..<700 where store.card(agentID: Self.agentID)?.displayName != "Renamed" {
             try await Task.sleep(for: .milliseconds(5))
         }
 
@@ -475,6 +471,43 @@ struct AgentsStoreTests {
         #expect(store.ownership(matrixUserID: Self.ownMXID) == .own(Self.card()))
     }
 
+    /// «Message» asks whose an agent is before anything read the spaces (1.0.4 defect 5): the wait reads them itself and
+    /// answers once they have.
+    @Test
+    func theWaitForWhoseAnAgentIsReadsTheSpacesWhenNothingReadOrIsReading() async {
+        #expect(service.listMyAgentSpacesCallsCount == 0)
+
+        let ownership = await store.ownership(matrixUserID: Self.othersMXID, waitingAtMost: .seconds(5))
+
+        #expect(service.listMyAgentSpacesCallsCount == 1)
+        #expect(ownership == .someoneElses)
+        await store.settle()
+    }
+
+    /// A cancelled wait (the session signed out) ends at once with what is known, not when the read answers.
+    @Test
+    func aCancelledWaitForWhoseAnAgentIsEndsAtOnce() async throws {
+        let gate = Gate()
+        service.listMyAgentSpacesClosure = {
+            await gate.wait()
+            return .success(Self.directory)
+        }
+        let store = store
+        let wait = Task { await store.ownership(matrixUserID: Self.othersMXID, waitingAtMost: .seconds(30)) }
+        for _ in 0..<200 where service.listMyAgentSpacesCallsCount == 0 {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        let start = ContinuousClock.now
+
+        wait.cancel()
+        let ownership = await wait.value
+
+        #expect(ContinuousClock.now - start < .seconds(2))
+        #expect(ownership == .unknown(isReading: true))
+        gate.open()
+        await store.settle()
+    }
+
     /// A failed read is no answer, and while a retry is on its way the answer may still come.
     @Test
     func aFailedDirectoryIsNotAnAnswerAndItsRetryIsReading() async throws {
@@ -486,9 +519,9 @@ struct AgentsStoreTests {
             await retry.wait()
             return .success(Self.directory)
         }
-        let store = AgentsStore(service: service, retryDelays: [.milliseconds(1)])
+        let store = AgentsStore.standalone(service: service)
         store.show(.spaces, by: screen)
-        for _ in 0..<200 where reads < 2 {
+        for _ in 0..<700 where reads < 2 {
             try await Task.sleep(for: .milliseconds(5))
         }
 
@@ -515,9 +548,9 @@ struct AgentsStoreTests {
             await retry.wait()
             return .success(Self.directory)
         }
-        let store = AgentsStore(service: service, retryDelays: [.milliseconds(1)])
+        let store = AgentsStore.standalone(service: service)
         store.show(.spaces, by: screen)
-        for _ in 0..<200 where reads < 2 {
+        for _ in 0..<700 where reads < 2 {
             try await Task.sleep(for: .milliseconds(5))
         }
 
@@ -544,9 +577,9 @@ struct AgentsStoreTests {
             await retry.wait()
             return .success(RoomToolsView(roomID: Self.roomID, agents: []))
         }
-        let store = AgentsStore(service: service, retryDelays: [.milliseconds(1)])
+        let store = AgentsStore.standalone(service: service)
         store.show(resource, by: screen)
-        for _ in 0..<200 where reads < 2 {
+        for _ in 0..<700 where reads < 2 {
             try await Task.sleep(for: .milliseconds(5))
         }
         guard case .failed = store.readState(resource, \.roomTools) else {
@@ -626,13 +659,13 @@ struct AgentsStoreTests {
 
     /// The older copy a failed space keeps is shown, but it doesn't say an agent added since isn't the person's.
     @Test
-    func aSpaceThatFailedAgainIsNotCompleteThoughItKeepsItsCopy() async {
+    func aSpaceThatFailedAgainIsNotCompleteThoughItKeepsItsCopy() async throws {
         store.show(.spaces, by: screen)
         await store.settle()
         #expect(store.spaces?.isComplete == true)
 
         service.fetchAgentSpaceOrgIDClosure = { _ in .failure(.serverError(status: 503)) }
-        store.apply([.spaceUpdated(spaceID: Self.spaceID)])
+        try await store.apply([.spaceUpdated(spaceID: Self.spaceID)])
         await store.settle()
 
         #expect(store.spaces?.details[Self.spaceID] != nil)
@@ -643,12 +676,12 @@ struct AgentsStoreTests {
 
     /// The same for a directory read that failed after a complete one.
     @Test
-    func aDirectoryThatFailedAfterACompleteReadAnswersOnlyForWhatItHeld() async {
+    func aDirectoryThatFailedAfterACompleteReadAnswersOnlyForWhatItHeld() async throws {
         store.show(.spaces, by: screen)
         await store.settle()
 
         service.listMyAgentSpacesReturnValue = .failure(.serverError(status: 503))
-        store.apply([.spaceUpdated(spaceID: Self.spaceID)])
+        try await store.apply([.spaceUpdated(spaceID: Self.spaceID)])
         await store.settle()
 
         #expect(store.ownership(matrixUserID: Self.ownMXID) == .own(Self.card()))
@@ -771,7 +804,7 @@ struct AgentsStoreTests {
     /// A write that answered is what the server holds: a retry of a failed read has nothing left to do.
     @Test
     func aWriteEndsTheRetryOfAFailedRead() async throws {
-        let store = AgentsStore(service: service, retryDelays: [.milliseconds(20)])
+        let store = AgentsStore.standalone(service: service)
         service.fetchAIConsentReturnValue = .failure(.serverError(status: 503))
         service.setAIConsentGrantedReturnValue = .success(Self.consent(isGranted: true))
         store.show(.aiConsent, by: screen)
@@ -823,7 +856,7 @@ struct AgentsStoreTests {
         service.listMyAgentSpacesReturnValue = .success(Self.directory)
         var name = "Anna"
         service.fetchAgentSpaceOrgIDClosure = { _ in .success(Self.space(agents: [Self.card(displayName: name)])) }
-        let store = AgentsStore(service: service)
+        let store = AgentsStore.standalone(service: service)
         let owner = NSObject()
         store.show(.spaces, by: owner)
         await Self.settle(store)
@@ -842,7 +875,7 @@ struct AgentsStoreTests {
         let service = AgentPlatformServiceMock()
         service.listMyAgentSpacesReturnValue = .success(Self.directory)
         service.fetchAgentSpaceOrgIDClosure = { _ in .success(Self.space(agents: [Self.card()])) }
-        let store = AgentsStore(service: service)
+        let store = AgentsStore.standalone(service: service)
         let owner = NSObject()
         store.show(.spaces, by: owner)
 
@@ -915,9 +948,227 @@ struct AgentsStoreTests {
 
         store.agentEdited(AgentReadModel(agentID: Self.otherAgentID, matrixUserID: Self.othersMXID, displayName: "Other", avatarMXC: "mxc://spiral.md/x",
                                          kind: "personal_assistant", visibility: "public", lifecycleState: "active", organizationID: Self.spaceID,
-                                         roomCount: 0, activeToolCount: 0, configVersionNumber: 1, persona: nil))
+                                         roomCount: 0, activeToolCount: 0, configVersionNumber: 1, persona: nil,
+                                         ownerDMReachable: true))
 
         #expect(store.spaces == spaces)
+        #expect(store.value(.agent(agentID: Self.otherAgentID)) == nil)
+    }
+
+    // MARK: - The owner DM given back (1.0.4, the owner-left banner)
+
+    /// Message on the banner had the platform invite the person back into their owner DM (`POST /agents/{id}/owner-dm/invite`),
+    /// which makes `owner_dm_reachable` `true` at once on the server: every screen holding the agent reads it reachable at
+    /// once, before the stream's `agent.updated` re-read says so. Its rooms and verifications stay as read.
+    @Test
+    func anOwnerDMInviteShowsTheAgentReachableAtOnce() async {
+        let room = AgentRoomEntry(roomID: Self.roomID, displayName: "Team", kind: "group", activeTools: [])
+        service.fetchAgentRoomsAgentIDReturnValue = .success([room])
+        service.fetchAgentReadModelAgentIDReturnValue = .success(Self.readModel(displayName: "Anna", ownerDMReachable: false))
+        store.show(.agent(agentID: Self.agentID), by: screen)
+        await store.settle()
+        #expect(store.value(.agent(agentID: Self.agentID))?.agent?.readModel.ownerDMReachable == false)
+
+        store.ownerDMInvited(agentID: Self.agentID)
+
+        let detail = store.value(.agent(agentID: Self.agentID))?.agent
+        #expect(detail?.readModel.ownerDMReachable == true, "reachable at once, without waiting for a read")
+        #expect(detail?.readModel.displayName == "Anna", "nothing else of the agent changes")
+        #expect(detail?.rooms == [room])
+        #expect(detail?.pendingVerifications == [])
+    }
+
+    /// A read that left before the invite answers what the server said then, that the DM can't reach the person: its
+    /// answer doesn't bring the banner back, and the read after the invite says what is now.
+    @Test
+    func aReadOnItsWayBeforeAnOwnerDMInviteDoesntBringTheBannerBack() async throws {
+        service.fetchAgentRoomsAgentIDReturnValue = .success([])
+        service.fetchAgentReadModelAgentIDReturnValue = .success(Self.readModel(displayName: "Anna", ownerDMReachable: false))
+        store.show(.agent(agentID: Self.agentID), by: screen)
+        await store.settle()
+        let readsBefore = service.fetchAgentReadModelAgentIDCallsCount
+
+        let onItsWay = Gate()
+        let after = Gate()
+        let service = service
+        service.fetchAgentReadModelAgentIDClosure = { _ in
+            // The read on its way answers the server's state before the invite; the one after it, the state after.
+            let isTheReadOnItsWay = service.fetchAgentReadModelAgentIDCallsCount == readsBefore + 1
+            await (isTheReadOnItsWay ? onItsWay : after).wait()
+            return .success(Self.readModel(displayName: "Anna", ownerDMReachable: !isTheReadOnItsWay))
+        }
+        try await store.send([.agentUpdated(agentID: Self.agentID, spaceID: nil)])
+        store.ownerDMInvited(agentID: Self.agentID)
+        #expect(store.value(.agent(agentID: Self.agentID))?.agent?.readModel.ownerDMReachable == true)
+
+        onItsWay.open()
+        // The read on its way answered and the one after the invite is waiting for the server.
+        while service.fetchAgentReadModelAgentIDCallsCount < readsBefore + 2 {
+            await Task.yield()
+        }
+        #expect(store.value(.agent(agentID: Self.agentID))?.agent?.readModel.ownerDMReachable == true, "the older answer was left out")
+
+        after.open()
+        await store.settle()
+
+        #expect(store.value(.agent(agentID: Self.agentID))?.agent?.readModel.ownerDMReachable == true)
+        #expect(service.fetchAgentReadModelAgentIDCallsCount == readsBefore + 2, "the read after the invite ran")
+    }
+
+    /// A repair moved the owner DM to a new room: the store holds the room the platform answered at once, and a read that
+    /// left before the repair, answering the old room, doesn't put it back (review, 2026-11-30).
+    @Test
+    func anOwnerDMRepairHoldsTheNewRoomAndAnOlderReadDoesntPutTheOldOneBack() async throws {
+        service.fetchAgentRoomsAgentIDReturnValue = .success([])
+        service.fetchAgentReadModelAgentIDReturnValue = .success(Self.readModel(displayName: "Anna", ownerDMReachable: false,
+                                                                                ownerDMRoomID: "!old:spiral.md"))
+        store.show(.agent(agentID: Self.agentID), by: screen)
+        await store.settle()
+        let readsBefore = service.fetchAgentReadModelAgentIDCallsCount
+
+        let onItsWay = Gate()
+        let after = Gate()
+        let service = service
+        service.fetchAgentReadModelAgentIDClosure = { _ in
+            let isTheReadOnItsWay = service.fetchAgentReadModelAgentIDCallsCount == readsBefore + 1
+            await (isTheReadOnItsWay ? onItsWay : after).wait()
+            return .success(Self.readModel(displayName: "Anna", ownerDMReachable: !isTheReadOnItsWay,
+                                           ownerDMRoomID: isTheReadOnItsWay ? "!old:spiral.md" : "!new:spiral.md"))
+        }
+        try await store.send([.agentUpdated(agentID: Self.agentID, spaceID: nil)])
+        store.ownerDMInvited(agentID: Self.agentID, roomID: "!new:spiral.md")
+        #expect(store.value(.agent(agentID: Self.agentID))?.agent?.readModel.ownerDMRoomID == "!new:spiral.md", "held at once")
+
+        onItsWay.open()
+        // Bounded, so a regression fails rather than hangs the suite.
+        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+        while service.fetchAgentReadModelAgentIDCallsCount < readsBefore + 2, ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(service.fetchAgentReadModelAgentIDCallsCount == readsBefore + 2, "the read after the repair went")
+        #expect(store.value(.agent(agentID: Self.agentID))?.agent?.readModel.ownerDMRoomID == "!new:spiral.md", "the older answer was left out")
+
+        after.open()
+        await store.settle()
+
+        #expect(store.value(.agent(agentID: Self.agentID))?.agent?.readModel.ownerDMRoomID == "!new:spiral.md")
+    }
+
+    // MARK: - Message's read of the agent's page (2026-11-30, review)
+
+    /// The backend doesn't tell the app when the person leaves the owner DM, so Message reads the page anew: a held
+    /// «reachable» doesn't answer for it.
+    @Test
+    func messagesReadOfTheAgentsPageAsksTheServerWhateverIsHeld() async {
+        service.fetchAgentReadModelAgentIDReturnValue = .success(Self.readModel(displayName: "Anna", ownerDMReachable: true))
+        store.show(.agent(agentID: Self.agentID), by: screen)
+        await store.settle()
+        service.fetchAgentReadModelAgentIDReturnValue = .success(Self.readModel(displayName: "Anna", ownerDMReachable: false))
+
+        let detail = await store.readAgentDetail(agentID: Self.agentID, waitingAtMost: .seconds(5))
+
+        #expect(detail?.readModel.ownerDMReachable == false)
+        #expect(service.fetchAgentReadModelAgentIDCallsCount == 2)
+    }
+
+    /// A read of the page already on its way answers for Message too: no second read starts.
+    @Test
+    func messagesReadOfTheAgentsPageJoinsAReadOnItsWay() async {
+        let gate = Gate()
+        service.fetchAgentReadModelAgentIDClosure = { _ in
+            await gate.wait()
+            return .success(Self.readModel(displayName: "Anna", ownerDMReachable: false))
+        }
+        store.show(.agent(agentID: Self.agentID), by: screen)
+        // Opens only once Message's read waits: it joined the read on its way when it began.
+        Task { gate.open() }
+
+        let detail = await store.readAgentDetail(agentID: Self.agentID, waitingAtMost: .seconds(5))
+        await store.settle()
+
+        #expect(detail?.readModel.ownerDMReachable == false)
+        #expect(service.fetchAgentReadModelAgentIDCallsCount == 1)
+    }
+
+    /// The person's own write since the read on its way began (a re-invite) makes that read drop its answer: Message
+    /// waits for the read after it instead.
+    @Test
+    func messagesReadOfTheAgentsPageDoesntJoinAReadThatDropsItsAnswer() async throws {
+        service.fetchAgentReadModelAgentIDReturnValue = .success(Self.readModel(displayName: "Anna", ownerDMReachable: false))
+        store.show(.agent(agentID: Self.agentID), by: screen)
+        await store.settle()
+        let readsBefore = service.fetchAgentReadModelAgentIDCallsCount
+        let onItsWay = Gate()
+        let service = service
+        service.fetchAgentReadModelAgentIDClosure = { _ in
+            guard service.fetchAgentReadModelAgentIDCallsCount == readsBefore + 1 else {
+                return .success(Self.readModel(displayName: "Bella", ownerDMReachable: false))
+            }
+            await onItsWay.wait()
+            return .success(Self.readModel(displayName: "Anna", ownerDMReachable: false))
+        }
+        try await store.send([.agentUpdated(agentID: Self.agentID, spaceID: nil)])
+        store.ownerDMInvited(agentID: Self.agentID)
+        Task { onItsWay.open() }
+
+        let detail = await store.readAgentDetail(agentID: Self.agentID, waitingAtMost: .seconds(5))
+        await store.settle()
+
+        #expect(detail?.readModel.displayName == "Bella", "the answer of the read after the write")
+        #expect(service.fetchAgentReadModelAgentIDCallsCount == readsBefore + 2)
+    }
+
+    /// Message's read, cancelled (the screen went), ends at once with what is held, not when the server answers.
+    @Test
+    func messagesReadOfTheAgentsPageEndsAtOnceWhenCancelled() async throws {
+        let gate = Gate()
+        service.fetchAgentReadModelAgentIDClosure = { _ in
+            await gate.wait()
+            return .success(Self.readModel(displayName: "Anna", ownerDMReachable: false))
+        }
+        let store = store
+        let read = Task { await store.readAgentDetail(agentID: Self.agentID, waitingAtMost: .seconds(30)) }
+        for _ in 0..<200 where service.fetchAgentReadModelAgentIDCallsCount == 0 {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        let start = ContinuousClock.now
+
+        read.cancel()
+        let detail = await read.value
+
+        #expect(ContinuousClock.now - start < .seconds(2))
+        #expect(detail == nil, "nothing was held")
+        gate.open()
+        await store.settle()
+    }
+
+    /// A read that fails, or runs out, leaves Message with what is held.
+    @Test
+    func messagesReadOfTheAgentsPageFallsBackToWhatIsHeld() async {
+        service.fetchAgentReadModelAgentIDReturnValue = .success(Self.readModel(displayName: "Anna", ownerDMReachable: false))
+        store.show(.agent(agentID: Self.agentID), by: screen)
+        await store.settle()
+        service.fetchAgentReadModelAgentIDReturnValue = .failure(.serverError(status: 503))
+
+        let failed = await store.readAgentDetail(agentID: Self.agentID, waitingAtMost: .seconds(5))
+        #expect(failed?.readModel.ownerDMReachable == false)
+
+        let gate = Gate()
+        service.fetchAgentReadModelAgentIDClosure = { _ in
+            await gate.wait()
+            return .success(Self.readModel(displayName: "Anna", ownerDMReachable: true))
+        }
+        let ranOut = await store.readAgentDetail(agentID: Self.agentID, waitingAtMost: .milliseconds(50))
+        #expect(ranOut?.readModel.ownerDMReachable == false)
+        gate.open()
+        await store.settle()
+    }
+
+    /// An invite for an agent the store holds no detail of makes none up.
+    @Test
+    func anOwnerDMInviteOfAnAgentNotHeldMakesNothingUp() {
+        store.ownerDMInvited(agentID: Self.otherAgentID)
+
         #expect(store.value(.agent(agentID: Self.otherAgentID)) == nil)
     }
 
@@ -933,9 +1184,7 @@ struct AgentsStoreTests {
     }
 
     private static func settle(_ store: AgentsStore) async {
-        for task in store.readTasks.values {
-            await task.value
-        }
+        await store.settle()
     }
 
     private nonisolated static let agentID = "0192c3c4-0000-7000-8000-000000000001"
@@ -967,8 +1216,7 @@ struct AgentsStoreTests {
     private static let approval = NeedsActionItem.approval(.init(id: "approval-1", agentID: agentID, draftBody: "Sure.",
                                                                  targetRoomID: roomID, createdAt: Date(timeIntervalSince1970: 0)))
 
-    private static let catalog = ToolsCatalogView(agentID: agentID, roomID: roomID, paramsSchema: [:], triggerSchema: [:],
-                                                  textTranslationLanguages: [], voiceTranslationLanguages: [],
+    private static let catalog = ToolsCatalogView(textTranslationLanguages: [], voiceTranslationLanguages: [],
                                                   availableToolKinds: ["summarize"])
 
     private static let editSchema = AgentEditSchema(agentID: agentID, kind: "personal_assistant", displayName: .init(minLength: 1, maxLength: 64), persona: nil)
@@ -986,10 +1234,12 @@ struct AgentsStoreTests {
         AgentSpaceDetail(orgID: spaceID, name: "Personal", kind: .solo, avatarMXC: nil, industry: nil, website: nil, agents: agents)
     }
 
-    private static func readModel(displayName: String, avatarMXC: String? = nil, paused: Bool = false) -> AgentReadModel {
+    private static func readModel(displayName: String, avatarMXC: String? = nil, paused: Bool = false,
+                                  ownerDMReachable: Bool = true, ownerDMRoomID: String? = nil) -> AgentReadModel {
         AgentReadModel(agentID: agentID, matrixUserID: "@assistant:spiral.md", displayName: displayName, avatarMXC: avatarMXC,
                        kind: "personal_assistant", visibility: "public", lifecycleState: "active", organizationID: spaceID,
-                       roomCount: 0, activeToolCount: 0, configVersionNumber: 1, persona: nil, paused: paused)
+                       roomCount: 0, activeToolCount: 0, configVersionNumber: 1, persona: nil, paused: paused,
+                       ownerDMReachable: ownerDMReachable, ownerDMRoomID: ownerDMRoomID)
     }
 
     private static func snapshot(needsAction: [NeedsActionItem]) -> NotificationsSnapshot {
@@ -1056,13 +1306,316 @@ private final class Gate {
     }
 }
 
-extension AgentsStore {
-    /// Waits until no read runs, those a read started included.
-    func settle() async {
-        while let task = readTasks.values.first {
-            await task.value
-            // Let the finished task take itself out before looking again.
-            await Task.yield()
+// A 403 is final for the core (SDK `2c9f7414c`), kept out of the suite's body for its length.
+extension AgentsStoreTests {
+    /// A 403 reaches the core as `forbidden`, one of the two names it holds final (SDK `2c9f7414c`); any other
+    /// failure stays `failed`, and a 404 stays `not_found`.
+    @Test
+    func aForbiddenReadIsNamedForbidden() {
+        #expect(AgentPlatformError.forbidden.spiralCode == "forbidden")
+        #expect(AgentPlatformError.notFound.spiralCode == "not_found")
+        #expect(AgentPlatformError.serverError(status: 503).spiralCode == "failed")
+    }
+
+    /// A shown resource answered 403 isn't read again on the core's timer: the same read would get the same answer
+    /// (an owner's visitor DM asked for its room tools every 2, 5 and 15 s while it showed). The failure stays shown.
+    @Test
+    func aForbiddenReadIsNotRetriedOnATimer() async throws {
+        let store = try await AgentsStore.streamed(service: service)
+        service.fetchNotificationsActivityCursorLimitReturnValue = .failure(.forbidden)
+        store.show(.needsAction, by: screen)
+        await store.settle()
+        #expect(service.fetchNotificationsActivityCursorLimitCallsCount == 1)
+
+        try await Task.sleep(for: .milliseconds(2600))
+
+        #expect(service.fetchNotificationsActivityCursorLimitCallsCount == 1, "a 403 isn't retried after 2 s")
+        guard case .failed(.forbidden) = store.readState(.needsAction, \.needsAction) else {
+            Issue.record("A refused read must say it failed")
+            return
         }
+    }
+}
+
+// The pages' reads (review of R1), kept out of the suite's body for its length.
+extension AgentsStoreTests {
+    /// A page shown again reads the spaces only when they are stale (a failed read), as before R1: not while the
+    /// person's assistant is being set up, whose read comes with the sync's change (review, the divergence).
+    @Test
+    func aPageShownAgainReadsTheSpacesOnlyWhenTheyAreStale() async throws {
+        var reads = 0
+        service.listMyAgentSpacesClosure = {
+            reads += 1
+            return .success(.init(spaces: [Self.personalSpace], provisioningStatus: .inProgress))
+        }
+        let store = AgentsStore.standalone(service: service)
+        var answers: [AgentOwnership] = []
+        let observation = AgentCardObservation(userID: "@assistant-anna:spiral.md", store: store) { answers.append($0) }
+        await store.settle()
+        #expect(answers.last == .unknown(isReading: false))
+
+        observation?.readAgainIfUnknown()
+        await store.settle()
+        #expect(reads == 1, "an assistant being set up reads nothing more on a page's return")
+
+        service.listMyAgentSpacesClosure = {
+            reads += 1
+            return reads == 2 ? .failure(.serverError(status: 503)) : .success(.init(spaces: [Self.personalSpace], provisioningStatus: .inProgress))
+        }
+        store.refresh(.spaces)
+        await feedEventually("the read fails") { reads == 2 && !store.isReading(.spaces) }
+        #expect(store.isStale(.spaces))
+
+        observation?.readAgainIfUnknown()
+        await feedEventually("a failed read is read again on the page's return, before the store's retry", seconds: 1) { reads == 3 }
+        observation?.cancel()
+        await store.settle()
+    }
+}
+
+/// 1.0.4 (dev walk 2026-12-07): a read of an agent's tools catalogue that waits for the agent to join the room ends when
+/// the room shows that agent joined — before the read began too — and not on another agent's join or on a member list
+/// published again.
+@MainActor
+struct AgentsStoreJoinWaitTests {
+    private nonisolated static let roomID = "!room:spiral.md"
+    private nonisolated static let agentID = "agent-1"
+    private nonisolated static let agentMXID = "@assistant-1:spiral.md"
+    private nonisolated static let otherMXID = "@assistant-2:spiral.md"
+    private nonisolated static let catalog = ToolsCatalogView(textTranslationLanguages: [], voiceTranslationLanguages: [], availableToolKinds: ["summarize"])
+
+    private let service = AgentPlatformServiceMock()
+    private let store: AgentsStore
+    private let screen = NSObject()
+    private let resource = AgentsResource.toolsCatalog(agentID: agentID, roomID: roomID)
+
+    init() async throws {
+        service.fetchRoomToolsRoomIDReturnValue = .success(RoomToolsView(roomID: Self.roomID, agents: [
+            RoomToolAgentEntry(agentID: Self.agentID, matrixUserID: Self.agentMXID, displayName: "Anna · assistant",
+                               ownerUserID: "@anna:spiral.md", isMine: true, tools: [])
+        ]))
+        // The platform says the agent hasn't joined until the room shows its join.
+        service.fetchToolsCatalogAgentIDRoomIDClosure = { _, _ in
+            RoomKindWait.current?.startWaiting()
+            await RoomKindWait.current?.untilTheAgentJoins()
+            return .success(Self.catalog)
+        }
+        store = AgentsStore.standalone(service: service)
+        // The room's tools read names the agent's Matrix ID.
+        store.show(.roomTools(roomID: Self.roomID), by: screen)
+        try await Self.waitUntil { [store] in store.value(.roomTools(roomID: Self.roomID)) != nil }
+    }
+
+    @Test
+    func aJoinBeforeTheReadEndsItsWaitAtOnce() async throws {
+        store.roomAgentsChanged(roomID: Self.roomID, joined: [])
+        store.roomAgentsChanged(roomID: Self.roomID, joined: [Self.agentMXID])
+
+        store.show(resource, by: screen)
+
+        try await Self.waitUntil { isLoaded }
+    }
+
+    @Test
+    func anotherAgentsJoinDoesNotWakeTheRead() async throws {
+        store.roomAgentsChanged(roomID: Self.roomID, joined: [])
+        store.show(resource, by: screen)
+        try await Self.waitUntil { [store, resource] in store.isWaitingForTheAgentToJoin(resource) }
+
+        store.roomAgentsChanged(roomID: Self.roomID, joined: [Self.otherMXID])
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(!isLoaded, "Another agent's join is not this one's")
+        #expect(store.isWaitingForTheAgentToJoin(resource))
+
+        store.roomAgentsChanged(roomID: Self.roomID, joined: [Self.otherMXID, Self.agentMXID])
+        try await Self.waitUntil { isLoaded }
+        #expect(!store.isWaitingForTheAgentToJoin(resource))
+    }
+
+    /// The room's first word only says who is there: another agent already joined, said again, is no one's join.
+    @Test
+    func theRoomsFirstWordIsWhoIsThere() async throws {
+        store.show(resource, by: screen)
+        try await Self.waitUntil { [store, resource] in store.isWaitingForTheAgentToJoin(resource) }
+
+        store.roomAgentsChanged(roomID: Self.roomID, joined: [Self.otherMXID])
+        store.roomAgentsChanged(roomID: Self.roomID, joined: [Self.otherMXID])
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(!isLoaded)
+
+        store.roomAgentsChanged(roomID: Self.roomID, joined: [Self.otherMXID, Self.agentMXID])
+        try await Self.waitUntil { isLoaded }
+    }
+
+    /// The room's first word with the agent in it: it is there, so the wait ends.
+    @Test
+    func theRoomsFirstWordWithTheAgentEndsTheWait() async throws {
+        store.show(resource, by: screen)
+        try await Self.waitUntil { [store, resource] in store.isWaitingForTheAgentToJoin(resource) }
+
+        store.roomAgentsChanged(roomID: Self.roomID, joined: [Self.agentMXID])
+
+        try await Self.waitUntil { isLoaded }
+    }
+
+    @Test
+    func anAgentThatLeftAndCameBackWakesTheRead() async throws {
+        store.roomAgentsChanged(roomID: Self.roomID, joined: [Self.agentMXID])
+        store.roomAgentsChanged(roomID: Self.roomID, joined: [])
+        store.show(resource, by: screen)
+        try await Self.waitUntil { [store, resource] in store.isWaitingForTheAgentToJoin(resource) }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(!isLoaded, "Joined once and gone is not joined")
+
+        store.roomAgentsChanged(roomID: Self.roomID, joined: [Self.agentMXID])
+
+        try await Self.waitUntil { isLoaded }
+    }
+
+    /// The room's tools flow ended: what its room said goes with it, so a later read doesn't take an agent the old list
+    /// showed for one joined now, and the next flow's first word with the agent is who is there again.
+    @Test
+    func aRoomNoLongerWatchedSaysNothingOfItsAgents() async throws {
+        store.roomAgentsChanged(roomID: Self.roomID, joined: [Self.agentMXID])
+        store.roomAgentsUnwatched(roomID: Self.roomID)
+
+        store.show(resource, by: screen)
+        try await Self.waitUntil { [store, resource] in store.isWaitingForTheAgentToJoin(resource) }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(!isLoaded, "A list no one updates any more is not who is there")
+
+        store.roomAgentsChanged(roomID: Self.roomID, joined: [Self.agentMXID])
+        try await Self.waitUntil { isLoaded }
+    }
+
+    /// A member list not read yet says nothing; a list without agents says none are there; another server's agent is
+    /// a stranger, not one of ours.
+    @Test
+    func aMemberListNotReadYetSaysNothing() {
+        let ownUserID = "@anna:spiral.md"
+        #expect(AgentsStore.joinedAgents(in: [], ownUserID: ownUserID) == nil)
+        #expect(AgentsStore.joinedAgents(in: [("@anna:spiral.md", true)], ownUserID: ownUserID) == [])
+        #expect(AgentsStore.joinedAgents(in: [("@anna:spiral.md", true), (Self.agentMXID, false), (Self.otherMXID, true)], ownUserID: ownUserID)
+            == [Self.otherMXID])
+        #expect(AgentsStore.joinedAgents(in: [("@anna:spiral.md", true), ("@assistant-9:elsewhere.org", true), ("@agent-shop-1:elsewhere.org", true)],
+                                         ownUserID: ownUserID) == [])
+    }
+
+    /// Two reads of the catalogue: the core runs one read of a resource at a time and the second follows the first
+    /// (`read.again`). Each read keeps its own wait, so the first one's answer neither ends the second's joining state nor
+    /// leaves its own behind, and a join wakes the read that waits then.
+    @Test
+    func twoReadsKeepTheirOwnWaits() async throws {
+        let first = AsyncStream.makeStream(of: Void.self)
+        var calls = 0
+        var inFlight = 0
+        var mostInFlight = 0
+        service.fetchToolsCatalogAgentIDRoomIDClosure = { _, _ in
+            calls += 1
+            inFlight += 1
+            mostInFlight = max(mostInFlight, inFlight)
+            defer { inFlight -= 1 }
+            RoomKindWait.current?.startWaiting()
+            if calls == 1 {
+                for await _ in first.stream {
+                    break
+                }
+            } else {
+                await RoomKindWait.current?.untilTheAgentJoins()
+            }
+            return .success(Self.catalog)
+        }
+        store.roomAgentsChanged(roomID: Self.roomID, joined: [])
+        store.show(resource, by: screen)
+        try await Self.waitUntil { calls == 1 }
+        store.readOnceMore(resource)
+        #expect(store.isWaitingForTheAgentToJoin(resource))
+
+        first.continuation.yield()
+        try await Self.waitUntil { calls == 2 }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(store.isWaitingForTheAgentToJoin(resource), "The second read waits for the agent in turn")
+
+        store.roomAgentsChanged(roomID: Self.roomID, joined: [Self.agentMXID])
+        try await Self.waitUntil { [store, resource] in !store.isWaitingForTheAgentToJoin(resource) }
+        #expect(mostInFlight == 1)
+    }
+
+    // MARK: - Helpers
+
+    private var isLoaded: Bool {
+        if case .loaded = store.readState(resource, \.toolsCatalog) { true } else { false }
+    }
+
+    /// Polls `condition` for up to 5 s.
+    private static func waitUntil(_ condition: () -> Bool) async throws {
+        for _ in 0..<500 where !condition() {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(condition(), "timed out")
+    }
+}
+
+/// 1.0.4 (lane CF recheck, 2026-12-07): a read of a catalogue whose agent's Matrix ID the store doesn't know (no card, no
+/// room tools read) is woken only by one of this server's agents joining; a list with only people, or another server's
+/// agent, doesn't wake it.
+@MainActor
+struct AgentsStoreUnknownAgentJoinWaitTests {
+    private nonisolated static let roomID = "!room:spiral.md"
+    private nonisolated static let ownUserID = "@anna:spiral.md"
+    private nonisolated static let catalog = ToolsCatalogView(textTranslationLanguages: [], voiceTranslationLanguages: [], availableToolKinds: ["summarize"])
+
+    private let service = AgentPlatformServiceMock()
+    private let store: AgentsStore
+    private let screen = NSObject()
+    private let resource = AgentsResource.toolsCatalog(agentID: "agent-1", roomID: roomID)
+
+    init() async throws {
+        service.fetchToolsCatalogAgentIDRoomIDClosure = { _, _ in
+            RoomKindWait.current?.startWaiting()
+            await RoomKindWait.current?.untilTheAgentJoins()
+            return .success(Self.catalog)
+        }
+        store = AgentsStore.standalone(service: service)
+        store.show(resource, by: screen)
+        try await Self.waitUntil { [store, resource] in store.isWaitingForTheAgentToJoin(resource) }
+    }
+
+    @Test
+    func aFirstListOfPeopleOnlyDoesNotWakeTheRead() async throws {
+        store.roomAgentsChanged(roomID: Self.roomID, joined: firstList([(Self.ownUserID, true), ("@bob:spiral.md", true), ("@assistant-1:spiral.md", false)]))
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(!isLoaded, "People and an agent not joined yet are no agent there")
+        #expect(store.isWaitingForTheAgentToJoin(resource))
+
+        store.roomAgentsChanged(roomID: Self.roomID, joined: firstList([(Self.ownUserID, true), ("@assistant-1:spiral.md", true)]))
+        try await Self.waitUntil { isLoaded }
+    }
+
+    @Test
+    func anotherServersAgentInTheFirstListDoesNotWakeTheRead() async throws {
+        store.roomAgentsChanged(roomID: Self.roomID, joined: firstList([(Self.ownUserID, true), ("@assistant-1:elsewhere.org", true)]))
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(!isLoaded, "Another server's agent is a stranger")
+        #expect(store.isWaitingForTheAgentToJoin(resource))
+    }
+
+    // MARK: - Helpers
+
+    /// The member list as the tools flow gives it to the store.
+    private func firstList(_ members: [(userID: String, isJoined: Bool)]) -> Set<String> {
+        AgentsStore.joinedAgents(in: members, ownUserID: Self.ownUserID) ?? []
+    }
+
+    private var isLoaded: Bool {
+        if case .loaded = store.readState(resource, \.toolsCatalog) { true } else { false }
+    }
+
+    /// Polls `condition` for up to 5 s.
+    private static func waitUntil(_ condition: () -> Bool) async throws {
+        for _ in 0..<500 where !condition() {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(condition(), "timed out")
     }
 }

@@ -40,11 +40,13 @@ import SwiftUI
         @ObservationIgnored private var symbolImages = [SpiralTabAvatar.Appearance: UIImage]()
         let accessibilityIdentifier: String?
         var badgeCount = 0
+        /// AGENT-PLATFORM (1.0.4, multi-account iOS-5): what VoiceOver says of the count; the Settings tab counts other accounts.
+        @ObservationIgnored var badgeAccessibilityDescription: (Int) -> String = UntranslatedL10n.a11yTabBadgeCount
         
         // AGENT-PLATFORM (coverage walk F3): the badge itself is not in the accessibility
         // tree; the tab's value carries the count for VoiceOver and UI tests.
         var badgeAccessibilityValue: String? {
-            badgeCount > 0 ? UntranslatedL10n.a11yTabBadgeCount(badgeCount) : nil
+            badgeCount > 0 ? badgeAccessibilityDescription(badgeCount) : nil
         }
         
         /// Provide the tab's split coordinator in here to have the tab bar automatically hidden
@@ -147,6 +149,10 @@ import SwiftUI
         }
     }
     
+    /// AGENT-PLATFORM (1.0.4, multi-account iOS-6): the identity of this coordinator's view (`toPresentable`). A stored
+    /// value, not `ObjectIdentifier(self)`: a freed coordinator's address can be reused by the next one.
+    private let identity = UUID()
+
     fileprivate var tabModules = [TabModule]() {
         didSet {
             let diffs = tabModules.map(\.module).difference(from: oldValue.map(\.module))
@@ -191,6 +197,65 @@ import SwiftUI
         didSet { if selectedTab != oldValue { KeyboardDismissal.endEditing() } }
     }
     
+    // MARK: - AGENT-PLATFORM (1.0.4, multi-account iOS-5): a long press on a tab
+    
+    /// A long press on one tab: on the iPhone bar, and on the iPad rail's button. The tab shown doesn't change.
+    struct TabLongPress {
+        let tag: Tag
+        /// The same action for VoiceOver, which can't long-press.
+        let accessibilityActionName: String
+        let action: () -> Void
+    }
+    
+    /// `nil`: no long press is installed, and the bar is as upstream's.
+    var tabLongPress: TabLongPress? {
+        didSet { if tabLongPress == nil { releaseHeldSelection() } }
+    }
+    
+    /// The tab a long press is on, until a moment after it ends or until the sheet it opened closes, whichever is first:
+    /// the bar may select it on release, and the rail's button on its tap, and neither is the person asking for it.
+    @ObservationIgnored private var tabHeldFromSelection: Tag?
+    @ObservationIgnored private var heldSelectionRelease: Task<Void, Never>?
+    
+    /// A selection from the bar or the rail, which the tab under a long press doesn't take.
+    func selectFromTabBar(_ tag: Tag?) {
+        guard tag != tabHeldFromSelection else {
+            MXLog.info("Kept the tab shown: the selection came from a long press.")
+            return
+        }
+        selectedTab = tag
+    }
+    
+    /// The long press on `tabLongPress`'s tab began: its action runs, and its tab isn't selected by the press.
+    func tabLongPressBegan() {
+        guard let tabLongPress else { return }
+        heldSelectionRelease?.cancel()
+        tabHeldFromSelection = selectedTab == tabLongPress.tag ? nil : tabLongPress.tag
+        tabLongPress.action()
+    }
+    
+    /// The press ended. The bar's own selection on release lands just after, so the hold outlasts it a little.
+    func tabLongPressEnded(holdingFor delay: Duration = .milliseconds(600)) {
+        heldSelectionRelease?.cancel()
+        heldSelectionRelease = Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled else { return }
+            self?.tabHeldFromSelection = nil
+        }
+    }
+    
+    /// A tap after the press is the person's again.
+    private func releaseHeldSelection() {
+        heldSelectionRelease?.cancel()
+        heldSelectionRelease = nil
+        tabHeldFromSelection = nil
+    }
+    
+    /// The details of the tab with `tag`.
+    func tabDetails(for tag: Tag) -> TabDetails? {
+        tabModules.first { $0.details.tag == tag }?.details
+    }
+    
     // MARK: Sheets
     
     fileprivate var sheetModule: NavigationModule? {
@@ -199,6 +264,9 @@ import SwiftUI
                 logPresentationChange("Remove sheet", oldValue)
                 oldValue.tearDown()
             }
+            
+            // AGENT-PLATFORM (1.0.4, multi-account iOS-5): the sheet a long press opened has closed.
+            if sheetModule == nil { releaseHeldSelection() }
             
             if let sheetModule {
                 logPresentationChange("Set sheet", sheetModule)
@@ -255,7 +323,8 @@ import SwiftUI
                 fullScreenCoverModule.coordinator?.start()
             }
             
-            // AGENT-PLATFORM (1.0.3): a cover replaced or removed before it appeared never will.
+            // AGENT-PLATFORM (1.0.3, 1.0.4): a cover replaced or removed before it appeared isn't to be seen; if it still
+            // comes, `fullScreenCoverIsOnScreen` takes it down.
             fullScreenCoverPresentationCallback.take()?()
         }
     }
@@ -298,6 +367,23 @@ import SwiftUI
             fullScreenCoverModule = NavigationModule(coordinator, dismissalCallback: dismissalCallback)
         }
         fullScreenCoverPresentationCallback = presentationCallback // AGENT-PLATFORM (1.0.3)
+    }
+    
+    /// AGENT-PLATFORM (1.0.3, 1.0.4): UIKit has a cover on screen. The current one calls back. One taken back or replaced
+    /// before it got there goes: SwiftUI presents a cover it was asked for even when the request is withdrawn while its
+    /// presenter is still busy (the sign-in's web page going away), and then never takes it down. Onboarding finished
+    /// within that time after «Add account», and its logo stayed over the chats.
+    fileprivate func fullScreenCoverIsOnScreen(_ module: NavigationModule, presentedBy controller: UIViewController) {
+        guard module === fullScreenCoverModule else {
+            guard let presenter = controller.presentingViewController else {
+                MXLog.error("A fullscreen cover taken back before it was on screen has no presenter and can't be taken down")
+                return
+            }
+            MXLog.info("Dismissing a fullscreen cover that was taken back before it was on screen")
+            presenter.dismiss(animated: false)
+            return
+        }
+        fullScreenCoverPresentationCallback.take()?()
     }
     
     // MARK: - Overlay
@@ -356,6 +442,18 @@ import SwiftUI
         }
     }
     
+    /// AGENT-PLATFORM (1.0.4, defect #30's remainder): the tab's screens are what the person sees: it is the selected tab,
+    /// no overlay is full screen over the tabs (a minimised call is a bar above them and hides nothing), and this
+    /// coordinator shows no sheet or full-screen cover of its own over them (the in-app ring, the invite welcome, session
+    /// verification, the sign-out backup sheet). Observable, as it reads only observed properties, all of them on every call.
+    func isShowingTab(_ tag: Tag) -> Bool {
+        let isSelected = selectedTab == tag
+        let hasOverlay = overlayModule != nil
+        let isOverlayFullScreen = overlayPresentationMode == .fullScreen
+        let hasModal = sheetModule != nil || fullScreenCoverModule != nil
+        return isSelected && !(hasOverlay && isOverlayFullScreen) && !hasModal
+    }
+
     /// Updates the presentation of the overlay coordinator.
     /// - Parameters:
     ///   - mode: The type of presentation to use.
@@ -446,11 +544,17 @@ import SwiftUI
     /// No idea if this is particuarly needed for the TabView but we do this for the NavigationStackCoordinator and NavigationSplitCoordinator so it
     /// doesn't seem to harm to also do it here.
     func stop() {
+        sheetModule?.tearDown()
+        fullScreenCoverModule?.tearDown()
+        
         tabModules.forEach { $0.module.tearDown() }
     }
     
     func toPresentable() -> AnyView {
-        AnyView(NavigationTabCoordinatorView(navigationTabCoordinator: self))
+        // AGENT-PLATFORM (1.0.4, multi-account iOS-6): one view per coordinator. A sign-out that hands over to the next
+        // account within a frame or two swaps one tab coordinator for another in the root's slot, and SwiftUI kept the
+        // old `TabView`: its bar came back minimised, as the signed-out account's Settings had left it.
+        AnyView(NavigationTabCoordinatorView(navigationTabCoordinator: self).id(identity))
     }
     
     // MARK: - CustomStringConvertible
@@ -508,6 +612,7 @@ private struct NavigationTabCoordinatorView<Tag: Hashable>: View {
     @State private var window: UIWindow?
     @State private var isFullScreen = true
     @State private var railBackgroundColor: Color = .compound.bgCanvasDefault
+    @State private var tabBarLongPress = TabBarLongPress() // AGENT-PLATFORM (1.0.4, multi-account iOS-5)
     
     var body: some View {
         // AGENT-PLATFORM (Brief 0063, G9): the minimized call bar is a
@@ -551,9 +656,15 @@ private struct NavigationTabCoordinatorView<Tag: Hashable>: View {
                     .id(module.id)
             }
             .fullScreenCover(item: $navigationTabCoordinator.fullScreenCoverModule) { module in
-                module.coordinator?.toPresentable()
-                    .id(module.id)
-                    .onAppear { navigationTabCoordinator.fullScreenCoverPresentationCallback.take()?() } // AGENT-PLATFORM (1.0.3)
+                ZStack {
+                    // AGENT-PLATFORM (1.0.4): see `fullScreenCoverIsOnScreen`.
+                    FullScreenCoverAppearanceProbe { navigationTabCoordinator.fullScreenCoverIsOnScreen(module, presentedBy: $0) }
+                        .frame(width: 0, height: 0)
+                        .accessibilityHidden(true)
+                    
+                    module.coordinator?.toPresentable()
+                        .id(module.id)
+                }
             }
             .accessibilityHidden(navigationTabCoordinator.overlayModule?.coordinator != nil && navigationTabCoordinator.overlayPresentationMode == .fullScreen)
             .overlay {
@@ -626,7 +737,7 @@ private struct NavigationTabCoordinatorView<Tag: Hashable>: View {
     }
     
     var tabViewLayout: some View {
-        TabView(selection: $navigationTabCoordinator.selectedTab) {
+        TabView(selection: Binding { navigationTabCoordinator.selectedTab } set: { navigationTabCoordinator.selectFromTabBar($0) }) {
             ForEach(navigationTabCoordinator.tabModules) { module in
                 Tab(value: module.details.tag) {
                     module.coordinator?.toPresentable()
@@ -651,6 +762,11 @@ private struct NavigationTabCoordinatorView<Tag: Hashable>: View {
         }
         .backportTabBarMinimizeBehaviorOnScrollDown()
         .introspect(.tabView, on: .supportedVersions, customize: configure)
+        // AGENT-PLATFORM (1.0.4, multi-account iOS-5): `configure` attaches the bar; the long press follows its own inputs,
+        // read here so a change of any of them redraws, from the first appearance on.
+        .onChange(of: navigationTabCoordinator.tabLongPress?.tag, initial: true) { updateTabBarLongPress(isCompact: horizontalSizeClass == .compact) }
+        .onChange(of: horizontalSizeClass) { updateTabBarLongPress(isCompact: horizontalSizeClass == .compact) }
+        .onChange(of: navigationTabCoordinator.selectedTab) { updateTabBarLongPress(isCompact: horizontalSizeClass == .compact) }
     }
     
     private func configure(_ tabBarController: UITabBarController) {
@@ -687,6 +803,28 @@ private struct NavigationTabCoordinatorView<Tag: Hashable>: View {
             }
         }
         Self.applyIdentifiers(identifiers, toButtonsIn: tabBarController.tabBar)
+        
+        // AGENT-PLATFORM (1.0.4, multi-account iOS-5): the long press goes on this bar, with whatever target it has now.
+        tabBarLongPress.attach(to: tabBarController.tabBar)
+        updateTabBarLongPress(isCompact: horizontalSizeClass == .compact)
+    }
+    
+    /// AGENT-PLATFORM (1.0.4, multi-account iOS-5): the long press on one tab, on iPhone (compact width); none without one.
+    private func updateTabBarLongPress(isCompact: Bool) {
+        let tags = navigationTabCoordinator.tabTags
+        guard isCompact,
+              let tabLongPress = navigationTabCoordinator.tabLongPress,
+              let index = tags.firstIndex(of: tabLongPress.tag),
+              let details = navigationTabCoordinator.tabDetails(for: tabLongPress.tag) else {
+            tabBarLongPress.update(target: nil)
+            return
+        }
+        tabBarLongPress.update(target: .init(index: index,
+                                             tabCount: tags.count,
+                                             title: details.title,
+                                             accessibilityActionName: tabLongPress.accessibilityActionName,
+                                             onBegan: { [weak navigationTabCoordinator] in navigationTabCoordinator?.tabLongPressBegan() },
+                                             onEnded: { [weak navigationTabCoordinator] in navigationTabCoordinator?.tabLongPressEnded() }))
     }
     
     // AGENT-PLATFORM (Brief 0083, decision 310): light keeps the tint's blue, dark takes the primary text colour.
@@ -726,8 +864,10 @@ struct TabRailView<Tag: Hashable>: View {
             VStack(spacing: 16) {
                 ForEach(navigationTabCoordinator.tabModules) { module in
                     let isSelected = module.details.tag == navigationTabCoordinator.selectedTab
+                    // AGENT-PLATFORM (1.0.4, multi-account iOS-5): the tab's long press, if it has one.
+                    let tabLongPress = navigationTabCoordinator.tabLongPress.flatMap { $0.tag == module.details.tag ? $0 : nil }
                     Button {
-                        navigationTabCoordinator.selectedTab = module.details.tag
+                        navigationTabCoordinator.selectFromTabBar(module.details.tag) // AGENT-PLATFORM (1.0.4)
                     } label: {
                         Label {
                             Text(module.details.title)
@@ -741,6 +881,7 @@ struct TabRailView<Tag: Hashable>: View {
                         }
                     }
                     .buttonStyle(TabButtonStyle(isSelected: isSelected))
+                    .modifier(TabRailLongPress(tabLongPress: tabLongPress, navigationTabCoordinator: navigationTabCoordinator)) // AGENT-PLATFORM (1.0.4)
                     .accessibilityAddTraits(isSelected ? .isSelected : [])
                     .accessibilityIdentifier(module.details.accessibilityIdentifier ?? "")
                     .accessibilityValue(module.details.badgeAccessibilityValue ?? "", isEnabled: module.details.badgeAccessibilityValue != nil) // AGENT-PLATFORM (coverage walk F3)
@@ -760,6 +901,33 @@ struct TabRailView<Tag: Hashable>: View {
         .fixedSize(horizontal: true, vertical: false)
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isTabBar)
+    }
+    
+    /// AGENT-PLATFORM (1.0.4, multi-account iOS-5): the rail's form of the bar's long press, and its VoiceOver action.
+    private struct TabRailLongPress: ViewModifier {
+        let tabLongPress: NavigationTabCoordinator<Tag>.TabLongPress?
+        let navigationTabCoordinator: NavigationTabCoordinator<Tag>
+        
+        func body(content: Content) -> some View {
+            if let tabLongPress {
+                content
+                    .simultaneousGesture(LongPressGesture(minimumDuration: TabBarLongPress.minimumPressDuration,
+                                                          maximumDistance: TabBarLongPress.allowableMovement)
+                            .onEnded { _ in
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                navigationTabCoordinator.tabLongPressBegan()
+                                // The button's tap comes on release, which a long press can't tell. The sheet closing
+                                // releases the hold; this is the backstop if no sheet opened.
+                                navigationTabCoordinator.tabLongPressEnded(holdingFor: .seconds(3))
+                            })
+                    .accessibilityAction(named: tabLongPress.accessibilityActionName) {
+                        navigationTabCoordinator.tabLongPressBegan()
+                        navigationTabCoordinator.tabLongPressEnded()
+                    }
+            } else {
+                content
+            }
+        }
     }
     
     struct TabButtonStyle: ButtonStyle {
@@ -783,6 +951,39 @@ struct TabRailView<Tag: Hashable>: View {
             } else {
                 .clear
             }
+        }
+    }
+}
+
+/// AGENT-PLATFORM (1.0.4): calls back with itself once the full-screen cover holding it is on screen, as UIKit has it
+/// (SwiftUI's `onAppear` can come before UIKit has presented the cover at all).
+private struct FullScreenCoverAppearanceProbe: UIViewControllerRepresentable {
+    let didAppear: (UIViewController) -> Void
+    
+    func makeUIViewController(context: Context) -> ProbeViewController {
+        ProbeViewController(didAppear: didAppear)
+    }
+    
+    func updateUIViewController(_ controller: ProbeViewController, context: Context) {
+        controller.didAppear = didAppear
+    }
+    
+    final class ProbeViewController: UIViewController {
+        var didAppear: (UIViewController) -> Void
+        
+        init(didAppear: @escaping (UIViewController) -> Void) {
+            self.didAppear = didAppear
+            super.init(nibName: nil, bundle: nil)
+        }
+        
+        @available(*, unavailable)
+        required init?(coder: NSCoder) {
+            fatalError("init(coder:) has not been implemented")
+        }
+        
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            didAppear(self)
         }
     }
 }

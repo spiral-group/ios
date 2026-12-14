@@ -28,28 +28,33 @@ class AuthenticationStartScreenViewModel: AuthenticationStartScreenViewModelType
     // AGENT-PLATFORM (Brief 0083 L1b): no provisioningParameters (Element's provisioning links), and no
     // appMediator, mediaProvider or notificationCenter: they opened, drew and refreshed the Element Classic account.
     init(authenticationService: AuthenticationServiceProtocol,
-         isBugReportServiceEnabled: Bool,
+         isAddingAccount: Bool,
          appSettings: AppSettings,
          userIndicatorController: UserIndicatorControllerProtocol) {
         self.authenticationService = authenticationService
         self.userIndicatorController = userIndicatorController
         self.appSettings = appSettings
-        canReportProblem = isBugReportServiceEnabled
+        canReportProblem = appSettings.bundledBugReportRageshakeConfiguration.isEnabled
         
         let isQRCodeScanningSupported = !ProcessInfo.processInfo.isiOSAppOnMac
+        
+        // AGENT-PLATFORM (Brief 0083 L1b): no Element Classic account to welcome back.
+        let mode: AuthenticationStartScreenViewState.Mode = isAddingAccount ? .addAccount : .welcome
         
         let initialViewState = if !appSettings.allowOtherAccountProviders {
             // AGENT-PLATFORM: closed-deployment branch still honours
             // appSettings.showCreateAccountButton instead of forcing false.
             // Our v1.0 SaaS only offers spiral.md but MAS allows open
             // signup, so the Create Account button must remain available.
-            AuthenticationStartScreenViewState(serverNameOrBaseURL: appSettings.accountProviders.count == 1 ? appSettings.accountProviders[0].serverNameOrBaseURL : nil,
+            AuthenticationStartScreenViewState(mode: mode,
+                                               serverNameOrBaseURL: appSettings.accountProviders.count == 1 ? appSettings.accountProviders[0].serverNameOrBaseURL : nil,
                                                showCreateAccountButton: appSettings.showCreateAccountButton,
                                                showQRCodeLoginButton: isQRCodeScanningSupported && appSettings.qrCodeLoginEnabled,
                                                hideBrandChrome: appSettings.hideBrandChrome)
         } else { // AGENT-PLATFORM (Brief 0083 L1b): no provisioning link branch
             // The default configuration.
-            AuthenticationStartScreenViewState(serverNameOrBaseURL: nil,
+            AuthenticationStartScreenViewState(mode: mode,
+                                               serverNameOrBaseURL: nil,
                                                showCreateAccountButton: appSettings.showCreateAccountButton,
                                                showQRCodeLoginButton: isQRCodeScanningSupported && appSettings.qrCodeLoginEnabled,
                                                hideBrandChrome: appSettings.hideBrandChrome)
@@ -97,6 +102,10 @@ class AuthenticationStartScreenViewModel: AuthenticationStartScreenViewModelType
             // or the App Clip rides along; without one, the web registration's first step asks for it, with the inviter's
             // name and the used-up and expired cases.
             Task { await register() }
+        case .cancelAddingAccount:
+            // AGENT-PLATFORM (1.0.4, lane T): a first sign-in has no account to go back to.
+            guard state.mode == .addAccount else { return }
+            actionsSubject.send(.cancelAddingAccount)
         }
     }
     
@@ -169,5 +178,12 @@ class AuthenticationStartScreenViewModel: AuthenticationStartScreenViewModelType
     
     private func displayError() {
         state.bindings.alertInfo = AlertInfo(id: .genericError)
+    }
+    
+    /// AGENT-PLATFORM (1.0.4, multi-account iOS-5): the web page remembered the account signed in, and the person
+    /// continued as it. Says so in place of «Unknown error»; the way out is the page's other account.
+    func showAccountAlreadySignedIn(userID: String) {
+        state.bindings.alertInfo = AlertInfo(id: .accountAlreadySignedIn,
+                                             title: UntranslatedL10n.screenAddAccountAlreadySignedIn(userID))
     }
 }

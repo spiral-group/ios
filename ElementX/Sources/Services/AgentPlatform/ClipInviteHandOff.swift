@@ -3,12 +3,16 @@
 //
 // AGENT-PLATFORM: the App Clip's invitation hand-off (Brief 0086).
 //
-// Compiled into BOTH the app and the SpiralClip target, so it imports
+// Compiled into BOTH the app and the SpiralClip target (and the NSE and
+// share extension, which compile `SpiralInviteLink`), so it imports
 // Foundation only and uses no other app code. The Clip writes the
 // invitation into the shared App Group's defaults as soon as it has a
 // well-formed token; the app reads it on a launch with no session, turns
 // it into `AppSettings.pendingInvite` and removes it. The JSON shape and
 // the key are the contract in the brief: change both sides together.
+//
+// 1.0.4 (operator, 2026-12-07): Apple's default App Clip link carries the token
+// too, for Telegram (docs/DESIGNS/app-clip-from-telegram.md, option a).
 //
 // Both targets follow the build's environment (Brief 0084): `spiral.md`, or
 // `staging.spiral.md` in a Staging build, from the `spiralServerName`
@@ -110,13 +114,35 @@ nonisolated struct ClipInviteHandOff {
     }()
 }
 
-/// The Clip's copy of `SpiralInviteLink`'s `/join/{token}` rule.
+/// The Clip's copy of `SpiralInviteLink`'s `/join/{token}` rule, and the one reader of Apple's default App Clip link,
+/// which the app shares too.
 nonisolated enum ClipInviteLink {
     /// The Info.plist key both targets carry with `$(SPIRAL_ASSOCIATED_DOMAIN)`.
     static let serverNameInfoPlistKey = "spiralServerName"
+    /// The Info.plist key both targets carry with `$(APP_CLIP_BUNDLE_IDENTIFIER)`.
+    static let clipBundleIdentifierInfoPlistKey = "appClipBundleIdentifier"
 
     /// This build's server: `spiral.md`, or `staging.spiral.md` in a Staging build. Empty, so matching nothing, without the key.
     static let host = (Bundle.main.object(forInfoDictionaryKey: serverNameInfoPlistKey) as? String)?.lowercased() ?? ""
+    /// The App Clip's bundle ID, the `p` of Apple's default link. Empty, so matching nothing, without the key.
+    static let clipBundleIdentifier = (Bundle.main.object(forInfoDictionaryKey: clipBundleIdentifierInfoPlistKey) as? String) ?? ""
+
+    /// The host of Apple's default App Clip link, `https://appclip.apple.com/id?p=<clip bundle id>`.
+    static let defaultLinkHost = "appclip.apple.com"
+    /// The default link's key for the token. Apple's own page reads `p`, `l` and `r`, so it can't be one of them.
+    static let defaultLinkInviteParameter = "invite"
+
+    /// The token the Clip was invoked with: a `/join/` link's, or the default link's in a build that shares the
+    /// default link (prod only: the App Store's Clip is prod's, so a non-prod build takes it as no invitation).
+    static func invocationToken(from url: URL,
+                                acceptsDefaultLink: Bool,
+                                host: String = host,
+                                clipBundleIdentifier: String = clipBundleIdentifier) -> String? {
+        if let token = token(from: url, host: host) {
+            return token
+        }
+        return acceptsDefaultLink ? defaultLinkToken(from: url, clipBundleIdentifier: clipBundleIdentifier) : nil
+    }
 
     /// The token of `https://<host>/join/{token}` or `spiral://join/{token}`, nil for anything else.
     static func token(from url: URL, host: String = host) -> String? {
@@ -137,6 +163,39 @@ nonisolated enum ClipInviteLink {
 
         guard segments.count == 2, segments[0] == "join", isValidToken(segments[1]) else { return nil }
         return segments[1]
+    }
+
+    /// The token of `https://appclip.apple.com/id?p=<clipBundleIdentifier>&invite={token}`: our Clip's default link only,
+    /// each parameter once, the token as valid as a `/join/` one.
+    static func defaultLinkToken(from url: URL, clipBundleIdentifier: String = clipBundleIdentifier) -> String? {
+        guard !clipBundleIdentifier.isEmpty,
+              url.scheme?.lowercased() == "https",
+              url.host(percentEncoded: false)?.lowercased() == defaultLinkHost,
+              url.port == nil, url.user == nil, url.password == nil,
+              url.path(percentEncoded: false) == "/id",
+              let queryItems = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems else {
+            return nil
+        }
+        let bundleIdentifiers = queryItems.filter { $0.name == "p" }
+        let tokens = queryItems.filter { $0.name == defaultLinkInviteParameter }
+        guard bundleIdentifiers.count == 1, bundleIdentifiers[0].value == clipBundleIdentifier,
+              tokens.count == 1, let token = tokens[0].value, isValidToken(token) else {
+            return nil
+        }
+        return token
+    }
+
+    /// Apple's default App Clip link carrying the token: it opens the Clip's card where `/join/` can't (Telegram's own
+    /// browser), and the installed app instead of the Clip.
+    static func defaultLinkURL(token: String, clipBundleIdentifier: String = clipBundleIdentifier) -> URL? {
+        guard !clipBundleIdentifier.isEmpty, isValidToken(token) else { return nil }
+        var components = URLComponents()
+        components.scheme = "https"
+        components.host = defaultLinkHost
+        components.path = "/id"
+        components.queryItems = [URLQueryItem(name: "p", value: clipBundleIdentifier),
+                                 URLQueryItem(name: defaultLinkInviteParameter, value: token)]
+        return components.url
     }
 
     /// Mirrors `SpiralInviteLink.validToken` (and identity-login's `invites-core.ts`).

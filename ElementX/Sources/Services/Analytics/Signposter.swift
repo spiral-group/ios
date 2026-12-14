@@ -52,6 +52,38 @@ class Signposter {
         }
     }
 
+    // AGENT-PLATFORM (1.0.4 cold start): a cold launch's steps, measured from the app coordinator's `init`, before
+    // this signposter exists, so they have one of their own in the same subsystem and category.
+    enum LaunchStep: String {
+        case appHooks = "App hooks"
+        case platform = "Platform"
+        case sessionsKeychain = "Sessions keychain"
+        case callKit = "CallKit and PushKit"
+        case notificationManager = "Notification manager"
+        case userSessionManager = "User session manager"
+        case appLock = "App lock keychain"
+        case bugReportService = "Bug report service"
+        case rootFlow = "Root flow"
+        case migrations = "Migrations"
+        case calls = "Calls"
+        case restore = "Session restore"
+    }
+    
+    struct LaunchInterval {
+        fileprivate let state: OSSignpostIntervalState
+        
+        func end() {
+            Signposter.launchSignposter.endInterval("Launch", state)
+        }
+    }
+    
+    private static let launchSignposter = OSSignposter(subsystem: InfoPlistReader.main.baseBundleIdentifier, category: "Performance")
+    
+    /// AGENT-PLATFORM (1.0.4 cold start): starts measuring a step of a cold launch, until `end()`.
+    static func beginLaunchStep(_ step: LaunchStep) -> LaunchInterval {
+        LaunchInterval(state: launchSignposter.beginInterval("Launch", id: launchSignposter.makeSignpostID(), "\(step.rawValue, privacy: .public)"))
+    }
+    
     // MARK: - Transactions
 
     func startTransaction(_ transactionName: TransactionName) {

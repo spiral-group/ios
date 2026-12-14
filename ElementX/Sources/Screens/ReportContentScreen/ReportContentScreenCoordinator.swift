@@ -15,6 +15,7 @@ struct ReportContentScreenCoordinatorParameters {
     let roomProxy: JoinedRoomProxyProtocol
     let clientProxy: ClientProxyProtocol
     let userIndicatorController: UserIndicatorControllerProtocol
+    let agentsStore: AgentsStore? // AGENT-PLATFORM (1.0.4)
 }
 
 enum ReportContentScreenCoordinatorAction {
@@ -38,7 +39,8 @@ final class ReportContentScreenCoordinator: CoordinatorProtocol {
         viewModel = ReportContentScreenViewModel(eventID: parameters.eventID,
                                                  senderID: parameters.senderID,
                                                  roomProxy: parameters.roomProxy,
-                                                 clientProxy: parameters.clientProxy)
+                                                 clientProxy: parameters.clientProxy,
+                                                 agentsStore: parameters.agentsStore)
     }
     
     // MARK: - Public

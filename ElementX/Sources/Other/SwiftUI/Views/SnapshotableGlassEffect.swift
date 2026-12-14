@@ -33,6 +33,16 @@ extension View {
     }
 }
 
+// AGENT-PLATFORM (1.0.4, operator 2026-12-13): one ink for a bar item's own label.
+extension View {
+    /// The ink `ToolbarButton` gives its icons on iOS 26's glass bar, for a bar item it doesn't draw: a text button or
+    /// a `ShareLink`. Left to the bar on iOS 26, a text label and an icon take different inks. It applies before iOS 26
+    /// too, where the bar's accent drops under 4.5:1 on a coloured field such as a profile's (decision 340).
+    func spiralToolbarInk() -> some View {
+        foregroundStyle(.compound.iconPrimary)
+    }
+}
+
 private struct SpiralGlassSurface<SurfaceShape: Shape>: ViewModifier {
     let shape: SurfaceShape
     let isInteractive: Bool

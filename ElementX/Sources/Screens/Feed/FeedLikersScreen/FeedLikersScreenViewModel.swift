@@ -23,6 +23,10 @@ class FeedLikersScreenViewModel: FeedLikersScreenViewModelType, FeedLikersScreen
     private let store: FeedStore
     private let userIndicatorController: UserIndicatorControllerProtocol
     private var loadGeneration: UInt64 = 0
+    /// Moves only when a first page replaces the list: a next page on its way is
+    /// dropped then, never by a read again that fails (defects 2026-11-25 § 11:
+    /// its spinner stayed for good).
+    private var listGeneration: UInt64 = 0
 
     private let actionsSubject: PassthroughSubject<FeedLikersScreenViewModelAction, Never> = .init()
     var actionsPublisher: AnyPublisher<FeedLikersScreenViewModelAction, Never> {
@@ -102,6 +106,7 @@ class FeedLikersScreenViewModel: FeedLikersScreenViewModelType, FeedLikersScreen
 
         switch result {
         case .success(let page):
+            listGeneration += 1
             state.listState = .loaded(page.items, loadMore: Self.loadMore(after: page))
             recordList(nextCursor: page.nextCursor)
             return true
@@ -124,11 +129,11 @@ class FeedLikersScreenViewModel: FeedLikersScreenViewModelType, FeedLikersScreen
     }
 
     private func loadNextPage(after likers: [FeedLiker], cursor: String, isManual: Bool) async {
-        let generation = loadGeneration
+        let generation = listGeneration
         state.listState = .loaded(likers, loadMore: .loading)
         let read = { [feedService, postID] in await feedService.likers(postID: postID, cursor: cursor, limit: Self.pageSize) }
         let result = isManual ? await read() : await FeedReadWindow.retryingOnce(read)
-        guard generation == loadGeneration, case .loaded(let current, _) = state.listState else { return }
+        guard generation == listGeneration, case .loaded(let current, _) = state.listState else { return }
 
         switch result {
         case .success(let page):
@@ -136,7 +141,13 @@ class FeedLikersScreenViewModel: FeedLikersScreenViewModelType, FeedLikersScreen
             state.listState = .loaded(current + page.items.filter { !shown.contains($0.id) }, loadMore: Self.loadMore(after: page))
             recordList(nextCursor: page.nextCursor)
         case .failure(.invalidCursor):
-            await loadFirstPage()
+            let firstPage = loadGeneration + 1
+            let replaced = await loadFirstPage()
+            // This page's spinner must not stay with nothing on its way (defects § 11).
+            if !replaced, generation == listGeneration, case .loaded(let shown, .loading) = state.listState {
+                let superseded = loadGeneration != firstPage
+                state.listState = .loaded(shown, loadMore: FeedScreenViewModel.afterFirstPageNotReplaced(cursor: cursor, superseded: superseded))
+            }
         case .failure(let error):
             MXLog.error("Failed to read more of who liked feed post \(postID): \(error)")
             state.listState = .loaded(current, loadMore: .failed(cursor: cursor))

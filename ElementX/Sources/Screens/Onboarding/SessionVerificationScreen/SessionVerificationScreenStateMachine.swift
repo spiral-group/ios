@@ -110,6 +110,16 @@ class SessionVerificationScreenStateMachine {
             case (.decliningChallenge(let emojis), .didFail):
                 return .showingChallenge(emojis: emojis)
                 
+            // AGENT-PLATFORM (1.0.4, staging walk 2026-12-13): a failure after the request was accepted
+            // used to leave the screen waiting until the person cancelled. Cancel the flow instead, so
+            // the other side stops waiting too; a failed cancel ends on the cancelled screen. In
+            // `showingChallenge` only the SDK reports a failure (accepting the flow a glare kept), so the
+            // emojis on screen belong to a dropped flow.
+            case (.verificationRequestAccepted, .didFail), (.sasVerificationStarted, .didFail), (.showingChallenge, .didFail):
+                return .cancelling
+            case (.cancelling, .didFail):
+                return .cancelled
+                
             case (_, .cancel):
                 return .cancelling
             case (_, .didCancel):

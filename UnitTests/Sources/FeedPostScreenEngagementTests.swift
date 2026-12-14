@@ -30,8 +30,8 @@ struct FeedPostScreenEngagementTests {
                                                         minutesAgo: 2, text: "Second", replyTo: FeedCommentReply(id: first.id, author: FeedPreviewData.bob),
                                                         isAuthor: true)
 
-    init() {
-        engagement = .make(service, userIndicatorController: indicators)
+    init() async throws {
+        engagement = try await .streamed(service, userIndicatorController: indicators)
         // Lane I3 on B4: the notices behind the badge and a held post's banner.
         service.noticesUnreadPublisher = Empty().eraseToAnyPublisher()
         service.activityUnreadPublisher = Empty().eraseToAnyPublisher()
@@ -79,7 +79,7 @@ struct FeedPostScreenEngagementTests {
         let viewModel = try await loadedViewModel()
 
         let moved = deferFulfillment(viewModel.context.observe(\.viewState.post?.counts.comments)) { $0 == 5 }
-        engagement.store.apply([.counts(postID: Self.post.id, counts: FeedCounts(likes: 6, comments: 5, shares: 0))])
+        try await engagement.store.apply([.counts(postID: Self.post.id, counts: FeedCounts(likes: 6, comments: 5, shares: 0))])
         try await moved.fulfill()
         #expect(viewModel.context.viewState.post?.counts.likes == 6)
     }
@@ -93,12 +93,12 @@ struct FeedPostScreenEngagementTests {
         service.commentsPostIDCursorLimitReturnValue = .success(FeedCommentPage(items: [Self.first, Self.second, third], nextCursor: nil))
 
         let read = deferFulfillment(viewModel.context.observe(\.viewState.visibleComments.count)) { $0 == 3 }
-        engagement.store.apply([.commentAdded(postID: Self.post.id, commentID: third.id)])
+        try await engagement.store.apply([.commentAdded(postID: Self.post.id, commentID: third.id)])
         try await read.fulfill()
 
         viewModel.context.send(viewAction: .disappeared)
         service.commentsPostIDCursorLimitReturnValue = .success(FeedCommentPage(items: [Self.first, third], nextCursor: nil))
-        engagement.store.apply([.commentRemoved(postID: Self.post.id, commentID: Self.second.id)])
+        try await engagement.store.apply([.commentRemoved(postID: Self.post.id, commentID: Self.second.id)])
         await engagement.store.settle()
         #expect(viewModel.context.viewState.visibleComments.count == 3)
 
@@ -115,12 +115,195 @@ struct FeedPostScreenEngagementTests {
         let reads = service.commentsPostIDCursorLimitCallsCount
         service.commentsPostIDCursorLimitReturnValue = .failure(.transport)
 
-        engagement.store.apply([.commentAdded(postID: Self.post.id, commentID: nil)])
+        try await engagement.store.apply([.commentAdded(postID: Self.post.id, commentID: nil)])
         await engagement.store.settle()
 
         #expect(service.commentsPostIDCursorLimitCallsCount > reads)
         #expect(viewModel.context.viewState.visibleComments.map(\.id) == [Self.first.id, Self.second.id])
         #expect(engagement.store.isStale(.comments(postID: Self.post.id)))
+    }
+
+    /// Defects 2026-11-25 § 11: more comments are on their way when a new one reads them again, and that
+    /// read fails. The page's answer was dropped and "Show more comments" spun for good; now it reads on.
+    @Test
+    func aPageDroppedByAFailedReadAgainLeavesTheCommentsAbleToLoadMore() async throws {
+        let third = FeedPreviewData.comment(id: "01933f2b-0000-7000-8000-000000000003", author: FeedPreviewData.bob, minutesAgo: 1, text: "Third")
+        let fourth = FeedPreviewData.comment(id: "01933f2b-0000-7000-8000-000000000004", author: FeedPreviewData.ann, minutesAgo: 0, text: "Fourth")
+        let pageTwo = FeedReadGate()
+        service.commentsPostIDCursorLimitClosure = { [service] _, cursor, _ in
+            guard let cursor else {
+                let isFirstRead = service.commentsPostIDCursorLimitReceivedInvocations.count(where: { $0.cursor == nil }) == 1
+                return isFirstRead ? .success(FeedCommentPage(items: [Self.first, Self.second], nextCursor: "k1")) : .failure(.transport)
+            }
+            await pageTwo.wait()
+            return .success(FeedCommentPage(items: cursor == "k1" ? [third] : [fourth], nextCursor: "k2"))
+        }
+        let cursorReads = { [service] in service.commentsPostIDCursorLimitReceivedInvocations.count(where: { $0.cursor != nil }) }
+        let viewModel = try await loadedViewModel()
+        viewModel.context.send(viewAction: .appeared)
+
+        let loading = deferFulfillment(viewModel.context.observe(\.viewState.commentsSentinel)) { $0 == .loading }
+        viewModel.context.send(viewAction: .loadMoreComments)
+        try await loading.fulfill()
+
+        try await engagement.store.apply([.commentAdded(postID: Self.post.id, commentID: nil)])
+        await engagement.store.settle()
+        #expect(service.commentsPostIDCursorLimitReceivedInvocations.count(where: { $0.cursor == nil }) == 2)
+        let reads = cursorReads()
+        pageTwo.open()
+
+        await feedEventually("A page dropped by a failed read again left the comments' bottom row spinning") {
+            viewModel.context.viewState.commentsSentinel?.isReadyToLoadMore == true
+        }
+        viewModel.context.send(viewAction: .loadMoreComments)
+        await feedEventually("Show more comments after a dropped page read nothing more") { cursorReads() > reads }
+    }
+
+    private static let third = FeedPreviewData.comment(id: "01933f2b-0000-7000-8000-000000000003", author: FeedPreviewData.bob,
+                                                       minutesAgo: 1, text: "Third")
+    private static let fourth = FeedPreviewData.comment(id: "01933f2b-0000-7000-8000-000000000004", author: FeedPreviewData.ann,
+                                                        minutesAgo: 0, text: "Fourth")
+
+    private func shownCommentIDs(_ viewModel: FeedPostScreenViewModel) -> [String] {
+        viewModel.context.viewState.visibleComments.map(\.comment.id)
+    }
+
+    /// Defects 2026-11-25 § 11, one order: a new comment reads them again from the start while "Show more
+    /// comments" is on its way, and the read again answers first. It replaces the list, so the page's answer
+    /// is dropped, and the list reads on from the new cursor.
+    @Test
+    func aReadAgainThatLandsFirstDropsShowMoreAndReadsOn() async throws {
+        let pageTwo = FeedReadGate()
+        service.commentsPostIDCursorLimitClosure = { [service] _, cursor, _ in
+            guard let cursor else {
+                let isFirstRead = service.commentsPostIDCursorLimitReceivedInvocations.count(where: { $0.cursor == nil }) == 1
+                return .success(FeedCommentPage(items: [Self.first, Self.second], nextCursor: isFirstRead ? "k1" : "r1"))
+            }
+            await pageTwo.wait()
+            return .success(FeedCommentPage(items: cursor == "k1" ? [Self.third] : [Self.fourth], nextCursor: "k2"))
+        }
+        let viewModel = try await loadedViewModel()
+        viewModel.context.send(viewAction: .appeared)
+
+        let loading = deferFulfillment(viewModel.context.observe(\.viewState.commentsSentinel)) { $0 == .loading }
+        viewModel.context.send(viewAction: .loadMoreComments)
+        try await loading.fulfill()
+
+        try await engagement.store.apply([.commentAdded(postID: Self.post.id, commentID: nil)])
+        await engagement.store.settle()
+        #expect(viewModel.context.viewState.commentsSentinel == .idle(cursor: "r1"))
+        pageTwo.open()
+        await feedEventually("Show more comments never answered") { pageTwo.passedCount == 1 }
+
+        #expect(viewModel.context.viewState.commentsSentinel == .idle(cursor: "r1"))
+        viewModel.context.send(viewAction: .loadMoreComments)
+        await feedEventually("The replaced comments did not read on from their own cursor") {
+            service.commentsPostIDCursorLimitReceivedInvocations.contains { $0.cursor == "r1" } && shownCommentIDs(viewModel).count == 3
+        }
+        // The old list's page never landed: the comments read again, then their own next page.
+        #expect(shownCommentIDs(viewModel) == [Self.first.id, Self.second.id, Self.fourth.id])
+    }
+
+    /// "Show more comments" meets an old cursor and starts from the first page (the spec), and that read
+    /// fails: the comments shown stay, and only the row says it, with a tap to read again.
+    @Test
+    func showMoreWhoseRestartFailsKeepsTheCommentsShown() async throws {
+        service.commentsPostIDCursorLimitClosure = { [service] _, cursor, _ in
+            guard cursor == nil else { return .failure(.invalidCursor) }
+            let isFirstRead = service.commentsPostIDCursorLimitReceivedInvocations.count(where: { $0.cursor == nil }) == 1
+            return isFirstRead ? .success(FeedCommentPage(items: [Self.first, Self.second], nextCursor: "k1")) : .failure(.transport)
+        }
+        let viewModel = try await loadedViewModel()
+
+        viewModel.context.send(viewAction: .loadMoreComments)
+        await feedEventually("Show more comments after an old cursor never settled") {
+            service.commentsPostIDCursorLimitReceivedInvocations.count(where: { $0.cursor == nil }) == 2
+                && viewModel.context.viewState.commentsSentinel != .loading
+        }
+        #expect(shownCommentIDs(viewModel) == [Self.first.id, Self.second.id])
+        #expect(viewModel.context.viewState.commentsSentinel == .failed(cursor: "k1"))
+    }
+
+    /// The other order: "Show more comments" lands while the read again is on its way. That read went only as
+    /// far as was shown before, so the comments the page just showed stay, with the cursor after them.
+    @Test
+    func showMoreThatLandsDuringAReadAgainKeepsItsComments() async throws {
+        let readAgain = FeedReadGate()
+        service.commentsPostIDCursorLimitClosure = { [service] _, cursor, _ in
+            guard let cursor else {
+                if service.commentsPostIDCursorLimitReceivedInvocations.count(where: { $0.cursor == nil }) > 1 {
+                    await readAgain.wait()
+                }
+                return .success(FeedCommentPage(items: [Self.first, Self.second], nextCursor: "k1"))
+            }
+            return .success(FeedCommentPage(items: cursor == "k1" ? [Self.third] : [], nextCursor: "k2"))
+        }
+        let viewModel = try await loadedViewModel()
+        viewModel.context.send(viewAction: .appeared)
+
+        try await engagement.store.send([.commentAdded(postID: Self.post.id, commentID: nil)])
+        await feedEventually("The new comment did not read the comments again") {
+            service.commentsPostIDCursorLimitReceivedInvocations.count(where: { $0.cursor == nil }) == 2
+        }
+        viewModel.context.send(viewAction: .loadMoreComments)
+        await feedEventually("Show more comments did not land") { shownCommentIDs(viewModel).count == 3 }
+        readAgain.open()
+        await engagement.store.settle()
+
+        #expect(shownCommentIDs(viewModel) == [Self.first.id, Self.second.id, Self.third.id])
+        #expect(viewModel.context.viewState.commentsSentinel == .idle(cursor: "k2"))
+    }
+
+    /// The same, when the first page it starts over from is empty with a cursor and the page after it fails:
+    /// the comments shown stay too, never the empty list the start-over had read so far.
+    @Test
+    func showMoreWhoseRestartFailsAfterAnEmptyPageKeepsTheCommentsShown() async throws {
+        service.commentsPostIDCursorLimitClosure = { [service] _, cursor, _ in
+            switch cursor {
+            case nil:
+                let isFirstRead = service.commentsPostIDCursorLimitReceivedInvocations.count(where: { $0.cursor == nil }) == 1
+                return .success(isFirstRead ? FeedCommentPage(items: [Self.first, Self.second], nextCursor: "k1") : FeedCommentPage(items: [], nextCursor: "e1"))
+            case "k1":
+                return .failure(.invalidCursor)
+            default:
+                return .failure(.transport)
+            }
+        }
+        let viewModel = try await loadedViewModel()
+
+        viewModel.context.send(viewAction: .loadMoreComments)
+        await feedEventually("Show more comments after an old cursor never settled") {
+            service.commentsPostIDCursorLimitReceivedInvocations.contains { $0.cursor == "e1" }
+                && viewModel.context.viewState.commentsSentinel != .loading
+        }
+        #expect(shownCommentIDs(viewModel) == [Self.first.id, Self.second.id])
+        #expect(viewModel.context.viewState.commentsSentinel == .failed(cursor: "k1"))
+    }
+
+    /// The same, when every page it starts over from comes back empty with a cursor until it stops reading:
+    /// the comments shown stay, never the empty list the start-over had read so far.
+    @Test
+    func showMoreWhoseRestartFindsOnlyEmptyPagesKeepsTheCommentsShown() async throws {
+        service.commentsPostIDCursorLimitClosure = { [service] _, cursor, _ in
+            switch cursor {
+            case nil:
+                let isFirstRead = service.commentsPostIDCursorLimitReceivedInvocations.count(where: { $0.cursor == nil }) == 1
+                return .success(isFirstRead ? FeedCommentPage(items: [Self.first, Self.second], nextCursor: "k1") : FeedCommentPage(items: [], nextCursor: "e"))
+            case "k1":
+                return .failure(.invalidCursor)
+            case let cursor?:
+                return .success(FeedCommentPage(items: [], nextCursor: cursor + "e"))
+            }
+        }
+        let viewModel = try await loadedViewModel()
+
+        viewModel.context.send(viewAction: .loadMoreComments)
+        await feedEventually("Show more comments after an old cursor never settled") {
+            service.commentsPostIDCursorLimitReceivedInvocations.count(where: { $0.cursor == nil }) == 2
+                && viewModel.context.viewState.commentsSentinel != .loading
+        }
+        #expect(shownCommentIDs(viewModel) == [Self.first.id, Self.second.id])
+        #expect(viewModel.context.viewState.commentsSentinel?.isReadyToLoadMore == true)
     }
 
     /// A screen dropped without `disappeared` (its stack torn down) is no longer shown.
@@ -149,6 +332,154 @@ struct FeedPostScreenEngagementTests {
                                                 clientProxy: clientProxy, mediaProvider: MediaProviderMock(.init()), userIndicatorController: indicators)
 
         #expect(viewModel.context.viewState.focusedCommentID == Self.second.id)
+    }
+
+    /// Defects 2026-11-25 # 17 (W12 § 12.4): an Activity entry's comment past the first page of 20 was never
+    /// reached, as the screen scrolls only to a comment it has read. It reads on to it, and no further.
+    @Test
+    func anActivityEntryBeyondTheFirstPageReadsOnToItsComment() async throws {
+        let comments = (1...5).map(Self.pagedComment)
+        let focused = comments[3]
+        service.commentsPostIDCursorLimitClosure = { _, cursor, _ in
+            switch cursor {
+            case nil: .success(FeedCommentPage(items: [comments[0], comments[1]], nextCursor: "p2"))
+            case "p2": .success(FeedCommentPage(items: [comments[2]], nextCursor: "p3"))
+            case "p3": .success(FeedCommentPage(items: [focused], nextCursor: "p4"))
+            default: .success(FeedCommentPage(items: [comments[4]], nextCursor: nil))
+            }
+        }
+
+        let viewModel = openedAtComment(focused.id)
+
+        await feedEventually("The comment an Activity entry named was never read") {
+            shownCommentIDs(viewModel).contains(focused.id)
+        }
+        #expect(shownCommentIDs(viewModel) == comments.prefix(4).map(\.id))
+        #expect(!service.commentsPostIDCursorLimitReceivedInvocations.contains { $0.cursor == "p4" })
+        #expect(viewModel.context.viewState.commentsSentinel == .idle(cursor: "p4"))
+    }
+
+    /// A comment no page holds (deleted since) is looked for on ten pages at most; what was read stays, and
+    /// "Show more comments" reads on from there.
+    @Test
+    func aCommentNotFoundIsLookedForOnTenPagesAtMost() async throws {
+        service.commentsPostIDCursorLimitClosure = { [service] _, _, _ in
+            let page = service.commentsPostIDCursorLimitReceivedInvocations.count
+            return .success(FeedCommentPage(items: [Self.pagedComment(page)], nextCursor: "p\(page + 1)"))
+        }
+
+        let viewModel = openedAtComment("01933f2b-0000-7000-8000-0000000009ff")
+
+        await feedEventually("The search for a comment no page holds did not read ten pages") {
+            service.commentsPostIDCursorLimitCallsCount == FeedPostScreenViewModel.maxPagesToAFocusedComment
+        }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(FeedPostScreenViewModel.maxPagesToAFocusedComment == 10)
+        #expect(service.commentsPostIDCursorLimitCallsCount == 10)
+        #expect(shownCommentIDs(viewModel) == (1...10).map { Self.pagedComment($0).id })
+        #expect(viewModel.context.viewState.commentsSentinel == .idle(cursor: "p11"))
+    }
+
+    /// A page that fails on the way leaves what was read on screen, and the row offers to read on from it.
+    @Test
+    func aFailedPageOnTheWayToTheCommentKeepsWhatWasRead() async throws {
+        let comments = (1...4).map(Self.pagedComment)
+        service.commentsPostIDCursorLimitClosure = { _, cursor, _ in
+            switch cursor {
+            case nil: .success(FeedCommentPage(items: [comments[0], comments[1]], nextCursor: "p2"))
+            case "p2": .success(FeedCommentPage(items: [comments[2]], nextCursor: "p3"))
+            default: .failure(.transport)
+            }
+        }
+
+        let viewModel = openedAtComment(comments[3].id)
+
+        await feedEventually("A failed page on the way to the comment did not settle") {
+            viewModel.context.viewState.commentsSentinel == .failed(cursor: "p3")
+        }
+        #expect(shownCommentIDs(viewModel) == comments.prefix(3).map(\.id))
+    }
+
+    /// A comment on the first page needs no more reads.
+    @Test
+    func aCommentOnTheFirstPageReadsNoMore() async throws {
+        service.commentsPostIDCursorLimitReturnValue = .success(FeedCommentPage(items: [Self.first, Self.second], nextCursor: "p2"))
+
+        let viewModel = openedAtComment(Self.second.id)
+
+        await feedEventually("The first page never showed") { shownCommentIDs(viewModel).contains(Self.second.id) }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(service.commentsPostIDCursorLimitCallsCount == 1)
+        #expect(viewModel.context.viewState.commentsSentinel == .idle(cursor: "p2"))
+    }
+
+    /// Review of 1.0.4 lane B: Back right after opening a push for a comment no page holds read on for a screen
+    /// no longer there. Leaving stops the search; the page on its way still lands.
+    @Test
+    func leavingThePostStopsTheSearchForItsComment() async throws {
+        let gate = FeedReadGate()
+        service.commentsPostIDCursorLimitClosure = { [service] _, _, _ in
+            let page = service.commentsPostIDCursorLimitReceivedInvocations.count
+            if page > 1 {
+                await gate.wait()
+            }
+            return .success(FeedCommentPage(items: [Self.pagedComment(page)], nextCursor: "p\(page + 1)"))
+        }
+
+        let viewModel = openedAtComment("01933f2b-0000-7000-8000-0000000009ff")
+        await feedEventually("The search never asked for its second page") { service.commentsPostIDCursorLimitCallsCount == 2 }
+        viewModel.context.send(viewAction: .disappeared)
+        gate.open()
+        await feedEventually("The page on its way never landed") { gate.passedCount == 1 }
+        try await Task.sleep(for: .milliseconds(200))
+
+        #expect(service.commentsPostIDCursorLimitCallsCount == 2)
+        #expect(shownCommentIDs(viewModel) == [Self.pagedComment(1).id, Self.pagedComment(2).id])
+        #expect(viewModel.context.viewState.commentsSentinel == .idle(cursor: "p3"))
+    }
+
+    /// Review of 1.0.4 lane B: a read again from the start that lands while the search is on its way replaced the
+    /// list, and the search ended for good. It goes on from the list read again, and reaches the comment.
+    @Test
+    func aReadAgainMidSearchLetsTheSearchGoOn() async throws {
+        let comments = (1...4).map(Self.pagedComment)
+        let pageTwo = FeedReadGate()
+        service.commentsPostIDCursorLimitClosure = { _, cursor, _ in
+            switch cursor {
+            case nil: return .success(FeedCommentPage(items: [comments[0]], nextCursor: "p2"))
+            case "p2":
+                await pageTwo.wait()
+                return .success(FeedCommentPage(items: [comments[1]], nextCursor: "p3"))
+            case "p3": return .success(FeedCommentPage(items: [comments[2]], nextCursor: "p4"))
+            default: return .success(FeedCommentPage(items: [comments[3]], nextCursor: nil))
+            }
+        }
+
+        let viewModel = openedAtComment(comments[3].id)
+        viewModel.context.send(viewAction: .appeared)
+        await feedEventually("The search never asked for page two") {
+            service.commentsPostIDCursorLimitReceivedInvocations.contains { $0.cursor == "p2" }
+        }
+        try await engagement.store.apply([.commentAdded(postID: Self.post.id, commentID: nil)])
+        await engagement.store.settle()
+        #expect(service.commentsPostIDCursorLimitReceivedInvocations.count { $0.cursor == nil } == 2)
+        pageTwo.open()
+
+        await feedEventually("The search ended at the read again") { shownCommentIDs(viewModel).contains(comments[3].id) }
+        #expect(shownCommentIDs(viewModel) == comments.map(\.id))
+        #expect(service.commentsPostIDCursorLimitCallsCount <= FeedPostScreenViewModel.maxPagesToAFocusedComment + 1)
+    }
+
+    private func openedAtComment(_ commentID: String) -> FeedPostScreenViewModel {
+        FeedPostScreenViewModel(postID: Self.post.id, post: Self.post, focusedCommentID: commentID, feedService: service,
+                                engagement: engagement,
+                                clientProxy: clientProxy, mediaProvider: MediaProviderMock(.init()), userIndicatorController: indicators)
+    }
+
+    /// The n-th comment of a long thread; ids sort by n, as UUIDv7 ids sort by time.
+    private static func pagedComment(_ index: Int) -> FeedComment {
+        FeedPreviewData.comment(id: String(format: "01933f2b-0000-7000-8000-000000000%03x", 0x100 + index), author: FeedPreviewData.bob,
+                                minutesAgo: 60 - index, text: "Comment \(index)")
     }
 
     // MARK: - Like
@@ -488,7 +819,7 @@ struct FeedPostScreenEngagementTests {
         service.postIdReturnValue = .success(Self.post.withCommentsEnabled(false))
 
         let off = deferFulfillment(viewModel.context.observe(\.viewState.commentsState)) { $0 == .off }
-        engagement.store.apply([.postUpdated(postID: Self.post.id)])
+        try await engagement.store.apply([.postUpdated(postID: Self.post.id)])
         try await off.fulfill()
 
         #expect(!viewModel.context.viewState.canComment)
@@ -501,7 +832,7 @@ struct FeedPostScreenEngagementTests {
         let viewModel = try await loadedViewModel()
 
         let gone = deferFulfillment(viewModel.context.observe(\.viewState.visibleLoadState)) { $0 == .notAvailable }
-        engagement.store.apply([.postState(postID: Self.post.id, state: .other("gone"))])
+        try await engagement.store.apply([.postState(postID: Self.post.id, state: .other("gone"))])
         try await gone.fulfill()
     }
 

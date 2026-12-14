@@ -11,7 +11,7 @@
 #
 # The audit has no reference images, but what it finds depends on the text on
 # screen, so it runs on its own locked-down en-US phone, the way the other
-# scripts do: "Spiral-AccessibilityTests-en-27", an iPhone 17 on iOS 27.0
+# scripts do: "Spiral-AccessibilityTests-en-27", an iPhone 17 on iOS 27.2
 # (`Application.checkEnvironments` wants a phone).
 #
 # A run that executed no test fails: a typo in `-only-testing:` would
@@ -25,7 +25,7 @@ cd "$(dirname "$0")/../.."
 
 SIM_NAME="Spiral-AccessibilityTests-en-27"
 DEVICE_TYPE="iPhone 17"
-RUNTIME="com.apple.CoreSimulator.SimRuntime.iOS-27-0"
+RUNTIME="com.apple.CoreSimulator.SimRuntime.iOS-27-2"
 
 source Tools/Scripts/test-simulator.sh
 prepare_test_simulator "$SIM_NAME" "$DEVICE_TYPE" "$RUNTIME"

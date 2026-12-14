@@ -183,7 +183,7 @@ struct FeedNoticesScreen_Previews: PreviewProvider, TestablePreview, SpiralGated
         // Previews keep their unread dots: the read is never answered.
         service.markNoticeReadIdReturnValue = .failure(.transport)
         return FeedNoticesScreenViewModel(feedService: service,
-                                          store: FeedStore(feedService: service, currentUserID: "@me:spiral.md"),
+                                          store: FeedStore.standalone(feedService: service, currentUserID: "@me:spiral.md"),
                                           userIndicatorController: UserIndicatorControllerMock(),
                                           language: "en")
     }

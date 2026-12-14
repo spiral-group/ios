@@ -28,6 +28,12 @@ final class CallKitServiceTests {
     private var callController: CXCallControllerMock!
     private var audio: NativeCallAudioControlSpy!
     private var service: CallKitService!
+    private let recents = IsolatedRecents() // AGENT-PLATFORM (1.0.4)
+    /// AGENT-PLATFORM (1.0.4, multi-account iOS-3): the live sessions the service watches (`signIn`).
+    private let sessions = CurrentValueSubject<[UserSessionProtocol], Never>([])
+    private var roomRouting: CallKitRoomRouting {
+        recents.routing
+    }
     
     init() {
         pushRegistry = PKPushRegistry(queue: nil)
@@ -39,7 +45,9 @@ final class CallKitServiceTests {
         service = CallKitService(callProvider: callProvider,
                                  callController: callController,
                                  timeProvider: TimeProvider(clock: testClock),
-                                 audio: audio)
+                                 audio: audio,
+                                 roomRouting: roomRouting)
+        service.observeSessions(sessions.asCurrentValuePublisher())
     }
     
     isolated deinit {
@@ -155,7 +163,7 @@ final class CallKitServiceTests {
         service.provider(CXProvider(configuration: CXProviderConfiguration()), perform: CXAnswerCallAction(call: callID))
 
         let action = try await deferredAction.fulfill()
-        guard case let .startCall(roomID, isVoiceCall) = action else {
+        guard case let .startCall(roomID, isVoiceCall, _) = action else {
             Issue.record("Expected a native startCall action")
             return
         }
@@ -282,6 +290,12 @@ final class CallKitServiceTests {
     @Test
     func aSystemSwapPromotesTheHeldCallInEitherOrder() async throws {
         for unholdFirst in [false, true] {
+            // A fresh service each time: the same pushes again are duplicates of the calls before.
+            service = CallKitService(callProvider: callProvider,
+                                     callController: callController,
+                                     timeProvider: TimeProvider(clock: testClock),
+                                     audio: audio,
+                                     roomRouting: roomRouting)
             let (a, b) = try await twoCalls()
             var changes = [String]()
             let cancellable = service.actions.sink { if case .activeCallChanged(let roomID) = $0 { changes.append(roomID) } }
@@ -525,7 +539,7 @@ final class CallKitServiceTests {
                                        contacts: [person],
                                        callCapability: .audioCall)
 
-        let details = try #require(AppCoordinator.callDetails(for: intent))
+        let details = try #require(callBack(intent))
         #expect(details.roomID == "!zwjWNJioalQOdYtyHa:spiral.md")
         #expect(details.isVoiceCall)
     }
@@ -549,7 +563,7 @@ final class CallKitServiceTests {
                                        contacts: [person],
                                        callCapability: .videoCall)
 
-        let details = try #require(AppCoordinator.callDetails(for: intent))
+        let details = try #require(callBack(intent))
         #expect(details.roomID == roomID)
         #expect(!details.isVoiceCall)
     }
@@ -557,7 +571,7 @@ final class CallKitServiceTests {
     @Test
     func callBackResolvesRoomIDFromCallerHandle() throws {
         let callerID = "@tester:spiral.md"
-        CallKitRoomRouting.store(roomID: "!zwjWNJioalQOdYtyHa:spiral.md", for: callerID)
+        roomRouting.store(roomID: "!zwjWNJioalQOdYtyHa:spiral.md", for: callerID, userID: "@me:spiral.md")
         let person = INPerson(personHandle: .init(value: callerID, type: .unknown),
                               nameComponents: nil,
                               displayName: "Tester",
@@ -571,11 +585,20 @@ final class CallKitServiceTests {
                                        contacts: [person],
                                        callCapability: .unknown)
 
-        let details = try #require(AppCoordinator.callDetails(for: intent))
+        let details = try #require(callBack(intent))
         #expect(details.roomID == "!zwjWNJioalQOdYtyHa:spiral.md")
         #expect(details.isVoiceCall)
     }
     
+    /// AGENT-PLATFORM (1.0.4, multi-account iOS-3): the room and kind a Recents call back opens with one account.
+    private func callBack(_ intent: INStartCallIntent) -> (roomID: String, isVoiceCall: Bool)? {
+        switch AppCoordinator.callBack(for: intent, roomRouting: roomRouting, signedInUserIDs: ["@me:spiral.md"]) {
+        case .details(let details): (details.roomID, details.isVoiceCall)
+        case .room(let roomID, let isVoiceCall): (roomID, isVoiceCall)
+        default: nil
+        }
+    }
+
     @Test(.disabled())
     func callIsTimingOut() async {
         #expect(!callProvider.reportNewIncomingCallWithUpdateCompletionCalled)
@@ -761,7 +784,7 @@ final class CallKitServiceTests {
         #expect(notificationCenter.addCallsCount == 0)
     }
     
-    /// Held strongly here — the service only keeps a `weak` reference.
+    /// The client of the session `signIn` makes live.
     private var clientProxyMock: ClientProxyMock!
     
     /// Audit 2026-09-05 (Brief 0067 § Phase 6, iOS P1): ring A's room lookup
@@ -824,7 +847,7 @@ final class CallKitServiceTests {
         }
         service.provider(CXProvider(configuration: CXProviderConfiguration()), perform: CXAnswerCallAction(call: ringB))
         let action = try await deferredStart.fulfill()
-        guard case let .startCall(roomID, _) = action else {
+        guard case let .startCall(roomID, _, _) = action else {
             Issue.record("answering B must start B's call")
             return
         }
@@ -837,12 +860,17 @@ final class CallKitServiceTests {
                                      callController: callController,
                                      timeProvider: TimeProvider(clock: testClock),
                                      audio: audio,
-                                     notificationCenter: notificationCenter)
-        // Missed-call notifications are parked until a session exists — a
-        // notification without `receiver_id` has a dead tap.
+                                     notificationCenter: notificationCenter,
+                                     roomRouting: roomRouting)
+        service.observeSessions(sessions.asCurrentValuePublisher())
         clientProxyMock = ClientProxyMock(.init(userID: "@me:spiral.md"))
-        service.setClientProxy(clientProxyMock)
+        signIn(clientProxyMock)
         return service
+    }
+
+    /// AGENT-PLATFORM (1.0.4, multi-account iOS-3): `clientProxy`'s account is the one live session.
+    private func signIn(_ clientProxy: ClientProxyMock) {
+        sessions.send([UserSessionMock(.init(clientProxy: clientProxy))])
     }
     
     /// The notification is posted from an unstructured task, so the mock is
@@ -889,8 +917,10 @@ final class CallKitServiceTests {
         
         // Send push #2 for the same room; the previous incoming state must be cleared,
         // so the second push gets a fresh CallID.
+        // AGENT-PLATFORM (1.0.4, ring spend): a new ring event; push #1's own is spent.
         await waitForConfirmation { confirmation in
             let secondPayload = PKPushPayloadMock().updatingExpiration(currentDate, lifetime: 60)
+            secondPayload.dict[CallKitNotificationKey.rtcNotifyEventID.rawValue] = "$001"
             service.pushRegistry(pushRegistry, didReceiveIncomingPushWith: secondPayload, for: .voIP) {
                 confirmation()
             }
@@ -1164,7 +1194,7 @@ final class CallKitServiceTests {
         // destroyed. Answering it must route the call, not fail.
         service.provider(CXProvider(configuration: CXProviderConfiguration()),
                          perform: CXAnswerCallAction(call: ringUUID))
-        #expect(emitted.contains { if case .startCall(roomID: "!r:example.com", isVoiceCall: _) = $0 { return true }; return false },
+        #expect(emitted.contains { if case .startCall(roomID: "!r:example.com", isVoiceCall: _, receiverID: _) = $0 { return true }; return false },
                 "the ring must survive the live call's end and still answer")
     }
 
@@ -1536,7 +1566,7 @@ extension CallKitServiceTests {
         var inAppRings = [String]()
         let cancellable = service.actions.sink { action in
             switch action {
-            case .startInAppRinging(let roomID, _, _, _, _): inAppRings.append("start \(roomID)")
+            case .startInAppRinging(let roomID, _, _, _, _, _): inAppRings.append("start \(roomID)")
             case .stopInAppRinging(let roomID): inAppRings.append("stop \(roomID)")
             default: break
             }
@@ -2491,6 +2521,664 @@ extension CallKitServiceTests {
     }
 }
 
+// MARK: - Ring records (1.0.4, Android K2a follow-up and K2 re-offer)
+
+extension CallKitServiceTests {
+    // A call taken out of its slot before its screen's teardown — ended by a
+    // third answer, by an answer during its stop, from the system UI — keeps
+    // its ring's notification ID until that teardown, so a redelivered push
+    // of it (an APNs retry, the NSE run again) is no new ring (Android
+    // `main` 9fa8dc00c8, vectors S40–S42).
+
+    @Test
+    func aRedeliveredPushOfAHeldCallEndedByAThirdAnswerIsADuplicate() async throws {
+        let (a, _) = try await twoCalls()
+        let c = try await ring(room: "!c:example.com", notification: "$c")
+        answer(c)
+        #expect(callProvider.reportCallWithEndedAtReasonReceivedInvocations.contains { $0.uuid == a }, "precondition: the third answer ended A")
+
+        await expectImmediatelyEndedCallReported(forPayload: redelivery(room: "!a:example.com", notification: "$a"),
+                                                 expectedReason: .answeredElsewhere)
+        #expect(service.ongoingCallRoomIDPublisher.value == "!c:example.com")
+        #expect(service.heldCallPublisher.value?.roomID == "!b:example.com")
+    }
+
+    @Test
+    func aRedeliveredPushOfAStoppingCallEndedByAnAnswerIsADuplicate() async throws {
+        let x = try await ring(room: "!a:example.com", notification: "$a")
+        answer(x)
+        await service.setupCallSession(roomID: "!a:example.com", roomDisplayName: "Room A", isVoiceCall: true)
+        service.markCallEnding(callKitID: x)
+        let b = try await ring(room: "!b:example.com", notification: "$b")
+        answer(b)
+        #expect(endActions(for: x) == 1, "precondition: the answer ended the stopping call")
+
+        await expectImmediatelyEndedCallReported(forPayload: redelivery(room: "!a:example.com", notification: "$a"),
+                                                 expectedReason: .answeredElsewhere)
+        #expect(service.ongoingCallRoomIDPublisher.value == "!b:example.com")
+    }
+
+    @Test
+    func aRedeliveredPushOfTheHeldCallEndedFromTheSystemUIIsADuplicate() async throws {
+        let (a, _) = try await twoCalls()
+        service.endCall(matching: a)
+        #expect(service.heldCallPublisher.value == nil, "precondition: A is out of its slot")
+
+        await expectImmediatelyEndedCallReported(forPayload: redelivery(room: "!a:example.com", notification: "$a"),
+                                                 expectedReason: .answeredElsewhere)
+    }
+
+    @Test
+    func aRedeliveredPushOfTheActiveCallEndedFromTheSystemUIIsADuplicate() async throws {
+        let a = try await ring(room: "!a:example.com", notification: "$a")
+        answer(a)
+        await service.setupCallSession(roomID: "!a:example.com", roomDisplayName: "Room A", isVoiceCall: true)
+        service.endCall(matching: a)
+        #expect(service.ongoingCallRoomIDPublisher.value == nil, "precondition: A is out of its slot, its screen not torn down yet")
+
+        await expectImmediatelyEndedCallReported(forPayload: redelivery(room: "!a:example.com", notification: "$a"),
+                                                 expectedReason: .answeredElsewhere)
+    }
+
+    /// A second in-app accept gave the first up (Android S42); a redelivered
+    /// push of the first used to replace the second, accepted ring.
+    @Test
+    func aRedeliveredPushOfARingGivenUpForASecondAcceptLeavesTheSecondRinging() async throws {
+        service = makeService(notificationCenter: UserNotificationCenterMock())
+        let rooms = ["!b1:example.com", "!b2:example.com"].map { JoinedRoomProxyMock(.init(id: $0, hasOngoingCall: true)) }
+        for room in rooms {
+            room.subscribeToCallDeclineEventsRtcNotificationEventIDListenerReturnValue = .success(TaskHandleSDKMock())
+        }
+        clientProxyMock.roomForIdentifierClosure = { roomID in rooms.first { $0.id == roomID }.map { .joined($0) } }
+        callProvider.reportNewIncomingCallWithUpdateCompletionClosure = { _, _, completion in
+            completion(CXErrorCodeIncomingCallError(.filteredByDoNotDisturb))
+        }
+        _ = try await ring(room: "!b1:example.com", notification: "$b1")
+        service.handleInAppRingDecision(roomID: "!b1:example.com", accepted: true)
+        let b2 = try await ring(room: "!b2:example.com", notification: "$b2")
+        service.handleInAppRingDecision(roomID: "!b2:example.com", accepted: true)
+
+        await expectImmediatelyEndedCallReported(forPayload: redelivery(room: "!b1:example.com", notification: "$b1"),
+                                                 expectedReason: .answeredElsewhere)
+        #expect(!callProvider.reportCallWithEndedAtReasonReceivedInvocations.contains { $0.uuid == b2 }, "the second accept is not retired")
+        #expect(service.isAcceptedRingLive(forRoomID: "!b2:example.com"))
+    }
+
+    // A ring over without becoming a call here — replaced, or kept and then
+    // offered, missed or spent — is spent: a redelivered push of it is
+    // nothing (Android `feature/call-ring-reoffer`, vectors S50, S57, S60).
+
+    @Test
+    func aRedeliveredPushOfAReplacedRingIsADuplicate() async throws {
+        _ = try await ring(room: "!a:example.com", notification: "$a")
+        let b = try await ring(room: "!b:example.com", notification: "$b")
+
+        await expectImmediatelyEndedCallReported(forPayload: redelivery(room: "!a:example.com", notification: "$a"),
+                                                 expectedReason: .answeredElsewhere)
+        #expect(!callProvider.reportCallWithEndedAtReasonReceivedInvocations.contains { $0.uuid == b }, "B rings on")
+    }
+
+    // AGENT-PLATFORM (1.0.4, ring spend): every end of a ring spends it
+    // (ring-spend-vectors.json), a provider reset too.
+    @Test
+    func aRedeliveredPushOfARingUpAtAProviderResetIsADuplicate() async throws {
+        _ = try await ring(room: "!a:example.com", notification: "$a")
+
+        service.providerDidReset(CXProvider(configuration: CXProviderConfiguration()))
+
+        await expectImmediatelyEndedCallReported(forPayload: redelivery(room: "!a:example.com", notification: "$a"),
+                                                 expectedReason: .answeredElsewhere)
+    }
+
+    /// The ring answered here is the call's: its redelivered push rings
+    /// nothing and leaves the call alone.
+    @Test
+    func aRedeliveredPushOfTheLiveAnsweredCallLeavesTheCall() async throws {
+        let a = try await ring(room: "!a:example.com", notification: "$a")
+        answer(a)
+        await service.setupCallSession(roomID: "!a:example.com", roomDisplayName: "Room A", isVoiceCall: true)
+
+        await expectImmediatelyEndedCallReported(forPayload: redelivery(room: "!a:example.com", notification: "$a"),
+                                                 expectedReason: .answeredElsewhere)
+        #expect(service.ongoingCallRoomIDPublisher.value == "!a:example.com", "the call is live")
+        #expect(endActions(for: a) == 0, "the call isn't ended")
+        #expect(!callProvider.reportCallWithEndedAtReasonReceivedInvocations.contains { $0.uuid == a })
+    }
+
+    /// The room's state can end a ring as its watch starts (answered on
+    /// another device already): no decline listener is left for it.
+    @Test
+    func aRingItsRoomEndsAtOnceKeepsNoDeclineListener() async throws {
+        service = makeService(notificationCenter: UserNotificationCenterMock())
+        let room = JoinedRoomProxyMock(.init(id: "!a:example.com", hasOngoingCall: true,
+                                             activeRoomCallParticipants: [RoomMemberProxyMock.mockMe.userID]))
+        room.subscribeToCallDeclineEventsRtcNotificationEventIDListenerReturnValue = .success(TaskHandleSDKMock())
+        clientProxyMock.roomForIdentifierClosure = { _ in .joined(room) }
+
+        let a = try await ring(room: "!a:example.com", notification: "$a")
+
+        try await eventually { callProvider.reportCallWithEndedAtReasonReceivedInvocations.contains { $0.uuid == a && $0.reason == .answeredElsewhere } }
+        #expect(callProvider.reportCallWithEndedAtReasonReceivedInvocations.contains { $0.uuid == a && $0.reason == .answeredElsewhere },
+                "precondition: the room's state ended the ring")
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(!room.subscribeToCallDeclineEventsRtcNotificationEventIDListenerCalled, "no listener for a ring that is over")
+    }
+
+    // A ring for the room of a call answered here whose screen has not
+    // registered yet (Android's accepted slot) doesn't ring: in a sync race
+    // it is the caller hanging up and calling again before this device saw
+    // them leave. It is kept, one per room, and offered once that call is no
+    // longer live here: rung when still fresh, a missed call when its ring
+    // time is over by then; never declined, never for a redelivered push,
+    // spent at sign-out (Android `feature/call-ring-reoffer`, S43–S48).
+
+    /// Ring A answered from the CallKit banner, its screen not registered
+    /// yet, and A's caller ringing again as `$a2`. Returns A and how many
+    /// rings CallKit had been told of before the redial.
+    private func answeredCallWithARedial() async throws -> (a: UUID, ringsBefore: Int) {
+        let a = try await ring(room: "!a:example.com", notification: "$a")
+        answer(a)
+        let ringsBefore = callProvider.reportNewIncomingCallWithUpdateCompletionCallsCount
+        await receive(redelivery(room: "!a:example.com", notification: "$a2"))
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(liveRings(since: ringsBefore).isEmpty, "the redial doesn't ring while A is answered")
+        return (a, ringsBefore)
+    }
+
+    private func receive(_ payload: PKPushPayloadMock) async {
+        await waitForConfirmation { confirmation in
+            service.pushRegistry(pushRegistry, didReceiveIncomingPushWith: payload, for: .voIP) { confirmation() }
+        }
+    }
+
+    /// The rings CallKit was told of after the first `count` that it was not
+    /// told ended.
+    private func liveRings(since count: Int) -> [UUID] {
+        let ended = Set(callProvider.reportCallWithEndedAtReasonReceivedInvocations.map(\.uuid))
+        return callProvider.reportNewIncomingCallWithUpdateCompletionReceivedInvocations.dropFirst(count).map(\.uuid).filter { !ended.contains($0) }
+    }
+
+    /// The screen registering joins the room's call, which is the redial: the
+    /// kept ring is that call and is over silently, not rung or missed once
+    /// the person hangs up (review, review of 7aad65375).
+    @Test
+    func aKeptRedialIsOverOnceItsCallsScreenRegisters() async throws {
+        let (a, ringsBefore) = try await answeredCallWithARedial()
+        await service.setupCallSession(roomID: "!a:example.com", roomDisplayName: "Room A", isVoiceCall: true)
+
+        service.markCallEnding(callKitID: a)
+        service.tearDownCallSession(forRoomID: "!a:example.com", callKitID: a)
+
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(liveRings(since: ringsBefore).isEmpty, "the redial was the call the screen joined")
+        await expectImmediatelyEndedCallReported(forPayload: redelivery(room: "!a:example.com", notification: "$a2"),
+                                                 expectedReason: .answeredElsewhere)
+    }
+
+    @Test
+    func aKeptRedialAfterItsCallRegistersAndRunsPastItsRingTimeIsNothing() async throws {
+        let notificationCenter = UserNotificationCenterMock()
+        service = makeService(notificationCenter: notificationCenter)
+        let (a, ringsBefore) = try await answeredCallWithARedial()
+        await service.setupCallSession(roomID: "!a:example.com", roomDisplayName: "Room A", isVoiceCall: true)
+        await testClock.advance(by: .seconds(40))
+
+        service.markCallEnding(callKitID: a)
+        service.tearDownCallSession(forRoomID: "!a:example.com", callKitID: a)
+
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(liveRings(since: ringsBefore).isEmpty)
+        #expect(!notificationCenter.addCalled, "no missed call for the call the person had")
+    }
+
+    @Test
+    func aRedialForAnAnsweredCallsRoomRingsWhenThatAnswerIsGivenUp() async throws {
+        let (_, ringsBefore) = try await answeredCallWithARedial()
+
+        // The room not joined, the screen failing to build, the root dropping its route.
+        service.tearDownCallSession(forRoomID: "!a:example.com")
+
+        try await eventually { !liveRings(since: ringsBefore).isEmpty }
+        let redial = try #require(liveRings(since: ringsBefore).first)
+        #expect(liveRings(since: ringsBefore).count == 1)
+        let offered = try #require(callProvider.reportNewIncomingCallWithUpdateCompletionReceivedInvocations.last { $0.uuid == redial })
+        #expect(offered.update.localizedCallerName == "Tester", "it rings as the redial's caller")
+        answer(redial)
+        #expect(service.ongoingCallRoomIDPublisher.value == "!a:example.com", "it is the live ring: answering it starts the room's call")
+    }
+
+    @Test
+    func aKeptRedialIsReportedAsItsRingWillBe() async throws {
+        _ = try await answeredCallWithARedial()
+
+        let reported = try #require(callProvider.reportNewIncomingCallWithUpdateCompletionReceivedInvocations.last)
+        #expect(reported.update.remoteHandle?.value == "@tester:spiral.md", "one Recents entry with its later ring")
+        #expect(reported.update.localizedCallerName == "Tester")
+    }
+
+    @Test
+    func aKeptRedialWhoseCallerLeftIsAMissedCall() async throws {
+        let notificationCenter = UserNotificationCenterMock()
+        service = makeService(notificationCenter: notificationCenter)
+        _ = joinedRoom("!a:example.com", hasOngoingCall: false)
+        let (_, ringsBefore) = try await answeredCallWithARedial()
+
+        service.tearDownCallSession(forRoomID: "!a:example.com")
+
+        let request = try await missedCallRequest(from: notificationCenter)
+        #expect(request.content.userInfo[NotificationConstants.UserInfoKey.roomIdentifier] as? String == "!a:example.com")
+        #expect(liveRings(since: ringsBefore).isEmpty, "no ring for a call that is gone")
+    }
+
+    @Test
+    func aNewerRedialReplacesAKeptOne() async throws {
+        let notificationCenter = UserNotificationCenterMock()
+        service = makeService(notificationCenter: notificationCenter)
+        let (_, ringsBefore) = try await answeredCallWithARedial()
+
+        await receive(redelivery(room: "!a:example.com", notification: "$a3"))
+
+        let request = try await missedCallRequest(from: notificationCenter)
+        #expect(request.content.title == "Tester", "the replaced kept ring is a missed call")
+        service.tearDownCallSession(forRoomID: "!a:example.com")
+        try await eventually { !liveRings(since: ringsBefore).isEmpty }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(liveRings(since: ringsBefore).count == 1, "one pending ring per room")
+        await expectImmediatelyEndedCallReported(forPayload: redelivery(room: "!a:example.com", notification: "$a2"),
+                                                 expectedReason: .answeredElsewhere)
+    }
+
+    @Test
+    func anOutgoingCallInTheRoomAdoptsAKeptRing() async throws {
+        let (_, ringsBefore) = try await answeredCallWithARedial()
+
+        service.tearDownCallSession(forRoomID: "!a:example.com")
+        await service.setupCallSession(roomID: "!a:example.com", roomDisplayName: "Room A", isVoiceCall: true)
+
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(liveRings(since: ringsBefore).isEmpty, "the outgoing call is the room's call")
+    }
+
+    @Test
+    func anExpiredRedialWhileTheAnswerAwaitsItsScreenIsAMissedCall() async throws {
+        let notificationCenter = UserNotificationCenterMock()
+        service = makeService(notificationCenter: notificationCenter)
+        let a = try await ring(room: "!a:example.com", notification: "$a")
+        answer(a)
+        let ringsBefore = callProvider.reportNewIncomingCallWithUpdateCompletionCallsCount
+        let expired = redelivery(room: "!a:example.com", notification: "$a2").updatingExpiration(currentDate, lifetime: 0)
+
+        await expectImmediatelyEndedCallReported(forPayload: expired, expectedReason: .unanswered)
+
+        _ = try await missedCallRequest(from: notificationCenter)
+        service.tearDownCallSession(forRoomID: "!a:example.com")
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(liveRings(since: ringsBefore).isEmpty, "nothing was kept")
+    }
+
+    @Test
+    func aKeptRedialOfferedWhileAnotherRingIsUpIsAMissedCall() async throws {
+        let notificationCenter = UserNotificationCenterMock()
+        service = makeService(notificationCenter: notificationCenter)
+        let (_, ringsBefore) = try await answeredCallWithARedial()
+        let b = try await ring(room: "!b:example.com", notification: "$b")
+
+        service.tearDownCallSession(forRoomID: "!a:example.com")
+
+        let request = try await missedCallRequest(from: notificationCenter)
+        #expect(request.content.userInfo[NotificationConstants.UserInfoKey.roomIdentifier] as? String == "!a:example.com")
+        #expect(liveRings(since: ringsBefore) == [b], "B rings on")
+    }
+
+    @Test
+    func aProviderResetOffersAKeptRing() async throws {
+        let (_, ringsBefore) = try await answeredCallWithARedial()
+
+        service.providerDidReset(CXProvider(configuration: CXProviderConfiguration()))
+
+        try await eventually { !liveRings(since: ringsBefore).isEmpty }
+        #expect(liveRings(since: ringsBefore).count == 1)
+    }
+
+    /// review, review of 7aad65375: a ring forgotten at its screen's teardown
+    /// rang again from a redelivered push within its ring time.
+    @Test
+    func aRedeliveredPushAfterTheScreensTeardownIsADuplicate() async throws {
+        let a = try await ring(room: "!a:example.com", notification: "$a")
+        answer(a)
+        await service.setupCallSession(roomID: "!a:example.com", roomDisplayName: "Room A", isVoiceCall: true)
+        service.markCallEnding(callKitID: a)
+        service.tearDownCallSession(forRoomID: "!a:example.com", callKitID: a)
+
+        await expectImmediatelyEndedCallReported(forPayload: redelivery(room: "!a:example.com", notification: "$a"),
+                                                 expectedReason: .answeredElsewhere)
+    }
+
+    @Test
+    func aKeptRedialIsAMissedCallWhenItsRingTimeIsOverByThen() async throws {
+        let notificationCenter = UserNotificationCenterMock()
+        service = makeService(notificationCenter: notificationCenter)
+        let (a, ringsBefore) = try await answeredCallWithARedial()
+        await testClock.advance(by: .seconds(40))
+
+        service.markCallEnding(callKitID: a)
+
+        let request = try await missedCallRequest(from: notificationCenter)
+        #expect(request.content.title == "Tester")
+        #expect(request.content.userInfo[NotificationConstants.UserInfoKey.roomIdentifier] as? String == "!a:example.com")
+        #expect(liveRings(since: ringsBefore).isEmpty, "a ring whose time is over doesn't ring")
+    }
+
+    @Test
+    func aKeptRedialPushedAgainRingsOnce() async throws {
+        let (a, ringsBefore) = try await answeredCallWithARedial()
+        await receive(redelivery(room: "!a:example.com", notification: "$a2"))
+
+        service.markCallEnding(callKitID: a)
+
+        try await eventually { !liveRings(since: ringsBefore).isEmpty }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(liveRings(since: ringsBefore).count == 1)
+    }
+
+    @Test
+    func signingOutSpendsAKeptRedial() async throws {
+        let (_, ringsBefore) = try await answeredCallWithARedial()
+
+        service.tearDownCallSession(forRoomID: nil)
+
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(liveRings(since: ringsBefore).isEmpty, "nothing rings at sign-out")
+        await expectImmediatelyEndedCallReported(forPayload: redelivery(room: "!a:example.com", notification: "$a2"),
+                                                 expectedReason: .answeredElsewhere)
+    }
+
+    // A call answered here that never got a screen — the root dropping its
+    // `.call` route for sign-in or a logout — ends as the user's decline,
+    // so the caller stops ringing (RELEASE-1.0.3, the review's Low 1 of the iOS
+    // sync's fourth round).
+
+    private func joinedRoom(_ roomID: String, hasOngoingCall: Bool = true) -> JoinedRoomProxyMock {
+        let room = JoinedRoomProxyMock(.init(id: roomID, hasOngoingCall: hasOngoingCall))
+        room.subscribeToCallDeclineEventsRtcNotificationEventIDListenerReturnValue = .success(TaskHandleSDKMock())
+        room.declineCallNotificationIDReturnValue = .success(())
+        clientProxyMock.roomForIdentifierClosure = { _ in .joined(room) }
+        return room
+    }
+
+    @Test
+    func droppingAnAnsweredCallThatNeverGotAScreenDeclinesItsRing() async throws {
+        service = makeService(notificationCenter: UserNotificationCenterMock())
+        let room = joinedRoom("!a:example.com")
+        let a = try await ring(room: "!a:example.com", notification: "$a")
+        answer(a)
+
+        service.declineCallSession(forRoomID: "!a:example.com")
+
+        try await eventually { room.declineCallNotificationIDCalled }
+        #expect(room.declineCallNotificationIDReceivedNotificationID == "$a", "the caller hears the decline")
+        #expect(endActions(for: a) == 1, "CallKit ends the call")
+        #expect(service.ongoingCallRoomIDPublisher.value == nil)
+    }
+
+    @Test
+    func droppingACallWhoseScreenRegisteredDeclinesNothing() async throws {
+        service = makeService(notificationCenter: UserNotificationCenterMock())
+        let room = joinedRoom("!a:example.com")
+        let a = try await ring(room: "!a:example.com", notification: "$a")
+        answer(a)
+        await service.setupCallSession(roomID: "!a:example.com", roomDisplayName: "Room A", isVoiceCall: true)
+
+        service.declineCallSession(forRoomID: "!a:example.com")
+
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(!room.declineCallNotificationIDCalled, "a call that got its screen is hung up, not declined")
+        #expect(endActions(for: a) == 1)
+    }
+
+    @Test
+    func droppingAnOutgoingCallDeclinesNothing() async throws {
+        service = makeService(notificationCenter: UserNotificationCenterMock())
+        let room = joinedRoom("!a:example.com")
+        let registered = await service.setupCallSession(roomID: "!a:example.com", roomDisplayName: "Room A", isVoiceCall: true)
+        let outgoing = try #require(registered)
+
+        service.declineCallSession(forRoomID: "!a:example.com")
+
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(!room.declineCallNotificationIDCalled, "there was no ring to decline")
+        #expect(endActions(for: outgoing) == 1)
+    }
+
+    /// review, review of 7aad65375: a cold VoIP launch drops the answer before
+    /// the session restores; the decline waits for it.
+    @Test
+    func aDeclineWithNoSessionIsSentWhenTheSessionArrives() async throws {
+        let a = try await ring(room: "!a:example.com", notification: "$a")
+        answer(a)
+
+        service.declineCallSession(forRoomID: "!a:example.com")
+        #expect(endActions(for: a) == 1)
+
+        clientProxyMock = ClientProxyMock(.init(userID: "@me:spiral.md"))
+        let room = joinedRoom("!a:example.com")
+        signIn(clientProxyMock)
+        try await eventually { room.declineCallNotificationIDCalled }
+        #expect(room.declineCallNotificationIDReceivedNotificationID == "$a")
+    }
+
+    @Test
+    func droppingAnAcceptedInAppRingDeclinesIt() async throws {
+        service = makeService(notificationCenter: UserNotificationCenterMock())
+        let room = joinedRoom("!a:example.com")
+        callProvider.reportNewIncomingCallWithUpdateCompletionClosure = { _, _, completion in
+            completion(CXErrorCodeIncomingCallError(.filteredByDoNotDisturb))
+        }
+        _ = try await ring(room: "!a:example.com", notification: "$a")
+        service.handleInAppRingDecision(roomID: "!a:example.com", accepted: true)
+
+        service.declineCallSession(forRoomID: "!a:example.com")
+
+        try await eventually { room.declineCallNotificationIDCalled }
+        #expect(room.declineCallNotificationIDReceivedNotificationID == "$a")
+        #expect(!service.isAcceptedRingLive(forRoomID: "!a:example.com"))
+    }
+
+    /// review, review of 7aad65375: sign-out ended an answered call that never
+    /// got a screen without a decline, and its caller rang on.
+    @Test
+    func signingOutDeclinesAnAnsweredCallThatNeverGotAScreen() async throws {
+        service = makeService(notificationCenter: UserNotificationCenterMock())
+        let room = joinedRoom("!a:example.com")
+        let a = try await ring(room: "!a:example.com", notification: "$a")
+        answer(a)
+
+        service.tearDownCallSession(forRoomID: nil)
+
+        try await eventually { room.declineCallNotificationIDCalled }
+        #expect(room.declineCallNotificationIDReceivedNotificationID == "$a")
+    }
+
+    @Test
+    func signingOutDeclinesNothingForACallWithAScreen() async throws {
+        service = makeService(notificationCenter: UserNotificationCenterMock())
+        let room = joinedRoom("!a:example.com")
+        let a = try await ring(room: "!a:example.com", notification: "$a")
+        answer(a)
+        await service.setupCallSession(roomID: "!a:example.com", roomDisplayName: "Room A", isVoiceCall: true)
+
+        service.tearDownCallSession(forRoomID: nil)
+
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(!room.declineCallNotificationIDCalled)
+    }
+
+    // the review's second round on 41555e1d3.
+
+    /// A sign-out's decline went out in a task the logout didn't wait for,
+    /// and lost the race with the token's revocation.
+    @Test
+    func aSignOutsDeclineCanBeWaitedFor() async throws {
+        service = makeService(notificationCenter: UserNotificationCenterMock())
+        let room = joinedRoom("!a:example.com")
+        room.declineCallNotificationIDClosure = { _ in
+            try? await Task.sleep(for: .milliseconds(50))
+            return .success(())
+        }
+        let a = try await ring(room: "!a:example.com", notification: "$a")
+        answer(a)
+
+        service.tearDownCallSession(forRoomID: nil)
+        await service.waitForDeclines(upTo: .seconds(3))
+
+        #expect(room.declineCallNotificationIDCalled, "sent before the wait returned")
+    }
+
+    /// Answers A and B from CallKit, signs out with no session: two parked declines.
+    private func twoParkedDeclines() async throws {
+        let a = try await ring(room: "!a:example.com", notification: "$a")
+        answer(a)
+        let b = try await ring(room: "!b:example.com", notification: "$b")
+        answer(b)
+        service.tearDownCallSession(forRoomID: nil)
+    }
+
+    @Test
+    func parkedDeclinesAreSentForTheirAccount() async throws {
+        try await twoParkedDeclines()
+
+        clientProxyMock = ClientProxyMock(.init(userID: "@me:spiral.md"))
+        let room = joinedRoom("!a:example.com")
+        signIn(clientProxyMock)
+
+        try await eventually { room.declineCallNotificationIDCallsCount == 2 }
+        #expect(Set(room.declineCallNotificationIDReceivedInvocations) == ["$a", "$b"])
+    }
+
+    /// AGENT-PLATFORM (1.0.4, multi-account iOS-3): another account's session no longer drops them. With several
+    /// accounts on the phone, theirs may still come (a cold launch restores them one by one).
+    @Test("Parked declines aren't sent as another account, and wait for their own account's session")
+    func parkedDeclinesWaitForTheirAccount() async throws {
+        try await twoParkedDeclines()
+
+        clientProxyMock = ClientProxyMock(.init(userID: "@bob:spiral.md"))
+        let room = joinedRoom("!a:example.com")
+        signIn(clientProxyMock)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(!room.declineCallNotificationIDCalled, "Bob can't decline the rings of another account")
+
+        clientProxyMock = ClientProxyMock(.init(userID: "@me:spiral.md"))
+        let ownRoom = joinedRoom("!a:example.com")
+        signIn(clientProxyMock)
+        try await eventually { ownRoom.declineCallNotificationIDCallsCount == 2 }
+        #expect(Set(ownRoom.declineCallNotificationIDReceivedInvocations) == ["$a", "$b"])
+    }
+
+    @Test
+    func aParkedDeclineIsDroppedOnceItsRingIsOver() async throws {
+        try await twoParkedDeclines()
+        await testClock.advance(by: .seconds(91))
+
+        clientProxyMock = ClientProxyMock(.init(userID: "@me:spiral.md"))
+        let room = joinedRoom("!a:example.com")
+        signIn(clientProxyMock)
+
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(!room.declineCallNotificationIDCalled)
+    }
+
+    @Test
+    func aSignOutDuringAKeptRingsRoomLookupSpendsIt() async throws {
+        service = makeService(notificationCenter: UserNotificationCenterMock())
+        let room = joinedRoom("!a:example.com")
+        let (_, ringsBefore) = try await answeredCallWithARedial()
+        let gate = LookupGate()
+        clientProxyMock.roomForIdentifierClosure = { _ in
+            await gate.wait()
+            return .joined(room)
+        }
+
+        service.tearDownCallSession(forRoomID: "!a:example.com")
+        try await Task.sleep(for: .milliseconds(20))
+        service.tearDownCallSession(forRoomID: nil)
+        gate.open()
+
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(liveRings(since: ringsBefore).isEmpty, "nothing rings after the sign-out")
+    }
+
+    @Test
+    func aKeptRedialsRecentsEntryCallsBackIntoItsRoom() async throws {
+        // Fresh each run: the routing table is in `UserDefaults`.
+        let handle = "@kept-redial-\(UUID().uuidString):spiral.md"
+        let a = try await ring(room: "!a:example.com", notification: "$a")
+        answer(a)
+        let redial = redelivery(room: "!a:example.com", notification: "$a2")
+        redial.dict[CallKitNotificationKey.callerID.rawValue] = handle
+
+        await receive(redial)
+
+        #expect(roomRouting.entries(for: handle).map(\.roomID) == ["!a:example.com"])
+    }
+
+    // the review's third round on 9e1678c8b.
+
+    /// The cap awaited the declines in a task group, which waits for every
+    /// child: a stalled decline kept the sign-out's spinner for the whole
+    /// request.
+    @Test
+    func aDeclineThatNeverReturnsEndsTheWaitAtItsCap() async throws {
+        service = makeService(notificationCenter: UserNotificationCenterMock())
+        let room = joinedRoom("!a:example.com")
+        let stalled = LookupGate()
+        room.declineCallNotificationIDClosure = { _ in
+            await stalled.wait()
+            return .success(())
+        }
+        let a = try await ring(room: "!a:example.com", notification: "$a")
+        answer(a)
+        service.tearDownCallSession(forRoomID: nil)
+        try await eventually { room.declineCallNotificationIDCalled }
+
+        let finished = Box(false)
+        let waiting = Task {
+            await service.waitForDeclines(upTo: .seconds(3))
+            finished.value = true
+        }
+        for _ in 0..<100 where !finished.value {
+            await testClock.advance(by: .seconds(3))
+            try await Task.sleep(for: .milliseconds(10))
+        }
+
+        #expect(finished.value, "the wait ends at its cap")
+        stalled.open()
+        await waiting.value
+    }
+
+    /// A ring for another account than the active one went out as the
+    /// active one, which may be in the same room.
+    @Test
+    func aRingForAnotherAccountIsDeclinedOnlyAsThatAccount() async throws {
+        service = makeService(notificationCenter: UserNotificationCenterMock())
+        let room = joinedRoom("!a:example.com")
+        let push = redelivery(room: "!a:example.com", notification: "$a")
+        push.dict[CallKitNotificationKey.receiverID.rawValue] = "@bob:spiral.md"
+        await receive(push)
+        let a = try #require(callProvider.reportNewIncomingCallWithUpdateCompletionReceivedInvocations.last).uuid
+        answer(a)
+
+        service.declineCallSession(forRoomID: "!a:example.com")
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(!room.declineCallNotificationIDCalled, "not as @me")
+
+        clientProxyMock = ClientProxyMock(.init(userID: "@bob:spiral.md"))
+        let bobsRoom = joinedRoom("!a:example.com")
+        signIn(clientProxyMock)
+        try await eventually { bobsRoom.declineCallNotificationIDCalled }
+        #expect(bobsRoom.declineCallNotificationIDReceivedNotificationID == "$a")
+    }
+}
+
 nonisolated class PKPushPayloadMock: PKPushPayload {
     var dict: [AnyHashable: Any] = [:]
     
@@ -2501,6 +3189,7 @@ nonisolated class PKPushPayloadMock: PKPushPayload {
         dict[CallKitNotificationKey.callerDisplayName.rawValue] = "Tester"
         dict[CallKitNotificationKey.rtcNotifyEventID.rawValue] = "$000"
         dict[CallKitNotificationKey.remainingRingSeconds.rawValue] = 0
+        dict[CallKitNotificationKey.receiverID.rawValue] = "@me:spiral.md"
     }
     
     override var dictionaryPayload: [AnyHashable: Any] {

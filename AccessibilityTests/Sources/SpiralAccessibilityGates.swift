@@ -96,7 +96,7 @@ extension AccessibilityTests {
                                                                    .unreadableBarElement(in: "tab bar", label: "Feed")],
         // Must-fail states for contrast triage K (`SpiralGatesPixelFixture`): small text at about 4:1 on the Mist, a square
         // button whose label is text at 4.05:1, and 17 pt text with «(» and «Ї» at 3.55:1. Apple's audit fails each, and the
-        // runner's reading of their pixels must not rescue any (Opus review, 2026-11-14). Apple's audit calls each "Contrast
+        // runner's reading of their pixels must not rescue any (review, 2026-11-14). Apple's audit calls each "Contrast
         // nearly passed" (3–4.5:1). Strict, each on its label.
         "SpiralGatesFixture_Previews-Pixels can't rescue (light)": SpiralGatesPixelFixtureFailures.all,
         "SpiralGatesFixture_Previews-Pixels can't rescue (dark)": SpiralGatesPixelFixtureFailures.all,
@@ -137,6 +137,10 @@ extension AccessibilityTests {
         // passes, and Increase Contrast deepens the blue (its colour sets). Strict, each on its label: if the blue or the
         // layout changes, the state stops failing there and the test fails, so the entry goes.
         "AuthenticationStartScreen_Previews-Default (light)": startScreenBlueFailures(frostedButton: "Create account"),
+        // Add account (1.0.4, lane T): the back button's row moves the slide down to a deeper blue, where its title passes.
+        "AuthenticationStartScreen_Previews-Add Account (light)": [.knownContrast(.startScreenBlue("Spiral")),
+                                                                   .knownContrast(.startScreenBlue("End-to-end encryption. No phone number, and your assistant only with your permission")),
+                                                                   .knownContrast(.startScreenBlue("Create account", .button))],
         "AuthenticationStartScreen_Previews-Invited (light)": startScreenBlueFailures(frostedButton: "Sign in", invitation: [
             .startScreenBlue("Alice invited you to Spiral", nearlyPassed: true),
             .startScreenBlue("Create an account and Alice will know you're here")

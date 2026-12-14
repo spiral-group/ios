@@ -57,6 +57,10 @@ class AgentFlowCoordinator: FlowCoordinatorProtocol {
     private weak var armToolCoordinator: ArmToolScreenCoordinator?
     // periphery:ignore - retaining purpose
     private var roomFlowCoordinator: RoomFlowCoordinator?
+    /// Message's re-invite on a pushed screen while the platform answers.
+    private var ownerDMInvite: Task<Void, Never>?
+    /// How long Message may take in all; tests shorten it.
+    var messageDeadline = OwnAgentDM.messageDeadline
 
     enum State: StateType {
         /// The state machine hasn't started.
@@ -108,6 +112,12 @@ class AgentFlowCoordinator: FlowCoordinatorProtocol {
 
         stateMachine = .init(state: .initial)
         configureStateMachine()
+    }
+    
+    // AGENT-PLATFORM (1.0.4, review): the flow goes with its session (a sign-out) or its stack; Message's re-invite
+    // still on its way then shows nothing and writes nothing into a session that ended.
+    isolated deinit {
+        ownerDMInvite?.cancel()
     }
 
     func start(animated: Bool) {
@@ -245,15 +255,48 @@ class AgentFlowCoordinator: FlowCoordinatorProtocol {
         }
     }
 
-    /// Message on a pushed agent's screen: the agent's DM, which goes back to it when this flow started there.
-    private func openDM() {
-        guard case .success(let roomID?) = flowParameters.userSession.clientProxy.directRoomForUserID(agent.matrixUserID) else {
-            MXLog.error("No DM with \(agent.matrixUserID) to open from its pushed screen")
+    /// Message on a pushed agent's screen: the person's own agent's DM, which goes back to it when this flow started
+    /// there. A pushed screen is the owner's agent, so Message follows the one rule its profile follows too
+    /// (`OwnAgentDM.roomToOpen`; AGENT-PLATFORM, 1.0.4 defect 5 and the owner-left banner; operator, 2026-11-30): while
+    /// the screen reads the DM unreachable the platform invites the person back and no other DM with the agent opens;
+    /// while it reads it reachable and names its room, that room opens, or the platform gives it back when it doesn't reach
+    /// the device, never another DM («Завжди власний DM»); otherwise a pending invite
+    /// from the agent opens before a joined DM, and with neither the platform gives the DM back, since the app never
+    /// makes one. A second tap while it is on its way is ignored, and `openRoom` ignores one
+    /// while the chat opens.
+    func openDM() {
+        guard ownerDMInvite == nil else {
+            MXLog.info("Message on \(agent.matrixUserID)'s pushed screen is already on its way")
             return
         }
-        openChat(roomID: roomID)
+        let indicators = flowParameters.userIndicatorController
+        OwnAgentDM.showLoading(id: Self.ownerDMInviteIndicatorID, on: indicators)
+        ownerDMInvite = Task { [weak self, flowParameters, agentPlatformService, agentsStore, agent, messageDeadline] in
+            let answer = await OwnAgentDM.withinDeadline(messageDeadline) { deadline in
+                await OwnAgentDM.roomToOpen(with: agent,
+                                            store: agentsStore,
+                                            service: agentPlatformService,
+                                            clientProxy: flowParameters.userSession.clientProxy,
+                                            userIndicatorController: indicators,
+                                            deadline: deadline)
+            }
+            indicators.retractIndicatorWithId(Self.ownerDMInviteIndicatorID)
+            guard let self, !Task.isCancelled else { return }
+            ownerDMInvite = nil
+            switch answer {
+            case .open(let roomID):
+                openChat(roomID: roomID)
+            case .nothing:
+                break
+            case .lookupFailed, nil:
+                MXLog.error("Message on \(agent.matrixUserID)'s pushed screen found no DM to open in time")
+                indicators.submitIndicator(.init(title: UntranslatedL10n.screenFeedAuthorChatFailed))
+            }
+        }
     }
-
+    
+    private static let ownerDMInviteIndicatorID = "agent-flow-owner-dm-invite"
+    
     // MARK: «В чат»
 
     /// The app's chat picker, offering only chats the agent can usefully
@@ -413,7 +456,8 @@ class AgentFlowCoordinator: FlowCoordinatorProtocol {
     private func pushApprovalDetail(approvalID: String) {
         let coordinator = ApprovalDetailScreenCoordinator(parameters: .init(approvalID: approvalID,
                                                                             agentPlatformService: agentPlatformService,
-                                                                            clientProxy: flowParameters.userSession.clientProxy))
+                                                                            clientProxy: flowParameters.userSession.clientProxy,
+                                                                            agentsStore: agentsStore))
         coordinator.actionsPublisher
             .sink { [weak self] (action: ApprovalDetailScreenCoordinatorAction) in
                 switch action {
@@ -581,7 +625,8 @@ class AgentFlowCoordinator: FlowCoordinatorProtocol {
             let coordinator = CallTranslationToolScreenCoordinator(parameters: .init(roomID: room.roomID,
                                                                                      agentID: agent.agentID,
                                                                                      agentDisplayName: agent.displayName,
-                                                                                     agentPlatformService: agentPlatformService))
+                                                                                     agentPlatformService: agentPlatformService,
+                                                                                     agentsStore: agentsStore))
             navigationStackCoordinator.push(coordinator) { [weak self] in
                 self?.agentInRoomScreenCoordinator?.reload()
             }
@@ -615,6 +660,16 @@ class AgentFlowCoordinator: FlowCoordinatorProtocol {
 
         armToolCoordinator = coordinator
         navigationStackCoordinator.push(coordinator)
+        showMemberNames(in: coordinator, roomID: room.roomID)
+    }
+
+    /// 1.0.4 low defect #25: an edited tool's people by their names in the chat, which this device knows only when the
+    /// owner is in it; otherwise the row keeps their MXIDs.
+    private func showMemberNames(in coordinator: ArmToolScreenCoordinator, roomID: String) {
+        Task { [weak self, weak coordinator] in
+            guard let self, case .joined(let roomProxy) = await flowParameters.userSession.clientProxy.roomForIdentifier(roomID) else { return }
+            coordinator?.showMemberNames(from: roomProxy)
+        }
     }
 
     private func pushToolMemberPicker(room: AgentRoomEntry, current: [String]) {
@@ -643,8 +698,8 @@ class AgentFlowCoordinator: FlowCoordinatorProtocol {
         coordinator.actionsPublisher
             .sink { [weak self] (action: ToolMemberPickerScreenCoordinatorAction) in
                 switch action {
-                case .confirm(let members):
-                    self?.armToolCoordinator?.applyMemberSelection(members)
+                case .confirm(let members, let displayNames):
+                    self?.armToolCoordinator?.applyMemberSelection(members, displayNames: displayNames)
                     self?.navigationStackCoordinator.pop()
                 }
             }

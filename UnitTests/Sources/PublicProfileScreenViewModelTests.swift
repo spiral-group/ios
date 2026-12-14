@@ -27,7 +27,7 @@ struct PublicProfileScreenViewModelTests {
 
         let viewModel = PublicProfileScreenViewModel(targetMXID: "@alice:spiral.md",
                                                      currentUserMXID: "@alice:spiral.md",
-                                                     store: AgentsStore(service: service))
+                                                     store: AgentsStore.standalone(service: service))
 
         let deferred = deferFulfillment(viewModel.context.observe(\.viewState.detailState)) {
             if case .selfLookup = $0 { return true }
@@ -45,7 +45,7 @@ struct PublicProfileScreenViewModelTests {
 
         let viewModel = PublicProfileScreenViewModel(targetMXID: "@Alice:spiral.md",
                                                      currentUserMXID: "@alice:spiral.md",
-                                                     store: AgentsStore(service: service))
+                                                     store: AgentsStore.standalone(service: service))
 
         let deferred = deferFulfillment(viewModel.context.observe(\.viewState.detailState)) {
             if case .selfLookup = $0 { return true }
@@ -65,7 +65,7 @@ struct PublicProfileScreenViewModelTests {
 
         let viewModel = PublicProfileScreenViewModel(targetMXID: "@alice:spiral.md",
                                                      currentUserMXID: "@viewer:spiral.md",
-                                                     store: AgentsStore(service: service))
+                                                     store: AgentsStore.standalone(service: service))
 
         let deferred = deferFulfillment(viewModel.context.observe(\.viewState.detailState)) {
             if case .loaded = $0 { return true }
@@ -89,7 +89,7 @@ struct PublicProfileScreenViewModelTests {
 
         let viewModel = PublicProfileScreenViewModel(targetMXID: "@charlie:spiral.md",
                                                      currentUserMXID: "@viewer:spiral.md",
-                                                     store: AgentsStore(service: service))
+                                                     store: AgentsStore.standalone(service: service))
 
         let deferred = deferFulfillment(viewModel.context.observe(\.viewState.detailState)) {
             if case .loaded = $0 { return true }
@@ -113,7 +113,7 @@ struct PublicProfileScreenViewModelTests {
 
         let viewModel = PublicProfileScreenViewModel(targetMXID: "@ghost:spiral.md",
                                                      currentUserMXID: "@viewer:spiral.md",
-                                                     store: AgentsStore(service: service))
+                                                     store: AgentsStore.standalone(service: service))
 
         let deferred = deferFulfillment(viewModel.context.observe(\.viewState.detailState)) {
             if case .notFound = $0 { return true }
@@ -133,7 +133,7 @@ struct PublicProfileScreenViewModelTests {
 
         let viewModel = PublicProfileScreenViewModel(targetMXID: "@alice:spiral.md",
                                                      currentUserMXID: "@viewer:spiral.md",
-                                                     store: AgentsStore(service: service))
+                                                     store: AgentsStore.standalone(service: service))
 
         let deferred = deferFulfillment(viewModel.context.observe(\.viewState.detailState)) {
             if case .failed = $0 { return true }
@@ -147,7 +147,7 @@ struct PublicProfileScreenViewModelTests {
     func anOpenProfileReadsAgainOnProfilePublic() async throws {
         let service = AgentPlatformServiceMock()
         service.fetchUserProfileMxidReturnValue = .success(Self.emptyProfile)
-        let store = AgentsStore(service: service)
+        let store = try await AgentsStore.streamed(service: service)
         let viewModel = PublicProfileScreenViewModel(targetMXID: "@alice:spiral.md",
                                                      currentUserMXID: "@viewer:spiral.md",
                                                      store: store)
@@ -158,7 +158,7 @@ struct PublicProfileScreenViewModelTests {
             if case .loaded(let profile) = $0 { return profile.publicAgents.count == 1 }
             return false
         }
-        store.apply([.profilePublic(agentID: "agent-anyone")])
+        try await store.apply([.profilePublic(agentID: "agent-anyone")])
         try await updated.fulfill()
         #expect(service.fetchUserProfileMxidCallsCount == 2)
     }
@@ -180,7 +180,7 @@ struct PublicProfileScreenViewModelTests {
 
         let viewModel = PublicProfileScreenViewModel(targetMXID: "@alice:spiral.md",
                                                      currentUserMXID: "@viewer:spiral.md",
-                                                     store: AgentsStore(service: service))
+                                                     store: AgentsStore.standalone(service: service))
 
         let failedDeferred = deferFulfillment(viewModel.context.observe(\.viewState.detailState)) {
             if case .failed = $0 { return true }
@@ -207,7 +207,7 @@ struct PublicProfileScreenViewModelTests {
 
         let viewModel = PublicProfileScreenViewModel(targetMXID: "@alice:spiral.md",
                                                      currentUserMXID: "@viewer:spiral.md",
-                                                     store: AgentsStore(service: service))
+                                                     store: AgentsStore.standalone(service: service))
 
         let deferred = deferFulfillment(viewModel.actionsPublisher) { action in
             if case .contactAgent(let mxid) = action {
@@ -226,7 +226,7 @@ struct PublicProfileScreenViewModelTests {
 
         let viewModel = PublicProfileScreenViewModel(targetMXID: "@alice:spiral.md",
                                                      currentUserMXID: "@viewer:spiral.md",
-                                                     store: AgentsStore(service: service))
+                                                     store: AgentsStore.standalone(service: service))
 
         let deferred = deferFulfillment(viewModel.actionsPublisher) { action in
             if case .dismissed = action { return true }

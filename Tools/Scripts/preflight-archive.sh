@@ -34,8 +34,13 @@ fi
 echo "     (App Store Connect rejects a reused (version, build); bump with: swift run tools bump-build-number)"
 
 echo "[3] secrets ship as nil"
-if grep -qE ': String\? = "' "$IOS_DIR/Secrets/Secrets.swift"; then
-  fail "Secrets/Secrets.swift carries a non-nil placeholder"
+# Element 26.11.3 moved the file to Components/Secrets; a missing file fails
+# rather than passing unread.
+SECRETS_FILE="$IOS_DIR/Components/Secrets/Secrets.swift"
+if [ ! -f "$SECRETS_FILE" ]; then
+  fail "Components/Secrets/Secrets.swift is missing: find where Secrets moved"
+elif grep -qE ': String\? = "' "$SECRETS_FILE"; then
+  fail "Components/Secrets/Secrets.swift carries a non-nil placeholder"
 else
   ok "every Secrets entry is nil"
 fi
@@ -149,10 +154,11 @@ echo "[8] every file says whose code it is (NOTICE, decision 86)"
 #       without saying it was modified;
 #   (c) no file mixes a Spiral copyright line with Element's copyright or
 #       SPDX line (e.g. a Spiral header followed by Element's SPDX).
-# The Element X release the fork last merged (release/26.10.8 since the 1.0.2
-# sync; it was 26.08.1's f31207583). Files Element added up to it are
-# Element's, and Spiral's changes in them are marked AGENT-PLATFORM (NOTICE).
-ELEMENT_BASE="27cdd980d"
+# The Element X release the fork last merged (release/26.11.3 since the 1.0.4
+# sync; it was 26.10.8's 27cdd980d, and 26.08.1's f31207583 before). Files
+# Element added up to it are Element's, and Spiral's changes in them are
+# marked AGENT-PLATFORM (NOTICE).
+ELEMENT_BASE="1d1bc500e"
 DERIVED_LIST="$IOS_DIR/Tools/Scripts/element-derived-files.txt"
 ELEMENT_RE='^// Copyright .*(Element Creations|New Vector)'
 SPIRAL_RE='^// Copyright [0-9]{4} the Spiral authors\. AGPL-3\.0-or-later\.$'

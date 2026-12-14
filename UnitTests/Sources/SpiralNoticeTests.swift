@@ -4,8 +4,8 @@
 // AGENT-PLATFORM: Brief 0073 — client-rendered notices.
 //
 
-import Foundation
 @testable import Spiral
+import SwiftUI
 import Testing
 
 struct SpiralNoticeTests {
@@ -70,6 +70,30 @@ struct SpiralNoticeTests {
         #expect(notice.plainText == UntranslatedL10n.noticeAppleLinkedTitle)
         #expect(SpiralNotice(msgtype: "com.spiral.notice", data: #"{"com.spiral.notice":{"kind":"apple_linked","device_name":"Spiral на iPhone 15"}}"#)?.kind == .appleLinked)
         #expect(!UntranslatedL10n.noticeAppleLinkedBody.isEmpty)
+    }
+    
+    // 1.0.4 (G7): Sign in with Google added to the account; like Apple's, it names no device.
+    @Test("The google_linked notice reads as its own card, with the honest body")
+    func readsTheGoogleLinkedNotice() throws {
+        let notice = try #require(SpiralNotice(msgtype: "com.spiral.notice", data: #"{"com.spiral.notice":{"kind":"google_linked"}}"#))
+        #expect(notice.kind == .googleLinked)
+        #expect(notice.kind.wireName == "google_linked")
+        #expect(notice.plainText == "Sign in with Google added")
+        #expect(SpiralNotice(msgtype: "com.spiral.notice", data: #"{"com.spiral.notice":{"kind":"google_linked","device_name":"Spiral на iPhone 15"}}"#)?.kind == .googleLinked)
+        #expect(UntranslatedL10n.noticeGoogleLinkedBody == "If it wasn't you, open Security and set a new sign-in phrase (if you have none, add one, then change it): that disconnects Google.")
+    }
+    
+    @Test("The google_linked card renders")
+    @MainActor
+    func rendersTheGoogleLinkedCard() throws {
+        let notice = try #require(SpiralNotice(msgtype: "com.spiral.notice", data: #"{"com.spiral.notice":{"kind":"google_linked"}}"#))
+        let card = SpiralNoticeRoomTimelineView(timelineItem: .init(id: .randomEvent,
+                                                                    timestamp: .mock,
+                                                                    sender: .init(id: "@assistant-alice:spiral.md", displayName: "Alice's Assistant"),
+                                                                    notice: notice))
+        let renderer = ImageRenderer(content: card.frame(width: 390))
+        let image = try #require(renderer.uiImage)
+        #expect(image.size.height > 40)
     }
     
     // Brief 0079 — the notices the server used to write in English.
@@ -191,6 +215,11 @@ struct SpiralNoticeTests {
         #expect(SpiralNoticeRoomTimelineView.aiConsentBody(agentName: "Emmm", readerAllowsAI: false) == UntranslatedL10n.noticeAiConsentNeededBody("Emmm"))
         #expect(SpiralNoticeRoomTimelineView.aiConsentBody(agentName: "Emmm", readerAllowsAI: nil) == UntranslatedL10n.noticeAiConsentNeededBody("Emmm"))
         #expect(SpiralNoticeRoomTimelineView.aiConsentBody(agentName: "Emmm", readerAllowsAI: true) == UntranslatedL10n.noticeAiConsentNeededAllowedBody("Emmm"))
+        // The title agrees with the body: once AI is allowed it no longer says replies need it.
+        #expect(SpiralNoticeRoomTimelineView.aiConsentTitle(readerAllowsAI: false) == UntranslatedL10n.noticeAiConsentNeededTitle)
+        #expect(SpiralNoticeRoomTimelineView.aiConsentTitle(readerAllowsAI: nil) == UntranslatedL10n.noticeAiConsentNeededTitle)
+        #expect(SpiralNoticeRoomTimelineView.aiConsentTitle(readerAllowsAI: true) == UntranslatedL10n.noticeAiConsentNeededAllowedTitle)
+        #expect(UntranslatedL10n.noticeAiConsentNeededAllowedTitle != UntranslatedL10n.noticeAiConsentNeededTitle)
     }
     
     /// Review C1: a link in a message (`<a href="spiral:///settings/ai">`)
@@ -264,5 +293,19 @@ struct SpiralNoticeTests {
         #expect(SpiralNotice(msgtype: "com.spiral.notice", data: #"{"com.spiral.notice":{"kind":"ai_category_paused","pause_until":null}}"#) == nil)
         #expect(SpiralNotice(msgtype: "com.spiral.notice", data: #"{"com.spiral.notice":{"kind":"ai_category_paused","category":"calls","pause_until":"monday"}}"#) == nil)
     }
-
+    
+    // MARK: - Whose notice it is (1.0.4, AD66)
+    
+    /// A notice card comes only from THIS server's agents; the NSE asks `SpiralAgentID` (no grants there).
+    @Test
+    func onlyThisServersAgentsSendNotices() {
+        let me = "@alice:spiral.md"
+        #expect(SpiralAgentID.isLocalAgent("@agent-x:spiral.md", ownUserID: me))
+        #expect(SpiralAgentID.isLocalAgent("@assistant-alice:spiral.md", ownUserID: me))
+        #expect(!SpiralAgentID.isLocalAgent("@agent-x:other.org", ownUserID: me), "another server's agent is anybody's name")
+        #expect(!SpiralAgentID.isLocalAgent("@assistant-alice:other.org", ownUserID: me))
+        #expect(!SpiralAgentID.isLocalAgent("@mallory:spiral.md", ownUserID: me))
+        #expect(!SpiralAgentID.isLocalAgent("@agent-x:", ownUserID: me))
+        #expect(SpiralAgentID.isLocalAgent("@agent-x:other.org", ownUserID: "@bob:other.org"), "its own server's reader")
+    }
 }

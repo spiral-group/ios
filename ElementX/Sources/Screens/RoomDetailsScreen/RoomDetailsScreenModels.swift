@@ -53,6 +53,9 @@ struct RoomDetailsScreenViewState: BindableState {
     var topicSummary: AttributedString?
     
     var joinedMembersCount: Int
+    /// AGENT-PLATFORM (1.0.4): what «People» and the header's count show: the joined members but the agents the room's
+    /// member hint names (`SpiralRoomPeople.joinedCount`).
+    var joinedPeopleCount = 0
     // AGENT-PLATFORM (decision 192): the «Агенты» row — shown with the agent
     // platform; the count is `nil` until read (a failed read shows none, never 0).
     var showsAgentsRow = false
@@ -89,6 +92,9 @@ struct RoomDetailsScreenViewState: BindableState {
     // has its shape before it's pushed, and from the members once they're read.
     var dmUserID: String?
     var agentOwnership = AgentOwnership.unknown(isReading: false)
+    /// AGENT-PLATFORM (1.0.4): without the agent platform nobody has agents here, so the owner-unknown rules for Block
+    /// and Leave don't apply (`SpiralBlockRule` with no ownership).
+    var hasAgentPlatform = true
     
     /// The DM's other side, when it is an agent.
     var agentProfile: SpiralAgentProfile? {
@@ -106,11 +112,18 @@ struct RoomDetailsScreenViewState: BindableState {
     }
     
     var showsBlockRow: Bool {
-        agentProfile?.offersBlock(isBlocked: dmRecipientInfo?.member.isIgnored == true) ?? true
+        offersBlock(isBlocked: dmRecipientInfo?.member.isIgnored == true)
     }
     
     var showsLeaveRow: Bool {
-        agentProfile?.offersLeave ?? true
+        guard hasAgentPlatform else { return true }
+        return agentProfile?.offersLeave ?? true
+    }
+    
+    /// Block for the DM's other side, by `SpiralBlockRule`.
+    func offersBlock(isBlocked: Bool) -> Bool {
+        guard hasAgentPlatform else { return true }
+        return agentProfile?.offersBlock(isBlocked: isBlocked) ?? true
     }
     
     var canSeeKnockingRequests: Bool {

@@ -16,7 +16,9 @@ struct ReportContentScreen: View {
         Form {
             reasonSection
             
-            ignoreUserSection
+            if context.viewState.offersBlock { // AGENT-PLATFORM (1.0.4, AD63)
+                ignoreUserSection
+            }
         }
         .scrollDismissesKeyboard(.immediately)
         .compoundList()

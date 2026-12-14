@@ -38,7 +38,7 @@ struct ReactionsSummaryView: View {
             ScrollViewReader { scrollView in
                 HStack(spacing: 8) {
                     ForEach(reactions) { reaction in
-                        ReactionSummaryButton(reaction: reaction, highlighted: selectedReactionKey == reaction.key) { key in
+                        ReactionSummaryButton(reaction: reaction, highlighted: selectedReactionKey == reaction.key, mediaProvider: mediaProvider) { key in
                             selectedReactionKey = key
                         }
                     }
@@ -83,7 +83,9 @@ struct ReactionsSummaryView: View {
 private struct ReactionSummaryButton: View {
     let reaction: AggregatedReaction
     let highlighted: Bool
+    let mediaProvider: MediaProviderProtocol?
     let action: (String) -> Void
+    @ScaledMetric(relativeTo: .compound.headingSM) private var imageSize = 22
     
     var body: some View {
         Button { action(reaction.key) } label: { label }
@@ -91,14 +93,12 @@ private struct ReactionSummaryButton: View {
     
     var label: some View {
         HStack(spacing: 4) {
-            Text(reaction.displayKey)
+            ReactionKeyView(reaction: reaction, mediaProvider: mediaProvider, size: imageSize)
                 .font(.compound.headingSM)
                 .foregroundColor(textColor)
-            if reaction.count > 1 {
-                Text(String(reaction.count))
-                    .font(.compound.headingSM)
-                    .foregroundColor(textColor)
-            }
+            Text(String(reaction.count))
+                .font(.compound.headingSM)
+                .foregroundColor(textColor)
         }
         .padding(.vertical, 8)
         .padding(.horizontal, 12)
@@ -108,6 +108,7 @@ private struct ReactionSummaryButton: View {
     }
     
     var textColor: Color {
+        // AGENT-PLATFORM (Brief 0083): on Spiral's solid accent fill, not upstream's subtle highlight.
         highlighted ? Color.compound.textOnSolidPrimary : Color.compound.textSecondary
     }
 }

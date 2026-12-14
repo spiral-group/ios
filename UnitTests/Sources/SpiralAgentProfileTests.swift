@@ -56,34 +56,51 @@ struct SpiralAgentProfileTests {
         #expect(roleAgent.offersLeave, "no agent of this kind loses Leave")
     }
     
-    /// A failed read offers no owner's rows, and hides nothing that protects the person.
+    /// A failed read offers no owner's rows and keeps Verify; but it may be the person's own agent, so neither Block
+    /// (1.0.4, AD63) nor, for an assistant, Leave (AD62) is offered.
     @Test
-    func aFailedReadIsTheSafePage() throws {
+    func aFailedReadKeepsVerifyButOffersNoBlockOrLeaveForAnAssistant() throws {
         let profile = try #require(SpiralAgentProfile(userID: Self.assistant.matrixUserID, ownership: .unknown(isReading: false)))
         #expect(!profile.isReadingOwnership)
         #expect(profile.ownCard == nil)
         #expect(profile.offersVerify)
-        #expect(profile.offersBlock(isBlocked: false))
-        #expect(profile.offersLeave)
+        #expect(!profile.offersBlock(isBlocked: false), "it may be the person's own assistant")
+        #expect(!profile.offersLeave, "it may be the person's own assistant")
     }
-    
+
+    /// AD62: only an assistant's chat loses Leave while its owner can't be told; a role agent keeps it, but not Block.
+    @Test
+    func aFailedReadKeepsLeaveButNotBlockForARoleAgent() throws {
+        let profile = try #require(SpiralAgentProfile(userID: Self.othersID, ownership: .unknown(isReading: false)))
+        #expect(profile.offersLeave)
+        #expect(!profile.offersBlock(isBlocked: false))
+    }
+
     /// Hiding Block must not leave a blocked agent without its way back, whatever is known.
     @Test
     func aBlockedAgentKeepsUnblock() throws {
-        for ownership in [AgentOwnership.own(Self.assistant), .unknown(isReading: true)] {
+        for ownership in [AgentOwnership.own(Self.assistant), .unknown(isReading: true), .unknown(isReading: false), .someoneElses] {
             let profile = try #require(SpiralAgentProfile(userID: Self.assistant.matrixUserID, ownership: ownership))
             #expect(profile.offersBlock(isBlocked: true))
         }
     }
-    
+
     /// Only the person's own assistant loses Leave.
     @Test
     func onlyTheOwnAssistantHasNoLeave() throws {
         let assistant = try #require(SpiralAgentProfile(userID: Self.assistant.matrixUserID, ownership: .own(Self.assistant)))
         #expect(!assistant.offersLeave)
-        
+
         let sales = try #require(SpiralAgentProfile(userID: Self.salesAgent.matrixUserID, ownership: .own(Self.salesAgent)))
         #expect(sales.offersLeave)
+    }
+
+    /// AD62: someone else's assistant can be left, and blocked.
+    @Test
+    func someoneElsesAssistantKeepsLeaveAndBlock() throws {
+        let profile = try #require(SpiralAgentProfile(userID: "@assistant-bob:spiral.md", ownership: .someoneElses))
+        #expect(profile.offersLeave)
+        #expect(profile.offersBlock(isBlocked: false))
     }
     
     // MARK: - The role line
@@ -224,26 +241,89 @@ struct SpiralAgentProfileTests {
         #expect(!state.showsLeaveRow)
     }
     
-    /// A failed read is the safe page with Block, and a reappearing page reads again.
+    /// 1.0.4 (AD62, AD63): after a failed read the assistant may be the person's own, so its chat offers neither Block
+    /// nor Leave; a reappearing page reads again.
     @Test
-    func aFailedReadOnTheChatsPageKeepsBlockUntilTheNextRead() async throws {
+    func aFailedReadOnTheChatsPageOffersNeitherBlockNorLeave() async throws {
         let (viewModel, service) = await makeRoomDetails(recipient: AgentProfileMock.member(Self.assistant), spacesRead: .fails)
         let failed = deferFulfillment(viewModel.context.observe(\.viewState)) { $0.dmRecipientInfo != nil && $0.agentOwnership == .unknown(isReading: false) }
         try await failed.fulfill()
         
         #expect(viewModel.context.viewState.ownAgentCard == nil)
-        #expect(viewModel.context.viewState.showsBlockRow)
+        #expect(!viewModel.context.viewState.showsBlockRow)
+        #expect(!viewModel.context.viewState.showsLeaveRow)
         
         service.listMyAgentSpacesReturnValue = AgentProfileMock.spaces
         let read = deferFulfillment(viewModel.context.observe(\.viewState.ownAgentCard)) { $0 == Self.assistant }
         viewModel.context.send(viewAction: .appeared)
         try await read.fulfill()
         #expect(!viewModel.context.viewState.showsBlockRow)
+        #expect(!viewModel.context.viewState.showsLeaveRow)
     }
     
-    /// Reappearing reads again, and meanwhile the page stays the safe one: Block doesn't go for the length of a read.
+    /// 1.0.4: without the agent platform nobody has agents, so an `@assistant-…` keeps Block and Leave on the chat's
+    /// page and Block on the member's page (`SpiralBlockRule` with no ownership).
     @Test
-    func theSafePageStaysWhileAReappearingPageReadsAgain() async throws {
+    func withoutTheAgentPlatformAnAgentKeepsBlockAndLeave() async throws {
+        let recipient = AgentProfileMock.member(Self.assistant)
+        let userSession = UserSessionMock(.init(clientProxy: ClientProxyMock(.init())))
+        #expect(userSession.agentsStore == nil)
+        let roomProxy = JoinedRoomProxyMock(.init(id: Self.roomID, name: recipient.displayName, isDirect: true, isEncrypted: false,
+                                                  members: [.mockMe, recipient], heroes: [recipient]))
+        let details = RoomDetailsScreenViewModel(roomProxy: roomProxy,
+                                                 userSession: userSession,
+                                                 analyticsService: AnalyticsServiceMock(.init()),
+                                                 userIndicatorController: UserIndicatorControllerMock(),
+                                                 notificationSettingsProxy: NotificationSettingsProxyMock(with: .init()),
+                                                 attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder()))
+        try await deferFulfillment(details.context.observe(\.viewState)) { $0.dmRecipientInfo != nil }.fulfill()
+        #expect(details.context.viewState.showsBlockRow)
+        #expect(details.context.viewState.showsLeaveRow)
+        
+        // The member's page, built on the same session with no store.
+        let member = makeMemberDetails(member: recipient, userSession: userSession)
+        try await deferFulfillment(member.context.$viewState) { $0.verificationState != nil }.fulfill()
+        #expect(member.context.viewState.showBlockUserSection)
+        
+        // And a confirmed Leave or Block goes through.
+        let clientProxy = try #require(userSession.clientProxy as? ClientProxyMock)
+        clientProxy.ignoreUserReturnValue = .success(())
+        details.context.send(viewAction: .ignoreConfirmed)
+        try await Self.waitUntil { clientProxy.ignoreUserCallsCount == 1 }
+        member.context.send(viewAction: .ignoreConfirmed)
+        try await Self.waitUntil { clientProxy.ignoreUserCallsCount == 2 }
+        roomProxy.leaveRoomReturnValue = .success(())
+        details.context.send(viewAction: .confirmLeave)
+        try await Self.waitUntil { roomProxy.leaveRoomCalled }
+    }
+    
+    /// review L1 (1.0.4): a Leave or Block confirmed for the person's own assistant is refused, whatever the alert said.
+    @Test
+    func theOwnAssistantsChatRefusesAConfirmedLeaveOrBlock() async throws {
+        let recipient = AgentProfileMock.member(Self.assistant)
+        let clientProxy = ClientProxyMock(.init())
+        let userSession = UserSessionMock(.init(clientProxy: clientProxy))
+        AgentProfileMock.configure(userSession)
+        let roomProxy = JoinedRoomProxyMock(.init(id: Self.roomID, name: recipient.displayName, isDirect: true, isEncrypted: false,
+                                                  members: [.mockMe, recipient], heroes: [recipient]))
+        let viewModel = RoomDetailsScreenViewModel(roomProxy: roomProxy,
+                                                   userSession: userSession,
+                                                   analyticsService: AnalyticsServiceMock(.init()),
+                                                   userIndicatorController: UserIndicatorControllerMock(),
+                                                   notificationSettingsProxy: NotificationSettingsProxyMock(with: .init()),
+                                                   attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder()))
+        try await deferFulfillment(viewModel.context.observe(\.viewState)) { $0.dmRecipientInfo != nil && $0.ownAgentCard == Self.assistant }.fulfill()
+        
+        viewModel.context.send(viewAction: .confirmLeave)
+        viewModel.context.send(viewAction: .ignoreConfirmed)
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(!roomProxy.leaveRoomCalled)
+        #expect(!clientProxy.ignoreUserCalled)
+    }
+    
+    /// Reappearing reads again, and meanwhile the page stays as the failed read left it: still no Block (1.0.4, AD63).
+    @Test
+    func theFailedReadsPageStaysWithoutBlockWhileAReappearingPageReadsAgain() async throws {
         let (viewModel, service) = await makeRoomDetails(recipient: AgentProfileMock.member(Self.assistant), spacesRead: .fails)
         let failed = deferFulfillment(viewModel.context.observe(\.viewState)) { $0.dmRecipientInfo != nil && $0.agentOwnership == .unknown(isReading: false) }
         try await failed.fulfill()
@@ -261,7 +341,8 @@ struct SpiralAgentProfileTests {
         
         #expect(service.listMyAgentSpacesCallsCount == reads + 1)
         #expect(viewModel.context.viewState.agentOwnership == .unknown(isReading: false))
-        #expect(viewModel.context.viewState.showsBlockRow)
+        #expect(!viewModel.context.viewState.showsBlockRow)
+        #expect(!viewModel.context.viewState.showsLeaveRow)
     }
     
     @Test
@@ -391,9 +472,10 @@ struct SpiralAgentProfileTests {
         #expect(!state.showEraseAssistantMemorySection)
     }
     
-    /// After a failed read: today's page. Verify and Block stay, and the erase, which needs an answer, doesn't show.
+    /// After a failed read Verify stays; Block doesn't (1.0.4, AD63: it may be the person's own assistant), nor the
+    /// erase, which needs an answer.
     @Test
-    func theMemberPageIsTheSafePageAfterAFailedRead() async throws {
+    func theMemberPageKeepsVerifyButOffersNoBlockAfterAFailedRead() async throws {
         let viewModel = await makeMemberDetails(member: AgentProfileMock.member(Self.assistant), spacesRead: .fails)
         let loaded = deferFulfillment(viewModel.context.$viewState) {
             $0.memberDetails != nil && $0.verificationState != nil && $0.agentOwnership == .unknown(isReading: false)
@@ -403,7 +485,7 @@ struct SpiralAgentProfileTests {
         let state = viewModel.context.viewState
         #expect(state.agentProfile?.ownCard == nil)
         #expect(state.showVerifyIdentitySection)
-        #expect(state.showBlockUserSection)
+        #expect(!state.showBlockUserSection)
         #expect(!state.showEraseAssistantMemorySection)
     }
     
@@ -463,6 +545,28 @@ struct SpiralAgentProfileTests {
                                           userIndicatorController: UserIndicatorControllerMock(),
                                           notificationSettingsProxy: NotificationSettingsProxyMock(with: .init()),
                                           attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder()))
+    }
+    
+    private static func waitUntil(_ condition: () -> Bool) async throws {
+        for _ in 0..<100 where !condition() {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(condition())
+    }
+    
+    /// A member's page on a session given as is (with no agents store, say).
+    private func makeMemberDetails(member: RoomMemberProxyMock, userSession: UserSessionMock) -> RoomMemberDetailsScreenViewModel {
+        let roomProxy = JoinedRoomProxyMock(.init(name: ""))
+        roomProxy.getMemberUserIDClosure = { _ in .success(member) }
+        if let clientProxy = userSession.clientProxy as? ClientProxyMock {
+            clientProxy.directRoomForUserIDReturnValue = .success("roomID")
+            clientProxy.userIdentityForFallBackToServerClosure = { _, _ in .success(UserIdentityProxyMock(.init(verificationState: .notVerified))) }
+        }
+        return RoomMemberDetailsScreenViewModel(userID: member.userID,
+                                                roomProxy: roomProxy,
+                                                userSession: userSession,
+                                                analytics: AnalyticsServiceMock(.init()),
+                                                userIndicatorController: UserIndicatorControllerMock())
     }
     
     private func makeMemberDetails(member: RoomMemberProxyMock, spacesRead: AgentProfileMock.SpacesRead = .answers,
@@ -610,7 +714,8 @@ struct AgentRowFlowCoordinatorTests {
                              appMediator: AppMediatorMock(.init()),
                              analytics: AnalyticsServiceMock(.init()),
                              userIndicatorController: UserIndicatorControllerMock(),
-                             stateMachineFactory: StateMachineFactory())
+                             stateMachineFactory: StateMachineFactory(),
+                             signOutDeletedAccount: { _ in }) // AGENT-PLATFORM (1.0.4 R1)
     }
 }
 
@@ -624,7 +729,8 @@ struct AgentChatsScreenViewModelTests {
         service.listVerificationsForAgentAgentIDReturnValue = .success([])
         service.fetchAgentReadModelAgentIDReturnValue = .success(.init(agentID: "agent-1", matrixUserID: AgentProfileMock.assistant.matrixUserID, displayName: "Anna",
                                                                        avatarMXC: nil, kind: "personal_assistant", visibility: "private", lifecycleState: "active",
-                                                                       organizationID: "org-1", roomCount: 1, activeToolCount: 0, configVersionNumber: 1, persona: nil))
+                                                                       organizationID: "org-1", roomCount: 1, activeToolCount: 0, configVersionNumber: 1, persona: nil,
+                                                                       ownerDMReachable: true))
         service.fetchAgentRoomsAgentIDReturnValue = .success(Self.rooms)
     }
     
@@ -671,6 +777,6 @@ struct AgentChatsScreenViewModelTests {
     private func makeViewModel() -> AgentChatsScreenViewModel {
         let clientProxy = ClientProxyMock(.init())
         clientProxy.directRoomForUserIDReturnValue = .success(nil)
-        return AgentChatsScreenViewModel(agent: AgentProfileMock.assistant, clientProxy: clientProxy, store: AgentsStore(service: service, retryDelays: []))
+        return AgentChatsScreenViewModel(agent: AgentProfileMock.assistant, clientProxy: clientProxy, store: AgentsStore.standalone(service: service))
     }
 }

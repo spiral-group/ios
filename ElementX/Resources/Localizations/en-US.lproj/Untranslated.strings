@@ -211,3 +211,14 @@
 "screen_invite_people_seat_taken" = "Taken";
 "screen_invite_people_chain_footer" = "One link for %1$d people, and it doesn't renew. Tap a person to open their profile.";
 "screen_invite_people_all_used" = "All invitations used";
+"screen_room_agents_cancel_invite_message" = "Cancels the invite to %1$@. Its owner can invite it again.";
+"screen_room_agents_remove_from_chat_message" = "Removes %1$@ from this chat. Its tools in this chat stop. Its owner can add it again.";
+"screen_room_spiral_post_moves_paused" = "Your moves in this chat are paused by a security change.";
+"screen_room_spiral_post_moves_paused_review" = "Review";
+"screen_room_interactive_post_change_too_large" = "This post is too large to send to your assistant.";
+"screen_room_interactive_post_update_too_large" = "This update is too large to send.";
+"screen_room_interactive_post_update_deleted" = "This post was deleted, so it can't be updated.";
+"screen_room_interactive_post_update_not_possible" = "This post can't be updated.";
+"screen_room_interactive_post_publish_too_large" = "This post is too large to publish.";
+"crypto_identity_change_pin_violation_got_it_spiral" = "Got it";
+"screen_room_interactive_post_accept_invite_first" = "Accept your assistant's invite, then make the post again.";

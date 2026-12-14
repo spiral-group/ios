@@ -411,6 +411,24 @@
 			<string>%1$d čeka</string>
 		</dict>
 	</dict>
+	<key>a11y_tab_badge_other_accounts</key>
+	<dict>
+		<key>COUNT</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%1$d nepročitana u drugim računima</string>
+			<key>few</key>
+			<string>%1$d nepročitane u drugim računima</string>
+			<key>other</key>
+			<string>%1$d nepročitanih u drugim računima</string>
+		</dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@COUNT@</string>
+	</dict>
 	<key>screen_agents_chat_count</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
@@ -463,6 +481,24 @@
 			<string>Alati promijenjeni %1$d puta</string>
 			<key>other</key>
 			<string>Alati promijenjeni %1$d puta</string>
+		</dict>
+	</dict>
+	<key>screen_agent_detail_verification_banner</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@COUNT@</string>
+		<key>COUNT</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%1$d zahtjev za potvrdu čeka vas</string>
+			<key>few</key>
+			<string>%1$d zahtjeva za potvrdu čekaju vas</string>
+			<key>other</key>
+			<string>%1$d zahtjeva za potvrdu čeka vas</string>
 		</dict>
 	</dict>
 </dict>

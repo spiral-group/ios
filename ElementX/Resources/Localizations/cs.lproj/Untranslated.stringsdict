@@ -449,6 +449,24 @@
 			<string>%1$d čeká</string>
 		</dict>
 	</dict>
+	<key>a11y_tab_badge_other_accounts</key>
+	<dict>
+		<key>COUNT</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%1$d nepřečtená v jiných účtech</string>
+			<key>few</key>
+			<string>%1$d nepřečtené v jiných účtech</string>
+			<key>other</key>
+			<string>%1$d nepřečtených v jiných účtech</string>
+		</dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@COUNT@</string>
+	</dict>
 	<key>screen_agents_chat_count</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
@@ -501,6 +519,26 @@
 			<string>Nástroje změněny %1$dkrát</string>
 			<key>other</key>
 			<string>Nástroje změněny %1$dkrát</string>
+		</dict>
+	</dict>
+	<key>screen_agent_detail_verification_banner</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@COUNT@</string>
+		<key>COUNT</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%1$d žádost o ověření vyžaduje vaši pozornost</string>
+			<key>few</key>
+			<string>%1$d žádosti o ověření vyžadují vaši pozornost</string>
+			<key>many</key>
+			<string>%1$d žádosti o ověření vyžaduje vaši pozornost</string>
+			<key>other</key>
+			<string>%1$d žádostí o ověření vyžaduje vaši pozornost</string>
 		</dict>
 	</dict>
 </dict>

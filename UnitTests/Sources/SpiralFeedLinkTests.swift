@@ -136,6 +136,27 @@ struct FeedTabFlowCoordinatorNavigationTests {
         #expect(sheet.stackCoordinators.count == 1)
     }
 
+    /// Defects 2026-11-25 # 18: a tapped comment or reply push lands on the post above Latest, opened at its
+    /// comment, as an Activity entry opens it; a link to the post opens it at no comment.
+    @Test(arguments: ["01933f2b-0000-7000-8000-000000000801", nil as String?])
+    func aPushRouteOpensThePostAtItsComment(commentID: String?) throws {
+        let post = FeedPreviewData.textPost
+        let feed = FeedServiceMock.empty()
+        feed.postIdReturnValue = .success(post)
+        let splitCoordinator = NavigationSplitCoordinator(placeholderCoordinator: PlaceholderScreenCoordinator(hideBrandChrome: false))
+        let flowCoordinator = FeedTabFlowCoordinator(navigationSplitCoordinator: splitCoordinator, flowParameters: Self.flowParameters(feed: feed))
+        flowCoordinator.start(animated: false)
+        let stack = try #require(splitCoordinator.sidebarCoordinator as? NavigationStackCoordinator)
+
+        flowCoordinator.handleAppRoute(.feedPost(postID: post.id, commentID: commentID), animated: false)
+
+        #expect(stack.stackCoordinators.count == 1)
+        let postScreen = try #require((stack.stackCoordinators.last as? FeedPostScreenCoordinator)?.viewModel as? FeedPostScreenViewModel)
+        #expect(postScreen.context.viewState.postID == post.id)
+        #expect(postScreen.context.viewState.focusedCommentID == commentID)
+        withExtendedLifetime(flowCoordinator) { }
+    }
+
     /// A send that finishes after its composer closed, and after a link and
     /// another sheet, leaves the sheet that is up now alone.
     @Test
@@ -189,10 +210,9 @@ struct FeedTabFlowCoordinatorNavigationTests {
         clientProxy.ignoredUsersPublisher = CurrentValueSubject<[String]?, Never>([]).asCurrentValuePublisher()
         let platform = AgentPlatformServiceMock()
         platform.feed = feed
-        platform.sync = PlatformSyncServiceMock.unavailable()
         let userSession = UserSessionMock(.init(clientProxy: clientProxy))
         userSession.agentPlatformService = platform
-        userSession.feedStore = FeedStore(feedService: feed, currentUserID: "@me:spiral.md")
+        userSession.feedStore = FeedStore.standalone(feedService: feed, currentUserID: "@me:spiral.md")
 
         return CommonFlowParameters(userSession: userSession,
                                     availableSessionsPublisher: .init([.init(userSession: userSession)]),
@@ -204,7 +224,8 @@ struct FeedTabFlowCoordinatorNavigationTests {
                                     appMediator: AppMediatorMock(.init()),
                                     analytics: AnalyticsServiceMock(.init()),
                                     userIndicatorController: UserIndicatorControllerMock(),
-                                    stateMachineFactory: StateMachineFactory())
+                                    stateMachineFactory: StateMachineFactory(),
+                                    signOutDeletedAccount: { _ in }) // AGENT-PLATFORM (1.0.4 R1)
     }
 }
 

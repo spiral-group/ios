@@ -95,11 +95,7 @@ struct OutreachQueueListScreen: View {
 
     private func queueRow(_ entry: OutreachQueueEntry) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                Text(entry.targetMXID)
-                    .font(.compound.bodyMDSemibold)
-                    .foregroundStyle(.compound.textPrimary)
-                Spacer()
+            AgentIdentifierStatusRow(identifier: entry.targetMXID) {
                 statusBadge(for: entry.status)
             }
 
@@ -295,7 +291,7 @@ struct OutreachQueueListScreen_Previews: PreviewProvider, TestablePreview, Spira
         service.listOutreachQueueAgentIDStatusLimitClosure = { _, _, _ in
             switch state {
             case .loading:
-                try? await Task.sleep(for: .seconds(60))
+                await PreviewRequest.neverAnswers()
                 return .failure(.serverError(status: 0))
             case .loaded(let entries):
                 return .success(entries)
@@ -306,7 +302,7 @@ struct OutreachQueueListScreen_Previews: PreviewProvider, TestablePreview, Spira
             }
         }
         return OutreachQueueListScreenViewModel(agentID: "preview-agent",
-                                                store: AgentsStore(service: service),
+                                                store: AgentsStore.standalone(service: service),
                                                 initialFilter: filter)
     }
 }

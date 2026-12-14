@@ -7,6 +7,7 @@ import SwiftUI
 
 struct FeedComposerScreenCoordinatorParameters {
     let feedService: FeedServiceProtocol
+    let store: FeedStore
     let clientProxy: ClientProxyProtocol
     let mediaProvider: MediaProviderProtocol
 }
@@ -28,6 +29,7 @@ final class FeedComposerScreenCoordinator: CoordinatorProtocol {
 
     init(parameters: FeedComposerScreenCoordinatorParameters) {
         viewModel = FeedComposerScreenViewModel(feedService: parameters.feedService,
+                                                store: parameters.store,
                                                 clientProxy: parameters.clientProxy,
                                                 mediaProvider: parameters.mediaProvider)
     }

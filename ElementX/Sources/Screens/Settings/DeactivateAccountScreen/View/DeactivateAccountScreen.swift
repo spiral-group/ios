@@ -14,6 +14,7 @@ struct DeactivateAccountScreen: View {
     
     var body: some View {
         Form {
+            accountSection // AGENT-PLATFORM (1.0.4): which account goes, with two on the phone
             infoSection
             // AGENT-PLATFORM (Brief 0078): a Spiral account always erases and has no password.
             if !context.viewState.isSpiralAccount {
@@ -35,6 +36,29 @@ struct DeactivateAccountScreen: View {
         .navigationTitle(L10n.screenDeactivateAccountTitle)
         .navigationBarTitleDisplayMode(.inline)
         .alert(item: $context.alertInfo)
+    }
+    
+    /// AGENT-PLATFORM (1.0.4): the account as the account switcher draws it: its avatar, its name and its Matrix ID. Always
+    /// two lines, so the name arriving after the screen opens moves nothing: without a name (or before it loads) the
+    /// handle stands in its place, never a blank line over the ID.
+    private var accountSection: some View {
+        let account = context.viewState.account
+        let name = context.viewState.accountDisplayName
+        return Section {
+            ListRow(label: .avatar(title: name ?? DeactivateAccountScreenViewModel.handle(of: account.id),
+                                   description: account.id,
+                                   icon: LoadableAvatarImage(url: account.avatarURL,
+                                                             name: name,
+                                                             contentID: account.id,
+                                                             avatarSize: .user(on: .settingsOtherAccount),
+                                                             mediaProvider: context.mediaProvider)),
+                    kind: .label)
+                .environment(\.listRowDescriptionIsIdentifier, true)
+                .accessibilityIdentifier(A11yIdentifiers.deactivateAccountScreen.account)
+        } header: {
+            Text(UntranslatedL10n.screenDeactivateAccountSpiralAccountHeader)
+                .compoundListSectionHeader()
+        }
     }
     
     private var infoSection: some View {
@@ -104,17 +128,29 @@ private struct InfoItem: View {
 // AGENT-PLATFORM (Brief 0083, lane settings): gated.
 struct DeactivateAccountScreen_Previews: PreviewProvider, TestablePreview, SpiralGatedPreview {
     static let viewModel = DeactivateAccountScreenViewModel(clientProxy: ClientProxyMock(.init()),
+                                                            mediaProvider: MediaProviderMock(.init()), // AGENT-PLATFORM (1.0.4)
                                                             userIndicatorController: UserIndicatorControllerMock())
-    // AGENT-PLATFORM (Brief 0078)
-    static let spiralViewModel = DeactivateAccountScreenViewModel(clientProxy: ClientProxyMock(.init()),
+    // AGENT-PLATFORM (Brief 0078); 1.0.4: an account of Spiral's, named as it is
+    static let spiralViewModel = DeactivateAccountScreenViewModel(clientProxy: ClientProxyMock(.init(userID: "@andrii:spiral.md", displayName: "Andrii")),
+                                                                  mediaProvider: MediaProviderMock(.init()),
                                                                   userIndicatorController: UserIndicatorControllerMock(),
-                                                                  spiralDeletion: .init(agentPlatformService: AgentPlatformServiceMock()))
+                                                                  spiralDeletion: .init(agentPlatformService: AgentPlatformServiceMock(),
+                                                                                        accountDeleted: {}))
+    // AGENT-PLATFORM (1.0.4): an account without a name, or before its profile loads: the handle over the ID.
+    static let unnamedViewModel = DeactivateAccountScreenViewModel(clientProxy: ClientProxyMock(.init(userID: "@andrii:spiral.md", displayName: nil)),
+                                                                   mediaProvider: MediaProviderMock(.init()),
+                                                                   userIndicatorController: UserIndicatorControllerMock(),
+                                                                   spiralDeletion: .init(agentPlatformService: AgentPlatformServiceMock(),
+                                                                                         accountDeleted: {}))
     static var previews: some View {
         ElementNavigationStack {
             DeactivateAccountScreen(context: viewModel.context)
         }
         ElementNavigationStack {
             DeactivateAccountScreen(context: spiralViewModel.context)
+        }
+        ElementNavigationStack {
+            DeactivateAccountScreen(context: unnamedViewModel.context)
         }
     }
 }

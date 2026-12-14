@@ -9,12 +9,13 @@
 //
 
 import Compound
+import MatrixRustSDK
 import SwiftUI
 
 struct InteractivePostCatalogNewSlider: View {
     typealias Slot = InteractivePostCatalogNewSliderModel.Slot
 
-    let templates: [SpiralAppTemplate]
+    let templates: [SpiralCatalogItem]
     let stills: [String: UIImage]
     let open: (String) -> Void
 
@@ -34,7 +35,7 @@ struct InteractivePostCatalogNewSlider: View {
     @Environment(\.accessibilityReduceMotion) private var isReduceMotionEnabled
     @Environment(\.scenePhase) private var scenePhase
 
-    init(templates: [SpiralAppTemplate], stills: [String: UIImage], open: @escaping (String) -> Void) {
+    init(templates: [SpiralCatalogItem], stills: [String: UIImage], open: @escaping (String) -> Void) {
         self.templates = templates
         self.stills = stills
         self.open = open
@@ -185,11 +186,11 @@ struct InteractivePostCatalogNewSlider: View {
 
     /// «Dice, 2 of 4».
     private var dotsValue: String {
-        let title = templates.first { $0.id == model.currentID }?.localizedTitle ?? ""
+        let title = templates.first { $0.id == model.currentID }?.title ?? ""
         return "\(title), \(UntranslatedL10n.screenInteractiveCatalogPagePosition((model.currentIndex ?? 0) + 1, model.ids.count))"
     }
 
-    private func card(_ template: SpiralAppTemplate) -> some View {
+    private func card(_ template: SpiralCatalogItem) -> some View {
         InteractivePostCatalogNewCard(template: template, still: stills[template.id]) { isPressed in
             model.setTouching(isPressed, by: .press)
         } open: {

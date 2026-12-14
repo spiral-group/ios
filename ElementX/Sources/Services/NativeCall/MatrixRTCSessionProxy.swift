@@ -51,6 +51,20 @@ class MatrixRTCSessionProxy: MatrixRTCSessionProtocol {
                                                         callIntent: media.rustValue,
                                                         language: language))
             return .success(())
+        } catch let error as MatrixRtcJoinError {
+            // AGENT-PLATFORM (1.0.4, the ring bound): Rust bounds the join; a slow or failed member read and a join
+            // that didn't start its ring in time are the connection's, anything else is the SDK's.
+            switch error {
+            case .MembersUnavailable:
+                MXLog.error("Failed joining the MatrixRTC session: MembersUnavailable")
+                return .failure(.joinConnection)
+            case .TimedOut:
+                MXLog.error("Failed joining the MatrixRTC session: TimedOut")
+                return .failure(.joinConnection)
+            case .Client(let source):
+                MXLog.error("Failed joining the MatrixRTC session: \(source)")
+                return .failure(.sdkError(source))
+            }
         } catch {
             MXLog.error("Failed joining the MatrixRTC session: \(error)")
             return .failure(.sdkError(error))

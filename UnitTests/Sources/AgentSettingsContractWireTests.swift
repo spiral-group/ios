@@ -62,6 +62,55 @@ struct AgentSettingsContractWireTests {
         #expect(readModel.visitorPolicy == .askFirst)
     }
 
+    // MARK: - Whether the owner DM reaches the person (1.0.4, the owner-left banner)
+
+    /// `owner_dm_reachable` is `false` only to the person the agent acts for, once they left or declined its DM; the
+    /// read model carries it as it came, so the agent's screen can show the banner.
+    @Test(arguments: [false, true])
+    func theReadModelSaysWhetherTheOwnerDMReachesThePerson(reachable: Bool) async throws {
+        stub(status: 200, body: Self.readModel(paused: false, voiceLanguage: "null", visitorPolicy: "ask_first", ownerDMReachable: reachable))
+
+        let readModel = try await service.fetchAgentReadModel(agentID: Self.agentID).get()
+
+        #expect(readModel.ownerDMReachable == reachable)
+    }
+
+    /// `owner_dm_room_id` (1.0.4, «Завжди власний DM»): the owner DM's room as it came; `null` reads as none.
+    @Test(arguments: [(#""!owner-dm:spiral.md""#, Optional("!owner-dm:spiral.md")), ("null", nil)])
+    func theReadModelNamesTheOwnerDMsRoom(wire: String, roomID: String?) async throws {
+        stub(status: 200, body: Self.readModel(paused: false, voiceLanguage: "null", visitorPolicy: "ask_first", ownerDMRoomID: wire))
+
+        let readModel = try await service.fetchAgentReadModel(agentID: Self.agentID).get()
+
+        #expect(readModel.ownerDMRoomID == roomID)
+    }
+
+    /// The PATCH answer is the same shape: an edit's answer doesn't make a person who left the DM read as reachable.
+    @Test
+    func anEditsAnswerCarriesTheOwnerDMsReachability() async throws {
+        stub(status: 200, body: Self.readModel(paused: true, voiceLanguage: "null", visitorPolicy: "ask_first", ownerDMReachable: false))
+
+        let readModel = try await service.editAgent(agentID: Self.agentID, patch: AgentEditPatch(paused: true)).get()
+
+        #expect(!readModel.ownerDMReachable)
+    }
+
+    /// The field is required and has no fallback (no legacy, decision 95): a body without it is not read as reachable.
+    @Test
+    func aReadModelWithoutTheOwnerDMsReachabilityIsNotRead() async throws {
+        let body = try #require(String(data: Self.readModel(paused: false, voiceLanguage: "null", visitorPolicy: "ask_first"), encoding: .utf8))
+        let withoutField = body.replacingOccurrences(of: #""owner_dm_reachable":true,"#, with: "")
+        #expect(withoutField != body)
+        stub(status: 200, body: Data(withoutField.utf8))
+
+        let result = await service.fetchAgentReadModel(agentID: Self.agentID)
+
+        guard case .failure = result else {
+            Issue.record("A read model without owner_dm_reachable was read: \(result)")
+            return
+        }
+    }
+
     @Test
     func aSpaceCardSaysTheAgentIsPaused() async throws {
         stub(status: 200, body: Data(#"""
@@ -194,7 +243,7 @@ struct AgentSettingsContractWireTests {
         platformService.listMyAgentSpacesReturnValue = .success(.init(spaces: [], provisioningStatus: .ready))
         let clientProxy = ClientProxyMock(.init())
         clientProxy.profileForClosure = { .success(UserProfile(userID: $0, displayName: nil)) }
-        let viewModel = NotificationsHubScreenViewModel(store: AgentsStore(service: platformService),
+        let viewModel = NotificationsHubScreenViewModel(store: AgentsStore.standalone(service: platformService),
                                                         agentPlatformService: platformService,
                                                         clientProxy: clientProxy,
                                                         userIndicatorController: UserIndicatorControllerMock())
@@ -340,12 +389,15 @@ struct AgentSettingsContractWireTests {
 
     static let agentID = "0199d0a1-7c2e-7b44-9a51-3f1e2d4c5b01"
 
-    static func readModel(paused: Bool, voiceLanguage: String, visitorPolicy: String) -> Data {
+    static func readModel(paused: Bool, voiceLanguage: String, visitorPolicy: String, ownerDMReachable: Bool = true,
+                          ownerDMRoomID: String = "null") -> Data {
         Data(#"""
         {"agent_id":"\#(agentID)","matrix_user_id":"@assistant-me:spiral.md","kind":"personal_assistant",
          "organization_id":"0199d0a1-7c2e-7b44-9a51-3f1e2d4c5b03","display_name":"Assistant","visibility":"private",
          "lifecycle_state":"\#(paused ? "suspended" : "active")","config_version_id":"0199d0a1-7c2e-7b44-9a51-3f1e2d4c5b04",
          "config_version_number":3,"room_count":1,"active_tool_count":0,"paused":\#(paused),"voice_language":\#(voiceLanguage),
+         "owner_dm_reachable":\#(ownerDMReachable),
+         "owner_dm_room_id":\#(ownerDMRoomID),
          "persona":{"owner_display_name":"Anna","tone":"Friendly","greeting":"Hi","visitor_greeting":"Hello",
                     "visitor_policy":"\#(visitorPolicy)"}}
         """#.utf8)

@@ -78,7 +78,9 @@ final class NativeCallOriginalDuckingController {
             guard appliedGains[audio.sid] != gain else { continue }
             setVolume(gain)
             appliedGains[audio.sid] = gain
-            MXLog.info("Original ducking: \(audio.identity) \(audio.name) gain \(gain)")
+            // 1.0.4 low defect #32: whose track (an MXID and a device) and its lane only at verbose.
+            MXLog.info("Original ducking: a track's gain is \(gain)")
+            MXLog.verbose("Original ducking: \(audio.identity) \(audio.name) gain \(gain)")
         }
     }
 }

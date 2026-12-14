@@ -25,17 +25,6 @@ nonisolated enum SpiralAgentRoomGrants {
     /// namespaces of the platform's application service. An agent of another
     /// server is a stranger and gets nothing.
     static func isLocalAgent(_ userID: String, ownUserID: String) -> Bool {
-        guard SpiralAppPostSession.isAgent(userID),
-              let agentServer = serverName(of: userID),
-              let ownServer = serverName(of: ownUserID) else {
-            return false
-        }
-        return agentServer == ownServer
-    }
-
-    private static func serverName(of userID: String) -> Substring? {
-        guard userID.hasPrefix("@"), let colon = userID.firstIndex(of: ":") else { return nil }
-        let server = userID[userID.index(after: colon)...]
-        return server.isEmpty ? nil : server
+        SpiralAgentID.isLocalAgent(userID, ownUserID: ownUserID)
     }
 }

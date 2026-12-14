@@ -9,6 +9,7 @@
 import Combine
 import Foundation
 import MatrixRustSDK
+import SwiftUI
 @testable import Spiral
 import Testing
 
@@ -184,7 +185,7 @@ final class TimelineViewModelTests {
         #expect(viewModel.context.viewState.timelineState.focussedEvent == nil)
         
         // When focussing on a loaded item.
-        let deferred = deferFailure(viewModel.context.$viewState, timeout: .seconds(1)) { !$0.timelineState.isLive }
+        let deferred = deferFailure(viewModel.context.$viewState, timeout: .milliseconds(300)) { !$0.timelineState.isLive }
         await viewModel.focusOnEvent(eventID: "t1")
         try await deferred.fulfill()
         
@@ -955,7 +956,7 @@ final class TimelineViewModelTests {
                                       userIndicatorController: userIndicatorController,
                                       appMediator: AppMediatorMock(.init(isCameraAvailable: false)))
         
-        let deferredFailure = deferFailure(viewModel.actions, timeout: .seconds(1)) { action in
+        let deferredFailure = deferFailure(viewModel.actions, timeout: .milliseconds(300)) { action in
             guard case .displayCameraPicker = action else { return false }
             return true
         }
@@ -965,6 +966,271 @@ final class TimelineViewModelTests {
         #expect(userIndicatorController.submitIndicatorDelayReceivedArguments?.indicator.title == L10n.errorCameraUnavailable)
     }
     
+    // MARK: - Reaction effects
+    
+    @Test("Adding a celebration reaction plays its effect from the reaction",
+          arguments: [("🎉", ParticleEmitterType.confetti), ("🎉\u{FE0F}", .confetti), ("🎊", .confetti), ("🥳", .confetti),
+                      ("❤️", .hearts(colors: [.systemRed, .systemPink])), ("❤", .hearts(colors: [.systemRed, .systemPink])),
+                      ("♥️", .hearts(colors: [.systemRed, .systemPink])), ("💖", .hearts(colors: [.systemPink])),
+                      ("💙", .hearts(colors: [.systemBlue])), ("🖤", .hearts(colors: [.black, .darkGray])),
+                      ("❄️", .snowfall), ("🌧️", .rainfall), ("⛈️", .rainfall), ("🌦️", .rainfall), ("☔️", .rainfall),
+                      ("🔥", .fire),
+                      ("✨️", .sparkles), ("✨", .sparkles), ("❇️", .sparkles), ("🌟", .sparkles), ("🎆", .fireworks), ("🎇", .fireworks), ("🧨", .fireworks)])
+    func playEffectForAddedReaction(key: String, type: ParticleEmitterType) async throws {
+        // Given a message the user hasn't reacted to.
+        let item = TextRoomTimelineItem(text: "Message", sender: "bob")
+        let viewModel = makeReactionEffectsViewModel(item: item)
+        
+        // When adding a celebration reaction to it.
+        let deferred = deferFulfillment(viewModel.context.$viewState) { $0.pendingReactionEffect != nil }
+        viewModel.process(viewAction: .toggleReaction(key: key, itemID: item.id))
+        try await deferred.fulfill()
+        
+        // Then the reaction is flagged for its effect, which plays once the reaction reports its position.
+        #expect(viewModel.state.pendingReactionEffect?.itemID == item.id)
+        #expect(viewModel.state.pendingReactionEffect?.key == key)
+        #expect(viewModel.state.pendingReactionEffect?.type == type)
+        
+        viewModel.process(viewAction: .playReactionEffect(origin: CGPoint(x: 10, y: 20)))
+        
+        #expect(viewModel.state.pendingReactionEffect == nil)
+        #expect(viewModel.state.particleEffect?.origin == CGPoint(x: 10, y: 20))
+    }
+    
+    @Test
+    func skipReactionEffectWhenDisabled() async throws {
+        let item = TextRoomTimelineItem(text: "Message", sender: "bob")
+        let userSettings = UserSettings.mock()
+        userSettings.app.reactionCelebrationsEnabled = false
+        let viewModel = makeViewModel(timelineController: TimelineControllerMock(.init(timelineItems: [item])), userSettings: userSettings)
+        
+        // When adding a tada reaction without the feature flag.
+        let deferred = deferFailure(viewModel.context.$viewState, timeout: .milliseconds(300)) { $0.pendingReactionEffect != nil }
+        viewModel.process(viewAction: .toggleReaction(key: "🎉", itemID: item.id))
+        
+        // Then no effect plays.
+        try await deferred.fulfill()
+    }
+    
+    @Test
+    func playEffectOnlyForAddedTadaReactions() async throws {
+        // Given a message the user has already sent a tada reaction to.
+        let sender = "@bob:server.com"
+        let reactions = [AggregatedReaction(accountOwnerID: sender, key: "🎉", senders: [.init(id: sender, timestamp: .mock)])]
+        let item = TextRoomTimelineItem(id: .randomEvent,
+                                        timestamp: .mock,
+                                        isOutgoing: true,
+                                        isEditable: true,
+                                        canBeRepliedTo: true,
+                                        sender: .init(id: sender, displayName: "bob"),
+                                        content: .init(body: "Message"),
+                                        properties: RoomTimelineItemProperties(reactions: reactions))
+        let viewModel = makeReactionEffectsViewModel(item: item)
+        
+        // When removing that reaction, or adding a different one.
+        let deferred = deferFailure(viewModel.context.$viewState, timeout: .milliseconds(300)) { $0.pendingReactionEffect != nil }
+        viewModel.process(viewAction: .toggleReaction(key: "🎉", itemID: item.id))
+        viewModel.process(viewAction: .toggleReaction(key: "🦄", itemID: item.id))
+        
+        // Then no effect plays.
+        try await deferred.fulfill()
+    }
+    
+    @Test
+    func discardUnshownPendingReactionEffect() async throws {
+        let item = TextRoomTimelineItem(text: "Message", sender: "bob")
+        let viewModel = makeReactionEffectsViewModel(item: item)
+        
+        // When adding a tada reaction that never reports its position.
+        var deferred = deferFulfillment(viewModel.context.$viewState) { $0.pendingReactionEffect != nil }
+        viewModel.process(viewAction: .toggleReaction(key: "🎉", itemID: item.id))
+        try await deferred.fulfill()
+        
+        // Then it stops waiting, so it won't burst whenever the pill is next shown.
+        deferred = deferFulfillment(viewModel.context.$viewState) { $0.pendingReactionEffect == nil }
+        try await deferred.fulfill()
+    }
+    
+    @Test
+    func playEffectForTadaReactionAddedFromTheItemMenu() async throws {
+        let item = TextRoomTimelineItem(text: "Message", sender: "bob")
+        let viewModel = makeReactionEffectsViewModel(item: item)
+        
+        // When adding a tada reaction through the interaction handler.
+        let deferred = deferFulfillment(viewModel.context.$viewState) { $0.pendingReactionEffect != nil }
+        viewModel.process(viewAction: .handleTimelineItemMenuAction(itemID: item.id, action: .toggleReaction(key: "🎉")))
+        try await deferred.fulfill()
+        
+        // Then it is flagged for its effect too.
+        #expect(viewModel.state.pendingReactionEffect?.itemID == item.id)
+    }
+    
+    @Test
+    func skipReactionEffectOfHiddenReaction() async throws {
+        let item = TextRoomTimelineItem(text: "Message", sender: "bob")
+        let viewModel = makeReactionEffectsViewModel(item: item)
+        let deferred = deferFulfillment(viewModel.context.$viewState) { $0.pendingReactionEffect != nil }
+        viewModel.process(viewAction: .toggleReaction(key: "🎉", itemID: item.id))
+        try await deferred.fulfill()
+        
+        // When the reaction is collapsed away and reports no origin.
+        viewModel.process(viewAction: .playReactionEffect(origin: nil))
+        
+        // Then nothing plays and the effect isn't left pending.
+        #expect(viewModel.state.pendingReactionEffect == nil)
+        #expect(viewModel.state.particleEffect == nil)
+    }
+    
+    @Test
+    func playEffectForIncomingTadaReactionOnce() async throws {
+        let item = TextRoomTimelineItem(text: "Message", sender: "alice")
+        let timelineController = TimelineControllerMock(.init(timelineItems: [item]))
+        let viewModel = makeReactionEffectsViewModel(item: item, timelineController: timelineController)
+        let reactedItem = item.reacted(by: "@charlie:server.com", at: .now)
+        
+        // When someone else reacts with a tada.
+        let deferred = deferFulfillment(viewModel.context.$viewState) { $0.pendingReactionEffect != nil }
+        timelineController.callbacks.send(.updatedTimelineItems(timelineItems: [reactedItem], isSwitchingTimelines: false))
+        try await deferred.fulfill()
+        
+        // Then its effect plays.
+        #expect(viewModel.state.pendingReactionEffect?.itemID == item.id)
+        viewModel.process(viewAction: .playReactionEffect(origin: CGPoint(x: 10, y: 20)))
+        
+        // But not again when the item is updated or scrolled back into view.
+        let deferredFailure = deferFailure(viewModel.context.$viewState, timeout: .milliseconds(300)) { $0.pendingReactionEffect != nil }
+        timelineController.callbacks.send(.updatedTimelineItems(timelineItems: [reactedItem], isSwitchingTimelines: false))
+        try await deferredFailure.fulfill()
+    }
+    
+    @Test
+    func skipReactionEffectsOfHistoricAndOwnReactions() async throws {
+        let item = TextRoomTimelineItem(text: "Message", sender: "alice")
+        let otherItem = TextRoomTimelineItem(text: "Other message", sender: "alice")
+        let timelineController = TimelineControllerMock(.init(timelineItems: [item, otherItem]))
+        let viewModel = makeReactionEffectsViewModel(item: item, timelineController: timelineController)
+        
+        // When loading a tada sent before the timeline was opened and one sent by the user.
+        let deferred = deferFailure(viewModel.context.$viewState, timeout: .milliseconds(300)) { $0.pendingReactionEffect != nil }
+        timelineController.callbacks.send(.updatedTimelineItems(timelineItems: [item.reacted(by: "@charlie:server.com", at: .distantPast),
+                                                                                otherItem.reacted(by: RoomMemberProxyMock.mockMe.userID, at: .now)],
+                                                                isSwitchingTimelines: false))
+        
+        // Then neither plays an effect, the user's own reactions play theirs when they add them.
+        try await deferred.fulfill()
+    }
+
+    // MARK: - Day separators
+
+    @Test("The day separators' day moves on only when the day changes")
+    func todayMovesOnlyOnANewDay() throws {
+        let morning = try #require(Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: .now))
+        let today = TimelineToday(date: morning)
+
+        today.moveOn(to: morning.addingTimeInterval(3600))
+        #expect(today.date == morning, "The same day draws nothing again.")
+
+        let tomorrow = try #require(Calendar.current.date(byAdding: .day, value: 1, to: morning))
+        today.moveOn(to: tomorrow)
+        #expect(today.date == tomorrow)
+    }
+
+    @Test("Another time zone names the separators again, after midnight in it or not")
+    func todayMovesOnInAnotherTimeZone() throws {
+        var kyiv = Calendar(identifier: .gregorian)
+        kyiv.timeZone = try #require(TimeZone(identifier: "Europe/Kyiv"))
+        var london = Calendar(identifier: .gregorian)
+        london.timeZone = try #require(TimeZone(identifier: "Europe/London"))
+
+        // 00:30 on the 8th in Kyiv is 22:30 on the 7th in London.
+        let afterKyivsMidnight = try #require(kyiv.date(from: DateComponents(year: 2026, month: 12, day: 8, hour: 0, minute: 30)))
+        let today = TimelineToday(date: afterKyivsMidnight, calendar: kyiv)
+        today.moveOn(to: afterKyivsMidnight.addingTimeInterval(60), calendar: kyiv)
+        #expect(today.date == afterKyivsMidnight, "The same day in the same place draws nothing again.")
+
+        let landed = afterKyivsMidnight.addingTimeInterval(120)
+        today.moveOn(to: landed, calendar: london)
+        #expect(today.date == landed, "Kyiv's 8th is London's 7th: «Today» is another day there.")
+
+        // Noon in Kyiv and 10:00 in London are the same day; the time zone alone still names them again.
+        let noon = try #require(kyiv.date(from: DateComponents(year: 2026, month: 12, day: 8, hour: 12)))
+        let sameDay = TimelineToday(date: noon, calendar: kyiv)
+        sameDay.moveOn(to: noon.addingTimeInterval(60), calendar: london)
+        #expect(sameDay.date == noon.addingTimeInterval(60))
+        sameDay.moveOn(to: noon.addingTimeInterval(120), calendar: london)
+        #expect(sameDay.date == noon.addingTimeInterval(60), "Settled in London, the same day draws nothing again.")
+    }
+
+    @Test("Coming back to the app after a night names yesterday's separator again")
+    func becomingActiveMovesTheDayOn() throws {
+        let viewModel = makeViewModel(timelineController: TimelineControllerMock(.init(timelineItems: [])))
+        let yesterday = try #require(Calendar.current.date(byAdding: .day, value: -1, to: .now))
+        viewModel.state.today.moveOn(to: yesterday)
+
+        NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+
+        #expect(Calendar.current.isDateInToday(viewModel.state.today.date))
+    }
+
+    @Test("Midnight with the chat open names yesterday's separator again")
+    func significantTimeChangeMovesTheDayOn() throws {
+        let viewModel = makeViewModel(timelineController: TimelineControllerMock(.init(timelineItems: [])))
+        let yesterday = try #require(Calendar.current.date(byAdding: .day, value: -1, to: .now))
+        viewModel.state.today.moveOn(to: yesterday)
+
+        NotificationCenter.default.post(name: UIApplication.significantTimeChangeNotification, object: nil)
+
+        #expect(Calendar.current.isDateInToday(viewModel.state.today.date))
+    }
+
+    @Test("A new day's first message names the separators before it again")
+    func timelineUpdateMovesTheDayOn() async throws {
+        let items = [TextRoomTimelineItem(eventID: "$1")]
+        let timelineController = TimelineControllerMock(.init(timelineItems: items))
+        let viewModel = makeViewModel(timelineController: timelineController)
+        let yesterday = try #require(Calendar.current.date(byAdding: .day, value: -1, to: .now))
+        viewModel.state.today.moveOn(to: yesterday)
+
+        let deferred = deferFulfillment(viewModel.context.$viewState) { Calendar.current.isDateInToday($0.today.date) }
+        timelineController.callbacks.send(.updatedTimelineItems(timelineItems: items + [TextRoomTimelineItem(eventID: "$2")], isSwitchingTimelines: false))
+        try await deferred.fulfill()
+    }
+
+    // MARK: - Spiral posts
+
+    // AGENT-PLATFORM (1.0.4, SDK spiral.28): a post's move refused for a security change, from wherever it was played (the
+    // room, a thread, the pins, the full-screen viewer, the generation sheet), is told on the app-wide indicator window
+    // the person sees over any of them, every refusal, and goes to the room's banner, where «Review» is.
+    @Test
+    func aRefusedPostMoveIsToldOnTheIndicatorWindowAndGoesToTheRoomsBanner() throws {
+        let roomProxy = JoinedRoomProxyMock(.init(id: "!room:spiral.md", name: ""))
+        let indicators = UserIndicatorControllerMock()
+        let viewModel = TimelineViewModel(roomProxy: roomProxy,
+                                          timelineController: TimelineControllerMock(.init(roomProxy: roomProxy, timelineItems: [])),
+                                          userSession: UserSessionMock(.init()),
+                                          mediaPlayerProvider: MediaPlayerProviderMock(),
+                                          userIndicatorController: indicators,
+                                          appMediator: AppMediatorMock(.init()),
+                                          analyticsService: AnalyticsServiceMock(.init()),
+                                          emojiProvider: EmojiProvider(userSettings: .mock()),
+                                          linkMetadataProvider: LinkMetadataProvider(),
+                                          timelineControllerFactory: TimelineControllerFactoryMock(.init()))
+        let registry = try #require(viewModel.context.viewState.spiralAppHosts)
+        var paused: [SpiralMovesPaused] = []
+        let subscription = viewModel.actions.sink { if case .spiralMovesPaused(let one) = $0 { paused.append(one) } }
+        defer { subscription.cancel() }
+
+        registry.onMovesPaused?(.verifiedUser(.changedIdentity(users: ["@alice:matrix.org"])))
+        registry.onMovesPaused?(.sessionNotVerified)
+
+        #expect(paused == [.verifiedUser(.changedIdentity(users: ["@alice:matrix.org"])), .sessionNotVerified])
+        let notices = indicators.submitIndicatorDelayReceivedInvocations.map(\.indicator)
+        #expect(notices.count == 2, "every refused move is told")
+        #expect(notices.allSatisfy { $0.type == .toast && $0.title == UntranslatedL10n.screenRoomSpiralPostMovesPaused },
+                "the notice isn't the paused-moves text as a toast")
+        #expect(Set(notices.map(\.id)).count == 1, "a new notice doesn't replace the one up")
+    }
+
     // MARK: - Helpers
     
     private func makeViewModel(items: [RoomTimelineItemProtocol],
@@ -977,11 +1243,12 @@ final class TimelineViewModelTests {
                                focussedEventID: String? = nil,
                                timelineController: TimelineControllerProtocol,
                                userIndicatorController: UserIndicatorControllerProtocol = UserIndicatorControllerMock(),
-                               appMediator: AppMediatorProtocol = AppMediatorMock(.init())) -> TimelineViewModel {
+                               appMediator: AppMediatorProtocol = AppMediatorMock(.init()),
+                               userSettings: UserSettings = .mock()) -> TimelineViewModel {
         TimelineViewModel(roomProxy: roomProxy ?? JoinedRoomProxyMock(.init(name: "")),
                           focussedEventID: focussedEventID,
                           timelineController: timelineController,
-                          userSession: UserSessionMock(.init()),
+                          userSession: UserSessionMock(.init(userSettings: userSettings)),
                           mediaPlayerProvider: MediaPlayerProviderMock(),
                           userIndicatorController: userIndicatorController,
                           appMediator: appMediator,
@@ -989,6 +1256,12 @@ final class TimelineViewModelTests {
                           emojiProvider: EmojiProvider(userSettings: .mock()),
                           linkMetadataProvider: LinkMetadataProvider(),
                           timelineControllerFactory: TimelineControllerFactoryMock(.init()))
+    }
+    
+    private func makeReactionEffectsViewModel(item: RoomTimelineItemProtocol, timelineController: TimelineControllerMock? = nil) -> TimelineViewModel {
+        let userSettings = UserSettings.mock()
+        userSettings.app.reactionCelebrationsEnabled = true
+        return makeViewModel(timelineController: timelineController ?? TimelineControllerMock(.init(timelineItems: [item])), userSettings: userSettings)
     }
     
     /// Starts a selection the way the app does, by choosing Forward on the item.
@@ -1008,6 +1281,12 @@ private extension TextRoomTimelineItem {
                   sender: .init(id: "@\(sender):server.com", displayName: sender),
                   content: .init(body: text),
                   properties: RoomTimelineItemProperties(reactions: reactions, orderedReadReceipts: addReadReceipts))
+    }
+    
+    func reacted(by senderID: String, at timestamp: Date) -> TextRoomTimelineItem {
+        var item = self
+        item.properties.reactions = [AggregatedReaction(accountOwnerID: "bob", key: "🎉", senders: [ReactionSender(id: senderID, timestamp: timestamp)])]
+        return item
     }
 }
 

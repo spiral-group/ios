@@ -344,6 +344,6 @@ struct AgentSpacesScreen_Previews: PreviewProvider, TestablePreview, SpiralGated
         }
 
         return AgentSpacesScreenViewModel(userSession: UserSessionMock(.init(clientProxy: ClientProxyMock(.init(userID: "@owner:spiral.md")))),
-                                          store: AgentsStore(service: service))
+                                          store: AgentsStore.standalone(service: service))
     }
 }

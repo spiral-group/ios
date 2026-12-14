@@ -14,6 +14,8 @@ enum PinnedEventsTimelineFlowCoordinatorAction {
     case displayUser(userID: String)
     case forwardedMessageToRooms(roomIDs: [String])
     case displayRoomScreenWithFocussedPin(eventID: String, threadRootEventID: String?)
+    // AGENT-PLATFORM (1.0.4, SDK spiral.28): a post's move refused from the pins: the room's banner says so.
+    case spiralMovesPaused(SpiralMovesPaused)
 }
 
 class PinnedEventsTimelineFlowCoordinator: FlowCoordinatorProtocol {
@@ -94,6 +96,8 @@ class PinnedEventsTimelineFlowCoordinator: FlowCoordinatorProtocol {
                     presentMessageForwarding(with: forwardingPayload)
                 case .displayRoomScreenWithFocussedPin(let eventID, let threadRootEventID):
                     actionsSubject.send(.displayRoomScreenWithFocussedPin(eventID: eventID, threadRootEventID: threadRootEventID))
+                case .spiralMovesPaused(let paused): // AGENT-PLATFORM (1.0.4, SDK spiral.28)
+                    actionsSubject.send(.spiralMovesPaused(paused))
                 }
             }
             .store(in: &cancellables)
@@ -106,7 +110,7 @@ class PinnedEventsTimelineFlowCoordinator: FlowCoordinatorProtocol {
         let stackCoordinator = NavigationStackCoordinator()
         
         let params = LocationSharingScreenCoordinatorParameters(interactionMode: interactionMode,
-                                                                mapURLBuilder: userSession.userSettings.app.mapTilerConfiguration.publisher.value,
+                                                                mapURLBuilder: userSession.userSettings.account.mapTilerConfiguration.publisher.value,
                                                                 roomProxy: roomProxy,
                                                                 timelineController: timelineController,
                                                                 userSession: userSession,

@@ -82,8 +82,6 @@ class ChatsTabFlowCoordinator: FlowCoordinatorProtocol {
         }
     }
     
-    func stop() { }
-    
     func isDisplayingRoomScreen(withRoomID roomID: String) -> Bool {
         stateMachine.isDisplayingRoomScreen(withRoomID: roomID)
     }
@@ -186,7 +184,7 @@ class ChatsTabFlowCoordinator: FlowCoordinatorProtocol {
                                       userInfo: .init(animated: animated))
         case .catalogTemplate(let templateID, nil):
             await handleCatalogLink(templateID: templateID, animated: animated)
-        case .oAuthCallback, .inviteLink, .settings, .call, .search, .aiConsentSettings: // AGENT-PLATFORM: .inviteLink (Brief 0073), .aiConsentSettings (decision 150), no .accountProvisioningLink (Brief 0083 L1b)
+        case .authentication, .oAuthCallback, .inviteLink, .settings, .call, .search, .aiConsentSettings: // AGENT-PLATFORM: .inviteLink (Brief 0073), .aiConsentSettings (decision 150), no .accountProvisioningLink (Brief 0083 L1b)
             break // These routes cannot be handled.
         case .approvalDetail, .verificationDetail, .publicProfile:
             break // AGENT-PLATFORM: handled by AgentsTabFlowCoordinator.
@@ -206,6 +204,7 @@ class ChatsTabFlowCoordinator: FlowCoordinatorProtocol {
         try? await Task.sleep(for: .seconds(0.25))
     }
     
+    // swiftlint:disable:next function_body_length // AGENT-PLATFORM: Spiral's routes on top of upstream's.
     private func setupStateMachine() {
         stateMachine.addTransitionHandler { [weak self] context in
             guard let self else { return }
@@ -228,10 +227,11 @@ class ChatsTabFlowCoordinator: FlowCoordinatorProtocol {
                 dismissSpaceFlow(animated: animated)
                 
             case (.roomList, .feedbackScreen, .feedbackScreen):
-                bugReportFlowCoordinator = BugReportFlowCoordinator(parameters: .init(presentationMode: .sheet(sidebarNavigationStackCoordinator),
-                                                                                      userIndicatorController: flowParameters.userIndicatorController,
+                bugReportFlowCoordinator = BugReportFlowCoordinator(parameters: .init(flow: .userSession(userSession),
+                                                                                      presentationMode: .sheet(sidebarNavigationStackCoordinator),
                                                                                       bugReportService: flowParameters.bugReportService,
-                                                                                      userSession: userSession))
+                                                                                      bugReportHook: userSession.userHooks.bugReportHook,
+                                                                                      userIndicatorController: flowParameters.userIndicatorController))
                 bugReportFlowCoordinator?.actionsPublisher.sink { [weak self] action in
                     switch action {
                     case .complete:
@@ -354,6 +354,7 @@ class ChatsTabFlowCoordinator: FlowCoordinatorProtocol {
                           detached: false,
                           animated: animated)
         }
+        // AGENT-PLATFORM (Brief 0067): Spiral's call overlay is on the tab bar, so this flow still minimises it (upstream's root flow does).
         actionsSubject.send(.hideCallScreenOverlay) // Turn any active call into a PiP so that navigation from a notification is visible to the user.
     }
     
@@ -389,6 +390,7 @@ class ChatsTabFlowCoordinator: FlowCoordinatorProtocol {
         case .historicalMessageAndBackupIsDisabled, .historicalMessageAndDeviceIsUnverified: .HistoricalMessage
         case .withheldForUnverifiedOrInsecureDevice: .RoomKeysWithheldForUnverifiedDevice
         case .withheldBySender: .OlmKeysNotSentError
+        case .malformed: .UnknownError // TBC: Should we add an error for this?
         }
         
         flowParameters.analytics.trackError(context: nil,
@@ -434,8 +436,6 @@ class ChatsTabFlowCoordinator: FlowCoordinatorProtocol {
                     }
                 case .presentFeedbackScreen:
                     stateMachine.processEvent(.feedbackScreen)
-                case .presentSecureBackupSettings:
-                    actionsSubject.send(.showChatBackupSettings)
                 case .presentRecoveryKeyScreen:
                     stateMachine.processEvent(.showRecoveryKeyScreen)
                 case .presentEncryptionResetScreen:
@@ -489,7 +489,8 @@ class ChatsTabFlowCoordinator: FlowCoordinatorProtocol {
         let coordinator = DeclineAndBlockScreenCoordinator(parameters: .init(userID: userID,
                                                                              roomID: roomID,
                                                                              clientProxy: userSession.clientProxy,
-                                                                             userIndicatorController: flowParameters.userIndicatorController))
+                                                                             userIndicatorController: flowParameters.userIndicatorController,
+                                                                             agentsStore: userSession.agentsStore))
         coordinator.actionsPublisher.sink { [weak self] action in
             guard let self else { return }
             
@@ -699,7 +700,7 @@ class ChatsTabFlowCoordinator: FlowCoordinatorProtocol {
                                                                             userIndicatorController: flowParameters.userIndicatorController,
                                                                             isModallyPresented: true)
         
-        let coordinator = userSession.userHooks.recoveryKeyScreenHook.makeCoordinator(parameters: parameters)
+        let coordinator = userSession.userHooks.recoveryKeyScreenHook.makeCoordinator(parameters: parameters, isCheckingKey: false)
         coordinator.actions.sink { [weak self] action in
             guard let self else { return }
             switch action {
@@ -732,6 +733,10 @@ class ChatsTabFlowCoordinator: FlowCoordinatorProtocol {
                 navigationSplitCoordinator.setSheetCoordinator(nil)
             case .cancel:
                 navigationSplitCoordinator.setSheetCoordinator(nil)
+            case .logoutWithoutConfirmation:
+                // Signing out is only offered when resetting is the user's only option, which can't be the case when started from here.
+                MXLog.error("Unexpected sign out request from the encryption reset flow.")
+                fatalError("The encryption reset flow shouldn't offer signing out when started from the chats tab.")
             }
         }
         .store(in: &cancellables)
@@ -766,7 +771,7 @@ class ChatsTabFlowCoordinator: FlowCoordinatorProtocol {
         }
         .store(in: &cancellables)
         
-        // AGENT-PLATFORM (1.0.2, Fable review of 93d0663ef): the state follows the cover however it goes. A call
+        // AGENT-PLATFORM (1.0.2, review of 93d0663ef): the state follows the cover however it goes. A call
         // screen coming up closes it too, and the state used to stay on the directory, so no chat opened again.
         navigationSplitCoordinator.setFullScreenCoverCoordinator(coordinator) { [weak self] in
             self?.stateMachine.processEvent(.dismissedRoomDirectorySearchScreen)

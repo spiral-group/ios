@@ -21,6 +21,7 @@ extension CallKitServiceMock {
         actions = PassthroughSubject().eraseToAnyPublisher()
         ongoingCallRoomIDPublisher = .init(.init(configuration.ongoingCallRoomID))
         heldCallPublisher = .init(.init(nil))
+        hasCallInProgress = false // AGENT-PLATFORM (1.0.4, multi-account iOS-3)
         // CallKit does not carry the change unless a test says so — the
         // screen applies it directly, the simulator's own behaviour.
         requestAudioEnabledRoomIDReturnValue = false

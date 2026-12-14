@@ -11,6 +11,7 @@
 //
 
 import Compound
+import MatrixRustSDK
 import SpiralComponents
 import SpiralTokens
 import SwiftUI
@@ -30,7 +31,16 @@ struct AgentSheetScreen: View {
             case .failed:
                 AgentSpacesRetryErrorSection(title: UntranslatedL10n.screenAgentSheetLoadFailed) { context.send(viewAction: .retry) }
             }
-            addAgentSection
+            if context.viewState.canAddAgent { // AGENT-PLATFORM (1.0.4): only for someone who may invite.
+                addAgentSection
+            }
+            if context.viewState.showsCannotAddNote { // AGENT-PLATFORM (1.0.4): Element's own words for a member who can't invite.
+                Section {
+                    ListRow(label: .plain(title: UntranslatedL10n.screenNativeCallAssistantsReasonAskToJoin,
+                                          description: UntranslatedL10n.screenNativeCallAssistantsReasonAskToJoinDetail),
+                            kind: .label)
+                }
+            }
         }
         .spiralGroupedList() // Brief 0083 (P4-D): iOS's grouped cards and plain grey glyphs (decision 337).
         .navigationTitle(UntranslatedL10n.screenChatToolsTitle)
@@ -68,7 +78,7 @@ struct AgentSheetScreen: View {
                 ForEach(group.tools) { tool in
                     toolRow(tool, agentID: group.id)
                 }
-                if group.agent.isMine {
+                if group.agent.isMine, !group.isPending { // AGENT-PLATFORM (1.0.4): a pending agent takes tools once it joins.
                     addRows(group)
                 }
             } header: {
@@ -108,6 +118,8 @@ struct AgentSheetScreen: View {
                 Spacer(minLength: 0)
                 if group.agent.isMine {
                     agentMenu(group)
+                } else if group.canRemoveAsModerator {
+                    moderatorMenu(group) // AGENT-PLATFORM (1.0.4)
                 }
             }
             .padding(.horizontal, ListRowPadding.horizontal)
@@ -146,6 +158,29 @@ struct AgentSheetScreen: View {
         }
     }
 
+    /// AGENT-PLATFORM (1.0.4): someone else's agent, for whoever may remove people here. The call sheet's words.
+    @ViewBuilder
+    private func moderatorMenu(_ group: AgentSheetGroup) -> some View {
+        if context.viewState.removingAgentID == group.id {
+            ProgressView()
+        } else {
+            Menu {
+                Button(role: .destructive) {
+                    context.send(viewAction: .removeAsModerator(agentID: group.id))
+                } label: {
+                    Label(UntranslatedL10n.screenNativeCallAssistantsRemoveFromChat, icon: \.leave)
+                }
+            } label: {
+                CompoundIcon(\.overflowHorizontal)
+                    .foregroundStyle(.compound.iconSecondary)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(.rect)
+            }
+            .accessibilityLabel(UntranslatedL10n.screenProfileActionMore)
+            .accessibilityIdentifier(A11yIdentifiers.agentSheetScreen.agentMenu(group.agent.matrixUserID))
+        }
+    }
+    
     private func toolRow(_ tool: AgentSheetTool, agentID: String) -> some View {
         ListRow(label: .default(title: tool.title, description: tool.subtitle, icon: tool.icon),
                 details: tool.isUnavailable ? .title(UntranslatedL10n.screenAgentCapabilitiesUnavailable) : nil,
@@ -161,12 +196,8 @@ struct AgentSheetScreen: View {
         switch group.quickAdd {
         case .none:
             addToolRow(title: UntranslatedL10n.screenAgentInRoomAddTool, agentID: group.id)
-        case .loading:
-            ListRow(kind: .custom {
-                SpiralPreloader(label: L10n.commonLoading) {
-                    SpiralPlaceholderRows(count: 2, leading: .icon)
-                }
-            })
+        case .loading, .joining:
+            quickAddPlaceholder(isJoining: group.quickAdd == .joining)
         case .kinds(let kinds, let hasMore):
             ForEach(kinds) { kind in
                 ListRow(label: .default(title: kind.title, description: kind.explanation, icon: kind.icon),
@@ -174,7 +205,7 @@ struct AgentSheetScreen: View {
                         kind: .button {
                             context.send(viewAction: .addToolOfKind(kind, agentID: group.id))
                         })
-                        .accessibilityIdentifier(A11yIdentifiers.agentSheetScreen.quickAdd(kind.rawValue))
+                        .accessibilityIdentifier(A11yIdentifiers.agentSheetScreen.quickAdd(kind.wire))
             }
             if hasMore {
                 addToolRow(title: UntranslatedL10n.screenChatToolsAllTools, agentID: group.id)
@@ -185,6 +216,38 @@ struct AgentSheetScreen: View {
                     kind: .button {
                         context.send(viewAction: .retryCatalog(agentID: group.id))
                     })
+        }
+    }
+
+    /// The quick kinds' places while they load, the same height whether the agent is joining or not, so the sheet doesn't
+    /// grow and shrink. While it loads: a grey line and the kinds' grey rows. While the agent joins (1.0.4, operator
+    /// 2026-12-07): «The assistant is joining this chat…» with a spinner over their place instead.
+    @ViewBuilder
+    private func quickAddPlaceholder(isJoining: Bool) -> some View {
+        if isJoining {
+            ListRow(kind: .custom {
+                AgentJoiningLine {
+                    quickAddPlaceholders
+                }
+            })
+        } else {
+            ListRow(kind: .custom {
+                SpiralPreloader(label: L10n.commonLoading) {
+                    quickAddPlaceholders
+                }
+            })
+        }
+    }
+    
+    private var quickAddPlaceholders: some View {
+        VStack(spacing: 0) {
+            Text(UntranslatedL10n.screenAddToolAgentJoining)
+                .font(.compound.bodyMD)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(ListRowPadding.insets)
+            Divider()
+                .padding(.leading, ListRowPadding.horizontal)
+            SpiralPlaceholderRows(count: 2, leading: .icon)
         }
     }
 
@@ -245,12 +308,20 @@ struct AgentSheetScreen_Previews: PreviewProvider, TestablePreview, SpiralGatedP
     static let noOwnViewModel = makeViewModel(agents: [
         agentEntry(id: "a2", mxid: "@bohdan-agent:example.com", name: "Bohdan's Agent", mine: false, tools: [othersTool])
     ])
+    // AGENT-PLATFORM (1.0.4): a moderator sees «Remove from chat» on someone else's agent, one without tools too.
+    static let moderatorViewModel = makeViewModel(agents: [
+        agentEntry(id: "a2", mxid: "@agent-bohdan-1:matrix.org", name: "Bohdan's Agent", mine: false, tools: [])
+    ], members: [.mockMeAdmin, RoomMemberProxyMock(with: .init(userID: "@agent-bohdan-1:matrix.org", displayName: "Bohdan's Agent", membership: .join))])
     static let nothingViewModel = makeViewModel(agents: [])
     static let failedViewModel = makeViewModel(agents: [], isFailed: true)
     static let catalogFailedViewModel = makeViewModel(agents: [
         agentEntry(id: "a1", mxid: "@assistant:example.com", name: "Your Assistant", mine: true, tools: [])
     ], isCatalogFailed: true)
     static let loadingViewModel = makeViewModel(agents: [], isLoading: true)
+    // AGENT-PLATFORM (1.0.4): a just-added assistant's tools wait for it to join the chat.
+    static let joiningViewModel = makeViewModel(agents: [
+        agentEntry(id: "a1", mxid: "@assistant:example.com", name: "Your Assistant", mine: true, tools: [])
+    ], isCatalogJoining: true)
 
     static var previews: some View {
         ElementNavigationStack {
@@ -270,6 +341,12 @@ struct AgentSheetScreen_Previews: PreviewProvider, TestablePreview, SpiralGatedP
         }
         .snapshotPreferences(expect: hasLoaded(noOwnViewModel))
         .previewDisplayName("No own agent")
+        
+        ElementNavigationStack {
+            AgentSheetScreen(context: moderatorViewModel.context, mediaProvider: nil)
+        }
+        .snapshotPreferences(expect: hasLoaded(moderatorViewModel))
+        .previewDisplayName("Moderator")
 
         ElementNavigationStack {
             AgentSheetScreen(context: nothingViewModel.context, mediaProvider: nil)
@@ -294,6 +371,16 @@ struct AgentSheetScreen_Previews: PreviewProvider, TestablePreview, SpiralGatedP
         }
         .environment(\.spiralPreloaderDelay, .zero)
         .previewDisplayName("Loading")
+        
+        ElementNavigationStack {
+            AgentSheetScreen(context: joiningViewModel.context, mediaProvider: nil)
+        }
+        .environment(\.spiralPreloaderDelay, .zero)
+        .snapshotPreferences(expect: joiningViewModel.context.observe(\.viewState.listState).map {
+            guard case .loaded(let mine, _) = $0 else { return false }
+            return mine.contains { if case .joining = $0.quickAdd { true } else { false } }
+        })
+        .previewDisplayName("Joining")
     }
 
     private static func hasLoaded(_ viewModel: AgentSheetScreenViewModel) -> some AsyncSequence<Bool, Never> {
@@ -319,16 +406,22 @@ struct AgentSheetScreen_Previews: PreviewProvider, TestablePreview, SpiralGatedP
     private static func makeViewModel(agents: [RoomToolAgentEntry],
                                       isLoading: Bool = false,
                                       isFailed: Bool = false,
-                                      isCatalogFailed: Bool = false) -> AgentSheetScreenViewModel {
+                                      isCatalogFailed: Bool = false,
+                                      isCatalogJoining: Bool = false,
+                                      members: [RoomMemberProxyMock] = []) -> AgentSheetScreenViewModel {
         let service = AgentPlatformServiceMock()
         service.fetchRoomToolsRoomIDReturnValue = isFailed ? .failure(.serverError(status: 500)) : .success(RoomToolsView(roomID: "!room:example.com", agents: agents))
-        service.fetchToolsCatalogAgentIDRoomIDReturnValue = isCatalogFailed ? .failure(.serverError(status: 500)) : .success(ToolsCatalogView(agentID: "a1",
-                                                                                                                                              roomID: "!room:example.com",
-                                                                                                                                              paramsSchema: [:],
-                                                                                                                                              triggerSchema: [:],
-                                                                                                                                              textTranslationLanguages: [],
+        service.fetchToolsCatalogAgentIDRoomIDReturnValue = isCatalogFailed ? .failure(.serverError(status: 500)) : .success(ToolsCatalogView(textTranslationLanguages: [],
                                                                                                                                               voiceTranslationLanguages: [],
-                                                                                                                                              availableToolKinds: AgentToolKind.allCases.map(\.rawValue)))
+                                                                                                                                              availableToolKinds: AgentToolKind.allCases.map(\.wire)))
+        if isCatalogJoining {
+            // The platform says the agent hasn't joined the room yet, for longer than the snapshot looks.
+            service.fetchToolsCatalogAgentIDRoomIDClosure = { _, _ in
+                RoomKindWait.current?.startWaiting()
+                try? await Task.sleep(for: .seconds(24 * 3600))
+                return .failure(.serverError(status: 0))
+            }
+        }
         if isLoading {
             // The snapshot suites share this view model in one run, which can outlast a minute.
             service.fetchRoomToolsRoomIDClosure = { _ in
@@ -337,8 +430,8 @@ struct AgentSheetScreen_Previews: PreviewProvider, TestablePreview, SpiralGatedP
             }
         }
         return AgentSheetScreenViewModel(roomID: "!room:example.com",
-                                         roomProxy: JoinedRoomProxyMock(.init(id: "!room:example.com", name: "Stage A")),
-                                         store: AgentsStore(service: service),
+                                         roomProxy: JoinedRoomProxyMock(.init(id: "!room:example.com", name: "Stage A", members: members)),
+                                         store: AgentsStore.standalone(service: service),
                                          agentPlatformService: service,
                                          clientProxy: ClientProxyMock(.init()))
     }

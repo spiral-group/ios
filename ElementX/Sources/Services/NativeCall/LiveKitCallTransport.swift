@@ -362,7 +362,9 @@ final class LiveKitCallTransport: NSObject, NativeCallTransportProtocol {
                     // did it — a swallowed failed unsubscribe kept playing
                     // media the policy had revoked.
                     allApplied = false
-                    MXLog.error("Failed updating media subscription for \(identity): \(error)")
+                    // 1.0.4 low defect #32: whose (an MXID and a device) only at verbose.
+                    MXLog.error("Failed updating a media subscription: \(error)")
+                    MXLog.verbose("Failed updating media subscription for \(identity)")
                     continue
                 }
 
@@ -384,7 +386,8 @@ final class LiveKitCallTransport: NSObject, NativeCallTransportProtocol {
                         // carries the preference — without it a grid stays on
                         // the high layer for every sender.
                         allApplied = false
-                        MXLog.info("Video quality preference not applied yet for \(identity): \(error)")
+                        MXLog.info("Video quality preference not applied yet: \(error)")
+                        MXLog.verbose("Video quality preference not applied yet for \(identity)")
                     }
                 }
             }
@@ -633,7 +636,9 @@ extension LiveKitCallTransport: RoomDelegate {
         // A failed subscription is a track we believe we are hearing and
         // are not — a lane that never landed must not keep ducking the
         // original (fail audible: the derivation re-reads the snapshot).
-        MXLog.error("Failed subscribing to track \(trackSid) from \(participant.identity?.stringValue ?? "unknown"): \(error)")
+        // 1.0.4 low defect #32: whose track (an MXID and a device) only at verbose.
+        MXLog.error("Failed subscribing to track \(trackSid): \(error)")
+        MXLog.verbose("Failed subscribing to track \(trackSid) from \(participant.identity?.stringValue ?? "unknown")")
         send(.participantsUpdated)
     }
 

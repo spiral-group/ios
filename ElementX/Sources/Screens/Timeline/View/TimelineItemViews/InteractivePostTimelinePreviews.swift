@@ -76,6 +76,31 @@ struct InteractivePostTimeline_Previews: PreviewProvider, TestablePreview, Spira
             InteractiveGeneratingRoomTimelineView(timelineItem: generating)
         }
         .previewDisplayName("A draft and a generating card")
+        
+        rows(threadViewModel) {
+            InteractiveDraftRoomTimelineView(timelineItem: tooLargeDraft, runsPreview: false)
+        }
+        .previewDisplayName("A draft too large to send")
+        
+        // AGENT-PLATFORM (1.0.4, spiral.21): the thread's live post, read from the server. One card per preview: four
+        // 1:1 cards don't fit one screen, and a stack of them squeezes every frame.
+        draftOffer(.checking)
+            .previewDisplayName("A draft checking its live post")
+        draftOffer(.update)
+            .previewDisplayName("A draft updating its live post")
+        draftOffer(.couldNotCheck)
+            .previewDisplayName("A draft that couldn't check")
+        // Retry reads: «Publish as new» stays, off, so the card keeps the height it had.
+        draftOffer(.rechecking)
+            .previewDisplayName("A draft checking again")
+    }
+    
+    /// A sendable draft in a generation thread, its card offering `offer`.
+    private static func draftOffer(_ offer: SpiralDraftOffer) -> some View {
+        rows(threadViewModel) {
+            InteractiveDraftRoomTimelineView(timelineItem: sendableDraft, runsPreview: false)
+                .environment(\.timelineRowContext, TimelineRowContext(timelineKind: .thread(rootEventID: "$wheel"), draftOffer: offer))
+        }
     }
     
     private static func rows(_ viewModel: TimelineViewModel, @ViewBuilder content: () -> some View) -> some View {
@@ -168,6 +193,56 @@ struct InteractivePostTimeline_Previews: PreviewProvider, TestablePreview, Spira
                                                                                        generatedByAgentId: nil,
                                                                                        targetRoomId: nil)))
     }
+    
+    /// AGENT-PLATFORM (1.0.4, spiral.21): a draft that packs to its own digest and opens for readers, so its buttons
+    /// show the state of its thread's live post and nothing else.
+    private static let sendableDraft: InteractiveDraftRoomTimelineItem = {
+        let manifestJSON = #"{"app_id":"gen-wheel","runtime":"1","entry":"app.jsx","aspect":"16:9","capabilities":[]}"#
+        let source = "export default () => null;"
+        let packed = SpiralAppContainer.pack(manifestJSON: manifestJSON, entry: "app.jsx", source: source)
+        return InteractiveDraftRoomTimelineItem(id: event("sendable"),
+                                                body: "Where do we eat?",
+                                                timestamp: .mock,
+                                                isOutgoing: false,
+                                                isEditable: false,
+                                                canBeRepliedTo: false,
+                                                sender: helena,
+                                                draft: SpiralAppDraft(InteractiveDraftContent(body: "Where do we eat?",
+                                                                                              title: "Where do we eat?",
+                                                                                              aspect: "16:9",
+                                                                                              manifestJson: manifestJSON,
+                                                                                              source: source,
+                                                                                              sha256: SpiralAppArtifact.digest(of: packed),
+                                                                                              version: 3,
+                                                                                              generatedByAgentId: nil,
+                                                                                              targetRoomId: nil)))
+    }()
+    
+    /// A draft that packs to its own digest, one byte past what readers open (1.0.4): Send off, the line in red.
+    private static let tooLargeDraft: InteractiveDraftRoomTimelineItem = {
+        let manifestJSON = #"{"app_id":"gen-big","runtime":"1","entry":"app.jsx","aspect":"16:9","capabilities":[]}"#
+        let limit = Int(spiralPostArtifactMaxBytes())
+        let bare = SpiralAppContainer.packedByteCount(manifestJSON: manifestJSON, entry: "app.jsx", source: "")
+        // The source's length is written in decimal: six digits more than the empty one's single «0».
+        let source = String(repeating: " ", count: limit + 1 - bare - 6)
+        let packed = SpiralAppContainer.pack(manifestJSON: manifestJSON, entry: "app.jsx", source: source)
+        return InteractiveDraftRoomTimelineItem(id: event("too-large"),
+                                                body: "Where do we eat?",
+                                                timestamp: .mock,
+                                                isOutgoing: false,
+                                                isEditable: false,
+                                                canBeRepliedTo: false,
+                                                sender: helena,
+                                                draft: SpiralAppDraft(InteractiveDraftContent(body: "Where do we eat?",
+                                                                                              title: "Where do we eat?",
+                                                                                              aspect: "16:9",
+                                                                                              manifestJson: manifestJSON,
+                                                                                              source: source,
+                                                                                              sha256: SpiralAppArtifact.digest(of: packed),
+                                                                                              version: 2,
+                                                                                              generatedByAgentId: nil,
+                                                                                              targetRoomId: nil)))
+    }()
     
     /// Dated at `.mock`, so its card is the stale one and no band moves in a snapshot.
     private static var generating: InteractiveGeneratingRoomTimelineItem {

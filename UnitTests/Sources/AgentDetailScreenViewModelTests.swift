@@ -7,6 +7,22 @@
 //
 // AGENT-PLATFORM: Brief 0037 — agent-detail screen (artboard 0037-D).
 //
+// AGENT-PLATFORM (1.0.4, the owner-left banner, operator 2026-11-29 «Не писати + банер»): the
+// acceptance tests below, written before the code, expect this API (names to match):
+// - `AgentReadModel.ownerDMReachable: Bool`, declared after `paused`, a required member with no default
+//   (review: no fallback in the app either), mapped from the required `owner_dm_reachable` in
+//   `AgentPlatformService.mapAgentReadModel` with no fallback (AgentSettingsContractWireTests).
+// - `AgentDetailScreenViewState.showsOwnerDMUnreachableBanner: Bool`: `true` only once a read model
+//   says `ownerDMReachable == false`; never while loading or after a failed read.
+// - The banner has no button of its own (operator 2026-11-29, «Як на Android»): it points at the
+//   hero's Message, `AgentDetailScreenViewAction.message`, the one Message path (the flow's
+//   `openDMWithAgent`, which re-invites through `OwnAgentDM`); the screen's view model asks
+//   the platform for nothing itself (AgentDetailOwnerLeftBannerAccessibilityTests).
+// - `AgentsStore.ownerDMInvited(agentID: String)`: the held agent detail reads
+//   `ownerDMReachable == true` at once, rooms and verifications kept (AgentsStoreTests). `OwnAgentDM`'s
+//   re-invite calls it on success only, so the banner hides at once; a failure leaves the banner
+//   with the existing toast (UserSessionFlowCoordinatorTests).
+//
 
 import AgentPlatformClient
 import Combine
@@ -38,7 +54,8 @@ struct AgentDetailScreenViewModelTests {
                                                   roomCount: 3,
                                                   activeToolCount: 1,
                                                   configVersionNumber: 5,
-                                                  persona: nil)
+                                                  persona: nil,
+                                                  ownerDMReachable: true)
     
     private static let rooms: [AgentRoomEntry] = [
         .init(roomID: "!dm:host", displayName: "Alice", kind: "dm",
@@ -73,7 +90,7 @@ struct AgentDetailScreenViewModelTests {
                                           clientProxy: clientProxy,
                                           mediaProvider: MediaProviderMock(.init()),
                                           userIndicatorController: UserIndicatorControllerMock(),
-                                          store: store ?? AgentsStore(service: service))
+                                          store: store ?? AgentsStore.standalone(service: service))
     }
     
     @Test
@@ -116,7 +133,7 @@ struct AgentDetailScreenViewModelTests {
         service.listVerificationsForAgentAgentIDReturnValue = .success([])
         service.fetchAgentReadModelAgentIDReturnValue = .success(Self.readModel)
         service.fetchAgentRoomsAgentIDReturnValue = .success(Self.rooms)
-        let store = AgentsStore(service: service)
+        let store = try await AgentsStore.streamed(service: service)
         let viewModel = makeViewModel(service: service, store: store)
         let loaded = deferFulfillment(viewModel.context.observe(\.viewState.detailState)) { $0 == .loaded(Self.readModel, Self.rooms) }
         try await loaded.fulfill()
@@ -125,7 +142,7 @@ struct AgentDetailScreenViewModelTests {
             if case .gone = action { true } else { false }
         }
         service.fetchAgentReadModelAgentIDReturnValue = .failure(.notFound)
-        store.apply([.agentUpdated(agentID: Self.card.agentID, spaceID: nil)])
+        try await store.apply([.agentUpdated(agentID: Self.card.agentID, spaceID: nil)])
         try await gone.fulfill()
     }
 
@@ -136,7 +153,7 @@ struct AgentDetailScreenViewModelTests {
         service.listVerificationsForAgentAgentIDReturnValue = .success([])
         service.fetchAgentReadModelAgentIDReturnValue = .success(Self.readModel)
         service.fetchAgentRoomsAgentIDReturnValue = .success(Self.rooms)
-        let store = AgentsStore(service: service)
+        let store = try await AgentsStore.streamed(service: service)
         
         let viewModel = makeViewModel(service: service, store: store)
         let loaded = deferFulfillment(viewModel.context.observe(\.viewState.detailState)) {
@@ -145,7 +162,7 @@ struct AgentDetailScreenViewModelTests {
         try await loaded.fulfill()
         
         service.fetchAgentReadModelAgentIDReturnValue = .failure(.transport(underlying: URLError(.timedOut)))
-        store.apply([.agentUpdated(agentID: Self.card.agentID, spaceID: nil)])
+        try await store.apply([.agentUpdated(agentID: Self.card.agentID, spaceID: nil)])
         await store.settle()
         
         #expect(service.fetchAgentReadModelAgentIDCallsCount == 2)
@@ -556,7 +573,7 @@ struct AgentDetailScreenViewModelTests {
         let service = Self.loadedService()
         service.fetchAgentRoomsAgentIDReturnValue = .failure(.serverError(status: 503))
         service.editAgentAgentIDPatchReturnValue = .success(Self.readModel)
-        let viewModel = makeViewModel(service: service, store: AgentsStore(service: service, retryDelays: []))
+        let viewModel = makeViewModel(service: service, store: AgentsStore.standalone(service: service))
         let failed = deferFulfillment(viewModel.context.observe(\.viewState.detailState)) { $0 == .failure }
         try await failed.fulfill()
         #expect(viewModel.context.viewState.showsCallsSettings)
@@ -589,7 +606,7 @@ struct AgentDetailScreenViewModelTests {
         let service = Self.loadedService()
         service.listBlockedContactsAgentIDCursorLimitReturnValue = .failure(.serverError(status: 500))
         service.fetchNotificationsActivityCursorLimitReturnValue = .failure(.serverError(status: 500))
-        let viewModel = makeViewModel(service: service, store: AgentsStore(service: service, retryDelays: []))
+        let viewModel = makeViewModel(service: service, store: AgentsStore.standalone(service: service))
         
         let blocked = deferFulfillment(viewModel.context.observe(\.viewState.isReadingBlocked)) { !$0 }
         try await blocked.fulfill()
@@ -719,17 +736,22 @@ struct AgentDetailScreenViewModelTests {
     func aFailedCountIsNeverZero() async throws {
         let service = Self.loadedService()
         service.listBlockedContactsAgentIDCursorLimitReturnValue = .failure(.serverError(status: 500))
-        let viewModel = makeViewModel(service: service)
+        let store = AgentsStore.standalone(service: service)
+        let viewModel = makeViewModel(service: service, store: store)
         let loaded = deferFulfillment(viewModel.context.observe(\.viewState.detailState)) { $0 != .loading }
         try await loaded.fulfill()
+        // The blocks' first read comes over the core's effects, a moment after the page's.
+        await store.settle()
         #expect(viewModel.context.viewState.blockedCount == nil)
         
         service.listBlockedContactsAgentIDCursorLimitReturnValue = .success(.init(blocks: [.init(contactMXID: "@bob:host", displayName: nil, blockedAt: .now)],
                                                                                   nextCursor: nil))
         await viewModel.reload()
+        await store.settle()
         #expect(viewModel.context.viewState.blockedCount == .exactly(1))
         service.listBlockedContactsAgentIDCursorLimitReturnValue = .failure(.serverError(status: 500))
         await viewModel.reload()
+        await store.settle()
         #expect(viewModel.context.viewState.blockedCount == .exactly(1))
     }
     
@@ -750,7 +772,7 @@ struct AgentDetailScreenViewModelTests {
     func theControlCountsShowZero() async throws {
         let service = Self.loadedService()
         service.listBlockedContactsAgentIDCursorLimitReturnValue = .success(.init(blocks: [], nextCursor: nil))
-        let store = AgentsStore(service: service)
+        let store = AgentsStore.standalone(service: service)
         let viewModel = makeViewModel(service: service, store: store)
         // The screen renders the store's answers on its next turn: wait for the screen, not the store.
         let counted = deferFulfillment(viewModel.context.observe(\.viewState.blockedCount)) { $0 != nil }
@@ -766,7 +788,7 @@ struct AgentDetailScreenViewModelTests {
     func aFailedReadOfWhatWaitsGivesNoPendingCount() async throws {
         let service = Self.loadedService()
         service.fetchNotificationsActivityCursorLimitReturnValue = .failure(.serverError(status: 500))
-        let store = AgentsStore(service: service)
+        let store = AgentsStore.standalone(service: service)
         let viewModel = makeViewModel(service: service, store: store)
         // The store's reads end before the screen renders them (its next turn): wait for the screen.
         let loaded = deferFulfillment(viewModel.context.observe(\.viewState.detailState)) { $0 != .loading }
@@ -780,7 +802,7 @@ struct AgentDetailScreenViewModelTests {
     @Test
     func thePendingCountFollowsApprovalChanged() async throws {
         let service = Self.loadedService()
-        let store = AgentsStore(service: service)
+        let store = try await AgentsStore.streamed(service: service)
         let viewModel = makeViewModel(service: service, store: store)
         await store.settle()
         
@@ -788,7 +810,7 @@ struct AgentDetailScreenViewModelTests {
             .approval(.init(id: "a1", agentID: Self.card.agentID, draftBody: "x", targetRoomID: "!r:host", createdAt: .now))
         ]))
         let counted = deferFulfillment(viewModel.context.observe(\.viewState.pendingApprovalsCount)) { $0 == 1 }
-        store.apply([.approvalChanged(approvalID: "a1")])
+        try await store.apply([.approvalChanged(approvalID: "a1")])
         try await counted.fulfill()
     }
     
@@ -802,13 +824,154 @@ struct AgentDetailScreenViewModelTests {
         service.listMyAgentSpacesReturnValue = .success(.init(spaces: [space], provisioningStatus: .ready))
         service.fetchAgentSpaceOrgIDReturnValue = .success(.init(orgID: space.orgID, name: space.name, kind: .solo, avatarMXC: nil,
                                                                  industry: nil, website: nil, agents: [pausedCard]))
-        let store = AgentsStore(service: service)
+        let store = AgentsStore.standalone(service: service)
         let viewModel = makeViewModel(service: service, store: store)
         #expect(!viewModel.context.viewState.card.isPaused)
         
         let paused = deferFulfillment(viewModel.context.observe(\.viewState.card.isPaused)) { $0 }
         store.show(.spaces, by: service)
         try await paused.fulfill()
+    }
+    
+    // MARK: - The owner left the DM (1.0.4, the owner-left banner)
+    
+    /// The person left (or declined) their DM with the agent: the agent can't reach them there, and the screen says so
+    /// at its top, with Message to get the chat back.
+    @Test
+    func theBannerShowsWhenTheOwnerDMCantReachThePerson() async throws {
+        let viewModel = makeViewModel(service: Self.loadedService(ownerDMReachable: false))
+        
+        let banner = deferFulfillment(viewModel.context.observe(\.viewState.showsOwnerDMUnreachableBanner)) { $0 }
+        try await banner.fulfill()
+        
+        #expect(viewModel.context.viewState.readModel?.ownerDMReachable == false)
+    }
+    
+    /// The person is in the DM, or isn't the one the agent acts for (the backend answers `true` to another owner of the
+    /// space): no banner, for the assistant or a company agent alike.
+    @Test(arguments: [false, true])
+    func noBannerWhenTheOwnerDMReachesThePerson(isCompanyAgent: Bool) async throws {
+        let service = Self.loadedService(ownerDMReachable: true)
+        let viewModel = makeViewModel(service: service, card: isCompanyAgent ? Self.salesCard : Self.card)
+        
+        let loaded = deferFulfillment(viewModel.context.observe(\.viewState.detailState)) { $0 != .loading }
+        try await loaded.fulfill()
+        
+        #expect(viewModel.context.viewState.readModel?.ownerDMReachable == true)
+        #expect(!viewModel.context.viewState.showsOwnerDMUnreachableBanner)
+    }
+    
+    /// Nothing says the person left before the agent is read, so no banner flashes in and out while it loads; a failed
+    /// read says nothing either (stable UI, no jumps).
+    @Test
+    func noBannerWhileTheAgentIsReadOrWhenItsReadFails() async throws {
+        let (heldService, release) = Self.heldService()
+        var left = Self.readModel
+        left.ownerDMReachable = false
+        heldService.fetchAgentReadModelAgentIDReturnValue = .success(left)
+        let loading = makeViewModel(service: heldService)
+        #expect(loading.context.viewState.detailState == .loading)
+        #expect(!loading.context.viewState.showsOwnerDMUnreachableBanner)
+        release()
+        
+        let failing = AgentPlatformServiceMock()
+        failing.listVerificationsForAgentAgentIDReturnValue = .success([])
+        failing.fetchAgentReadModelAgentIDReturnValue = .failure(.serverError(status: 500))
+        failing.fetchAgentRoomsAgentIDReturnValue = .success(Self.rooms)
+        let failed = makeViewModel(service: failing)
+        let failure = deferFulfillment(failed.context.observe(\.viewState.detailState)) { $0 == .failure }
+        try await failure.fulfill()
+        
+        #expect(!failed.context.viewState.showsOwnerDMUnreachableBanner)
+    }
+    
+    /// The backend sends `agent.updated` when the person leaves the DM or comes back; the screen's re-read shows the
+    /// banner, and hides it again, without the person doing anything.
+    @Test
+    func theBannerFollowsTheStream() async throws {
+        let service = Self.loadedService(ownerDMReachable: true)
+        let store = try await AgentsStore.streamed(service: service)
+        let viewModel = makeViewModel(service: service, store: store)
+        let loaded = deferFulfillment(viewModel.context.observe(\.viewState.detailState)) { $0 != .loading }
+        try await loaded.fulfill()
+        #expect(!viewModel.context.viewState.showsOwnerDMUnreachableBanner)
+        
+        var left = Self.readModel
+        left.ownerDMReachable = false
+        service.fetchAgentReadModelAgentIDReturnValue = .success(left)
+        let shown = deferFulfillment(viewModel.context.observe(\.viewState.showsOwnerDMUnreachableBanner)) { $0 }
+        try await store.apply([.agentUpdated(agentID: Self.card.agentID, spaceID: nil)])
+        try await shown.fulfill()
+        
+        service.fetchAgentReadModelAgentIDReturnValue = .success(Self.readModel)
+        let hidden = deferFulfillment(viewModel.context.observe(\.viewState.showsOwnerDMUnreachableBanner)) { !$0 }
+        try await store.apply([.agentUpdated(agentID: Self.card.agentID, spaceID: nil)])
+        try await hidden.fulfill()
+    }
+    
+    /// The banner points at the hero's Message: the flow opens the DM and re-invites the person through the one path
+    /// (`openDMWithAgent`), so the view model asks the platform for nothing itself and a tap invites once. The tap
+    /// alone hides nothing: the banner goes only once the re-invite succeeded, so a failed one leaves it up.
+    @Test
+    func messageUnderTheBannerTakesTheScreensMessagePath() async throws {
+        let service = Self.loadedService(ownerDMReachable: false)
+        let viewModel = makeViewModel(service: service)
+        let banner = deferFulfillment(viewModel.context.observe(\.viewState.showsOwnerDMUnreachableBanner)) { $0 }
+        try await banner.fulfill()
+        
+        let message = deferFulfillment(viewModel.actionsPublisher) { if case .message = $0 { true } else { false } }
+        viewModel.context.send(viewAction: .message)
+        try await message.fulfill()
+        
+        #expect(!service.inviteOwnerToAgentDMAgentIDCalled, "the flow's Message re-invites, not the screen")
+        #expect(viewModel.context.viewState.showsOwnerDMUnreachableBanner, "the banner waits for the re-invite's answer")
+    }
+    
+    /// Message got the person invited back: the banner goes at once, before the stream's re-read, and
+    /// stays gone when that read confirms it.
+    @Test
+    func theBannerHidesOnceThePersonIsInvitedBack() async throws {
+        let service = Self.loadedService(ownerDMReachable: false)
+        let store = try await AgentsStore.streamed(service: service)
+        let viewModel = makeViewModel(service: service, store: store)
+        let banner = deferFulfillment(viewModel.context.observe(\.viewState.showsOwnerDMUnreachableBanner)) { $0 }
+        try await banner.fulfill()
+        let readsBefore = service.fetchAgentReadModelAgentIDCallsCount
+        
+        // What the backend answers from now on: the invite made the DM reachable again.
+        service.fetchAgentReadModelAgentIDReturnValue = .success(Self.readModel)
+        let hidden = deferFulfillment(viewModel.context.observe(\.viewState.showsOwnerDMUnreachableBanner)) { !$0 }
+        store.ownerDMInvited(agentID: Self.card.agentID)
+        try await hidden.fulfill()
+        
+        try await store.apply([.agentUpdated(agentID: Self.card.agentID, spaceID: nil)])
+        await store.settle()
+        #expect(service.fetchAgentReadModelAgentIDCallsCount > readsBefore, "the stream's re-read ran")
+        #expect(!viewModel.context.viewState.showsOwnerDMUnreachableBanner)
+    }
+    
+    /// The person was invited back, then declined the invite (or left) again: from the at-once reachable state, the
+    /// stream's `agent.updated` re-read brings the banner back.
+    @Test
+    func theBannerComesBackWhenThePersonLeavesAgainAfterTheInvite() async throws {
+        let service = Self.loadedService(ownerDMReachable: false)
+        let store = try await AgentsStore.streamed(service: service)
+        let viewModel = makeViewModel(service: service, store: store)
+        let banner = deferFulfillment(viewModel.context.observe(\.viewState.showsOwnerDMUnreachableBanner)) { $0 }
+        try await banner.fulfill()
+        
+        service.fetchAgentReadModelAgentIDReturnValue = .success(Self.readModel)
+        let hidden = deferFulfillment(viewModel.context.observe(\.viewState.showsOwnerDMUnreachableBanner)) { !$0 }
+        store.ownerDMInvited(agentID: Self.card.agentID)
+        try await hidden.fulfill()
+        await store.settle()
+        
+        var leftAgain = Self.readModel
+        leftAgain.ownerDMReachable = false
+        service.fetchAgentReadModelAgentIDReturnValue = .success(leftAgain)
+        let shownAgain = deferFulfillment(viewModel.context.observe(\.viewState.showsOwnerDMUnreachableBanner)) { $0 }
+        try await store.apply([.agentUpdated(agentID: Self.card.agentID, spaceID: nil)])
+        try await shownAgain.fulfill()
     }
     
     private static func snapshot(needsAction: [NeedsActionItem]) -> NotificationsSnapshot {
@@ -826,11 +989,12 @@ struct AgentDetailScreenViewModelTests {
         return (service, { continuation.finish() })
     }
     
-    private static func loadedService(paused: Bool = false) -> AgentPlatformServiceMock {
+    private static func loadedService(paused: Bool = false, ownerDMReachable: Bool = true) -> AgentPlatformServiceMock {
         let service = AgentPlatformServiceMock()
         service.listVerificationsForAgentAgentIDReturnValue = .success([])
         var readModel = Self.readModel
         readModel.paused = paused
+        readModel.ownerDMReachable = ownerDMReachable
         service.fetchAgentReadModelAgentIDReturnValue = .success(readModel)
         service.fetchAgentRoomsAgentIDReturnValue = .success(Self.rooms)
         return service

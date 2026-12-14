@@ -8,6 +8,7 @@
 
 import CryptoKit
 import Foundation
+import MatrixRustSDK
 
 /// A capability an app may be granted. v1 is exactly four, and none of them
 /// acts outside the post — which is what makes rendering without a tap safe
@@ -93,6 +94,14 @@ nonisolated struct SpiralAppArtifact: Equatable {
     let manifest: SpiralAppManifest
     /// The entry module, UTF-8.
     let source: Data
+    /// The packed container's size: what a reader weighs before it opens it.
+    let packedByteCount: Int
+
+    /// Whether every reader opens it (the posts crate's limit, 2 MiB). One
+    /// past it is a post nobody could open, so it is refused before Send.
+    var opensForReaders: Bool {
+        spiralPostArtifactOpens(byteCount: UInt64(packedByteCount))
+    }
 
     /// Runtime contract the artifact declares. Matched against the shell's.
     var runtimeVersion: String {
@@ -134,7 +143,8 @@ nonisolated struct SpiralAppArtifact: Equatable {
 
         return SpiralAppArtifact(digest: actual,
                                  manifest: container.manifest,
-                                 source: container.source)
+                                 source: container.source,
+                                 packedByteCount: packed.count)
     }
 }
 
@@ -155,6 +165,20 @@ nonisolated struct SpiralAppMount: Equatable {
     /// from the first frame: a catalogue template is read by a whole room,
     /// each member in their own app language (§ 5.60).
     var language = SpiralAppMount.appLanguage
+    /// AGENT-PLATFORM (1.0.4, shell `fix/1.0.4-shell-post-title`): the post's title, which the shell sets as its
+    /// page's title, so a screen reader names the post rather than the shell. Nil for none.
+    var title: String?
+
+    /// The most of a title the mount carries, in Unicode code points: the shell's own cap (and Android's), counted
+    /// so a surrogate pair is never split.
+    static let maxTitleCodePoints = 200
+
+    /// The title as the mount request carries it: at most `maxTitleCodePoints`; nil for none or an empty one, so the
+    /// request leaves the key out rather than send an empty title.
+    var cappedTitle: String? {
+        guard let title, !title.isEmpty else { return nil }
+        return String(String.UnicodeScalarView(title.unicodeScalars.prefix(Self.maxTitleCodePoints)))
+    }
 
     /// The first of the app's own languages, reduced to its primary subtag.
     static var appLanguage: String {

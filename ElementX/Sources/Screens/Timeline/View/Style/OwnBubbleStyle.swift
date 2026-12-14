@@ -20,6 +20,12 @@ enum OwnBubbleStyle {
     static var content: Color {
         .compound.textOnSolidPrimary
     }
+
+    /// A red status mark on the white disc of `OwnBubbleInk.criticalMarkDisc`.
+    /// The critical icon red reads 2.82:1 on white in dark; this one reads 4.52:1 in both themes (DECISIONS 2026-11-29).
+    static var criticalMark: Color {
+        .compound.bgCriticalPrimary
+    }
 }
 
 /// Everything a view on an own bubble colours itself with. A bubble with no ink is an incoming one, or one that failed content

@@ -222,4 +222,11 @@ class ServerSelectionScreenViewModel: ServerSelectionScreenViewModelType, Server
             context.serverNameOrBaseURLSelection = TextSelection(range: selectionRange)
         }
     }
+    
+    /// AGENT-PLATFORM (1.0.4, multi-account iOS-5): the web sign-in started here continued as an account already signed
+    /// in on this phone; said as the start screen says it.
+    func showAccountAlreadySignedIn(userID: String) {
+        state.bindings.alertInfo = AlertInfo(id: .accountAlreadySignedIn,
+                                             title: UntranslatedL10n.screenAddAccountAlreadySignedIn(userID))
+    }
 }

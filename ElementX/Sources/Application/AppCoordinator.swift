@@ -17,7 +17,7 @@ import Version
 // push the upstream class over the 1000-line cap (same escape hatch as
 // ClientProxy.swift).
 // swiftlint:disable:next type_body_length
-class AppCoordinator: AppCoordinatorProtocol, AuthenticationFlowCoordinatorDelegate, NotificationManagerDelegate, SecureWindowManagerDelegate {
+class AppCoordinator: AppCoordinatorProtocol, NotificationManagerDelegate, SecureWindowManagerDelegate {
     private let stateMachine: AppCoordinatorStateMachine
     private let navigationRootCoordinator: NavigationRootCoordinator
     private let userSessionManager: UserSessionManagerProtocol
@@ -31,70 +31,67 @@ class AppCoordinator: AppCoordinatorProtocol, AuthenticationFlowCoordinatorDeleg
     private let appDelegate: AppDelegate
     private let appHooks: AppHooks
     private let bugReportService: BugReportServiceProtocol
-    private var callKitService: CallKitServiceProtocol
+    private let callKitService: CallKitServiceProtocol // AGENT-PLATFORM (Brief 0067)
     
     /// Common background task to continue long-running tasks in the background.
     private var backgroundTask: UIBackgroundTaskIdentifier?
     
     private var backgroundRefreshSyncObserver: AnyCancellable?
     
-    /// AGENT-PLATFORM (1.0.3): set when this launch updated the app or ran upstream migrations; each account migrates from its own baseline.
-    private var userSessionMigrationsOldVersion: Version?
-    /// The accounts migrated since launch, so restoring one again (e.g. after clearing the cache) never migrates it twice.
-    private var migratedUserIDs: Set<String> = []
-    /// Restores the signed in accounts. Cancelled when signing out or clearing the cache.
-    private var restorationTask: Task<Void, Never>?
     private var userSession: UserSessionProtocol? {
         userSessionManager.activeSession
     }
     
-    private var authenticationFlowCoordinator: AuthenticationFlowCoordinator?
+    private let rootFlowCoordinator: RootFlowCoordinator
     private let appLockFlowCoordinator: AppLockFlowCoordinator
     // periphery:ignore - used to avoid deallocation
     private var appLockSetupFlowCoordinator: AppLockSetupFlowCoordinator?
-    private var userSessionFlowCoordinator: UserSessionFlowCoordinator?
-    private var softLogoutCoordinator: SoftLogoutScreenCoordinator?
+    
     private var appDelegateObserver: AnyCancellable?
+    /// AGENT-PLATFORM (1.0.4 cold start): whether `start()` has been asked once; a signed-in launch is restoring by then.
+    private var hasStarted = false
     /// Becomes `true` once the app is no longer waiting on a session restore, whatever the outcome.
     private let isSessionRestoredSubject = CurrentValueSubject<Bool, Never>(false)
-    private var clientProxyObserver: AnyCancellable?
     private var cancellables = Set<AnyCancellable>()
+    private var earlySessionRestore: EarlySessionRestore? // AGENT-PLATFORM (1.0.4 cold start)
     
     let windowManager: SecureWindowManagerProtocol
     let notificationManager: NotificationManagerProtocol
-
-    // AGENT-PLATFORM: persisted queue of approval-decide POSTs
-    // that failed at notification-action time. Drained on
-    // applicationDidBecomeActive via approvalActionRunner.reconcile().
-    // Nil only if the App Group isn't readable (mis-configured
-    // entitlements); the action handler degrades to "do the POST
-    // once, no retry queue" in that case.
-    private let pendingApprovalActionStore: PendingApprovalActionStore?
-
+    
+    // AGENT-PLATFORM: the lock-screen decisions on their way, per account (defect 8 a). Nothing is
+    // ever sent from it again (AD49): an attempt a killed launch left is only reported, once the
+    // account's session is ready, and an account's attempts go with it at sign-out.
+    private let approvalAttemptStore: ApprovalAttemptStore
+    
     // AGENT-PLATFORM: backing impl for approve/reject lock-screen
-    // actions. Captures `self` weakly via the resolveService
-    // closure so the runner doesn't retain the AppCoordinator.
-    private lazy var approvalActionRunner: ApprovalActionRunner = .init(resolveService: { [weak self] in self?.userSession?.agentPlatformService },
-                                                                        pendingStore: pendingApprovalActionStore)
-
+    // actions, each sent with its push's account (multi-account
+    // iOS-2), shown or not. Captures `self` weakly so the runner
+    // doesn't retain the AppCoordinator.
+    private lazy var approvalActionRunner: ApprovalActionRunner = .init(serviceForAccount: { [weak self] userID in
+                                                                            self?.userSessionManager.session(for: userID)?.agentPlatformService
+                                                                        },
+                                                                        isSignedIn: { [weak self] userID in
+                                                                            self?.userSessionManager.userIDs.contains(userID) ?? false
+                                                                        },
+                                                                        attemptStore: approvalAttemptStore)
+    
     // AGENT-PLATFORM (Brief 0073): public lookup of an invitation's state.
     private let inviteLinkResolver: InviteLinkResolverProtocol = InviteLinkResolver()
-
+    
     private let appRouteURLParser: AppRouteURLParser
     
-    private var storedAppRoute: AppRoute?
-    /// The account of a notification tapped while restoring, its route only opens once that account is the active one.
-    @Consumable private var storedAppRouteReceiverID: String?
     /// A reply made from a notification before its account was live.
     private var storedInlineReply: PendingInlineReplyDetails?
-    @Consumable private var storedRoomsToAwait: Set<String>?
     
+    // swiftlint:disable:next function_body_length
     init(appDelegate: AppDelegate) {
+        let appHooksStep = Signposter.beginLaunchStep(.appHooks) // AGENT-PLATFORM (1.0.4 cold start)
         let appHooks = AppHooks()
         appHooks.setUp()
         
         // Override colours before we start building any UI components.
         appHooks.compoundHook.override(colors: Color.compound, uiColors: UIColor.compound)
+        appHooksStep.end() // AGENT-PLATFORM (1.0.4 cold start)
         
         windowManager = WindowManager(appDelegate: appDelegate)
         let networkMonitor = NetworkMonitor()
@@ -106,20 +103,35 @@ class AppCoordinator: AppCoordinatorProtocol, AuthenticationFlowCoordinatorDeleg
         let appSettings = appHooks.appSettingsHook.configure(AppSettings(store: userDefaults))
         self.appSettings = appSettings
         
+        let platformStep = Signposter.beginLaunchStep(.platform) // AGENT-PLATFORM (1.0.4 cold start)
+        let keychainController = KeychainController(service: .sessions,
+                                                    accessGroup: InfoPlistReader.main.keychainAccessGroupIdentifier)
+        
         targetConfiguration = Target.mainApp.configure(logLevel: appSettings.logLevel,
                                                        traceLogPacks: appSettings.traceLogPacks,
                                                        sentryURL: nil, // AGENT-PLATFORM (Brief 0078): no crash reporter.
-                                                       rageshakeURL: appSettings.bugReportRageshakeURL,
+                                                       keychainController: keychainController,
                                                        appHooks: appHooks)
+        platformStep.end() // AGENT-PLATFORM (1.0.4 cold start)
         
         let appName = InfoPlistReader.main.bundleDisplayName
         let appVersion = InfoPlistReader.main.bundleShortVersionString
         let appBuild = InfoPlistReader.main.bundleVersion
         MXLog.info("\(appName) \(appVersion) (\(appBuild))")
         
+        guard let currentVersion = Version(appVersion) else {
+            fatalError("The app's version number **must** use semver for migration purposes.")
+        }
+        
         if ProcessInfo.processInfo.environment["RESET_APP_SETTINGS"].map(Bool.init) == true {
             appSettings.resetAllSettings()
         }
+        let previousVersion = appSettings.lastVersionLaunched.flatMap(Version.init)
+        // AGENT-PLATFORM (1.0.3): upstream's migrations compare Element X releases, not our 1.0.x (`UpstreamMigrationBaseline`).
+        let upstreamBaseline = UpstreamMigrationBaseline(marker: appSettings.upstreamMigrationsVersion,
+                                                         accountFallback: appSettings.upstreamAccountMigrationsFallback,
+                                                         previousAppVersion: previousVersion,
+                                                         appVersion: currentVersion)
         
         self.appDelegate = appDelegate
         self.appHooks = appHooks
@@ -131,40 +143,72 @@ class AppCoordinator: AppCoordinatorProtocol, AuthenticationFlowCoordinatorDeleg
         
         userIndicatorController = UserIndicatorController()
         
-        // AGENT-PLATFORM (Brief 0067): CallKit + native MatrixRTC replace ElementCallService (ADR-0079).
-        callKitService = CallKitService()
+        // AGENT-PLATFORM (Brief 0067): CallKit + native MatrixRTC replace ElementCallManager (ADR-0079).
+        let callKitStep = Signposter.beginLaunchStep(.callKit) // AGENT-PLATFORM (1.0.4 cold start)
+        let callKitService = CallKitService()
+        callKitStep.end() // AGENT-PLATFORM (1.0.4 cold start)
+        self.callKitService = callKitService
         
         navigationRootCoordinator = NavigationRootCoordinator()
         
         stateMachine = AppCoordinatorStateMachine()
         
-        navigationRootCoordinator.setRootCoordinator(SplashScreenCoordinator())
+        navigationRootCoordinator.setLaunchCoordinator(SplashScreenCoordinator()) // AGENT-PLATFORM (1.0.4 cold start): hands off to the first root.
         
-        let keychainController = KeychainController(service: .sessions,
-                                                    accessGroup: InfoPlistReader.main.keychainAccessGroupIdentifier)
+        let sessionsKeychainStep = Signposter.beginLaunchStep(.sessionsKeychain) // AGENT-PLATFORM (1.0.4 cold start)
         let userSessionStore = UserSessionStore(keychainController: keychainController,
                                                 appSettings: appSettings,
                                                 analyticsService: analyticsService,
                                                 appHooks: appHooks,
-                                                networkMonitor: networkMonitor)
+                                                networkMonitor: networkMonitor,
+                                                targetContext: targetConfiguration.context)
+        sessionsKeychainStep.end() // AGENT-PLATFORM (1.0.4 cold start)
+        let notificationManagerStep = Signposter.beginLaunchStep(.notificationManager) // AGENT-PLATFORM (1.0.4 cold start)
         notificationManager = NotificationManager(notificationCenter: UNUserNotificationCenter.current(), appSettings: appSettings)
-        userSessionManager = UserSessionManager(userSessionStore: userSessionStore, appSettings: appSettings, notificationManager: notificationManager, liveLocationManager: LiveLocationManager(appSettings: appSettings))
+        notificationManagerStep.end() // AGENT-PLATFORM (1.0.4 cold start)
+        let userSessionManagerStep = Signposter.beginLaunchStep(.userSessionManager) // AGENT-PLATFORM (1.0.4 cold start)
+        userSessionManager = UserSessionManager(userSessionStore: userSessionStore,
+                                                appSettings: appSettings,
+                                                notificationManager: notificationManager,
+                                                liveLocationManager: LiveLocationManager(appSettings: appSettings),
+                                                userSessionMigrator: UserSessionMigrator(newVersion: currentVersion, oldAppVersion: previousVersion, appSettings: appSettings, appMediator: appMediator),
+                                                signposter: analyticsService.signpost,
+                                                // AGENT-PLATFORM (1.0.4): the stopped flow's call declines go out with the token.
+                                                beforeRevokingToken: { await callKitService.waitForDeclines(upTo: .seconds(3)) })
+        userSessionManagerStep.end() // AGENT-PLATFORM (1.0.4 cold start)
+        // AGENT-PLATFORM (1.0.4, multi-account iOS-3): a ring is watched, answered and declined in its own account.
+        callKitService.observeSessions(userSessionManager.sessionsPublisher) { [weak userSessionManager] in userSessionManager?.userIDs ?? [] }
         
+        let appLockStep = Signposter.beginLaunchStep(.appLock) // AGENT-PLATFORM (1.0.4 cold start)
         let appLockService = AppLockService(keychainController: keychainController, appSettings: appSettings)
+        appLockStep.end() // AGENT-PLATFORM (1.0.4 cold start)
         let appLockNavigationCoordinator = NavigationRootCoordinator()
         appLockFlowCoordinator = AppLockFlowCoordinator(appLockService: appLockService,
                                                         navigationCoordinator: appLockNavigationCoordinator,
                                                         appSettings: appSettings)
         
-        // AGENT-PLATFORM: pending-approval-actions queue. Lives in
-        // App Group UserDefaults so the queue survives process
-        // restarts and is reconciled on the next foreground.
-        pendingApprovalActionStore = PendingApprovalActionStore(appGroupIdentifier: InfoPlistReader.main.appGroupIdentifier)
+        // AGENT-PLATFORM: in App Group UserDefaults, where the retired replay queue lived (its entries are deleted here).
+        approvalAttemptStore = ApprovalAttemptStore(userDefaults: UserDefaults(suiteName: InfoPlistReader.main.appGroupIdentifier) ?? .standard)
         
-        bugReportService = BugReportService(rageshakeURLPublisher: appSettings.bugReportRageshakeURL.publisher,
-                                            applicationID: appSettings.bugReportApplicationID,
+        let bugReportStep = Signposter.beginLaunchStep(.bugReportService) // AGENT-PLATFORM (1.0.4 cold start)
+        bugReportService = BugReportService(applicationID: appSettings.bugReportApplicationID,
                                             sdkGitSHA: sdkGitSha(),
                                             appHooks: appHooks)
+        bugReportStep.end() // AGENT-PLATFORM (1.0.4 cold start)
+        
+        let rootFlowStep = Signposter.beginLaunchStep(.rootFlow) // AGENT-PLATFORM (1.0.4 cold start)
+        rootFlowCoordinator = RootFlowCoordinator(navigationRootCoordinator: navigationRootCoordinator,
+                                                  userSessionManager: userSessionManager,
+                                                  callKitService: callKitService,
+                                                  appLockService: appLockService,
+                                                  bugReportService: bugReportService,
+                                                  appMediator: appMediator,
+                                                  appSettings: appSettings,
+                                                  appHooks: appHooks,
+                                                  analyticsService: analyticsService,
+                                                  userIndicatorController: userIndicatorController,
+                                                  targetContext: targetConfiguration.context)
+        rootFlowStep.end() // AGENT-PLATFORM (1.0.4 cold start)
         
         // AGENT-PLATFORM (Brief 0078): no Sentry to set up.
         analyticsService.startIfEnabled()
@@ -177,22 +221,14 @@ class AppCoordinator: AppCoordinatorProtocol, AuthenticationFlowCoordinatorDeleg
         // defaults, where the App Clip left the invitation.
         let clipInvite = ClipInviteHandOff(bundle: .main)?.take()
         
-        guard let currentVersion = Version(InfoPlistReader(bundle: .main).bundleShortVersionString) else {
-            fatalError("The app's version number **must** use semver for migration purposes.")
-        }
-        
-        // AGENT-PLATFORM (1.0.3): upstream's migrations compare Element X releases, not our 1.0.x (`UpstreamMigrationBaseline`).
-        let previousVersion = appSettings.lastVersionLaunched.flatMap(Version.init)
-        let upstreamBaseline = UpstreamMigrationBaseline(marker: appSettings.upstreamMigrationsVersion,
-                                                         accountFallback: appSettings.upstreamAccountMigrationsFallback,
-                                                         previousAppVersion: previousVersion,
-                                                         appVersion: currentVersion)
+        let migrationsStep = Signposter.beginLaunchStep(.migrations) // AGENT-PLATFORM (1.0.4 cold start)
         if let previousVersion {
             performMigrationsIfNecessary(from: previousVersion, to: currentVersion, upstreamBaseline: upstreamBaseline)
         } else {
             // The app has been deleted since the previous run. Reset everything.
             wipeUserData(includingSettings: true)
         }
+        migrationsStep.end() // AGENT-PLATFORM (1.0.4 cold start)
         // AGENT-PLATFORM (1.0.3): the fallback and marker first; a launch that kept only `lastVersionLaunched`
         // would derive 26.10.8 from it next time, and a 1.0.1 account would skip its 26.10.x migrations.
         appSettings.upstreamAccountMigrationsFallback = upstreamBaseline.accountFallbackAfterLaunch // AGENT-PLATFORM (1.0.3)
@@ -207,48 +243,54 @@ class AppCoordinator: AppCoordinatorProtocol, AuthenticationFlowCoordinatorDeleg
         observeApplicationState()
         observeUserSessionChanges()
         observeAppLockChanges()
+        observeRootFlowActions()
         
         registerBackgroundAppRefresh()
         registerSearchBackfill()
         
-        callKitService.actions
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] action in
-                switch action {
-                case .startCall(let roomID, let isVoiceCall):
-                    self?.handleAppRoute(.call(roomID: roomID, isVoiceCall: isVoiceCall), windowType: nil)
-                case .receivedIncomingCallRequest:
-                    // When reporting a VoIP call through the CXProvider's `reportNewIncomingVoIPPushPayload`
-                    // the UIApplication states don't change and services are neither started nor ran on
-                    // a background task. Handle both manually here.
-                    Task {
-                        await self?.resumeClientServices()
-                        self?.scheduleDelayedPauseServices()
-                    }
-                default:
-                    break
-                }
-            }
-            .store(in: &cancellables)
+        let callsStep = Signposter.beginLaunchStep(.calls) // AGENT-PLATFORM (1.0.4 cold start)
+        configureCalls()
+        callsStep.end() // AGENT-PLATFORM (1.0.4 cold start)
         
         windowManager.secondaryWindowsEnabled = !appLockService.isEnabled
         appLockService.isEnabledPublisher.sink { [weak windowManager] appLockEnabled in
             windowManager?.secondaryWindowsEnabled = !appLockEnabled
         }
         .store(in: &cancellables)
+        
+        // AGENT-PLATFORM (1.0.4 cold start): the first scene coming to the foreground is what tells a foreground launch
+        // from a background one, which connects no scene; neither `init` nor the end of the launch can tell (the
+        // application is still in the background then, and the protected data reads unavailable in `init`). It is
+        // posted on the main thread before the scene's first frame.
+        earlySessionRestore = EarlySessionRestore(foregroundEntries: NotificationCenter.default.publisher(for: UIScene.willEnterForegroundNotification),
+                                                  hasAccounts: { [weak self] in self?.userSessionManager.userIDs.isEmpty == false },
+                                                  isProtectedDataAvailable: { UIApplication.shared.isProtectedDataAvailable },
+                                                  start: { [weak self] scene in self?.startRestoringSessionsEarly(scene: scene) })
     }
     
     func start() {
-        guard stateMachine.state == .initial else {
+        // AGENT-PLATFORM (1.0.4 cold start): the first request starts; with accounts the restore runs since `init`.
+        guard !hasStarted else {
             MXLog.info("Received a start request when already started")
             return
         }
-        
-        guard !userSessionManager.userIDs.isEmpty else {
-            stateMachine.processEvent(.startWithAuthentication)
-            return
+        hasStarted = true
+        guard let event = LaunchRestorePolicy.startEvent(state: stateMachine.state, hasAccounts: !userSessionManager.userIDs.isEmpty) else { return }
+        stateMachine.processEvent(event)
+    }
+    
+    /// AGENT-PLATFORM (1.0.4 cold start): on a foreground launch with an account on the phone, starts its restore as
+    /// the first scene comes to the foreground, ahead of its first frame (`EarlySessionRestore`); upstream starts it
+    /// from `start()`, once the first frame is up, and a background launch still does. It is `start()`'s own path,
+    /// taken earlier: the same state machine event, so a restore's callbacks find it restoring as before, and `start()`
+    /// then finds it running.
+    private func startRestoringSessionsEarly(scene: UIWindowScene?) {
+        guard !hasStarted, stateMachine.state == .initial else { return }
+        // The restore builds the client, whose user agent carries the scale the scene's `task` would have set by then.
+        if let scale = scene?.screen.scale, scale > 0 {
+            UserAgentBuilder.displayScale = scale
         }
-        
+        MXLog.info("Session restore starts early (display scale: \(UserAgentBuilder.displayScale))")
         stateMachine.processEvent(.startWithExistingSession)
     }
     
@@ -262,7 +304,8 @@ class AppCoordinator: AppCoordinatorProtocol, AuthenticationFlowCoordinatorDeleg
                     // Unfortunately .preferredColorScheme doesn't propagate properly throughout the app when changed
                     window.overrideUserInterfaceStyle = appAppearance.interfaceStyle
                 }
-            })
+            }
+            .modifier(SnowEffect(isEnabledPublisher: appSettings.snowEnabledPublisher)))
     }
     
     func handlePotentialPhishingAttempt(url: URL, openURLAction: @escaping (URL) -> Void) -> Bool {
@@ -281,12 +324,19 @@ class AppCoordinator: AppCoordinatorProtocol, AuthenticationFlowCoordinatorDeleg
     func handleAppRoute(_ appRoute: AppRoute, windowType: SecondaryWindowType?) {
         // Read before resuming the services, by which time a push tap or deep link will have made the app active.
         let animated = appMediator.appState == .active
-        Task {
-            await asyncHandleAppRoute(appRoute, windowType: windowType, animated: animated)
-        }
+        Task { await handleAppRoute(appRoute, userID: nil, awaitsRoom: false, windowType: windowType, animated: animated) }
     }
     
-    private func asyncHandleAppRoute(_ appRoute: AppRoute, windowType: SecondaryWindowType?, animated: Bool) async {
+    /// AGENT-PLATFORM (1.0.4, multi-account iOS-3): a call route in the account it is for.
+    private func handleAppRoute(_ appRoute: AppRoute, userID: String?) {
+        let animated = appMediator.appState == .active
+        Task { await handleAppRoute(appRoute, userID: userID, awaitsRoom: false, windowType: nil, animated: animated) }
+    }
+    
+    private func handleAppRoute(_ appRoute: AppRoute, userID: String?, awaitsRoom: Bool, windowType: SecondaryWindowType?, animated: Bool) async {
+        // The animated parameter can be removed once iOS 18 is dropped in favour of using `Task.immediate` to read it in here.
+        // let animated = appMediator.appState == .active
+        
         MXLog.info("Handling app route:  \(appRoute)")
         
         await resumeClientServices()
@@ -296,24 +346,7 @@ class AppCoordinator: AppCoordinatorProtocol, AuthenticationFlowCoordinatorDeleg
             return
         }
         
-        var handled = false
-        
-        switch appRoute {
-        case .inviteLink: // AGENT-PLATFORM (Brief 0083 L1b): no .accountProvisioningLink
-            if let authenticationFlowCoordinator {
-                authenticationFlowCoordinator.handleAppRoute(appRoute, animated: animated)
-                handled = true
-            }
-        default:
-            if let userSessionFlowCoordinator {
-                userSessionFlowCoordinator.handleAppRoute(appRoute, animated: animated)
-                handled = true
-            }
-        }
-        
-        if !handled {
-            storedAppRoute = appRoute
-        }
+        rootFlowCoordinator.handleAppRoute(appRoute, userID: userID, awaitsRoom: awaitsRoom, animated: animated)
     }
     
     func handleDeepLink(_ url: URL, isExternalURL: Bool, windowType: SecondaryWindowType?) -> Bool {
@@ -325,12 +358,8 @@ class AppCoordinator: AppCoordinatorProtocol, AuthenticationFlowCoordinatorDeleg
             case .inviteLink(let link):
                 // AGENT-PLATFORM (Brief 0073 / ADR-0008).
                 handleInviteLink(link, windowType: windowType)
-            case .oAuthCallback(let url):
-                if stateMachine.state == .softLogout {
-                    softLogoutCoordinator?.handleOAuthCallbackURL(url)
-                } else {
-                    authenticationFlowCoordinator?.handleOAuthCallbackURL(url)
-                }
+            case .oAuthCallback:
+                rootFlowCoordinator.handleAppRoute(route, animated: true)
             case .userProfile(let userID):
                 if isExternalURL {
                     handleAppRoute(route,
@@ -398,60 +427,112 @@ class AppCoordinator: AppCoordinatorProtocol, AuthenticationFlowCoordinatorDeleg
     }
     
     func handleUserActivity(_ userActivity: NSUserActivity) {
-        guard let callDetails = Self.callDetails(for: userActivity) else {
+        // AGENT-PLATFORM (1.0.4, multi-account iOS-3): a call back from Recents opens in its entry's account, which the
+        // root finds, switches to, or says why it can't (`RootFlowCoordinator.handleCallBack(_:animated:)`).
+        guard let callBack = Self.callBack(for: userActivity, signedInUserIDs: userSessionManager.userIDs) else {
             MXLog.error("Failed retrieving call details from user activity: \(userActivity.activityType)")
             return
         }
-        
-        MXLog.info("Starting call in room: \(callDetails.roomID)")
-        handleAppRoute(.call(roomID: callDetails.roomID, isVoiceCall: callDetails.isVoiceCall), windowType: nil)
+        let animated = appMediator.appState == .active
+        Task { [weak self] in
+            guard let self else { return }
+            await Self.deliverCallBack(callBack, animated: animated, to: rootFlowCoordinator, userSessionManager: userSessionManager, pausing: self)
+        }
     }
     
-    static func callDetails(for userActivity: NSUserActivity) -> (roomID: String, isVoiceCall: Bool)? {
+    /// AGENT-PLATFORM (1.0.4, multi-account iOS-3): delivers a call back with the client services resumed for it, and
+    /// paused again, as the background path does, should the person have left the app meanwhile.
+    static func deliverCallBack(_ callBack: CallBack,
+                                animated: Bool,
+                                to rootFlowCoordinator: RootFlowCoordinator,
+                                userSessionManager: UserSessionManagerProtocol,
+                                pausing: ClientServicesPausing) async {
+        await rootFlowCoordinator.deliverCallBack(callBack,
+                                                  animated: animated,
+                                                  resumingServices: { await userSessionManager.resumeServices() },
+                                                  pausingServices: { pausing.scheduleDelayedPauseServices() })
+    }
+    
+    /// AGENT-PLATFORM (1.0.4, multi-account iOS-3): what a call from Recents or Siri opens, and in which account.
+    struct CallDetails {
+        let roomID: String
+        let isVoiceCall: Bool
+        /// The account of the Recents entry.
+        let userID: String
+    }
+    
+    /// AGENT-PLATFORM (1.0.4, multi-account iOS-3): a call back, or why there is none yet.
+    enum CallBack {
+        case details(CallDetails)
+        /// A room handle naming no account (one account signed in at the call, or before 1.0.4): the root calls back in
+        /// the account that has the room joined (`RootFlowCoordinator.handleCallBack(toRoom:isVoiceCall:animated:)`).
+        case room(roomID: String, isVoiceCall: Bool)
+        /// The entry's account isn't signed in.
+        case accountSignedOut
+        /// The entry doesn't say which account's chat it is: an old entry more than one account has, a room no single
+        /// account has joined, or an entry its signed-in account has no room for.
+        case openTheChat
+    }
+    
+    static func callBack(for userActivity: NSUserActivity,
+                         roomRouting: CallKitRoomRouting = .standard,
+                         signedInUserIDs: [String]) -> CallBack? {
         switch userActivity.interaction?.intent {
         case let intent as INStartCallIntent:
-            return callDetails(for: intent)
+            return callBack(for: intent, roomRouting: roomRouting, signedInUserIDs: signedInUserIDs)
         case let intent as INStartAudioCallIntent:
-            return callDetails(contacts: intent.contacts, callRecord: nil, isVoiceCall: true)
+            return callBack(contacts: intent.contacts, callRecord: nil, isVoiceCall: true, roomRouting: roomRouting, signedInUserIDs: signedInUserIDs)
         case let intent as INStartVideoCallIntent:
-            return callDetails(contacts: intent.contacts, callRecord: nil, isVoiceCall: false)
+            return callBack(contacts: intent.contacts, callRecord: nil, isVoiceCall: false, roomRouting: roomRouting, signedInUserIDs: signedInUserIDs)
         default:
             return nil
         }
     }
-
-    static func callDetails(for intent: INStartCallIntent) -> (roomID: String, isVoiceCall: Bool)? {
-        callDetails(contacts: intent.contacts,
-                    callRecord: intent.callRecordToCallBack,
-                    isVoiceCall: intent.callCapability != .videoCall)
+    
+    static func callBack(for intent: INStartCallIntent,
+                         roomRouting: CallKitRoomRouting = .standard,
+                         signedInUserIDs: [String]) -> CallBack? {
+        callBack(contacts: intent.contacts,
+                 callRecord: intent.callRecordToCallBack,
+                 isVoiceCall: intent.callCapability != .videoCall,
+                 roomRouting: roomRouting,
+                 signedInUserIDs: signedInUserIDs)
     }
     
-    private static func callDetails(contacts: [INPerson]?,
-                                    callRecord: INCallRecord?,
-                                    isVoiceCall: Bool) -> (roomID: String, isVoiceCall: Bool)? {
+    private static func callBack(contacts: [INPerson]?,
+                                 callRecord: INCallRecord?,
+                                 isVoiceCall: Bool,
+                                 roomRouting: CallKitRoomRouting,
+                                 signedInUserIDs: [String]) -> CallBack? {
         let contact = contacts?.first ?? callRecord?.participants?.first
+        // AGENT-PLATFORM (1.0.4, multi-account iOS-3): a handle may name its account (`CallKitRecentsHandle`).
         let identifiers = [contact?.customIdentifier,
                            contact?.personHandle?.value,
-                           callRecord?.identifier].compactMap { $0 }
+                           callRecord?.identifier].compactMap { $0 }.map(CallKitRecentsHandle.init)
+        let userID = identifiers.lazy.compactMap(\.userID).first
         // Outgoing calls hand CallKit the room ID itself, incoming ones the caller's,
         // so fall back to the routing table only when the handle isn't a room.
-        let roomID = identifiers.first(where: MatrixEntityRegex.isMatrixRoomID)
-            ?? identifiers.compactMap(CallKitRoomRouting.roomID(for:)).first
-
-        guard let roomID else { return nil }
-
-        return (roomID, isVoiceCall)
-    }
-    
-    // MARK: - AuthenticationFlowCoordinatorDelegate
-    
-    func authenticationFlowCoordinator(didLoginWithSession userSession: UserSessionProtocol) {
-        // A new login has nothing to migrate.
-        markMigrated(userSession) // AGENT-PLATFORM (1.0.3): also writes the account's upstream marker
-        userSessionManager.add(userSession)
-        configureActiveSession()
-        authenticationFlowCoordinator = nil
-        stateMachine.processEvent(.createdUserSession)
+        if let roomID = identifiers.lazy.map(\.value).first(where: MatrixEntityRegex.isMatrixRoomID) {
+            guard let userID else { return .room(roomID: roomID, isVoiceCall: isVoiceCall) }
+            return .details(CallDetails(roomID: roomID, isVoiceCall: isVoiceCall, userID: userID))
+        }
+        // A caller's handle naming its account resolves in that account's table only.
+        if let userID {
+            return identifiers.lazy.compactMap { roomRouting.roomID(for: $0.value, userID: userID) }.first
+                .map { .details(CallDetails(roomID: $0, isVoiceCall: isVoiceCall, userID: userID)) }
+                ?? (signedInUserIDs.contains(userID) ? .openTheChat : .accountSignedOut)
+        }
+        // A bare one (one account signed in at the call, or before 1.0.4) resolves where a single account has it.
+        for identifier in identifiers {
+            let entries = roomRouting.entries(for: identifier.value)
+            if entries.count > 1 {
+                return .openTheChat
+            }
+            if let entry = entries.first {
+                return .details(CallDetails(roomID: entry.roomID, isVoiceCall: isVoiceCall, userID: entry.userID))
+            }
+        }
+        return nil
     }
     
     // MARK: - WindowManagerDelegate
@@ -475,15 +556,11 @@ class AppCoordinator: AppCoordinatorProtocol, AuthenticationFlowCoordinatorDeleg
         guard let roomID = content.roomID else {
             return true
         }
-        guard let userSessionFlowCoordinator else {
-            // there is not a user session yet
-            return false
-        }
         // Only the active account's rooms can be on screen.
         if let receiverID = content.receiverID, receiverID != userSession?.clientProxy.userID {
             return true
         }
-        return !userSessionFlowCoordinator.isDisplayingRoomScreen(withRoomID: roomID)
+        return !rootFlowCoordinator.isDisplayingRoomScreen(withRoomID: roomID)
     }
     
     func notificationTapped(content: UNNotificationContent) async {
@@ -491,51 +568,45 @@ class AppCoordinator: AppCoordinatorProtocol, AuthenticationFlowCoordinatorDeleg
         
         // AGENT-PLATFORM: an approval or verification push opens its decide
         // screen on the Agents tab rather than a chat room.
-        if let agentPlatformRoute = content.agentPlatformRoute {
-            handleAppRoute(agentPlatformRoute, windowType: nil)
-            return
-        }
-
-        guard let roomID = content.roomID,
-              let receiverID = content.receiverID else {
+        if let tap = content.agentPlatformTap {
+            // AGENT-PLATFORM (1.0.3): with the push's account, so the root's account check drops a push for an account
+            // that signed out meanwhile instead of opening its card in another account's session.
+            let animated = appMediator.appState == .active
+            Task { await handleAppRoute(tap.route, userID: tap.userID, awaitsRoom: false, windowType: nil, animated: animated) }
             return
         }
         
-        if let userSession {
-            guard receiverID == userSession.clientProxy.userID else {
-                // TODO: Switch to the receiver's account and open the room (element-hq/element-meta#3328).
-                MXLog.info("Ignoring a notification tap for \(receiverID), it isn't the active account.")
-                return
-            }
-        } else {
-            storedAppRouteReceiverID = receiverID
+        guard let roomID = content.roomID,
+              let receiverID = content.receiverID else {
+            return
         }
         
         // AGENT-PLATFORM (Brief 0066, § 5.82): a game's ping opens the room on
         // the post it came from, as a link to a message does.
         if let spiralPostRoute = content.spiralPostRoute {
             analyticsService.signpost.startTransaction(.notificationToMessage)
-            handleAppRoute(spiralPostRoute, windowType: nil)
+            let animated = appMediator.appState == .active
+            Task { await handleAppRoute(spiralPostRoute, userID: receiverID, awaitsRoom: false, windowType: nil, animated: animated) }
             return
         }
         
         let eventID = appSettings.focusEventOnNotificationTap ? content.eventID : nil
-        if content.categoryIdentifier == NotificationConstants.Category.invite {
-            if let userSession {
-                userSession.clientProxy.roomsToAwait.insert(roomID)
-            } else {
-                storedRoomsToAwait = [roomID]
-            }
-            handleAppRoute(.room(roomID: roomID, via: []), windowType: nil)
+        let isInvite = content.categoryIdentifier == NotificationConstants.Category.invite
+        let appRoute: AppRoute
+        if isInvite {
+            appRoute = .room(roomID: roomID, via: [])
         } else if appSettings.threadsEnabled, let threadRootEventID = content.threadRootEventID {
-            handleAppRoute(.thread(roomID: roomID, threadRootEventID: threadRootEventID, focusEventID: eventID), windowType: nil)
+            appRoute = .thread(roomID: roomID, threadRootEventID: threadRootEventID, focusEventID: eventID)
         } else if let eventID {
             // Only track main timeline event deeplinking
             analyticsService.signpost.startTransaction(.notificationToMessage)
-            handleAppRoute(.event(eventID: eventID, roomID: roomID, via: []), windowType: nil)
+            appRoute = .event(eventID: eventID, roomID: roomID, via: [])
         } else {
-            handleAppRoute(.room(roomID: roomID, via: []), windowType: nil)
+            appRoute = .room(roomID: roomID, via: [])
         }
+        
+        let animated = appMediator.appState == .active
+        Task { await handleAppRoute(appRoute, userID: receiverID, awaitsRoom: isInvite, windowType: nil, animated: animated) }
     }
     
     func handleInlineReply(_ service: NotificationManagerProtocol, content: UNNotificationContent, replyText: String) async {
@@ -546,20 +617,23 @@ class AppCoordinator: AppCoordinatorProtocol, AuthenticationFlowCoordinatorDeleg
             return
         }
         
+        let threadRootEventID = appSettings.threadsEnabled ? content.threadRootEventID : nil
+        
         guard let userSession = userSessionManager.session(for: receiverID) else {
             // Store the data so it can be sent once the receiver's session is live.
-            storedInlineReply = PendingInlineReplyDetails(userID: receiverID, roomID: roomID, message: replyText)
+            storedInlineReply = PendingInlineReplyDetails(userID: receiverID, roomID: roomID, threadRootEventID: threadRootEventID, message: replyText)
             return
         }
         
-        await processInlineReply(replyText, roomID: roomID, userSession: userSession)
+        await processInlineReply(replyText, roomID: roomID, threadRootEventID: threadRootEventID, userSession: userSession)
     }
-
+    
     // AGENT-PLATFORM: thin wrapper that forwards to
     // `ApprovalActionRunner`. Heavy lifting (background task,
-    // session-wait, retry queue, failure notifications) lives
+    // session-wait, the attempt record, the notices) lives
     // in the runner to keep this file under SwiftLint's
-    // type_body_length cap.
+    // type_body_length cap. The push's account goes with it: the
+    // runner decides only with that account's session.
     func handleApprovalAction(_ service: NotificationManagerProtocol,
                               content: UNNotificationContent,
                               decision: ApprovalDecision) async {
@@ -569,6 +643,7 @@ class AppCoordinator: AppCoordinatorProtocol, AuthenticationFlowCoordinatorDeleg
         }
         await approvalActionRunner.run(approvalID: approvalID,
                                        decision: decision,
+                                       userID: content.receiverID,
                                        userInfo: content.userInfo,
                                        threadIdentifier: content.threadIdentifier)
     }
@@ -612,142 +687,6 @@ class AppCoordinator: AppCoordinatorProtocol, AuthenticationFlowCoordinatorDeleg
                 }
             }
         }
-        
-        // Store the old version to run additional migrations on the user session once it has been set up.
-        userSessionMigrationsOldVersion = oldVersion
-    }
-    
-    // swiftlint:disable:next cyclomatic_complexity
-    private func performUserSessionMigrations(_ userSession: UserSessionProtocol) async {
-        // AGENT-PLATFORM (1.0.3): per account, so one a launch ended before restoring still migrates on a later launch.
-        let accountBaseline = UpstreamMigrationBaseline.Account(marker: userSession.userSettings.account.upstreamMigrationsVersion,
-                                                                fallback: appSettings.upstreamAccountMigrationsFallback)
-        guard userSessionMigrationsOldVersion != nil || accountBaseline.needsMigrations,
-              migratedUserIDs.insert(userSession.clientProxy.userID).inserted else {
-            return
-        }
-        let oldVersion = accountBaseline.appliedRelease
-        
-        MXLog.info("Migrating user session from \(oldVersion)")
-        
-        // Vacuuming can outlast a background task, getting the app killed before the migrations below run.
-        if appMediator.appState != .background {
-            MXLog.info("Performing client store optimizations.")
-            await userSession.clientProxy.optimizeStores()
-            MXLog.info("Finished optimizing client stores.")
-        }
-        
-        if oldVersion < Version(1, 6, 0) {
-            MXLog.info("Migrating to v1.6.0, marking identity confirmation onboarding as ran.")
-            userSession.userSettings.account.hasRunIdentityConfirmationOnboarding = true
-            userSession.userSettings.app.hasRunNotificationPermissionsOnboarding = true
-        }
-        
-        if oldVersion < Version(25, 6, 0) {
-            MXLog.info("Migrating to version 25.06.0, migrating timeline media settings to account data.")
-            performSettingsToAccountDataMigration(userSession: userSession)
-        }
-        
-        if oldVersion < Version(25, 9, 2) {
-            MXLog.info("Migrating to version 25.09.2, triggering sync to ensure m.space state is up to date.")
-            await userSession.clientProxy.expireSyncSessions()
-        }
-        
-        if oldVersion < Version(25, 10, 0) {
-            MXLog.info("Migrating to version 25.10.0, showing new sound banner to existing user.")
-            appSettings.hasSeenNewSoundBanner = false
-        }
-        
-        // AGENT-PLATFORM (Brief 0083 L1b): no 26.07.3 migration, hasSignedInBefore only gated Element Classic's import.
-        
-        if oldVersion < Version(26, 10, 1) {
-            MXLog.info("Migrating to version 26.10.1, moving initial 'session specific' settings.")
-            userSession.userSettings.account.migrateAppSettingsValue(\.hasRunIdentityConfirmationOnboardingKey)
-            userSession.userSettings.account.migrateAppSettingsValue(\.searchBreadcrumbsKey)
-        }
-        
-        if oldVersion < Version(26, 10, 2) {
-            MXLog.info("Migrating to version 26.10.2, moving visible account settings.")
-            userSession.userSettings.account.migrateAppSettingsValue(\.showAllRoomListActivityKey)
-            userSession.userSettings.account.migrateRoomListActivityVisibility() // AGENT-PLATFORM: Spiral 1.0.1's enum
-            userSession.userSettings.account.migrateAppSettingsValue(\.selectedNotificationToneKey)
-            userSession.userSettings.account.migrateAppSettingsValue(\.sharePresenceKey)
-            
-            // Make sure system notification sounds are available in the new directory.
-            if let selectedNotificationTone = userSession.userSettings.account.selectedNotificationTone {
-                do {
-                    MXLog.info("Copying the selected system notification sound.")
-                    try NotificationToneManager.copySystemToneIfNeeded(selectedNotificationTone)
-                } catch {
-                    MXLog.error("Failed migrating the selected notification sound: \(error)")
-                }
-            }
-        }
-        
-        if oldVersion < Version(26, 10, 3) {
-            MXLog.info("Migrating to version 26.10.3, moving the notifications switch into the account.")
-            userSession.userSettings.account.migrateAppSettingsValue(\.enableNotificationsKey)
-        }
-        
-        if oldVersion < Version(26, 10, 4) {
-            MXLog.info("Migrating to version 26.10.4, moving the seen invites into the account.")
-            userSession.userSettings.account.migrateAppSettingsValue(\.seenInvitesKey)
-        }
-        
-        userSession.userSettings.account.upstreamMigrationsVersion = accountBaseline.markerAfterMigrations // AGENT-PLATFORM (1.0.3)
-    }
-    
-    // AGENT-PLATFORM (1.0.3): a new login starts on this code's settings. Not after a soft logout:
-    // that account's settings are older, so its pending migrations still run on a later launch.
-    private func markMigrated(_ userSession: UserSessionProtocol) {
-        migratedUserIDs.insert(userSession.clientProxy.userID)
-        userSession.userSettings.account.upstreamMigrationsVersion = UpstreamMigrationBaseline.syncedRelease.description
-    }
-    
-    /// This could be removed once the adoption of 25.06.x is widespread.
-    private func performSettingsToAccountDataMigration(userSession: UserSessionProtocol) {
-        guard let userDefaults = UserDefaults(suiteName: InfoPlistReader.main.appGroupIdentifier) else {
-            return
-        }
-        
-        let hideInviteAvatars = userDefaults.value(forKey: "hideInviteAvatars") as? Bool
-        let timelineMediaVisibility = userDefaults
-            .data(forKey: "timelineMediaVisibility")
-            .flatMap {
-                try? JSONDecoder().decode(TimelineMediaVisibility.self, from: $0)
-            }
-        let hideTimelineMedia = userDefaults.value(forKey: "hideTimelineMedia") as? Bool
-        
-        guard hideInviteAvatars != nil || timelineMediaVisibility != nil || hideTimelineMedia != nil else {
-            // No migration needed, no local settings found.
-            return
-        }
-        
-        Task {
-            switch await userSession.clientProxy.fetchMediaPreviewConfiguration() {
-            case let .success(config):
-                guard config == nil else {
-                    // Found a server configuration, no need to migrate.
-                    userDefaults.removeObject(forKey: "hideInviteAvatars")
-                    userDefaults.removeObject(forKey: "timelineMediaVisibility")
-                    userDefaults.removeObject(forKey: "hideTimelineMedia")
-                    return
-                }
-                
-                if let hideInviteAvatars, case .success = await userSession.clientProxy.setHideInviteAvatars(hideInviteAvatars) {
-                    userDefaults.removeObject(forKey: "hideInviteAvatars")
-                }
-                
-                if let timelineMediaVisibility, case .success = await userSession.clientProxy.setTimelineMediaVisibility(timelineMediaVisibility) {
-                    userDefaults.removeObject(forKey: "timelineMediaVisibility")
-                } else if let hideTimelineMedia, case .success = await userSession.clientProxy.setTimelineMediaVisibility(hideTimelineMedia ? .never : .always) {
-                    userDefaults.removeObject(forKey: "hideTimelineMedia")
-                }
-            case let .failure(error):
-                MXLog.error("Could not perform migration, failed to fetch media preview config: \(error)")
-                return
-            }
-        }
     }
     
     /// Clears the keychain, app support directory etc ready for a fresh use.
@@ -756,6 +695,10 @@ class AppCoordinator: AppCoordinatorProtocol, AuthenticationFlowCoordinatorDeleg
         if includingSettings {
             appSettings.resetAllSettings()
             appLockFlowCoordinator.appLockService.disable()
+        }
+        // AGENT-PLATFORM: the lock-screen decisions on their way go with the accounts.
+        for userID in userSessionManager.userIDs {
+            approvalAttemptStore.removeAll(userID: userID)
         }
         userSessionManager.reset()
     }
@@ -808,34 +751,13 @@ class AppCoordinator: AppCoordinatorProtocol, AuthenticationFlowCoordinatorDeleg
             }
             
             switch (context.fromState, context.event, context.toState) {
-            case (.initial, .startWithAuthentication, .signedOut):
+            case (.initial, .startWithAuthentication, .running):
                 startAuthentication()
-            case (.signedOut, .createdUserSession, .signedIn):
-                setupUserSession(isNewLogin: true)
-                restoreUserSessions()
             case (.initial, .startWithExistingSession, .restoringSession):
                 restoreUserSessions()
-            case (.restoringSession, .failedRestoringSession, .signedOut):
-                showLoginErrorToast()
-                presentSplashScreen()
-            case (.restoringSession, .createdUserSession, .signedIn):
-                setupUserSession(isNewLogin: false)
-            case (.softLogout, .createdUserSession, .signedIn):
-                setupUserSession(isNewLogin: false)
-                restoreUserSessions()
-                
-            case (.signingOut, .signOut, .signingOut):
-                // We can ignore signOut when already in the process of signing out,
-                // such as the SDK sending an authError due to token invalidation.
+            case (.restoringSession, .restoredSession, .running),
+                 (.restoringSession, .failedRestoringSession, .running):
                 break
-            case (_, .signOut(let isSoft, _), .signingOut):
-                logout(isSoft: isSoft)
-            case (.signingOut(_, let disableAppLock), .completedSigningOut, .signedOut):
-                presentSplashScreen(isSoftLogout: false, disableAppLock: disableAppLock)
-            case (.signingOut(_, let disableAppLock), .showSoftLogout, .softLogout):
-                presentSplashScreen(isSoftLogout: true, disableAppLock: disableAppLock)
-            case (.signedIn, .clearCache, .initial):
-                clearCache()
             default:
                 fatalError("Unknown transition: \(context)")
             }
@@ -851,21 +773,10 @@ class AppCoordinator: AppCoordinatorProtocol, AuthenticationFlowCoordinatorDeleg
     }
     
     private func restoreUserSessions() {
-        let previousRestorationTask = restorationTask
-        restorationTask = Task {
-            // A cancelled restoration may still be building a client, which mustn't share a store with a new one.
-            await previousRestorationTask?.value
-            
-            await userSessionManager.restoreSessions { [weak self] userSession in
-                await self?.performUserSessionMigrations(userSession)
-            } didAdd: { [weak self] userSession in
-                self?.showActiveSessionIfRestoring()
-                self?.sendStoredInlineReply(from: userSession)
-            }
-            
-            guard !Task.isCancelled else { return }
-            // An account that was already live becomes the active one when those before it fail (e.g. after clearing the cache).
-            showActiveSessionIfRestoring()
+        Task {
+            let restoreStep = Signposter.beginLaunchStep(.restore) // AGENT-PLATFORM (1.0.4 cold start)
+            await userSessionManager.restoreSessions()
+            restoreStep.end() // AGENT-PLATFORM (1.0.4 cold start)
             
             if stateMachine.state == .restoringSession {
                 MXLog.error("Failed to restore an existing session.")
@@ -874,12 +785,12 @@ class AppCoordinator: AppCoordinatorProtocol, AuthenticationFlowCoordinatorDeleg
         }
     }
     
-    /// Shows the active session as soon as it's live, while the app is waiting for one.
-    private func showActiveSessionIfRestoring() {
-        guard stateMachine.state == .restoringSession, userSession != nil else { return }
+    /// Resumes the services once a session is live, and stops waiting for a restore.
+    private func finishSessionRestoration() {
+        guard stateMachine.state == .restoringSession else { return }
         
-        configureActiveSession()
-        stateMachine.processEvent(.createdUserSession)
+        Task { await resumeClientServices() }
+        stateMachine.processEvent(.restoredSession)
     }
     
     /// Sends a reply made from a notification before its account was live.
@@ -888,34 +799,15 @@ class AppCoordinator: AppCoordinatorProtocol, AuthenticationFlowCoordinatorDeleg
         self.storedInlineReply = nil
         
         Task {
-            await processInlineReply(storedInlineReply.message, roomID: storedInlineReply.roomID, userSession: userSession)
+            await processInlineReply(storedInlineReply.message,
+                                     roomID: storedInlineReply.roomID,
+                                     threadRootEventID: storedInlineReply.threadRootEventID,
+                                     userSession: userSession)
         }
     }
     
     private func startAuthentication() {
-        let encryptionKeyProvider = EncryptionKeyProvider()
-        // AGENT-PLATFORM (Brief 0083 L1b): no Element Classic app manager or account check.
-        let authenticationService = AuthenticationService(userSessionManager: userSessionManager,
-                                                          encryptionKeyProvider: encryptionKeyProvider,
-                                                          appSettings: appSettings,
-                                                          appHooks: appHooks)
-        
-        let coordinator = AuthenticationFlowCoordinator(authenticationService: authenticationService,
-                                                        bugReportService: bugReportService,
-                                                        navigationRootCoordinator: navigationRootCoordinator,
-                                                        appMediator: appMediator,
-                                                        appSettings: appSettings,
-                                                        appHooks: appHooks,
-                                                        userIndicatorController: userIndicatorController)
-        coordinator.delegate = self
-        
-        authenticationFlowCoordinator = coordinator
-        coordinator.start()
-        
-        if storedAppRoute?.isAuthenticationRoute == true,
-           let storedAppRoute = storedAppRoute.take() {
-            coordinator.handleAppRoute(storedAppRoute, animated: false)
-        }
+        rootFlowCoordinator.handleAppRoute(.authentication, animated: true)
     }
     
     // MARK: - Invite links (Brief 0073 / ADR-0008)
@@ -925,7 +817,7 @@ class AppCoordinator: AppCoordinatorProtocol, AuthenticationFlowCoordinatorDeleg
     // screen says who is inviting; logged in, the link is just a way to
     // reach the inviter — their profile opens, no seat is touched.
     private func handleInviteLink(_ link: SpiralInviteLink, windowType: SecondaryWindowType?) {
-        if userSessionFlowCoordinator != nil {
+        if userSession != nil {
             Task {
                 switch await inviteLinkResolver.resolve(link) {
                 case .success(.valid(let inviter?)):
@@ -965,251 +857,26 @@ class AppCoordinator: AppCoordinatorProtocol, AuthenticationFlowCoordinatorDeleg
         }
     }
     
-    // AGENT-PLATFORM (Brief 0073): the first session after arriving by
-    // invitation opens the welcome screen — who invited you and «Message
-    // <name>», the DM made by this client (ADR-0082). The inviter's
-    // assistant has meanwhile told them who joined (the referral notice).
-    // 1.0.3 (operator 2026-11-21): the platform says whether the welcome is
-    // owed (`fetchInviteWelcome`: a fresh seat of a personal link, by its own
-    // clock, not yet welcomed), not the link this client carried — so an
-    // invitation pasted on the web page counts and a sign-in to an account
-    // registered otherwise is never greeted. Asked at every session start until
-    // settled, so a failed request is retried; once shown, the platform records
-    // it, so no later sign-in, second device or reinstall shows it again.
-    private func offerInviteWelcome() {
-        appSettings.pendingInvite = nil
-        guard let userSession, let service = userSession.agentPlatformService else { return }
-        let account = userSession.userSettings.account
-        let ownUserID = userSession.clientProxy.userID
-        weak var flowCoordinator = userSessionFlowCoordinator
-        Task { [weak self] in
-            await InviteWelcomeOffer.run(service: service,
-                                         account: account,
-                                         ownUserID: ownUserID,
-                                         // A sign-out and another sign-in meanwhile must not get this account's welcome.
-                                         isStillCurrent: { self?.userSession?.clientProxy.userID == ownUserID && flowCoordinator != nil },
-                                         present: { inviter, onShown in
-                                             flowCoordinator?.presentInviteWelcome(inviterUserID: inviter, onShown: onShown)
-                                         })
+    /// Logs out every account, then disables App Lock if requested (e.g. when the user forgot their PIN).
+    private func logoutAllAccounts(disableAppLock: Bool) async {
+        await userSessionManager.logoutAll()
+        if disableAppLock {
+            await disableAppLockAfterSigningOut()
         }
     }
     
-    private func runPostSessionSetupTasks() async {
-        guard let userSession, let userSessionFlowCoordinator else {
-            fatalError("User session not setup")
-        }
+    private func disableAppLockAfterSigningOut() async {
+        // Ensure the navigation stack has settled.
+        try? await Task.sleep(for: .milliseconds(500))
         
-        if let storedAppRouteReceiverID, storedAppRouteReceiverID != userSession.clientProxy.userID {
-            // TODO: Switch to the receiver's account and open the room (element-hq/element-meta#3328).
-            MXLog.info("Dropping a notification tap for \(storedAppRouteReceiverID), it isn't the active account.")
-            storedAppRoute = nil
-            storedRoomsToAwait = nil
-        }
-        
-        if let storedRoomsToAwait {
-            userSession.clientProxy.roomsToAwait = storedRoomsToAwait
-        }
-        
-        if storedAppRoute?.isAuthenticationRoute == false,
-           let storedAppRoute = storedAppRoute.take() {
-            userSessionFlowCoordinator.handleAppRoute(storedAppRoute, animated: false)
-        }
-        // After the stored route too: the welcome waits until onboarding has settled, over whatever the route opened.
-        offerInviteWelcome()
-    }
-    
-    private func startAuthenticationSoftLogout() {
-        guard let userSession else {
-            fatalError("User session not setup")
-        }
-        
-        Task { [self] in
-            let credentials = SoftLogoutScreenCredentials(userID: userSession.clientProxy.userID,
-                                                          homeserverName: userSession.clientProxy.homeserver,
-                                                          userDisplayName: userSession.clientProxy.userProfilePublisher.value.displayName ?? "",
-                                                          deviceID: userSession.clientProxy.deviceID)
-            
-            let authenticationService = AuthenticationService(userSessionManager: userSessionManager,
-                                                              encryptionKeyProvider: EncryptionKeyProvider(),
-                                                              appSettings: appSettings,
-                                                              appHooks: appHooks) // AGENT-PLATFORM (Brief 0083 L1b): no Classic app manager
-            _ = await authenticationService.configure(for: userSession.clientProxy.homeserver, flow: .login)
-            
-            let parameters = SoftLogoutScreenCoordinatorParameters(authenticationService: authenticationService,
-                                                                   credentials: credentials,
-                                                                   keyBackupNeeded: false,
-                                                                   appMediator: appMediator,
-                                                                   appSettings: appSettings,
-                                                                   appHooks: appHooks,
-                                                                   userIndicatorController: userIndicatorController)
-            let coordinator = SoftLogoutScreenCoordinator(parameters: parameters)
-            softLogoutCoordinator = coordinator
-            coordinator.actions
-                .sink { [weak self] action in
-                    guard let self else { return }
-                    
-                    switch action {
-                    case .signedIn(let session):
-                        self.migratedUserIDs.insert(session.clientProxy.userID)
-                        self.userSessionManager.add(session)
-                        self.configureActiveSession()
-                        self.softLogoutCoordinator = nil
-                        stateMachine.processEvent(.createdUserSession)
-                    case .clearAllData:
-                        self.softLogoutCoordinator = nil
-                        stateMachine.processEvent(.signOut(isSoft: false, disableAppLock: false))
-                    }
-                }
-                .store(in: &cancellables)
-            
-            navigationRootCoordinator.setRootCoordinator(coordinator)
-        }
-    }
-    
-    private func setupUserSession(isNewLogin: Bool) {
-        guard let userSession else {
-            fatalError("User session not setup")
-        }
-        
-        // AGENT-PLATFORM (Brief 0078): the hashed homeserver tag was for Sentry.
-        if !isNewLogin {
-            analyticsService.signpost.startTransaction(.cachedRoomList)
-        }
-        
-        let flowParameters = CommonFlowParameters(userSession: userSession,
-                                                  availableSessionsPublisher: userSessionManager.sessionsPublisher.map { $0.map(UserSessionDetails.init) },
-                                                  bugReportService: bugReportService,
-                                                  callKitService: callKitService,
-                                                  timelineControllerFactory: TimelineControllerFactory(userSettings: userSession.userSettings),
-                                                  emojiProvider: EmojiProvider(userSettings: userSession.userSettings),
-                                                  linkMetadataProvider: LinkMetadataProvider(),
-                                                  appMediator: appMediator,
-                                                  analytics: analyticsService,
-                                                  userIndicatorController: userIndicatorController,
-                                                  stateMachineFactory: StateMachineFactory())
-        
-        let userSessionFlowCoordinator = UserSessionFlowCoordinator(isNewLogin: isNewLogin,
-                                                                    navigationRootCoordinator: navigationRootCoordinator,
-                                                                    appLockService: appLockFlowCoordinator.appLockService,
-                                                                    flowParameters: flowParameters)
-        
-        userSessionFlowCoordinator.actionsPublisher
-            .sink { [weak self] action in
-                guard let self else { return }
-                
-                switch action {
-                case .logout:
-                    stateMachine.processEvent(.signOut(isSoft: false, disableAppLock: false))
-                case .clearCache:
-                    stateMachine.processEvent(.clearCache)
-                case .forceLogout:
-                    stateMachine.processEvent(.signOut(isSoft: false, disableAppLock: true))
-                }
-            }
-            .store(in: &cancellables)
-        
-        userSessionFlowCoordinator.start()
-        
-        self.userSessionFlowCoordinator = userSessionFlowCoordinator
-        
-        Task {
-            await runPostSessionSetupTasks()
-        }
-    }
-    
-    private func logout(isSoft: Bool) {
-        guard let userSession else {
-            fatalError("User session not setup")
-        }
-        
-        // TODO: With other accounts signed in, switch to the most recently used one instead (element-hq/element-meta#3325).
-        restorationTask?.cancel()
-        windowManager.closeAllSecondaryWindows()
-        // AGENT-PLATFORM (Brief 0073): an invitation never outlives the
-        // session it was accepted into.
-        appSettings.pendingInvite = nil
-        
-        showLoadingIndicator()
-        
-        Task { await pauseClientServices(isBackgroundTask: false) }
-        userSessionFlowCoordinator?.stop()
-        // AGENT-PLATFORM (Brief 0067): upstream leaves its ElementCallService call here; Spiral's
-        // calls are CallKit + native MatrixRTC, whose logout teardown is tracked in DEBT.md.
-        
-        guard !isSoft else {
-            stateMachine.processEvent(.showSoftLogout)
-            hideLoadingIndicator()
+        // Never unlock while an account remains, its flow would be shown without a PIN.
+        guard userSessionManager.userIDs.isEmpty else {
+            MXLog.error("Not disabling App Lock, an account is still signed in.")
             return
         }
         
-        Task {
-            // Delete the pusher and stop the live location shares while the session can still reach the server.
-            await userSession.notificationService.tearDown()
-            await userSession.liveLocationService.stopAllLiveLocations()
-            
-            // First log out from the server
-            await userSession.clientProxy.logout()
-            
-            // Regardless of the result, clear user data
-            userSessionManager.remove(userID: userSession.clientProxy.userID)
-            tearDownUserSession()
-            
-            // Signed in accounts that aren't live yet still count.
-            if userSessionManager.userIDs.isEmpty {
-                notificationManager.reset()
-            }
-            
-            userSession.userSettings.account.reset()
-            // AGENT-PLATFORM (Brief 0083 L1b): no remoteSettingsHook to reset.
-            // The CallKit Recents routing table belongs to the account that
-            // built it (audit W6-5-6).
-            CallKitRoomRouting.clearAll()
-            
-            // Reset analytics
-            analyticsService.optOut()
-            analyticsService.resetConsentState()
-            
-            stateMachine.processEvent(.completedSigningOut)
-            
-            hideLoadingIndicator()
-        }
-    }
-    
-    private func tearDownUserSession() {
-        userIndicatorController.retractAllIndicators()
-        
-        userSessionFlowCoordinator = nil
-    }
-    
-    private func presentSplashScreen(isSoftLogout: Bool = false, disableAppLock: Bool = false) {
-        navigationRootCoordinator.setRootCoordinator(SplashScreenCoordinator())
-        
-        if isSoftLogout {
-            startAuthenticationSoftLogout()
-        } else {
-            startAuthentication()
-        }
-        
-        if disableAppLock {
-            Task {
-                // Ensure the navigation stack has settled.
-                try? await Task.sleep(for: .milliseconds(500))
-                appLockFlowCoordinator.appLockService.disable()
-                windowManager.switchToMain()
-            }
-        }
-    }
-    
-    /// Points the app-wide services at the active account's session.
-    private func configureActiveSession() {
-        guard let userSession else {
-            fatalError("User session not setup")
-        }
-        
-        callKitService.setClientProxy(userSession.clientProxy) // AGENT-PLATFORM (Brief 0067)
-        Task {
-            await resumeClientServices()
-        }
+        appLockFlowCoordinator.appLockService.disable()
+        windowManager.switchToMain()
     }
     
     private func configureNotificationManager() {
@@ -1228,22 +895,78 @@ class AppCoordinator: AppCoordinatorProtocol, AuthenticationFlowCoordinatorDeleg
             }
     }
     
-    private func observeUserSessionChanges() {
-        userSessionManager.callbacksPublisher
+    // AGENT-PLATFORM (Brief 0067): Spiral's CallKitService, where upstream has its ElementCallManager.
+    private func configureCalls() {
+        callKitService.actions
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] callback in
-                guard let self else { return }
-                switch callback {
-                case .didReceiveAuthError(let userID, let isSoftLogout):
-                    // Only the active account can be signed out for now.
-                    guard userID == userSessionManager.activeSession?.clientProxy.userID else {
-                        MXLog.error("Ignoring an auth error for \(userID), it isn't the active account.")
-                        return
+            .sink { [weak self] action in
+                switch action {
+                case .startCall(let roomID, let isVoiceCall, let receiverID):
+                    // AGENT-PLATFORM (1.0.4, multi-account iOS-3): in the ring's account, switched to when another is shown.
+                    self?.handleAppRoute(.call(roomID: roomID, isVoiceCall: isVoiceCall), userID: receiverID)
+                case .receivedIncomingCallRequest:
+                    // When reporting a VoIP call through the CXProvider's `reportNewIncomingVoIPPushPayload`
+                    // the UIApplication states don't change and services are neither started nor ran on
+                    // a background task. Handle both manually here.
+                    Task {
+                        await self?.resumeClientServices()
+                        self?.scheduleDelayedPauseServices()
                     }
-                    stateMachine.processEvent(.signOut(isSoft: isSoftLogout, disableAppLock: false))
+                default:
+                    break
                 }
             }
             .store(in: &cancellables)
+    }
+    
+    private func observeUserSessionChanges() {
+        // Delivered synchronously, so a restored session is shown before the manager resumes it.
+        userSessionManager.callbacksPublisher
+            .sink { [weak self] callback in
+                guard let self else { return }
+                switch callback {
+                case .didRestoreSession(let userID):
+                    if let userSession = userSessionManager.session(for: userID) {
+                        finishSessionRestoration()
+                        sendStoredInlineReply(from: userSession)
+                        reportUnansweredApprovalAttempts(userID: userID) // AGENT-PLATFORM: defect 8 a, the cold launch
+                        CallKitRoomRouting.standard.adoptUnownedEntries(userID: userID) // AGENT-PLATFORM (1.0.4): a 1.0.3 table
+                    }
+                case .didSelectAccount:
+                    break
+                case .willRemoveAccount: // AGENT-PLATFORM (1.0.3)
+                    break
+                case .didRemoveAccount(let userID, _):
+                    // AGENT-PLATFORM: nothing of this account's lock-screen decisions is left for the next one.
+                    approvalAttemptStore.removeAll(userID: userID)
+                    handleAccountRemoval()
+                }
+            }
+            .store(in: &cancellables)
+    }
+    
+    /// AGENT-PLATFORM (defect 8 a): an account's unanswered lock-screen decisions, said once, checked with its own
+    /// session whether it is shown or not (multi-account iOS-2).
+    private func reportUnansweredApprovalAttempts(userID: String) {
+        Task { await approvalActionRunner.reportUnansweredAttempts(userID: userID) }
+    }
+    
+    /// AGENT-PLATFORM (defect 8 a): every live account's.
+    private func reportUnansweredApprovalAttemptsOfLiveAccounts() {
+        for userID in userSessionManager.userIDs where userSessionManager.session(for: userID) != nil {
+            reportUnansweredApprovalAttempts(userID: userID)
+        }
+    }
+    
+    private func handleAccountRemoval() {
+        // AGENT-PLATFORM (Brief 0083 L1b): no remoteSettingsHook cache to load or reset.
+        
+        // Signed in accounts that aren't live yet still count.
+        guard userSessionManager.userIDs.isEmpty else { return }
+        
+        notificationManager.reset()
+        analyticsService.optOut()
+        analyticsService.resetConsentState()
     }
     
     private func observeAppLockChanges() {
@@ -1255,68 +978,47 @@ class AppCoordinator: AppCoordinatorProtocol, AuthenticationFlowCoordinatorDeleg
             case .unlockApp:
                 windowManager.switchToMain()
             case .forceLogout:
-                stateMachine.processEvent(.signOut(isSoft: false, disableAppLock: true))
+                Task { await logoutAllAccounts(disableAppLock: true) }
             }
         }
         .store(in: &cancellables)
     }
     
-    private func clearCache() {
-        guard let userSession else {
-            fatalError("User session not setup")
+    private func observeRootFlowActions() {
+        rootFlowCoordinator.actionsPublisher.sink { [weak self] action in
+            guard let self else { return }
+            switch action {
+            case .closeSecondaryWindows:
+                windowManager.closeAllSecondaryWindows()
+            case .forceLogout:
+                Task { await logoutAllAccounts(disableAppLock: true) }
+            }
         }
-        
-        restorationTask?.cancel()
-        showLoadingIndicator()
-        
-        navigationRootCoordinator.setRootCoordinator(PlaceholderScreenCoordinator(hideBrandChrome: appSettings.hideBrandChrome))
-        
-        Task { await pauseClientServices(isBackgroundTask: false) }
-        userSessionFlowCoordinator?.stop()
-        
-        // Allow for everything to deallocate properly
-        Task {
-            await userSessionManager.clearCaches(userID: userSession.clientProxy.userID)
-            stateMachine.processEvent(.startWithExistingSession)
-            hideLoadingIndicator()
-        }
+        .store(in: &cancellables)
     }
     
-    private func processInlineReply(_ replyText: String, roomID: String, userSession: UserSessionProtocol) async {
+    private func processInlineReply(_ replyText: String, roomID: String, threadRootEventID: String?, userSession: UserSessionProtocol) async {
         guard case let .joined(roomProxy) = await userSession.clientProxy.roomForIdentifier(roomID) else {
             MXLog.error("Tried to reply in an unjoined room: \(roomID)")
             return
         }
         
-        switch await roomProxy.timeline.sendMessage(replyText,
-                                                    html: nil,
-                                                    inReplyToEventID: nil,
-                                                    intentionalMentions: .empty) {
+        let timeline: TimelineProxyProtocol? = if let threadRootEventID {
+            try? await roomProxy.threadTimeline(eventID: threadRootEventID).get()
+        } else {
+            roomProxy.timeline
+        }
+        
+        switch await timeline?.sendMessage(replyText,
+                                           html: nil,
+                                           inReplyToEventID: nil,
+                                           intentionalMentions: .empty) {
         case .success:
             break
         default:
             await notificationManager.showLocalNotification(with: "⚠️ " + L10n.commonError,
                                                             subtitle: L10n.errorSomeMessagesHaveNotBeenSent)
         }
-    }
-    
-    // MARK: Toasts and loading indicators
-    
-    private static let loadingIndicatorIdentifier = "\(AppCoordinator.self)-Loading"
-    
-    private func showLoadingIndicator() {
-        userIndicatorController.submitIndicator(UserIndicator(id: Self.loadingIndicatorIdentifier,
-                                                              type: .modal,
-                                                              title: L10n.commonLoading,
-                                                              persistent: true))
-    }
-    
-    private func hideLoadingIndicator() {
-        userIndicatorController.retractIndicatorWithId(Self.loadingIndicatorIdentifier)
-    }
-    
-    private func showLoginErrorToast() {
-        userIndicatorController.submitIndicator(UserIndicator(title: "Failed logging in"))
     }
     
     // MARK: - Application State
@@ -1328,40 +1030,10 @@ class AppCoordinator: AppCoordinatorProtocol, AuthenticationFlowCoordinatorDeleg
         }
         
         await userSessionManager.pauseServices()
-        clientProxyObserver = nil
     }
     
     private func resumeClientServices() async {
-        guard let userSession else { return }
-        
-        analyticsService.signpost.startTransaction(.upToDateRoomList)
-        
         await userSessionManager.resumeServices()
-        
-        guard clientProxyObserver == nil else {
-            return
-        }
-        
-        clientProxyObserver = userSession.clientProxy
-            .loadingStatePublisher
-            .dropFirst()
-            .removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] state in
-                let toastIdentifier = "StaleDataIndicator"
-                guard let self else { return }
-                
-                switch state {
-                case .loading:
-                    if self.userSession?.clientProxy.homeserverReachabilityPublisher.value == .reachable,
-                       self.appMediator.networkMonitor.reachabilityPublisher.value == .reachable {
-                        self.userIndicatorController.submitIndicator(.init(id: toastIdentifier, type: .toast(progress: .indeterminate), title: L10n.commonSyncing, persistent: true))
-                    }
-                case .notLoading:
-                    self.analyticsService.signpost.finishTransaction(.upToDateRoomList)
-                    self.userIndicatorController.retractIndicatorWithId(toastIdentifier)
-                }
-            }
     }
     
     private func observeApplicationState() {
@@ -1407,6 +1079,9 @@ class AppCoordinator: AppCoordinatorProtocol, AuthenticationFlowCoordinatorDeleg
     @objc
     private func didChangeContentSizeCategory() {
         AttributedStringBuilder.invalidateCaches()
+        // AGENT-PLATFORM (1.0.4): the timeline's own caches (reserved sizes, pooled text views, formatted times) were
+        // made at the old text size; the snapshot tests found rows drawn with what an earlier text size left there.
+        TimelineCaches.purge()
     }
     
     @objc
@@ -1429,7 +1104,7 @@ class AppCoordinator: AppCoordinatorProtocol, AuthenticationFlowCoordinatorDeleg
         MXLog.info("Application will resign active")
     }
     
-    private func scheduleDelayedPauseServices() {
+    func scheduleDelayedPauseServices() { // AGENT-PLATFORM (1.0.4, multi-account iOS-3): `ClientServicesPausing`
         guard backgroundTask == nil else {
             return
         }
@@ -1454,11 +1129,9 @@ class AppCoordinator: AppCoordinatorProtocol, AuthenticationFlowCoordinatorDeleg
         Task {
             await resumeClientServices()
         }
-        // AGENT-PLATFORM: replay any approval decide-POSTs that
-        // failed while the app was in the background. Idempotent
-        // — successful retries clear the queue; 409 conflicts are
-        // treated as success-equivalent.
-        Task { await self.approvalActionRunner.reconcile() }
+        // AGENT-PLATFORM: say which lock-screen decisions a killed launch left unanswered (defect 8 a); nothing is
+        // sent again (AD49). A cold launch does it once the session is restored.
+        reportUnansweredApprovalAttemptsOfLiveAccounts()
     }
     
     @objc
@@ -1651,5 +1324,27 @@ private extension AppCoordinator {
 private struct PendingInlineReplyDetails {
     let userID: String
     let roomID: String
+    let threadRootEventID: String?
     let message: String
 }
+
+/// Shows the snow for as long as its developer option is enabled.
+private struct SnowEffect: ViewModifier {
+    let isEnabledPublisher: AnyPublisher<Bool, Never>
+    
+    @State private var isEnabled = false
+    
+    func body(content: Content) -> some View {
+        content
+            .particleEffect(isEnabled ? .snow : nil)
+            .onReceive(isEnabledPublisher) { isEnabled = $0 }
+    }
+}
+
+/// AGENT-PLATFORM (1.0.4, multi-account iOS-3): the app's way of pausing the client services in the background, which a
+/// call back dropped because the person left uses too.
+protocol ClientServicesPausing: AnyObject {
+    func scheduleDelayedPauseServices()
+}
+
+extension AppCoordinator: ClientServicesPausing { }

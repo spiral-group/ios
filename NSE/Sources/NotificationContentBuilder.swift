@@ -98,7 +98,7 @@ nonisolated struct NotificationContentBuilder {
                     await processAsMessage(notificationContent: &notificationContent,
                                            notificationItem: notificationItem,
                                            mediaProvider: mediaProvider)
-                    notificationContent.body = action.body()
+                    notificationContent.body = action.body
                     notificationContent.spiralPostEventID = action.postEventID
                 } else {
                     processEmpty(&notificationContent)

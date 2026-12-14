@@ -110,4 +110,51 @@ struct SessionVerificationStateMachineTests {
         stateMachine.processEvent(.restart)
         #expect(stateMachine.state == .initial)
     }
+    
+    // AGENT-PLATFORM (1.0.4): a failure after the request was accepted cancels the flow instead of waiting.
+    @Test
+    func failureAfterAcceptCancelsTheFlow() {
+        stateMachine.processEvent(.requestVerification)
+        stateMachine.processEvent(.didAcceptVerificationRequest)
+        #expect(stateMachine.state == .verificationRequestAccepted)
+        
+        stateMachine.processEvent(.didFail)
+        #expect(stateMachine.state == .cancelling)
+        
+        stateMachine.processEvent(.didCancel)
+        #expect(stateMachine.state == .cancelled)
+    }
+    
+    @Test
+    func failureAfterSasStartCancelsTheFlow() {
+        stateMachine.processEvent(.requestVerification)
+        stateMachine.processEvent(.didAcceptVerificationRequest)
+        stateMachine.processEvent(.didStartSasVerification)
+        #expect(stateMachine.state == .sasVerificationStarted)
+        
+        stateMachine.processEvent(.didFail)
+        #expect(stateMachine.state == .cancelling)
+    }
+    
+    @Test
+    func failureWhileShowingTheChallengeCancelsTheFlow() {
+        stateMachine.processEvent(.requestVerification)
+        stateMachine.processEvent(.didAcceptVerificationRequest)
+        stateMachine.processEvent(.didStartSasVerification)
+        stateMachine.processEvent(.didReceiveChallenge(emojis: SessionVerificationControllerProxyMock.emojis))
+        #expect(stateMachine.state == .showingChallenge(emojis: SessionVerificationControllerProxyMock.emojis))
+        
+        stateMachine.processEvent(.didFail)
+        #expect(stateMachine.state == .cancelling)
+    }
+    
+    @Test
+    func failedCancellationEndsCancelled() {
+        stateMachine.processEvent(.requestVerification)
+        stateMachine.processEvent(.cancel)
+        #expect(stateMachine.state == .cancelling)
+        
+        stateMachine.processEvent(.didFail)
+        #expect(stateMachine.state == .cancelled)
+    }
 }

@@ -6,19 +6,35 @@
 //
 
 import Compound
+import MatrixRustSDK
 import SwiftUI
 
 /// "Every message · for everyone". The kind decides the when: the server
 /// pairs text tools with messages and call tools with calls.
 nonisolated enum AgentToolTrigger {
-    /// When a tool of `kind` runs; `nil` for a kind this build doesn't know.
-    static func when(forKind kind: String) -> String? {
-        switch kind {
-        case "translate", "simplify", "correct", "rephrase", "summarize", "custom":
-            UntranslatedL10n.screenAgentRoomToolTriggerMessages
-        case "live_translate", "call_summary", "call_recording":
-            UntranslatedL10n.screenAgentRoomToolTriggerCalls
-        default:
+    /// When a tool of this moment runs.
+    static func when(moment: SpiralToolMoment) -> String {
+        switch moment {
+        case .messages: UntranslatedL10n.screenAgentRoomToolTriggerMessages
+        case .calls: UntranslatedL10n.screenAgentRoomToolTriggerCalls
+        }
+    }
+
+    /// A tool row's line under its name, as Rust decides it (`spiralOwnToolRow` / `spiralOthersToolRow`).
+    /// `memberNames` names the people a chosen audience lists, where the screen knows them.
+    static func line(_ subtitle: SpiralToolRowSubtitle?, memberNames: [String: String] = [:]) -> String? {
+        switch subtitle {
+        case .runs(let moment, let audience):
+            join(moment.map(when(moment:)), audience.flatMap { AgentToolAudience.text(for: $0, memberNames: memberNames) })
+        case .runsNotEditable(let moment, let audience):
+            join(moment.map(when(moment:)),
+                 AgentToolAudience.text(for: audience, memberNames: memberNames),
+                 UntranslatedL10n.screenAgentToolsListNotEditableSubtitle)
+        case .needsUpdate:
+            UntranslatedL10n.screenAgentToolsListNeedsUpdateTitle
+        case .unavailable:
+            UntranslatedL10n.screenAgentCapabilitiesUnavailableSubtitle
+        case nil:
             nil
         }
     }
@@ -30,11 +46,6 @@ nonisolated enum AgentToolTrigger {
         case .onVoiceCall: UntranslatedL10n.screenAgentRoomToolTriggerCalls
         case nil: nil
         }
-    }
-
-    /// The whole line; the audience only when it is known and says something.
-    static func line(forKind kind: String, audience: AudienceScope?) -> String? {
-        join(when(forKind: kind), audience.flatMap(AgentToolAudience.text(for:)))
     }
 
     /// The line from the trigger the server reports. A trigger or audience

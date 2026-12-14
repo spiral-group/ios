@@ -58,6 +58,7 @@ extension ClientProxyMock {
         
         userID = configuration.userID
         deviceID = configuration.deviceID
+        isSigningOut = false
         
         homeserver = configuration.homeserver
         userIDServerName = configuration.userIDServerName
@@ -88,9 +89,10 @@ extension ClientProxyMock {
         ignoredUsersPublisher = .init([RoomMemberProxyMock].allMembers.map(\.userID))
         
         notificationSettings = configuration.notificationSettings
+        roomsToAwait = []
         
-        isOnlyDeviceLeftReturnValue = .success(false)
         hasDevicesToVerifyAgainstReturnValue = .success(true)
+        hasEncryptedRoomsReturnValue = .success(true)
         accountURLActionReturnValue = "https://matrix.org/account"
         canDeactivateAccount = false
         directRoomForUserIDReturnValue = .failure(.sdkError(ClientProxyMockError.generic))
@@ -98,8 +100,7 @@ extension ClientProxyMock {
         directRoomOrPendingInviteForUserIDClosure = { [unowned self] userID in
             directRoomForUserIDClosure?(userID) ?? directRoomForUserIDReturnValue
         }
-        createDirectRoomWithExpectedRoomNameReturnValue = .failure(.sdkError(ClientProxyMockError.generic))
-        createRoomNameTopicAccessTypeIsSpaceUserIDsAvatarURLAliasLocalPartReturnValue = .failure(.sdkError(ClientProxyMockError.generic))
+        createRoomReturnValue = .failure(.sdkError(ClientProxyMockError.generic))
         canJoinRoomWithReturnValue = true
         joinRoomViaClosure = { roomID, _ in
             configuration.overrides.joinedRoomIDs.insert(roomID)

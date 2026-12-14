@@ -171,7 +171,7 @@ struct FeedLikersScreen_Previews: PreviewProvider, TestablePreview, SpiralGatedP
         clientProxy.ignoredUsersPublisher = CurrentValueSubject<[String]?, Never>([]).asCurrentValuePublisher()
         return FeedLikersScreenViewModel(postID: FeedPreviewData.textPost.id,
                                          feedService: service,
-                                         store: FeedStore(feedService: service, currentUserID: "@me:spiral.md"),
+                                         store: FeedStore.standalone(feedService: service, currentUserID: "@me:spiral.md"),
                                          clientProxy: clientProxy,
                                          mediaProvider: MediaProviderMock(.init()),
                                          userIndicatorController: UserIndicatorControllerMock())

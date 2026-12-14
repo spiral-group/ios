@@ -108,7 +108,7 @@ struct SpiralOwnerBlocksServiceTests {
         {"agent_id":"0199d0a1-7c2e-7b44-9a51-3f1e2d4c5b02","matrix_user_id":"@agent-acme-1:spiral.md","kind":"sales",
          "organization_id":"0199d0a1-7c2e-7b44-9a51-3f1e2d4c5b03","display_name":"Sales","visibility":"public",
          "lifecycle_state":"active","config_version_id":"0199d0a1-7c2e-7b44-9a51-3f1e2d4c5b04","config_version_number":1,
-         "room_count":0,"active_tool_count":0,"paused":false}
+         "room_count":0,"active_tool_count":0,"paused":false,"owner_dm_reachable":true}
         """#.utf8))
 
         try await service.createCompanyAgent(companyID: "0199d0a1-7c2e-7b44-9a51-3f1e2d4c5b03", role: "sales", displayName: nil, roleBrief: nil).get()

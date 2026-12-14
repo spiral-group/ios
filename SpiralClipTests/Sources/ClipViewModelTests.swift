@@ -114,11 +114,50 @@ struct ClipViewModelTests {
         #expect(viewModel.banner == .invited(inviterName: "Alice"))
     }
 
+    @Test("In a prod build, Apple's default App Clip link opens the invitation it carries")
+    func theDefaultLinkWithAnInvitationOpensIt() async throws {
+        let (handOff, _) = try makeHandOff()
+        let resolver = ResolverStub(.valid(inviterDisplayName: "Alice", inviterUserID: "@alice:spiral.md", inviterAvatarURL: nil))
+        let viewModel = makeViewModel(handOff: handOff, resolver: resolver, acceptsDefaultLink: true)
+
+        try await viewModel.open(#require(URL(string: "https://appclip.apple.com/id?p=com.veruslogistics.messenger.Clip&invite=Qz8Hf72Kd91")))
+
+        #expect(resolver.tokens == ["Qz8Hf72Kd91"])
+        #expect(viewModel.banner == .invited(inviterName: "Alice"))
+        #expect(handOff.read() == ClipInvite(token: "Qz8Hf72Kd91", inviterDisplayName: "Alice", inviterUserID: "@alice:spiral.md", savedAt: Self.savedAt))
+    }
+
+    @Test("In a Staging build, our Clip's default link shows no banner: it is prod's link")
+    func theDefaultLinkInAStagingBuildShowsNoBanner() async throws {
+        let (handOff, _) = try makeHandOff()
+        let resolver = ResolverStub()
+        let viewModel = makeViewModel(handOff: handOff, resolver: resolver, acceptsDefaultLink: false)
+
+        try await viewModel.open(#require(URL(string: "https://appclip.apple.com/id?p=com.veruslogistics.messenger.Clip&invite=Qz8Hf72Kd91")))
+
+        #expect(viewModel.banner == .noInvitation)
+        #expect(resolver.tokens.isEmpty)
+        #expect(handOff.read() == nil)
+    }
+
+    @Test("Another App Clip's default link with an invitation shows no banner")
+    func anotherClipsDefaultLinkShowsNoBanner() async throws {
+        let (handOff, _) = try makeHandOff()
+        let resolver = ResolverStub()
+        let viewModel = makeViewModel(handOff: handOff, resolver: resolver, acceptsDefaultLink: true)
+
+        try await viewModel.open(#require(URL(string: "https://appclip.apple.com/id?p=com.example.Clip&invite=Qz8Hf72Kd91")))
+
+        #expect(viewModel.banner == .noInvitation)
+        #expect(resolver.tokens.isEmpty)
+        #expect(handOff.read() == nil)
+    }
+
     @Test
     func aURLThatIsNotAnInvitationShowsNoBanner() async throws {
         let (handOff, _) = try makeHandOff()
         let resolver = ResolverStub()
-        let viewModel = makeViewModel(handOff: handOff, resolver: resolver)
+        let viewModel = makeViewModel(handOff: handOff, resolver: resolver, acceptsDefaultLink: true)
 
         try await viewModel.open(#require(URL(string: "https://appclip.apple.com/id?p=com.veruslogistics.messenger.Clip")))
 
@@ -262,8 +301,11 @@ struct ClipViewModelTests {
     // swiftlint:disable:next force_unwrapping
     private static let inviteURL = URL(string: "https://spiral.md/join/Qz8Hf72Kd91")!
 
-    private func makeViewModel(handOff: ClipInviteHandOff?, resolver: ResolverStub, avatarLoader: AvatarLoaderStub = AvatarLoaderStub()) -> ClipViewModel {
-        ClipViewModel(handOff: handOff, resolver: resolver, avatarLoader: avatarLoader) { Self.savedAt }
+    private func makeViewModel(handOff: ClipInviteHandOff?,
+                               resolver: ResolverStub,
+                               avatarLoader: AvatarLoaderStub = AvatarLoaderStub(),
+                               acceptsDefaultLink: Bool = false) -> ClipViewModel {
+        ClipViewModel(handOff: handOff, resolver: resolver, avatarLoader: avatarLoader, now: { Self.savedAt }, acceptsDefaultLink: acceptsDefaultLink)
     }
 
     private func makeHandOff() throws -> (ClipInviteHandOff, UserDefaults) {

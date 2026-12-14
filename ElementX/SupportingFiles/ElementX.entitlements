@@ -6,7 +6,7 @@
 	<string>development</string>
 	<key>com.apple.developer.associated-appclip-app-identifiers</key>
 	<array>
-		<string>$(AppIdentifierPrefix)$(BASE_BUNDLE_IDENTIFIER).Clip</string>
+		<string>$(AppIdentifierPrefix)$(APP_CLIP_BUNDLE_IDENTIFIER)</string>
 	</array>
 	<key>com.apple.developer.associated-domains</key>
 	<array>

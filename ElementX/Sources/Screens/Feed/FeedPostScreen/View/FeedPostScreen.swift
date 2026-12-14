@@ -380,7 +380,7 @@ struct FeedPostScreen_Previews: PreviewProvider, TestablePreview, SpiralGatedPre
                                                 post: nil,
                                                 focusedCommentID: focusedCommentID,
                                                 feedService: service,
-                                                engagement: FeedEngagementController(store: FeedStore(feedService: service, currentUserID: "@me:spiral.md"),
+                                                engagement: FeedEngagementController(store: FeedStore.standalone(feedService: service, currentUserID: "@me:spiral.md"),
                                                                                      userIndicatorController: UserIndicatorControllerMock()),
                                                 clientProxy: clientProxy,
                                                 mediaProvider: MediaProviderMock(.init()),
@@ -396,6 +396,11 @@ struct FeedPostScreen_Previews: PreviewProvider, TestablePreview, SpiralGatedPre
         if let replyTo, case .success(let page) = comments {
             Task {
                 await viewModel.load()
+                // The screen's own load on appearing may read the comments after this one, which
+                // then drops its read: reply once they show, or the reply finds no comment.
+                for await isSettled in viewModel.context.observe(\.viewState.isSettled) where isSettled {
+                    break
+                }
                 viewModel.context.send(viewAction: .reply(commentID: page.items[replyTo].id))
                 viewModel.context.commentText = "I agree"
             }

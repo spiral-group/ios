@@ -395,6 +395,12 @@ struct NativeCallScreenViewState: BindableState {
         return translation.badges[userID].map { NativeCallAvatarBadge(language: $0, isPending: false, kind: .heardIn) }
     }
 
+    /// Muted, as the call bar shows and says it: an ended call has no microphone, so it is never «Muted» (C6).
+    var isMutedInALiveCall: Bool {
+        if case .ended = callState { return false }
+        return !isMicrophoneEnabled
+    }
+
     /// The agent capsule (Brief 0085): the active agent's block; your assistant's while it comes to a call that still
     /// rings (scenario 9.4), or while an event about it shows before it is in.
     var capsuleBlock: NativeCallAgentBlockState? {

@@ -14,7 +14,7 @@ struct DeveloperOptionsScreen: View {
     
     @Bindable var context: DeveloperOptionsScreenViewModel.Context
     
-    @State private var showConfetti = false
+    @State private var confetti: ParticleEffect?
     @State private var isCallMotionLabPresented = false // AGENT-PLATFORM (Brief 0083, question 383)
     
     // AGENT-PLATFORM (Brief 0067): no Element Call URL override — the widget
@@ -64,12 +64,7 @@ struct DeveloperOptionsScreen: View {
                 context.viewState.screenHook.generalSectionRows()
             }
             
-            Section("Accounts") {
-                Toggle(isOn: $context.multiAccountEnabled) {
-                    Text("Multi-account")
-                    Text("Switching it on shows the announcement again.")
-                }
-            }
+            // AGENT-PLATFORM (1.0.4, multi-account Q9): no Accounts section; multi-account is the only path.
             
             Section("Room List") {
                 Toggle(isOn: $context.fuzzyRoomListSearchEnabled) {
@@ -82,6 +77,11 @@ struct DeveloperOptionsScreen: View {
                 
                 Toggle(isOn: $context.mentionsFilterEnabled) {
                     Text("Mentions filter")
+                }
+                
+                Toggle(isOn: $context.prominentInvitesFilterEnabled) {
+                    Text("Prominent invites filter")
+                    Text("Puts the filter first while there are invites and hides it when there are none.")
                 }
             }
             
@@ -102,6 +102,15 @@ struct DeveloperOptionsScreen: View {
                 Toggle(isOn: $context.jumpToReadMarkerEnabled) {
                     Text("Jump to unread")
                     Text("Adds a button to jump to the read marker, plus Mark as read on a long press of the scroll-to-bottom button.")
+                }
+                
+                Toggle(isOn: $context.reactionCelebrationsEnabled) {
+                    Text("Reaction celebrations")
+                }
+                
+                Toggle(isOn: $context.imageDrawingEnabled) {
+                    Text("Draw on images")
+                    Text("Adds a pencil next to crop when sending a picture.")
                 }
             }
             
@@ -178,13 +187,16 @@ struct DeveloperOptionsScreen: View {
             #endif
 
             Section {
-                Button {
-                    showConfetti = true
-                } label: {
-                    Text("🥳")
-                        .frame(maxWidth: .infinity)
-                        .alignmentGuide(.listRowSeparatorLeading) { _ in 0 } // Fix separator alignment
+                Toggle(isOn: $context.snowEnabled) {
+                    Text("Let it snow")
                 }
+                
+                Text("🥳")
+                    .frame(maxWidth: .infinity)
+                    .alignmentGuide(.listRowSeparatorLeading) { _ in 0 } // Fix separator alignment
+                    .contentShape(.rect)
+                    .accessibilityAddTraits(.isButton)
+                    .onTapGesture(coordinateSpace: .global) { confetti = .confetti(from: $0) }
             }
             
             if context.viewState.isSignedIn {
@@ -198,25 +210,12 @@ struct DeveloperOptionsScreen: View {
                 }
             }
         }
-        .overlay(effectsView)
+        .particleEffect(confetti)
+        // This screen is presented over the app's own snow, which it would otherwise hide.
+        .particleEffect(context.snowEnabled ? .snow : nil)
         .navigationTitle(L10n.commonDeveloperOptions)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { toolbar }
-    }
-    
-    @ViewBuilder
-    private var effectsView: some View {
-        if showConfetti {
-            EffectsView(effect: .confetti)
-                .ignoresSafeArea()
-                .allowsHitTesting(false)
-                .task { await removeConfettiAfterDelay() }
-        }
-    }
-    
-    private func removeConfettiAfterDelay() async {
-        try? await Task.sleep(for: .seconds(4))
-        showConfetti = false
     }
     
     @ToolbarContentBuilder

@@ -23,7 +23,7 @@ struct FeedNoticeContentTests {
 
     /// The six elements, in order, with the moderator's comment after the rule's texts (decision 271).
     @Test
-    func anAuthorsNoticeCarriesTheStatementOfReasons() throws {
+    func anAuthorsNoticeCarriesTheStatementOfReasons() async throws {
         let notice = try #require(FeedPreviewData.notices.first { $0.kind == .removed })
 
         let content = FeedNoticeContent(notice: notice)
@@ -64,7 +64,7 @@ struct FeedNoticeContentTests {
     }
 
     @Test
-    func aLimitingNamesTheNewLimits() throws {
+    func aLimitingNamesTheNewLimits() async throws {
         let notice = try #require(FeedPreviewData.notices.first { $0.kind == .limited })
 
         let content = FeedNoticeContent(notice: notice)
@@ -75,7 +75,7 @@ struct FeedNoticeContentTests {
     }
 
     @Test
-    func aCommentsNoticeSaysComment() throws {
+    func aCommentsNoticeSaysComment() async throws {
         let notice = try #require(FeedPreviewData.notices.first { $0.kind == .held })
 
         let content = FeedNoticeContent(notice: notice)
@@ -199,7 +199,7 @@ struct FeedNoticesScreenViewModelTests {
     private func loadedViewModel(_ result: Result<FeedNoticePage, FeedError>) async throws -> FeedNoticesScreenViewModel {
         service.noticesCursorLimitLanguageReturnValue = result
         let viewModel = FeedNoticesScreenViewModel(feedService: service,
-                                                   store: FeedStore(feedService: service, currentUserID: "@me:spiral.md"),
+                                                   store: FeedStore.standalone(feedService: service, currentUserID: "@me:spiral.md"),
                                                    userIndicatorController: UserIndicatorControllerMock(),
                                                    language: "ru")
         let settled = deferFulfillment(viewModel.context.observe(\.viewState.listState)) { if case .loading = $0 { false } else { true } }
@@ -269,6 +269,107 @@ struct FeedNoticesScreenViewModelTests {
         #expect(opened == FeedPreviewData.textPost.id)
         _ = cancellable
     }
+
+    /// Defects 2026-11-25 § 11: more notices are on their way when a new one reads the list again, and that
+    /// read fails. The page's answer was dropped and the bottom row spun for good; now it reads on.
+    @Test
+    func aPageDroppedByAFailedReadAgainLeavesTheListAbleToLoadMore() async throws {
+        let notices = FeedPreviewData.notices
+        let pageTwo = FeedReadGate()
+        service.noticesCursorLimitLanguageClosure = { [service] cursor, _, _ in
+            guard let cursor else {
+                let isFirstRead = service.noticesCursorLimitLanguageReceivedInvocations.count(where: { $0.cursor == nil }) == 1
+                return isFirstRead ? .success(FeedNoticePage(items: Array(notices.prefix(2)), nextCursor: "n1", unread: 0)) : .failure(.transport)
+            }
+            await pageTwo.wait()
+            return .success(FeedNoticePage(items: [cursor == "n1" ? notices[2] : notices[3]], nextCursor: "n2", unread: 0))
+        }
+        let cursorReads = { [service] in service.noticesCursorLimitLanguageReceivedInvocations.count(where: { $0.cursor != nil }) }
+        let store = try await FeedStore.streamed(feedService: service, currentUserID: "@me:spiral.md")
+        let viewModel = FeedNoticesScreenViewModel(feedService: service, store: store, userIndicatorController: UserIndicatorControllerMock(), language: "en")
+        try await deferFulfillment(viewModel.context.observe(\.viewState.sentinel)) { $0 == .idle(cursor: "n1") }.fulfill()
+        viewModel.context.send(viewAction: .appeared)
+
+        let loading = deferFulfillment(viewModel.context.observe(\.viewState.sentinel)) { $0 == .loading }
+        viewModel.context.send(viewAction: .loadMore)
+        try await loading.fulfill()
+
+        try await store.apply([.notice])
+        await store.settle()
+        #expect(service.noticesCursorLimitLanguageReceivedInvocations.count(where: { $0.cursor == nil }) == 2)
+        let reads = cursorReads()
+        pageTwo.open()
+
+        await feedEventually("A page dropped by a failed read again left the notices' bottom row spinning") {
+            viewModel.context.viewState.sentinel?.isReadyToLoadMore == true
+        }
+        viewModel.context.send(viewAction: .loadMore)
+        await feedEventually("Scrolling to the bottom after a dropped page read nothing more") { cursorReads() > reads }
+    }
+
+    /// An old cursor starts from the first page, and that read fails: the bottom row offers the read again
+    /// instead of spinning with nothing on its way (defects 2026-11-25 § 11).
+    @Test
+    func anInvalidCursorWhoseFirstPageFailsDoesNotLeaveTheSpinner() async throws {
+        let notices = FeedPreviewData.notices
+        service.noticesCursorLimitLanguageClosure = { [service] cursor, _, _ in
+            guard cursor == nil else { return .failure(.invalidCursor) }
+            let isFirstRead = service.noticesCursorLimitLanguageReceivedInvocations.count(where: { $0.cursor == nil }) == 1
+            return isFirstRead ? .success(FeedNoticePage(items: Array(notices.prefix(2)), nextCursor: "n1", unread: 0)) : .failure(.transport)
+        }
+        let store = FeedStore.standalone(feedService: service, currentUserID: "@me:spiral.md")
+        let indicators = UserIndicatorControllerMock()
+        let viewModel = FeedNoticesScreenViewModel(feedService: service, store: store, userIndicatorController: indicators, language: "en")
+        try await deferFulfillment(viewModel.context.observe(\.viewState.sentinel)) { $0 == .idle(cursor: "n1") }.fulfill()
+
+        viewModel.context.send(viewAction: .loadMore)
+        await feedEventually("A failed first page after an old cursor left the notices' bottom row spinning") {
+            viewModel.context.viewState.sentinel == .failed(cursor: "n1")
+        }
+        #expect(viewModel.context.viewState.items.map(\.id) == notices.prefix(2).map(\.id))
+        // Nobody pulled to refresh: the failed row says it, no "couldn't refresh".
+        #expect(!indicators.submitIndicatorDelayReceivedInvocations.contains { $0.indicator.title == UntranslatedL10n.screenFeedNoticesRefreshFailed })
+    }
+
+    /// An old cursor starts from the first page, and a new notice reads the list again meanwhile, which
+    /// fails: the first page's answer is dropped, nothing the person asked for failed, and the bottom row
+    /// reads on rather than spinning or saying "couldn't load".
+    @Test
+    func anInvalidCursorSupersededByAReadAgainDoesNotLeaveTheSpinner() async throws {
+        let notices = FeedPreviewData.notices
+        let firstPageAgain = FeedReadGate()
+        service.noticesCursorLimitLanguageClosure = { [service] cursor, _, _ in
+            guard cursor == nil else { return .failure(.invalidCursor) }
+            switch service.noticesCursorLimitLanguageReceivedInvocations.count(where: { $0.cursor == nil }) {
+            case 1:
+                return .success(FeedNoticePage(items: Array(notices.prefix(2)), nextCursor: "n1", unread: 0))
+            case 2:
+                await firstPageAgain.wait()
+                return .success(FeedNoticePage(items: Array(notices.prefix(2)), nextCursor: "n1", unread: 0))
+            default:
+                return .failure(.transport)
+            }
+        }
+        let store = try await FeedStore.streamed(feedService: service, currentUserID: "@me:spiral.md")
+        let viewModel = FeedNoticesScreenViewModel(feedService: service, store: store, userIndicatorController: UserIndicatorControllerMock(), language: "en")
+        try await deferFulfillment(viewModel.context.observe(\.viewState.sentinel)) { $0 == .idle(cursor: "n1") }.fulfill()
+        viewModel.context.send(viewAction: .appeared)
+
+        viewModel.context.send(viewAction: .loadMore)
+        await feedEventually("The old cursor did not start from the first page") {
+            service.noticesCursorLimitLanguageReceivedInvocations.count(where: { $0.cursor == nil }) == 2
+        }
+        try await store.apply([.notice])
+        await store.settle()
+        #expect(service.noticesCursorLimitLanguageReceivedInvocations.count(where: { $0.cursor == nil }) == 3)
+        firstPageAgain.open()
+
+        await feedEventually("A first page dropped by a read again left the notices' bottom row spinning") {
+            viewModel.context.viewState.sentinel != .loading
+        }
+        #expect(viewModel.context.viewState.sentinel == .idle(cursor: "n1"))
+        #expect(viewModel.context.viewState.items.map(\.id) == notices.prefix(2).map(\.id))
+    }
 }
 
 /// The badge on the Feed tab: the server's unread count, kept when a read fails.
@@ -292,7 +393,7 @@ struct FeedScreenNoticesBadgeTests {
 
     @Test
     func theBadgeFollowsTheServersCountAndAFailureLeavesIt() async throws {
-        let engagement = FeedEngagementController.make(service)
+        let engagement = try await FeedEngagementController.streamed(service)
         let viewModel = FeedScreenViewModel(feedService: service,
                                             engagement: engagement,
                                             clientProxy: clientProxy,
@@ -313,7 +414,7 @@ struct FeedScreenNoticesBadgeTests {
 
         // `feed.notice` reads the count again (one notice); a failed read sends nothing: the badge is not cleared.
         service.noticesCursorLimitLanguageReturnValue = .failure(.transport)
-        engagement.store.apply([.notice])
+        try await engagement.store.apply([.notice])
         await engagement.store.settle()
         #expect(viewModel.context.viewState.unreadNotices == 3)
         #expect(service.noticesCursorLimitLanguageReceivedArguments?.limit == 1)

@@ -245,8 +245,13 @@ nonisolated enum VoiceControlsError: Error, CustomStringConvertible {
     /// 409 `/errors/recording-covered` on starting a recording (question 404): someone else's assistant already records
     /// this call, and there is one recording per call.
     case recordingCovered(VoiceRecordingCover)
-    /// 503 `/errors/service-unavailable` on an enabling write: the call's participants couldn't be read; nothing was
-    /// written. Retried once after `retryAfter`.
+    /// 409 `/errors/agent-not-in-room` on turning a control on: the session's assistant is no longer in the call's room
+    /// (kicked, left or banned). Final: nothing was written, and a retry never helps (1.0.4, «Four answers from the
+    /// night's report»).
+    case agentNotInRoom
+    /// 503 `/errors/service-unavailable`: an enabling translation write couldn't read the call's participants (or, for a
+    /// controls read, the room couldn't be read just now); nothing was written. A write's is retried by the service
+    /// before it comes back.
     case serviceUnavailable(retryAfter: Duration)
     /// 401 — the token may have rotated; `controlsCall` retries once on it.
     case unauthorized
@@ -263,6 +268,7 @@ nonisolated enum VoiceControlsError: Error, CustomStringConvertible {
     static let translationPausedTypeURI = "/errors/translation-paused"
     static let intentUnavailableTypeURI = "/errors/translation-intent-unavailable"
     static let recordingCoveredTypeURI = "/errors/recording-covered"
+    static let agentNotInRoomTypeURI = "/errors/agent-not-in-room"
 
     var description: String {
         switch self {
@@ -274,6 +280,7 @@ nonisolated enum VoiceControlsError: Error, CustomStringConvertible {
         case .translationPaused(let refusal): "translation paused: \(refusal.reason)"
         case .intentUnavailable(let roomKind): "translation intent unavailable in a \(roomKind) room"
         case .recordingCovered: "recording covered by another assistant"
+        case .agentNotInRoom: "agent no longer in the room"
         case .serviceUnavailable(let retryAfter): "service unavailable, retry after \(retryAfter)"
         case .unauthorized: "unauthorized — token may have rotated"
         case .unavailable(let detail): "unavailable: \(detail)"

@@ -21,12 +21,12 @@ struct FeedListEngagementTests {
     /// The session's one controller, shared by the screens of a test as by the app's.
     private let engagement: FeedEngagementController
 
-    init() {
+    init() async throws {
         // Lane I3 on B4: the notices behind the badge and a held post's banner.
         service.noticesUnreadPublisher = Empty().eraseToAnyPublisher()
         service.activityUnreadPublisher = Empty().eraseToAnyPublisher()
         service.noticesCursorLimitLanguageReturnValue = .success(FeedNoticePage(items: [], nextCursor: nil, unread: 0))
-        engagement = .make(service)
+        engagement = try await .streamed(service)
         clientProxy.ignoredUsersPublisher = CurrentValueSubject<[String]?, Never>([]).asCurrentValuePublisher()
         service.cachedFirstPageReturnValue = nil
         service.latestCursorLimitReturnValue = .success(FeedPage(items: posts, nextCursor: nil, pinned: nil))
@@ -150,7 +150,7 @@ struct FeedListEngagementTests {
             items.first?.card.engagement?.likes == 7 && items.first?.card.engagement?.shares == 2
         }
         // The person's like from another device, and the counts everyone sees.
-        engagement.store.apply([.viewerLike(postID: posts[0].id, liked: true),
+        try await engagement.store.apply([.viewerLike(postID: posts[0].id, liked: true),
                                 .counts(postID: posts[0].id, counts: FeedCounts(likes: 7, comments: 0, shares: 2))])
         try await moved.fulfill()
 
@@ -162,7 +162,7 @@ struct FeedListEngagementTests {
         let viewModel = try await loadedViewModel()
 
         let gone = deferFulfillment(viewModel.context.observe(\.viewState.visibleItems)) { $0.count == 2 }
-        engagement.store.apply([.hidden(postID: posts[1].id)])
+        try await engagement.store.apply([.hidden(postID: posts[1].id)])
         try await gone.fulfill()
 
         #expect(!viewModel.context.viewState.visibleItems.contains { $0.id == posts[1].id })
@@ -177,7 +177,7 @@ struct FeedListEngagementTests {
         service.latestCursorLimitReturnValue = .success(FeedPage(items: posts, nextCursor: nil, pinned: nil))
 
         let back = deferFulfillment(viewModel.context.observe(\.viewState.visibleItems)) { $0.count == 3 }
-        engagement.store.apply([.unhidden(postID: posts[1].id)])
+        try await engagement.store.apply([.unhidden(postID: posts[1].id)])
         try await back.fulfill()
 
         #expect(viewModel.context.viewState.visibleItems.map(\.id) == posts.map(\.id))
@@ -259,7 +259,7 @@ struct FeedListEngagementTests {
         let onAuthor = deferFulfillment(authorSheet.context.observe(\.viewState.postsState)) { state in
             if case .loaded(let items, _) = state { items.first?.post.counts == counts } else { false }
         }
-        engagement.store.apply([.counts(postID: shown.id, counts: counts)])
+        try await engagement.store.apply([.counts(postID: shown.id, counts: counts)])
         try await onLatest.fulfill()
         try await onPost.fulfill()
         try await onAuthor.fulfill()
@@ -288,7 +288,7 @@ struct FeedListEngagementTests {
         let moved = deferFulfillment(viewModel.context.observe(\.viewState.visibleItems)) { items in
             items.first { $0.id == id }?.card.engagement?.likes == 7
         }
-        engagement.store.apply([.counts(postID: id, counts: FeedCounts(likes: 7, comments: 2, shares: 1))])
+        try await engagement.store.apply([.counts(postID: id, counts: FeedCounts(likes: 7, comments: 2, shares: 1))])
         try await moved.fulfill()
 
         #expect(post(id, in: viewModel)?.counts == FeedCounts(likes: 7, comments: 2, shares: 1))

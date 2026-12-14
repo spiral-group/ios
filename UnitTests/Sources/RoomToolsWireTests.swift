@@ -9,6 +9,7 @@
 
 import AgentPlatformClient
 import Foundation
+import MatrixRustSDK
 @testable import Spiral
 import Synchronization
 import Testing
@@ -17,6 +18,7 @@ import Testing
 struct RoomToolsWireTests {
     private let testID = UUID().uuidString
     private let service: AgentPlatformService
+    private let waits = RoomKindWaits()
 
     init() throws {
         let configuration = URLSessionConfiguration.ephemeral
@@ -25,7 +27,9 @@ struct RoomToolsWireTests {
         let client = try AgentPlatformClient(serverURL: "https://platform.test",
                                              authProvider: StaticAuthTokenProvider(token: "mat_test"),
                                              urlSession: URLSession(configuration: configuration))
-        service = AgentPlatformService(client: client, serviceUnavailableRetryDelay: Self.retryDelay)
+        service = AgentPlatformService(client: client,
+                                       serviceUnavailableRetryDelay: Self.retryDelay,
+                                       roomKindRetryDelays: Self.roomKindRetryDelays) { [waits] in await waits.wait($0) }
     }
 
     // MARK: - Edit
@@ -80,74 +84,61 @@ struct RoomToolsWireTests {
 
     // MARK: - Refusals
 
-    @Test
-    func theCapRefusalIsTyped() async {
-        stub(status: 409, contentType: "application/problem+json", body: Self.problem(type: "/errors/tool-cap-reached", status: 409))
+    // Rust reads the answer (A3, its vectors); these pin that the app hands it the status and the problem as they came.
 
-        guard case .failure(.refused(.capReached)) = await arm() else {
-            Issue.record("A 409 tool-cap-reached should be .capReached")
+    @Test(arguments: [(409, "/errors/tool-cap-reached", SpiralToolWriteError.capReached),
+                      (409, "/errors/tool-duplicate", .duplicate),
+                      (409, "/errors/tool-replaced-gone", .replacedGone),
+                      (409, "/errors/ai-consent-required", .aiConsentRequired),
+                      (422, "/errors/tool-does-not-fire-here", .doesNotFireHere),
+                      // The prose is free to change; only the `type` names a refusal.
+                      (409, "/errors/conflict", .unknown),
+                      (422, "/errors/unprocessable", .unknown),
+                      (403, "/errors/forbidden", .forbidden),
+                      (500, "/errors/internal", .server)])
+    func theRefusalIsReadFromItsStatusAndType(status: Int, type: String, error: SpiralToolWriteError) async {
+        stub(status: status, contentType: "application/problem+json", body: Self.problem(type: type, status: status, detail: "tool-cap-reached: 5 tools"))
+
+        guard case .failure(let refusal) = await arm() else {
+            Issue.record("A \(status) \(type) should be refused")
+            return
+        }
+        #expect(refusal == error)
+    }
+
+    /// Decision 168: a call tool on a company agent is refused with the same typed 422; the kind the arm was for says
+    /// what it means.
+    @Test
+    func aCallToolOnAnAgentThatJoinsNoCallsIsReadWithItsKind() async {
+        stub(status: 422, contentType: "application/problem+json", body: Self.problem(type: "/errors/tool-does-not-fire-here", status: 422))
+
+        let result = await service.armTool(agentID: "agent-1", roomID: "!room:platform.test", params: .callSummary,
+                                           trigger: .onVoiceCall(speakerScope: .anyone), replacesToolID: nil)
+        guard case .failure(.agentDoesNotJoinCalls) = result else {
+            Issue.record("A 422 tool-does-not-fire-here on a call summary should be .agentDoesNotJoinCalls, got \(result)")
             return
         }
     }
 
+    /// A success's body is read too: one that isn't a gate answer isn't a success.
     @Test
-    func theDuplicateRefusalIsTyped() async {
-        stub(status: 409, contentType: "application/problem+json", body: Self.problem(type: "/errors/tool-duplicate", status: 409))
+    func anUnreadableSuccessIsUnknown() async {
+        stub(status: 200, contentType: "application/json", body: Data(#"{"status":"applied"}"#.utf8))
 
-        guard case .failure(.refused(.duplicate)) = await arm() else {
-            Issue.record("A 409 tool-duplicate should be .duplicate")
+        guard case .failure(.unknown) = await arm() else {
+            Issue.record("A 200 without an action log id should be .unknown")
             return
         }
     }
 
+    /// The catalog says, per kind, whether arming it needs AI consent.
     @Test
-    func theDoesNotFireHereRefusalIsTypedWithItsReason() async {
-        stub(status: 422, contentType: "application/problem+json", body: Self.problem(type: "/errors/tool-does-not-fire-here", status: 422,
-                                                                                      detail: "a text tool never fires in the owner DM"))
+    func theCatalogSaysWhichKindsNeedAIConsent() async throws {
+        stub(status: 200, contentType: "application/json", body: Self.catalog)
 
-        guard case .failure(.refused(.doesNotFireHere(let reason))) = await arm() else {
-            Issue.record("A 422 tool-does-not-fire-here should be .doesNotFireHere")
-            return
-        }
-        #expect(reason == "a text tool never fires in the owner DM")
-    }
+        let catalog = try await service.fetchToolsCatalog(agentID: "agent-1", roomID: "!room:platform.test").get()
 
-    /// Decision 168: a call tool on a company agent is refused with the same
-    /// typed 422, the contract's own detail kept for the log.
-    @Test
-    func aCallToolOnAnAgentThatJoinsNoCallsIsTheDoesNotFireHereRefusal() async {
-        let detail = "tool `call_summary` never fires in the calls of an agent that does not join calls: company agents do not join calls in this version, so a call tool would never run."
-        stub(status: 422, contentType: "application/problem+json", body: Self.problem(type: "/errors/tool-does-not-fire-here", status: 422,
-                                                                                      detail: detail))
-
-        guard case .failure(.refused(.doesNotFireHere(let reason))) = await arm() else {
-            Issue.record("A 422 tool-does-not-fire-here should be .doesNotFireHere")
-            return
-        }
-        #expect(reason == detail)
-    }
-
-    /// Review #4: the edited tool was turned off meanwhile; nothing changed.
-    @Test
-    func anEditOfAToolTurnedOffElsewhereIsReplacedGone() async {
-        stub(status: 409, contentType: "application/problem+json", body: Self.problem(type: "/errors/tool-replaced-gone", status: 409))
-
-        guard case .failure(.replacedGone) = await arm() else {
-            Issue.record("A 409 tool-replaced-gone should be .replacedGone")
-            return
-        }
-    }
-
-    /// The prose is free to change; only the `type` names a refusal.
-    @Test
-    func aRefusalIsNotReadFromItsProse() async {
-        stub(status: 409, contentType: "application/problem+json", body: Self.problem(type: "/errors/conflict", status: 409,
-                                                                                      detail: "tool-cap-reached: 5 tools"))
-
-        guard case .failure(.failed(.conflict)) = await arm() else {
-            Issue.record("An untyped 409 should stay a plain conflict")
-            return
-        }
+        #expect(catalog.aiConsentKinds == ["simplify"])
     }
 
     /// A stale token is retried once, as for every other platform call.
@@ -155,24 +146,361 @@ struct RoomToolsWireTests {
     func anExpiredTokenIsRetriedOnce() async throws {
         stub(status: 401, contentType: "application/problem+json", body: Self.problem(type: "/errors/unauthorized", status: 401))
 
-        guard case .failure(.failed(.unauthorized)) = await arm() else {
-            Issue.record("A 401 should be .unauthorized")
+        guard case .failure(.unknown) = await arm() else {
+            Issue.record("A 401 after its retry should be .unknown")
             return
         }
         let requests = try #require(RoomToolsURLProtocol.requests.withLock { $0[testID] })
         #expect(requests.count == 2)
     }
 
+    /// AGENT-PLATFORM (1.0.4): a write the transport never got an answer for is status 0, `.unknown`, sent once.
     @Test
-    func aGateDenialStaysAValidationFailure() async {
-        stub(status: 422, contentType: "application/problem+json", body: Self.problem(type: "/errors/unprocessable", status: 422,
-                                                                                      detail: "denied by the gate"))
+    func aWriteWithNoAnswerIsUnknownAndSentOnce() async {
+        stub([.init(status: 0, contentType: "", body: Data(), failure: URLError(.notConnectedToInternet))])
 
-        guard case .failure(.failed(.validation(let detail))) = await arm() else {
-            Issue.record("An untyped 422 should be .validation")
+        guard case .failure(.unknown) = await arm() else {
+            Issue.record("No answer should be .unknown")
             return
         }
-        #expect(detail == "denied by the gate")
+        #expect(RoomToolsURLProtocol.requests.withLock { $0[testID]?.count } == 1)
+    }
+
+    /// A 202 awaiting the owner's consent is a success: the owner's approval card settles it (vector write-19).
+    @Test
+    func anArmAwaitingConsentIsASuccess() async throws {
+        stub(status: 202, contentType: "application/json", body: Data(#"{"status":"awaiting_consent","action_log_id":"log-1"}"#.utf8))
+
+        _ = try await arm().get()
+    }
+
+    /// The room's kind not read yet, then a stale token: each retry runs once, in turn, and the third send lands.
+    @Test
+    func anArmRetriedForTheRoomsKindThenForAStaleTokenLands() async throws {
+        stub([Self.notJoinedYet,
+              .init(status: 401, contentType: "application/problem+json", body: Self.problem(type: "/errors/unauthorized", status: 401)),
+              .init(status: 200, contentType: "application/json", body: Self.applied)])
+
+        _ = try await arm().get()
+
+        #expect(RoomToolsURLProtocol.requests.withLock { $0[testID]?.count } == 3)
+        #expect(waits.delays == [Self.roomKindRetryDelays[0]])
+    }
+
+    // MARK: - The turn-off's raw answer (review, lane BW)
+
+    /// A stale token is retried once, and the answer after it is what Rust reads.
+    @Test
+    func aTurnOffAnswerIsTheOneAfterTheTokenRetry() async throws {
+        stub([.init(status: 401, contentType: "application/problem+json", body: Self.problem(type: "/errors/unauthorized", status: 401)),
+              .init(status: 200, contentType: "application/json", body: Self.applied)])
+
+        let answer = await service.disableToolAnswer(agentID: "agent-1", roomID: "!room:platform.test", toolID: "t1")
+
+        #expect(answer.status == 200)
+        #expect(answer.body.contains(#""status":"applied""#))
+        #expect(RoomToolsURLProtocol.requests.withLock { $0[testID]?.count } == 2)
+    }
+
+    /// A 200 whose body the client can't read is still an answer: its status and body go to Rust as they came, never
+    /// status 0.
+    @Test
+    func aTurnOffAnswerTheClientCantReadKeepsItsStatusAndBody() async {
+        stub(status: 200, contentType: "application/json", body: Data(#"{"status":"applied"}"#.utf8))
+
+        let answer = await service.disableToolAnswer(agentID: "agent-1", roomID: "!room:platform.test", toolID: "t1")
+
+        #expect(answer.status == 200)
+        #expect(answer.body == #"{"status":"applied"}"#)
+    }
+
+    /// An answer the contract doesn't name (a proxy's page) keeps its status and body.
+    @Test
+    func aTurnOffAnswerTheContractDoesntNameKeepsItsBody() async {
+        stub(status: 502, contentType: "text/html", body: Data("<html>Bad Gateway</html>".utf8))
+
+        let answer = await service.disableToolAnswer(agentID: "agent-1", roomID: "!room:platform.test", toolID: "t1")
+
+        #expect(answer.status == 502)
+        #expect(answer.body == "<html>Bad Gateway</html>")
+    }
+
+    /// No answer at all is status 0 with no body.
+    @Test
+    func aTurnOffWithNoAnswerIsStatusZero() async {
+        stub([.init(status: 0, contentType: "", body: Data(), failure: URLError(.notConnectedToInternet))])
+
+        let answer = await service.disableToolAnswer(agentID: "agent-1", roomID: "!room:platform.test", toolID: "t1")
+
+        #expect(answer.status == 0)
+        #expect(answer.body.isEmpty)
+    }
+
+    /// The turn-off's answer is read the same way.
+    @Test
+    func aTurnOffRefusalIsRead() async {
+        stub(status: 403, contentType: "application/problem+json", body: Self.problem(type: "/errors/forbidden", status: 403))
+
+        guard case .failure(.forbidden) = await service.disableTool(agentID: "agent-1", roomID: "!room:platform.test", toolID: "t1") else {
+            Issue.record("A 403 should be .forbidden")
+            return
+        }
+    }
+
+    // MARK: - The room's kind not read yet (backend 980a367f)
+
+    /// Right after the app invites the agent it hasn't joined yet, and the arm answers 503 (`Retry-After: 5`): the
+    /// service tries again by itself, so the person sees the form saving, not an error.
+    @Test
+    func anArmAnsweredWhileTheAgentJoinsIsRetried() async throws {
+        stub([Self.notJoinedYet, .init(status: 200, contentType: "application/json", body: Self.applied)])
+
+        _ = try await arm().get()
+
+        #expect(RoomToolsURLProtocol.requests.withLock { $0[testID]?.count } == 2)
+        #expect(waits.delays == [Self.roomKindRetryDelays[0]])
+    }
+
+    /// Bounded: after the last wait the 503 is the answer, and the screen shows its usual error.
+    @Test
+    func theArmsRetryIsBoundedThenTheError() async {
+        stub([Self.notJoinedYet])
+
+        guard case .failure(.server) = await arm() else {
+            Issue.record("A 503 after every retry should fail as a server error")
+            return
+        }
+        #expect(RoomToolsURLProtocol.requests.withLock { $0[testID]?.count } == 1 + Self.roomKindRetryDelays.count)
+    }
+
+    /// The catalog's 503 the same way, while its screen shows the catalog loading.
+    @Test
+    func aCatalogReadWhileTheAgentJoinsIsRetried() async throws {
+        stub([Self.notJoinedYet, Self.notJoinedYet, .init(status: 200, contentType: "application/json", body: Self.catalog)])
+
+        let catalog = try await service.fetchToolsCatalog(agentID: "agent-1", roomID: "!room:platform.test").get()
+
+        #expect(catalog.availableToolKinds == ["simplify"])
+        #expect(RoomToolsURLProtocol.requests.withLock { $0[testID]?.count } == 3)
+    }
+
+    @Test
+    func theCatalogsRetryIsBoundedThenTheError() async {
+        stub([Self.notJoinedYet])
+
+        guard case .failure(.serverError(status: 503)) = await service.fetchToolsCatalog(agentID: "agent-1", roomID: "!room:platform.test") else {
+            Issue.record("A 503 after every retry should fail as a server error")
+            return
+        }
+        #expect(RoomToolsURLProtocol.requests.withLock { $0[testID]?.count } == 1 + Self.roomKindRetryDelays.count)
+    }
+
+    /// Only the 503 waits: any other failure is the answer at once.
+    @Test
+    func anotherCatalogFailureIsNotRetried() async {
+        stub(status: 500, contentType: "application/problem+json", body: Self.problem(type: "/errors/internal", status: 500))
+
+        guard case .failure(.serverError(status: 500)) = await service.fetchToolsCatalog(agentID: "agent-1", roomID: "!room:platform.test") else {
+            Issue.record("A 500 should fail as a server error")
+            return
+        }
+        #expect(RoomToolsURLProtocol.requests.withLock { $0[testID]?.count } == 1)
+    }
+
+    /// review M1 and L2: with the service's real retry, a catalog 503 is retried by the service alone. The store shows
+    /// the error and its Try again and schedules nothing: four requests, not sixteen.
+    @Test
+    func anExhaustedCatalogReadIsRetriedByTheServiceAlone() async throws {
+        stub([Self.notJoinedYet])
+        let store = AgentsStore.standalone(service: service)
+        let resource = AgentsResource.toolsCatalog(agentID: "agent-1", roomID: "!room:platform.test")
+        let screen = NSObject()
+
+        store.show(resource, by: screen)
+        try await Self.waitUntil { if case .failed = store.readState(resource, \.toolsCatalog) { true } else { false } }
+
+        #expect(requestCount == 1 + Self.roomKindRetryDelays.count)
+        #expect(waits.delays == Self.roomKindRetryDelays)
+        // 1.0.4 R1: the core's retries are its own (2 s first); a read the service retried schedules none.
+        try await Task.sleep(for: .milliseconds(2600))
+        #expect(requestCount == 1 + Self.roomKindRetryDelays.count)
+        guard case .failed(.serverError(status: 503)) = store.readState(resource, \.toolsCatalog) else {
+            Issue.record("The screen should show the error")
+            return
+        }
+        store.stopShowing(resource, by: screen)
+    }
+
+    /// Any other failure keeps the store's own retries, and the service's none.
+    @Test
+    func anotherCatalogFailureKeepsTheStoresRetries() async throws {
+        stub(status: 500, contentType: "application/problem+json", body: Self.problem(type: "/errors/internal", status: 500))
+        let store = AgentsStore.standalone(service: service)
+        let resource = AgentsResource.toolsCatalog(agentID: "agent-1", roomID: "!room:platform.test")
+        let screen = NSObject()
+
+        store.show(resource, by: screen)
+        try await Self.waitUntil { if case .failed = store.readState(resource, \.toolsCatalog) { true } else { false } }
+
+        #expect(requestCount == 1)
+        #expect(waits.delays.isEmpty)
+        // 1.0.4 R1: the core's first retry comes after 2 s.
+        try await Self.waitUntil { requestCount == 2 }
+        store.stopShowing(resource, by: screen)
+    }
+
+    /// review L1: a read cancelled while it waits asks nothing more; the 503 it holds is the answer.
+    @Test
+    func aCancelledWaitAsksNoMore() async throws {
+        stub([Self.notJoinedYet])
+        waits.holds = true
+
+        let read = Task { await service.fetchToolsCatalog(agentID: "agent-1", roomID: "!room:platform.test") }
+        try await Self.waitUntil { waits.delays.count == 1 } // The 503 is in, and the service is in its wait.
+        read.cancel()
+        let result = await read.value
+
+        guard case .failure(.serverError(status: 503)) = result else {
+            Issue.record("A cancelled retry should return the 503 it holds, got \(result)")
+            return
+        }
+        #expect(requestCount == 1)
+    }
+
+    /// 1.0.4 (dev walk 2026-12-07): the agent's join, as the room sees it, ends the catalogue's wait for the 503's
+    /// `Retry-After`; the next read goes after the short grace, and the screen said the agent was joining meanwhile.
+    /// Here the store doesn't know the agent's Matrix ID, so any agent's join in its room wakes it.
+    @Test
+    func anAgentsJoinEndsTheCatalogsWait() async throws {
+        stub([Self.notJoinedYet(retryAfter: "5"), .init(status: 200, contentType: "application/json", body: Self.catalog)])
+        waits.holdsAtLeast = .seconds(1)
+        let store = AgentsStore.standalone(service: service)
+        let resource = AgentsResource.toolsCatalog(agentID: "agent-1", roomID: "!room:platform.test")
+        let screen = NSObject()
+        store.roomAgentsChanged(roomID: "!room:platform.test", joined: [])
+        store.roomAgentsChanged(roomID: "!room:other.test", joined: [])
+
+        store.show(resource, by: screen)
+        try await Self.waitUntil { store.isWaitingForTheAgentToJoin(resource) && waits.delays.count == 1 }
+        #expect(requestCount == 1)
+
+        store.roomAgentsChanged(roomID: "!room:other.test", joined: ["@assistant-1:platform.test"])
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(requestCount == 1, "Another room's join wakes nothing")
+
+        store.roomAgentsChanged(roomID: "!room:platform.test", joined: ["@assistant-1:platform.test"])
+        try await Self.waitUntil { if case .loaded = store.readState(resource, \.toolsCatalog) { true } else { false } }
+
+        #expect(requestCount == 2)
+        #expect(waits.delays == [.seconds(5), AgentPlatformService.roomKindJoinGrace])
+        #expect(!store.isWaitingForTheAgentToJoin(resource))
+        store.stopShowing(resource, by: screen)
+    }
+
+    /// A join that came while the request was out ends the wait its 503 starts at once; with no join the wait stays.
+    @Test
+    func aJoinBeforeTheWaitEndsItAtOnce() async {
+        #expect(await !Self.ends(RoomKindWait { }), "With no join the wait goes on")
+
+        let joinedDuringTheRequest = RoomKindWait { }
+        joinedDuringTheRequest.agentJoined()
+        #expect(await Self.ends(joinedDuringTheRequest))
+
+        let alreadyJoined = RoomKindWait(onWaiting: { }, isAgentJoined: { true })
+        alreadyJoined.startWaiting()
+        #expect(await Self.ends(alreadyJoined), "The room had the agent before the wait began")
+        #expect(await !Self.ends(RoomKindWait(onWaiting: { }, isAgentJoined: { false }), startingFirst: true))
+    }
+
+    /// A join ends one wait of a read: the platform heard of a join the room saw and still says no, so the waits after it
+    /// are the server's own, not quick rounds that spend the retries.
+    @Test
+    func aJoinEndsOneWaitOfARead() async throws {
+        let wait = RoomKindWait { }
+        let first = Task { await wait.untilTheAgentJoins() }
+        try await Task.sleep(for: .milliseconds(50))
+        wait.agentJoined()
+        await first.value
+
+        wait.agentJoined()
+        #expect(await !Self.ends(wait), "The next wait is the server's own")
+    }
+
+    /// review L3: the 503's `Retry-After` sets the wait instead of the service's own, for the catalog and the arm.
+    @Test
+    func theRetryAfterSetsTheCatalogsWait() async throws {
+        stub([Self.notJoinedYet(retryAfter: "1"), .init(status: 200, contentType: "application/json", body: Self.catalog)])
+
+        _ = try await service.fetchToolsCatalog(agentID: "agent-1", roomID: "!room:platform.test").get()
+
+        #expect(requestCount == 2)
+        #expect(waits.delays == [.seconds(1)])
+    }
+
+    @Test
+    func theRetryAfterSetsTheArmsWait() async throws {
+        stub([Self.notJoinedYet(retryAfter: "2"), .init(status: 200, contentType: "application/json", body: Self.applied)])
+
+        _ = try await arm().get()
+
+        #expect(requestCount == 2)
+        #expect(waits.delays == [.seconds(2)])
+    }
+
+    /// A `Retry-After` that isn't whole seconds above zero (an HTTP date, or `0`) leaves the service's own wait.
+    @Test(arguments: ["Wed, 21 Oct 2026 07:28:00 GMT", "0"])
+    func anotherRetryAfterFallsBack(retryAfter: String) async throws {
+        stub([Self.notJoinedYet(retryAfter: retryAfter), .init(status: 200, contentType: "application/json", body: Self.catalog)])
+
+        _ = try await service.fetchToolsCatalog(agentID: "agent-1", roomID: "!room:platform.test").get()
+
+        #expect(waits.delays == [Self.roomKindRetryDelays[0]])
+    }
+
+    /// Two reads at once each follow their own 503's `Retry-After`.
+    @Test
+    func concurrentRetriesKeepTheirOwnRetryAfter() async throws {
+        stub(method: "GET", [Self.notJoinedYet(retryAfter: "1"), .init(status: 200, contentType: "application/json", body: Self.catalog)])
+        stub(method: "POST", [Self.notJoinedYet(retryAfter: "3"), .init(status: 200, contentType: "application/json", body: Self.applied)])
+        let service = service
+
+        let catalog = Task {
+            await RoomKindCall.$name.withValue("catalog") {
+                await service.fetchToolsCatalog(agentID: "agent-1", roomID: "!room:platform.test").map { _ in () }.mapError { $0 as Error }
+            }
+        }
+        let arm = Task {
+            await RoomKindCall.$name.withValue("arm") {
+                await self.arm().map { _ in () }.mapError { $0 as Error }
+            }
+        }
+        try await catalog.value.get()
+        try await arm.value.get()
+
+        #expect(waits.log.contains { $0.call == "catalog" && $0.delay == .seconds(1) })
+        #expect(waits.log.contains { $0.call == "arm" && $0.delay == .seconds(3) })
+        #expect(waits.log.count == 2)
+    }
+
+    /// `Retry-After` is followed up to 5 s, the contract's value; the service's own wait when there is none or `0`.
+    @Test(arguments: [(nil, Duration.seconds(2), Duration.seconds(2)),
+                      (1, .seconds(2), .seconds(1)),
+                      (0, .seconds(2), .seconds(2)),
+                      (30, .seconds(2), .seconds(5))])
+    func theRetryAfterIsCapped(retryAfterSeconds: Int?, fallback: Duration, wait: Duration) {
+        #expect(AgentPlatformService.roomKindRetryDelay(retryAfterSeconds: retryAfterSeconds, fallback: fallback) == wait)
+    }
+
+    /// Only the 503 waits: an arm the platform refused or failed is sent once.
+    @Test(arguments: [(500, "/errors/internal"), (409, "/errors/tool-duplicate"), (422, "/errors/tool-does-not-fire-here")])
+    func anotherArmFailureIsSentOnce(status: Int, type: String) async {
+        stub(status: status, contentType: "application/problem+json", body: Self.problem(type: type, status: status))
+
+        guard case .failure = await arm() else {
+            Issue.record("A \(status) should fail")
+            return
+        }
+        #expect(requestCount == 1)
     }
 
     // MARK: - Call controls
@@ -230,36 +558,285 @@ struct RoomToolsWireTests {
         #expect(NSDictionary(dictionary: sent) == NSDictionary(dictionary: ["kind": "translation", "for_language": "uk"]))
     }
 
-    /// Row 12: a 503 is retried once after the contract's delay (`Retry-After: 5`; the backend's export declares no
-    /// header, so the service holds the value), and the second answer is the answer.
-    @Test
-    func aServiceUnavailableEnablingWriteIsRetriedOnceAfterItsDelay() async throws {
-        stub([.init(status: 503, contentType: "application/problem+json", body: Self.problem(type: "/errors/service-unavailable", status: 503),
-                    headers: ["Retry-After": "5"]),
-              .init(status: 200, contentType: "application/json", body: Self.setControl)])
+    // MARK: - Session controls while the agent joins (backend `classify_room`)
 
-        let started = ContinuousClock.now
-        let controls = try await service.setVoiceTranslation(sessionID: "session-1", params: .forLanguage("uk"), revision: 1).get()
+    /// Right after the app invites the assistant it hasn't joined yet, and every session-control write answers the
+    /// agent-not-joined 503 (`Retry-After: 5`), as `/tools` does. The service tries again by itself, so the toggle keeps
+    /// its progress instead of the error.
+    @Test(arguments: SessionControlWrite.allCases)
+    func aSessionControlWriteWhileTheAgentJoinsIsRetried(_ write: SessionControlWrite) async throws {
+        stub([Self.notJoinedYet, .init(status: 200, contentType: "application/json", body: Self.setControl)])
 
-        #expect(controls.effective.forLanguage == "uk")
-        #expect(RoomToolsURLProtocol.requests.withLock { $0[testID]?.count } == 2)
-        #expect(ContinuousClock.now - started >= Self.retryDelay)
+        _ = try await send(write).get()
+
+        let requests = try #require(RoomToolsURLProtocol.requests.withLock { $0[testID] })
+        #expect(requests.count == 2)
+        #expect(requests.allSatisfy { $0.httpMethod == "PUT" && $0.url?.path() == write.path })
+        #expect(waits.delays == [Self.roomKindRetryDelays[0]])
     }
 
-    /// Only once: a second 503 is the answer.
-    @Test
-    func aSecondServiceUnavailableIsTheAnswer() async {
-        stub(status: 503, contentType: "application/problem+json", body: Self.problem(type: "/errors/service-unavailable", status: 503),
-             headers: ["Retry-After": "5"])
+    /// Bounded: after the last wait the 503 is the answer, and the toggle shows its usual error.
+    @Test(arguments: SessionControlWrite.allCases)
+    func aSessionControlWritesRetryIsBoundedThenTheError(_ write: SessionControlWrite) async {
+        stub([Self.notJoinedYet])
 
-        let result = await service.setVoiceTranslation(sessionID: "session-1", params: .forLanguage("uk"), revision: 1)
+        let result = await send(write)
 
         guard case .failure(.serviceUnavailable(let retryAfter)) = result else {
-            Issue.record("Two 503s should fail as service unavailable, got \(result)")
+            Issue.record("A 503 after every retry should fail as service unavailable, got \(result)")
             return
         }
         #expect(retryAfter == Self.retryDelay)
-        #expect(RoomToolsURLProtocol.requests.withLock { $0[testID]?.count } == 2)
+        #expect(requestCount == 1 + Self.roomKindRetryDelays.count)
+        #expect(waits.delays == Self.roomKindRetryDelays)
+    }
+
+    /// The 503's `Retry-After` sets the wait, up to the contract's 5 s; one that isn't whole seconds above zero leaves
+    /// the service's own.
+    @Test(arguments: SessionControlWrite.allCases, [("1", Duration.seconds(1)), ("30", .seconds(5)), ("0", nil),
+                                                    ("Wed, 21 Oct 2026 07:28:00 GMT", nil)])
+    func theRetryAfterSetsASessionControlWritesWait(_ write: SessionControlWrite, retryAfter: (header: String, wait: Duration?)) async throws {
+        stub([Self.notJoinedYet(retryAfter: retryAfter.header), .init(status: 200, contentType: "application/json", body: Self.setControl)])
+
+        _ = try await send(write).get()
+
+        #expect(waits.delays == [retryAfter.wait ?? Self.roomKindRetryDelays[0]])
+    }
+
+    /// Only the 503 waits: a write the platform refused or failed is sent once.
+    @Test(arguments: SessionControlWrite.allCases, [(500, "/errors/internal"), (409, "/errors/conflict"), (410, "/errors/gone"),
+                                                    (422, "/errors/validation-failed")])
+    func anotherSessionControlFailureIsSentOnce(_ write: SessionControlWrite, failure: (status: Int, type: String)) async {
+        stub(status: failure.status, contentType: "application/problem+json", body: Self.problem(type: failure.type, status: failure.status))
+
+        guard case .failure = await send(write) else {
+            Issue.record("A \(failure.status) should fail")
+            return
+        }
+        #expect(requestCount == 1)
+        #expect(waits.delays.isEmpty)
+    }
+
+    /// A write cancelled while it waits sends nothing more; the 503 it holds is the answer.
+    @Test(arguments: SessionControlWrite.allCases)
+    func aCancelledSessionControlWriteSendsNothingMore(_ write: SessionControlWrite) async throws {
+        stub([Self.notJoinedYet])
+        waits.holds = true
+
+        let sent = Task { await send(write) }
+        try await Self.waitUntil { waits.delays.count == 1 } // The 503 is in, and the service is in its wait.
+        sent.cancel()
+        let result = await sent.value
+
+        guard case .failure(.serviceUnavailable) = result else {
+            Issue.record("A cancelled retry should return the 503 it holds, got \(result)")
+            return
+        }
+        #expect(requestCount == 1)
+    }
+
+    // MARK: - An assistant that has left the room (1.0.4, «Four answers from the night's report»)
+
+    /// An enabling write while the session's assistant is no longer in the call's room answers the final
+    /// `409 /errors/agent-not-in-room`, without `Retry-After`: it is typed apart from the stale revision's 409, sent once
+    /// and never waited on.
+    @Test(arguments: [SessionControlWrite.recording, .conversation, .translationOn])
+    func anEnablingWriteForAnAssistantThatLeftIsFinal(_ write: SessionControlWrite) async {
+        stub(status: 409, contentType: "application/problem+json",
+             body: Self.problem(type: "/errors/agent-not-in-room", status: 409, detail: "the agent is no longer in this room"))
+
+        let result = await send(write)
+
+        guard case .failure(.agentNotInRoom) = result else {
+            Issue.record("The agent-not-in-room 409 should be typed, got \(result)")
+            return
+        }
+        #expect(requestCount == 1)
+        #expect(waits.delays.isEmpty)
+    }
+
+    /// The stale revision's 409 is still the conflict to read again, and a 410 still the call that ended.
+    @Test(arguments: SessionControlWrite.allCases)
+    func theConflictAndTheEndedCallKeepTheirMeaning(_ write: SessionControlWrite) async {
+        stub(status: 409, contentType: "application/problem+json", body: Self.problem(type: "/errors/conflict", status: 409))
+        guard case .failure(.conflict) = await send(write) else {
+            Issue.record("A stale revision should stay a conflict")
+            return
+        }
+
+        stub(status: 410, contentType: "application/problem+json", body: Self.problem(type: "/errors/gone", status: 410))
+        guard case .failure(.gone) = await send(write) else {
+            Issue.record("A 410 should stay gone")
+            return
+        }
+        #expect(requestCount == 2)
+        #expect(waits.delays.isEmpty)
+    }
+
+    /// Over the wire through the agent center: the switch's write goes once, the tap goes back, and the row says the
+    /// assistant has left this chat.
+    @Test(arguments: [VoiceSessionSwitch.recording, .summary, .conversation])
+    func aSwitchForAnAssistantThatLeftGoesBackAndSaysSo(_ control: VoiceSessionSwitch) async {
+        stub(status: 409, contentType: "application/problem+json", body: Self.problem(type: "/errors/agent-not-in-room", status: 409))
+        let controller = await agentCenter()
+
+        let didSucceed = await controller.setSwitch(sessionID: "session-1", control: control, enabled: true)
+
+        #expect(!didSucceed)
+        #expect(requestCount == 1)
+        #expect(waits.delays.isEmpty)
+        #expect((controller.snapshot.pendingOwnerWrites[Self.agentMxid] ?? []).isEmpty, "the tap goes back")
+        #expect(controller.snapshot.lastError == .agentLeft)
+        #expect(controller.snapshot.lastErrorScope == .session("session-1", Self.row(of: control)))
+    }
+
+    // MARK: - Only the platform's own 503 is retried (review, 2026-11-30)
+
+    /// A 503 without the platform's problem type — a proxy's, or another kind of answer — says nothing about the agent
+    /// joining: it is the answer at once, for the tools and for the session controls.
+    @Test(arguments: 0..<3)
+    func aBare503IsNotRetried(_ kind: Int) async {
+        let answer = [RoomToolsURLProtocol.Stub(status: 503, contentType: "text/plain", body: Data("Service Unavailable".utf8)),
+                      RoomToolsURLProtocol.Stub(status: 503, contentType: "text/html", body: Data("<html>503</html>".utf8),
+                                                headers: ["Retry-After": "5"]),
+                      RoomToolsURLProtocol.Stub(status: 503, contentType: "application/problem+json",
+                                                body: Self.problem(type: "/errors/feed-unavailable", status: 503))][kind]
+        stub([answer])
+        guard case .failure = await service.fetchToolsCatalog(agentID: "agent-1", roomID: "!room:platform.test") else {
+            Issue.record("A bare 503 should fail the catalog")
+            return
+        }
+        #expect(requestCount == 1)
+
+        stub([answer])
+        guard case .failure = await arm() else {
+            Issue.record("A bare 503 should fail the arm")
+            return
+        }
+        #expect(requestCount == 2)
+
+        for write in SessionControlWrite.allCases {
+            stub([answer])
+            guard case .failure = await send(write) else {
+                Issue.record("A bare 503 should fail \(write)")
+                return
+            }
+        }
+        #expect(requestCount == 2 + SessionControlWrite.allCases.count)
+        #expect(waits.delays.isEmpty)
+    }
+
+    // MARK: - The agent center over the wire
+
+    /// The service retries a switch's agent-not-joined 503 within its bound, on the wire: the tap shows and no error
+    /// does while it retries; after the last try the row shows its usual error.
+    @Test(arguments: [VoiceSessionSwitch.recording, .summary, .conversation])
+    func aSwitchShowsTheErrorOnlyAfterTheServicesLastTry(_ control: VoiceSessionSwitch) async throws {
+        stub([Self.notJoinedYet])
+        let controller = await agentCenter()
+        waits.holds = true
+
+        let tap = Task { await controller.setSwitch(sessionID: "session-1", control: control, enabled: true) }
+        try await Self.waitUntil { waits.delays.count == 1 }
+        #expect(controller.snapshot.pendingOwnerWrites[Self.agentMxid]?.map(\.fact) == [Self.fact(control, true)], "the tap shows")
+        #expect(controller.snapshot.lastError == nil, "no error while the service retries")
+
+        waits.holds = false
+        let didSucceed = await tap.value
+
+        #expect(!didSucceed)
+        #expect(requestCount == 1 + Self.roomKindRetryDelays.count)
+        #expect(controller.snapshot.lastError == .unavailable("service unavailable"))
+        #expect(controller.snapshot.lastErrorScope == .session("session-1", Self.row(of: control)))
+    }
+
+    /// The same for translation, turned on and off.
+    @Test(arguments: [true, false])
+    func aTranslationWriteShowsTheErrorOnlyAfterTheServicesLastTry(_ isTurningOn: Bool) async throws {
+        stub([Self.notJoinedYet])
+        let controller = await agentCenter(translating: !isTurningOn)
+        waits.holds = true
+
+        let tap = Task {
+            isTurningOn
+                ? await controller.setTranslation(sessionID: "session-1", params: .forLanguage("uk"))
+                : await controller.disableTranslation(sessionID: "session-1")
+        }
+        try await Self.waitUntil { waits.delays.count == 1 }
+        #expect(controller.snapshot.lastError == nil, "no error while the service retries")
+
+        waits.holds = false
+        let didSucceed = await tap.value
+
+        #expect(!didSucceed)
+        #expect(requestCount == 1 + Self.roomKindRetryDelays.count)
+        #expect(controller.snapshot.lastError == .unavailable("service unavailable"))
+        #expect(controller.snapshot.lastErrorScope == .session("session-1", .translation))
+    }
+
+    /// review, 2026-11-30: the latest tap wins. Off, tapped while On waits to retry, cancels it — nothing more of it is
+    /// sent — and is the write that goes and the state that shows, with no error.
+    @Test(arguments: [VoiceSessionSwitch.recording, .summary, .conversation])
+    func aTapDuringTheRetryReplacesTheWriteItInterrupts(_ control: VoiceSessionSwitch) async throws {
+        stub([Self.notJoinedYet, .init(status: 200, contentType: "application/json", body: Self.setControl)])
+        let controller = await agentCenter()
+        waits.holds = true
+
+        let on = Task { await controller.setSwitch(sessionID: "session-1", control: control, enabled: true) }
+        try await Self.waitUntil { waits.delays.count == 1 }
+        let off = await controller.setSwitch(sessionID: "session-1", control: control, enabled: false)
+        waits.holds = false // A write the tap didn't replace goes on to the next answer.
+
+        #expect(off)
+        #expect(await on.value == false)
+        let states = RoomToolsURLProtocol.bodies.withLock { $0[testID] ?? [] }
+            .compactMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            .map { $0["state"] as? String }
+        #expect(states == ["enabled", "disabled"], "Off is sent last, and On no more")
+        #expect(controller.snapshot.pendingOwnerWrites[Self.agentMxid]?.map(\.fact) == [Self.fact(control, false)], "Off shows")
+        #expect(controller.snapshot.lastError == nil)
+    }
+
+    /// The same tap twice is one write.
+    @Test
+    func theSameTapTwiceDuringTheRetryIsOneWrite() async throws {
+        stub([Self.notJoinedYet, .init(status: 200, contentType: "application/json", body: Self.setControl)])
+        let controller = await agentCenter()
+        waits.holds = true
+
+        let first = Task { await controller.setSwitch(sessionID: "session-1", control: .summary, enabled: true) }
+        try await Self.waitUntil { waits.delays.count == 1 }
+        let second = await controller.setSwitch(sessionID: "session-1", control: .summary, enabled: true)
+        waits.holds = false
+
+        #expect(!second)
+        #expect(await first.value)
+        #expect(requestCount == 2)
+    }
+
+    /// review, 2026-11-30: hanging up stops a write still retrying. Nothing more is sent, so no retry outlives the call
+    /// to meet a 410, and nothing is reported.
+    @Test(arguments: [SessionControlWrite.recording, .translationOn, .translationOff])
+    func hangingUpStopsAWriteStillRetrying(_ write: SessionControlWrite) async throws {
+        stub([Self.notJoinedYet, .init(status: 200, contentType: "application/json", body: Self.setControl)])
+        let controller = await agentCenter(translating: write == .translationOff)
+        waits.holds = true
+
+        let tap = Task { () -> Bool in
+            switch write {
+            case .translationOn: await controller.setTranslation(sessionID: "session-1", params: .forLanguage("uk"))
+            case .translationOff: await controller.disableTranslation(sessionID: "session-1")
+            default: await controller.setSwitch(sessionID: "session-1", control: .recording, enabled: true)
+            }
+        }
+        try await Self.waitUntil { waits.delays.count == 1 }
+        controller.stop()
+        waits.holds = false // A retry the hang-up didn't stop goes on to the next answer.
+        let didSucceed = await tap.value
+
+        #expect(!didSucceed)
+        #expect(requestCount == 1)
+        #expect(controller.snapshot.lastError == nil)
     }
 
     /// The attach's 503 (undeclared in the export) goes back after one request: the agent center retries it, since
@@ -328,7 +905,6 @@ struct RoomToolsWireTests {
                                                              lanes: [.init(speaker: "@john:x", language: "uk")],
                                                              isStandby: false, stoppedReason: .ended, isSyncing: true, pause: nil))
     }
-
 
     // MARK: - Question 387: the join check (B4) and the ended session's reason (B1)
 
@@ -570,6 +1146,51 @@ struct RoomToolsWireTests {
     private static let applied = Data(#"{"status":"applied","action_log_id":"log-1"}"#.utf8)
 
     private static let retryDelay: Duration = .milliseconds(300)
+    private static let roomKindRetryDelays: [Duration] = [.milliseconds(50), .milliseconds(50), .milliseconds(50)]
+
+    /// `/tools`' answer while the agent hasn't joined the room (backend `docs/API.md` § "No kind, no arm"), without its
+    /// `Retry-After`, so the service's own short waits apply.
+    private static let notJoinedYet = notJoinedYet(retryAfter: nil)
+
+    private static func notJoinedYet(retryAfter: String?) -> RoomToolsURLProtocol.Stub {
+        RoomToolsURLProtocol.Stub(status: 503,
+                                  contentType: "application/problem+json",
+                                  body: problem(type: "/errors/service-unavailable", status: 503,
+                                                detail: "the agent has not joined this room yet; try again in a moment"),
+                                  headers: retryAfter.map { ["Retry-After": $0] } ?? [:])
+    }
+
+    private var requestCount: Int {
+        RoomToolsURLProtocol.requests.withLock { $0[testID]?.count ?? 0 }
+    }
+
+    /// Whether the wait ends within 300 ms; the wait is cancelled if it doesn't.
+    private static func ends(_ wait: RoomKindWait, startingFirst: Bool = false) async -> Bool {
+        if startingFirst {
+            wait.startWaiting()
+        }
+        return await withTaskGroup(of: Bool.self) { group in
+            group.addTask { await wait.untilTheAgentJoins(); return !Task.isCancelled }
+            group.addTask { try? await Task.sleep(for: .milliseconds(300)); return false }
+            let first = await group.next() ?? false
+            group.cancelAll()
+            return first
+        }
+    }
+
+    /// Polls `condition` for up to 5 s.
+    private static func waitUntil(_ condition: () -> Bool) async throws {
+        for _ in 0..<500 where !condition() {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(condition(), "timed out")
+    }
+
+    private static let catalog = Data(#"""
+    {"agent_id":"agent-1","room_id":"!room:platform.test","params_schema":{},"trigger_schema":{},
+     "text_translation_languages":[],"voice_translation_languages":[],"available_tool_kinds":["simplify"],
+     "tool_kinds":[{"kind":"simplify","needs_ai_consent":true},{"kind":"a_future_kind","needs_ai_consent":false}]}
+    """#.utf8)
 
     private static func controlsBody(effective: String) -> String {
         #"{"session_id":"session-1","room_id":"!r:example.org","effective":\#(effective),"overrides":[],"call_artifacts":{"recording_enabled":false,"summary_enabled":true,"recording_stopped":false,"recording_segment_count":0,"recording_segments_pending":0,"recording_segments_delivered":0,"recording_segments_failed":0},"conversation":{"active":false,"available":true,"revision":0}}"#
@@ -610,6 +1231,75 @@ struct RoomToolsWireTests {
         Data(#"{"type":"\#(type)","title":"x","status":\#(status),"detail":"\#(detail)"}"#.utf8)
     }
 
+    private static let agentMxid = "@assistant-red:spiral.md"
+
+    /// An agent center whose reads come from a mock and whose writes go over the stubbed wire through the real service.
+    private func agentCenter(translating: Bool = false) async -> NativeAgentCenterController {
+        let platform = AgentPlatformServiceMock()
+        platform.voiceSessionControlContextsRoomIDReturnValue = .success([VoiceSessionControlContext(sessionID: "session-1",
+                                                                                                     agentMxid: Self.agentMxid,
+                                                                                                     canControl: true,
+                                                                                                     state: "active")])
+        platform.voiceSessionControlsSessionIDReturnValue = .success(Self.readControls(translating: translating))
+        platform.listMyPersonalAgentsReturnValue = .success(.init(agents: [], provisioningStatus: .ready))
+        platform.voiceSessionProgressSessionIDReturnValue = .success(.active)
+        let service = service
+        platform.setVoiceSwitchSessionIDControlEnabledRevisionClosure = { sessionID, control, enabled, revision in
+            await service.setVoiceSwitch(sessionID: sessionID, control: control, enabled: enabled, revision: revision)
+        }
+        platform.setVoiceTranslationSessionIDParamsRevisionClosure = { sessionID, params, revision in
+            await service.setVoiceTranslation(sessionID: sessionID, params: params, revision: revision)
+        }
+        platform.disableVoiceTranslationSessionIDRevisionClosure = { sessionID, revision in
+            await service.disableVoiceTranslation(sessionID: sessionID, revision: revision)
+        }
+        let controller = NativeAgentCenterController(agentPlatformService: platform,
+                                                     roomID: "!room:platform.test",
+                                                     roomMemberMxids: { [Self.agentMxid] },
+                                                     inviteAgent: { _ in true })
+        await controller.reload()
+        return controller
+    }
+
+    /// Everything off but the conversation's availability; translating into Ukrainian when asked.
+    private static func readControls(translating: Bool) -> VoiceControlsState {
+        VoiceControlsState(sessionID: "session-1",
+                           effective: .init(source: translating ? "override" : "off",
+                                            style: translating ? "simultaneous" : nil,
+                                            forLanguage: translating ? "uk" : nil,
+                                            lanes: []),
+                           override: translating ? .init(state: "enabled", revision: 3) : nil,
+                           artifacts: .init(recording: .init(enabled: false, revision: 1, delivery: nil, deliveryTarget: nil, stopped: false),
+                                            summary: .init(enabled: false, revision: 1, delivery: nil, deliveryTarget: nil, stopped: false)),
+                           conversation: .init(active: false, available: true, revision: 1))
+    }
+
+    private static func row(of control: VoiceSessionSwitch) -> NativeAgentCenterErrorScope.Row {
+        switch control {
+        case .recording: .recording
+        case .summary: .summary
+        case .conversation: .mainJob
+        }
+    }
+
+    private static func fact(_ control: VoiceSessionSwitch, _ enabled: Bool) -> NativeAgentCenterPendingWrite.Fact {
+        switch control {
+        case .recording: .recording(enabled)
+        case .summary: .summary(enabled)
+        case .conversation: .conversation(enabled)
+        }
+    }
+
+    private func send(_ write: SessionControlWrite) async -> Result<VoiceControlsState, VoiceControlsError> {
+        switch write {
+        case .recording: await service.setVoiceSwitch(sessionID: "session-1", control: .recording, enabled: true, revision: 1)
+        case .summary: await service.setVoiceSwitch(sessionID: "session-1", control: .summary, enabled: false, revision: 1)
+        case .conversation: await service.setVoiceSwitch(sessionID: "session-1", control: .conversation, enabled: true, revision: 1)
+        case .translationOn: await service.setVoiceTranslation(sessionID: "session-1", params: .forLanguage("uk"), revision: 1)
+        case .translationOff: await service.disableVoiceTranslation(sessionID: "session-1", revision: 1)
+        }
+    }
+
     private func attach(conversation: Bool = false) async -> Result<String, VoiceControlsError> {
         await service.attachVoiceAgent(agentID: "agent-1",
                                        roomID: "!room:platform.test",
@@ -621,7 +1311,7 @@ struct RoomToolsWireTests {
      "state":"pending_consent","leave_policy":"call_end","call_in_progress":false}
     """#.utf8)
 
-    private func arm() async -> Result<ControlSetResultView, RoomToolArmError> {
+    private func arm() async -> Result<Void, SpiralToolWriteError> {
         await service.armTool(agentID: "agent-1",
                               roomID: "!room:platform.test",
                               params: .translate(targetLanguage: "fr"),
@@ -638,6 +1328,11 @@ struct RoomToolsWireTests {
         RoomToolsURLProtocol.stubs.withLock { $0[testID] = stubs }
     }
 
+    /// The same for the requests of one HTTP method only.
+    private func stub(method: String, _ stubs: [RoomToolsURLProtocol.Stub]) {
+        RoomToolsURLProtocol.stubs.withLock { $0["\(testID) \(method)"] = stubs }
+    }
+
     private func requestBody() throws -> [String: Any] {
         let data = try #require(RoomToolsURLProtocol.bodies.withLock { $0[testID]?.last })
         return try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
@@ -652,6 +1347,8 @@ private nonisolated class RoomToolsURLProtocol: URLProtocol {
         let contentType: String
         let body: Data
         var headers: [String: String] = [:]
+        /// The transport fails instead of answering.
+        var failure: URLError?
     }
 
     static let testIDHeader = "X-Test-ID"
@@ -675,13 +1372,19 @@ private nonisolated class RoomToolsURLProtocol: URLProtocol {
         let testID = request.value(forHTTPHeaderField: Self.testIDHeader) ?? ""
         Self.requests.withLock { $0[testID, default: []].append(request) }
         Self.bodies.withLock { $0[testID, default: []].append(Self.bodyData(of: request)) }
+        let methodKey = "\(testID) \(request.httpMethod ?? "GET")"
         let stub = Self.stubs.withLock { stubs -> Stub? in
-            guard var queue = stubs[testID], !queue.isEmpty else { return nil }
+            let key = stubs[methodKey] == nil ? testID : methodKey
+            guard var queue = stubs[key], !queue.isEmpty else { return nil }
             let first = queue.count > 1 ? queue.removeFirst() : queue[0]
-            stubs[testID] = queue
+            stubs[key] = queue
             return first
         } ?? Stub(status: 500, contentType: "application/problem+json", body: Data())
 
+        if let failure = stub.failure {
+            client?.urlProtocol(self, didFailWithError: failure)
+            return
+        }
         let headers = stub.headers.merging(["Content-Type": stub.contentType]) { first, _ in first }
         guard let response = HTTPURLResponse(url: url, statusCode: stub.status, httpVersion: "HTTP/1.1", headerFields: headers) else {
             client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
@@ -714,4 +1417,49 @@ private nonisolated class RoomToolsURLProtocol: URLProtocol {
         }
         return data
     }
+}
+
+/// Stands in for the service's wait before a retry: it records each wait, and with `holds` stays in it until `holds`
+/// is turned off or the task is cancelled.
+@MainActor
+private final class RoomKindWaits {
+    var holds = false
+    /// Holds only the waits this long or longer.
+    var holdsAtLeast: Duration?
+    private(set) var log: [(call: String?, delay: Duration)] = []
+
+    var delays: [Duration] {
+        log.map(\.delay)
+    }
+
+    func wait(_ delay: Duration) async {
+        log.append((RoomKindCall.name, delay))
+        while holds || holdsAtLeast.map({ delay >= $0 }) == true, !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+    }
+}
+
+/// The session-control writes the backend's agent-not-joined 503 reaches (`classify_room` before every
+/// `PUT …/controls/{control}`).
+nonisolated enum SessionControlWrite: String, CaseIterable {
+    case recording
+    case summary
+    case conversation
+    case translationOn
+    case translationOff
+
+    var path: String {
+        switch self {
+        case .recording: "/api/v1/voice-sessions/session-1/controls/recording"
+        case .summary: "/api/v1/voice-sessions/session-1/controls/summary"
+        case .conversation: "/api/v1/voice-sessions/session-1/controls/conversation"
+        case .translationOn, .translationOff: "/api/v1/voice-sessions/session-1/controls/translation"
+        }
+    }
+}
+
+/// Which call a wait belongs to, for tests that run several at once.
+private nonisolated enum RoomKindCall {
+    @TaskLocal static var name: String?
 }

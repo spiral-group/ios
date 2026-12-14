@@ -29,6 +29,8 @@ enum PinnedEventsTimelineScreenCoordinatorAction {
     case presentLiveLocationViewer(sender: TimelineItemSender, initialLiveLocationShare: LiveLocationShare)
     case displayMessageForwarding(forwardingPayload: MessageForwardingPayload)
     case displayRoomScreenWithFocussedPin(eventID: String, threadRootEventID: String?)
+    // AGENT-PLATFORM (1.0.4, SDK spiral.28): a post's move refused from the pins: the room's banner says so.
+    case spiralMovesPaused(SpiralMovesPaused)
 }
 
 final class PinnedEventsTimelineScreenCoordinator: CoordinatorProtocol {
@@ -90,6 +92,8 @@ final class PinnedEventsTimelineScreenCoordinator: CoordinatorProtocol {
                 actionsSubject.send(.presentLocationViewer(location))
             case .displayLiveLocation(let sender, let initialLiveLocationShare):
                 actionsSubject.send(.presentLiveLocationViewer(sender: sender, initialLiveLocationShare: initialLiveLocationShare))
+            case .spiralMovesPaused(let paused): // AGENT-PLATFORM (1.0.4, SDK spiral.28)
+                actionsSubject.send(.spiralMovesPaused(paused))
             case .viewInRoomTimeline(let eventID, let threadRootEventID):
                 actionsSubject.send(.displayRoomScreenWithFocussedPin(eventID: eventID, threadRootEventID: threadRootEventID))
             // These other actions will not be handled in this view

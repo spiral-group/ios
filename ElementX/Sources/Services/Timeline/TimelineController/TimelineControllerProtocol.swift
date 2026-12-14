@@ -56,6 +56,9 @@ protocol TimelineControllerProtocol: Sendable {
     /// How far the room has read, as of the latest `timelineItems`.
     var readProgress: TimelineReadProgress { get }
     
+    /// AGENT-PLATFORM (1.0.4, lane AU): the messages that show «Not translated», as of the latest `timelineItems`.
+    var notTranslatedEventIDs: Set<String> { get }
+    
     /// The current pagination state, use only for setting up the intial state
     var paginationState: TimelinePaginationState { get }
     
@@ -145,6 +148,7 @@ protocol TimelineControllerProtocol: Sendable {
     func sendVoiceMessage(url: URL,
                           audioInfo: AudioInfo,
                           waveform: [Float],
+                          inReplyToEventID: String?,
                           requestHandle: @MainActor (SendAttachmentJoinHandleProtocol) -> Void) async -> Result<Void, TimelineControllerError>
     
     func sendGallery(itemInfos: [GalleryItemInfo],

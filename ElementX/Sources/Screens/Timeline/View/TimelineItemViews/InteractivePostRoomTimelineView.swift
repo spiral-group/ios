@@ -54,17 +54,12 @@ struct InteractivePostRoomTimelineView: View {
                                isReady: slot.phase == .ready,
                                isLoading: slot.phase == .loading,
                                cardTitle: slot.summaryLine ?? timelineItem.body,
-                               // Named so a reader can tell "this app has not
-                               // started" from "this app has nothing to say" —
-                               // or from "this app needs a newer app" (§ 5.70).
-                               cardSubtitle: !timelineItem.post.isRuntimeSupported || slot.needsNewerApp ? UntranslatedL10n.spiralAppNeedsUpdate
-                                   : slot.couldNotStart ? L10n.errorUnknown
-                                   : slot.summaryLine == nil ? UntranslatedL10n.spiralAppNotRunning
-                                   : Self.lineAttribution(writer: slot.summaryWriter, author: timelineItem.sender.id) ?? timelineItem.body,
+                               cardSubtitle: cardSubtitle,
                                cardCountdown: slot.summaryCountdown,
                                accessibilityLabel: accessibilityLabel,
                                // A reader who hid media hid this too.
                                standIn: mayRunAutomatically ? slot.standIn : nil,
+                               onRetry: onRetry,
                                onExpandedClosing: {
                                    if let eventID = timelineItem.id.eventID {
                                        registry?.viewerWillClose(eventID: eventID)
@@ -116,6 +111,52 @@ struct InteractivePostRoomTimelineView: View {
         context?.viewState.spiralAppHosts
     }
 
+    /// Named so a reader can tell "this app has not started" from "this app has nothing to say" — or from "this app
+    /// needs a newer app" (§ 5.70).
+    private var cardSubtitle: String {
+        // AGENT-PLATFORM (1.0.4, lane AY): a failure says which one, never Element's generic error (operator, 2026-12-05).
+        if let problem { return problem.line }
+        guard slot.summaryLine != nil else { return UntranslatedL10n.spiralAppNotRunning }
+        return Self.lineAttribution(writer: slot.summaryWriter, author: timelineItem.sender.id) ?? timelineItem.body
+    }
+
+    /// Retry, where it can help. The card disables it while a try is under way, so the card keeps its layout.
+    private var onRetry: (() -> Void)? {
+        guard problem?.offersRetry == true else { return nil }
+        return retry
+    }
+
+    /// A reader who hid media runs no post here, so a failure from before isn't theirs to retry.
+    private var problem: Problem? {
+        Self.problem(isRuntimeSupported: timelineItem.post.isRuntimeSupported,
+                     needsNewerApp: slot.needsNewerApp,
+                     failure: mayRunAutomatically ? slot.failure : nil)
+    }
+
+    /// What the card says about a post that isn't running for a reason, and whether Retry can help.
+    struct Problem: Equatable {
+        let line: String
+        let offersRetry: Bool
+    }
+
+    /// A phone that can't play the post says only that: no retry changes it. A failure says which kind it was.
+    static func problem(isRuntimeSupported: Bool, needsNewerApp: Bool, failure: SpiralAppSlot.Failure?) -> Problem? {
+        if !isRuntimeSupported || needsNewerApp {
+            return Problem(line: UntranslatedL10n.spiralAppNeedsUpdate, offersRetry: false)
+        }
+        switch failure {
+        case .failedToStart: return Problem(line: UntranslatedL10n.screenPostFailedToStart, offersRetry: true)
+        // Its words ask the reader to try again, and this card has no other way to.
+        case .temporary: return Problem(line: UntranslatedL10n.screenPostTryAgainLater, offersRetry: true)
+        case nil: return nil
+        }
+    }
+
+    private func retry() {
+        guard let eventID = timelineItem.id.eventID else { return }
+        registry?.retry(eventID: eventID)
+    }
+
     /// «From X» when the card's line is not the author's (L1): any
     /// member's action can write it, and the card is the post's face.
     static func lineAttribution(writer: (id: String, name: String)?, author: String) -> String? {
@@ -130,7 +171,8 @@ struct InteractivePostRoomTimelineView: View {
     /// published is preferred over the title because it is the newer truth, and
     /// it is exactly what `summary.line` exists to be read as.
     private var accessibilityLabel: String {
-        let line = slot.summaryLine ?? timelineItem.body
+        // AGENT-PLATFORM (1.0.4, lane AY): what the card says about a failure is heard too.
+        let line = [slot.summaryLine ?? timelineItem.body, problem?.line].compactMap(\.self).joined(separator: ", ")
         // The countdown the card shows, as words — «in 3 days» — while it
         // still counts (§ 5.79).
         guard let moment = slot.summaryCountdown, moment > .now else {

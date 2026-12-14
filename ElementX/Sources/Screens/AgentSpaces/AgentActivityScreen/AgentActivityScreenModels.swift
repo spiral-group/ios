@@ -132,6 +132,9 @@ nonisolated enum AgentActivityLabels {
         case "interactive.draft": UntranslatedL10n.screenAgentActivityActionDraftedPost
         case "interactive.studio": UntranslatedL10n.screenAgentActivityActionWorkedOnPost
         case "interactive.post": UntranslatedL10n.screenAgentActivityActionPublishedPost
+        // Logged only when another assistant already records the call (`recording_covered`), so it names the
+        // attempt rather than saying it recorded.
+        case "voice.record_call": UntranslatedL10n.screenAgentActivityActionRecordCall
         default: UntranslatedL10n.screenAgentActivityActionOther
         }
     }
@@ -194,6 +197,17 @@ nonisolated enum AgentActivityLabels {
         case "already_asked_owner": UntranslatedL10n.screenAgentActivityReasonAlreadyAskedOwner
         case "booth_displacement_voice_master": UntranslatedL10n.screenAgentActivityReasonBoothDisplacementVoiceMaster
         case "relationship_unavailable": UntranslatedL10n.screenAgentActivityReasonRelationshipUnavailable
+        // DEBT § 404 L2: the row an assistant leaves when another one records the call.
+        case "recording_covered": UntranslatedL10n.screenAgentActivityReasonRecordingCovered
+        // The gate's fail-closed step (`DenialReason::E2eeStateUnknown`).
+        case "e2ee_state_unknown": UntranslatedL10n.screenAgentActivityReasonE2eeStateUnknown
+        // 1.0.4: the person left their chat with the agent, so nothing was posted there (`IgnoreReason::OwnerDmUnreachable`).
+        case "owner_dm_unreachable": UntranslatedL10n.screenAgentActivityReasonOwnerDmUnreachable
+        // Backend 980a367f: an event in a room the agent hadn't joined, skipped unclassified (`IgnoreReason::AgentNotJoined`).
+        case "agent_not_joined": UntranslatedL10n.screenAgentActivityReasonAgentNotJoined
+        // Backend 3dd9f62d: a GDPR erase turned off a tool whose sender or speaker list named the erased person; the
+        // platform did it, not the owner (`AllowReason::ToolMemberUnavailable`).
+        case "tool_member_unavailable": UntranslatedL10n.screenAgentActivityReasonToolMemberUnavailable
         default: nil
         }
     }

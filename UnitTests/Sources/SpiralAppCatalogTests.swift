@@ -2,10 +2,13 @@
 // Copyright 2026 the Spiral authors. AGPL-3.0-or-later.
 //
 // AGENT-PLATFORM: what a catalogue link's template id is to this build
-// (decisions 96, 111).
+// (decisions 96, 111), and the catalogue's files and kept titles. Rust reads
+// `index.json` (P4); its rules are the posts crate's vectors
+// (`SpiralPostArtifactVectorsTests`). What is tested here is the app's part.
 //
 
 import Foundation
+import MatrixRustSDK
 @testable import Spiral
 import Testing
 import UIKit
@@ -22,6 +25,44 @@ extension SpiralAppCatalogTests {
 
     private func catalogue(index: String? = Self.index) throws -> URL {
         try AppSettings.catalogueFixture(index: index)
+    }
+
+    /// The catalogue at `base` read for a reader of `languages`, keeping its titles nowhere that lasts.
+    private static func load(from base: URL, languages: [String] = ["en"]) async throws -> SpiralCatalog {
+        let suite = "SpiralAppCatalogTests-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        guard case .catalog(let catalog) = await SpiralAppCatalog.fetch(from: base, languages: languages, titles: SpiralAppTemplateTitles(defaults: defaults)) else {
+            throw CatalogueUnread()
+        }
+        return catalog
+    }
+
+    private static func item(_ id: String, in catalog: SpiralCatalog) throws -> SpiralCatalogItem {
+        try #require(catalog.items().first { $0.id == id })
+    }
+
+    /// The app reads the catalogue in its own languages, best first.
+    @Test
+    func theCatalogueIsReadInTheAppsLanguages() async throws {
+        let base = try catalogue(index: #"{"runtime":"1","sections":[{"id":"decide","title":"Вирішити","titles":{"ru":"Решить","en":"Decide"},"items":["dice"]}],"items":[{"id":"dice","title":"Кубик","titles":{"ru":"Кубик","en":"Dice"},"description":"Кидок d6","descriptions":{"ru":"Бросок d6","en":"Roll a d6"},"aspect":"1:1","source":"dice/app.jsx","manifest":"dice/manifest.json"}]}"#)
+        defer { Bundle.overrideLocalizations = nil }
+
+        Bundle.overrideLocalizations = ["ru"]
+        #expect(SpiralAppCatalog.appLanguages == ["ru"])
+        guard case .catalog(let russian) = await SpiralAppCatalog.fetch(from: base) else {
+            Issue.record("the catalogue reads")
+            return
+        }
+        #expect(russian.items().first?.description == "Бросок d6")
+        #expect(russian.sections(people: nil).first?.title == "Решить")
+
+        Bundle.overrideLocalizations = ["de"]
+        guard case .catalog(let german) = await SpiralAppCatalog.fetch(from: base) else {
+            Issue.record("the catalogue reads")
+            return
+        }
+        #expect(german.items().first?.title == "Dice", "any other language reads the English the rest of the app shows")
     }
 
     @Test
@@ -49,7 +90,10 @@ extension SpiralAppCatalogTests {
     func aNewerCatalogueFormatAsksForAnUpdate() async throws {
         let newer = #"{"runtime":"2","templates":{"poll":{}}}"#
         #expect(try await SpiralAppCatalog.resolve("poll", from: catalogue(index: newer)) == .needsNewerApp)
-        #expect(try await SpiralAppCatalog.load(from: catalogue(index: newer)) == nil, "the carousel shows nothing it can't read")
+        guard case .newerFormat = try await SpiralAppCatalog.fetch(from: catalogue(index: newer)) else {
+            Issue.record("the carousel shows nothing it can't read, and says to update")
+            return
+        }
         #expect(try await SpiralAppCatalog.resolve("poll", from: catalogue(index: #"{"sections":[]}"#)) == .unavailable,
                 "no format at all is broken, not newer")
     }
@@ -75,11 +119,11 @@ extension SpiralAppCatalogTests {
             try FileManager.default.createDirectory(at: base.appending(path: path).deletingLastPathComponent(), withIntermediateDirectories: true)
             try text.write(to: base.appending(path: path), atomically: true, encoding: .utf8)
         }
-        let catalog = try #require(await SpiralAppCatalog.load(from: base))
-        let new = try #require(catalog.template("new"))
-        let old = try #require(catalog.template("old"))
-        #expect(new.stills == ["uk": "new/still.uk.jpg", "ru": "new/still.ru.jpg", "en": "new/still.en.jpg"])
-        #expect(old.stills == nil)
+        let catalog = try await Self.load(from: base, languages: ["ru"])
+        let new = try Self.item("new", in: catalog)
+        let old = try Self.item("old", in: catalog)
+        #expect(new.still?.path == "new/still.ru.jpg")
+        #expect(old.still == nil)
 
         let compiled = try #require(await SpiralAppCatalog.artifact(of: new, from: base))
         #expect(compiled.manifest.isCompiled)
@@ -97,7 +141,8 @@ extension SpiralAppCatalogTests {
     func aModuleOrStillTheIndexDoesNotDescribeIsRefused() async throws {
         let module = #"import { jsx as _jsx } from "react/jsx-runtime"; export default () => _jsx("p", { children: "new" });"#
         let still = Self.picture(.white)
-        let moduleDigest = SpiralAppArtifact.digest(of: Data(module.utf8))
+        // Upper case: Rust's check ignores a digest's case.
+        let moduleDigest = SpiralAppArtifact.digest(of: Data(module.utf8)).uppercased()
         let stillDigest = SpiralAppArtifact.digest(of: still)
         let stills = { (id: String) in #"{"uk":"\#(id)/still.uk.jpg","ru":"\#(id)/still.ru.jpg","en":"\#(id)/still.en.jpg"}"# }
         let digests = #"{"module":"\#(moduleDigest)","stills":{"uk":"\#(stillDigest)","ru":"\#(stillDigest)","en":"\#(stillDigest)"}}"#
@@ -118,81 +163,38 @@ extension SpiralAppCatalogTests {
             "stale/still.en.jpg": Self.picture(.black),
             "m.json": Data(#"{"app_id":"tpl-x","runtime":"1","entry":"app.js","aspect":"1:1","state_channel":"matrix","capabilities":[]}"#.utf8)
         ], to: base)
-        let catalog = try #require(await SpiralAppCatalog.load(from: base))
-        let good = try #require(catalog.template("good"))
-        let stale = try #require(catalog.template("stale"))
-        #expect(good.sha256 == .init(module: moduleDigest, stills: ["uk": stillDigest, "ru": stillDigest, "en": stillDigest]))
+        let ukrainian = try await Self.load(from: base, languages: ["uk"])
+        let good = try Self.item("good", in: ukrainian)
+        let stale = try Self.item("stale", in: ukrainian)
+        #expect(good.moduleSha256?.lowercased() == moduleDigest.lowercased())
 
         #expect(await SpiralAppCatalog.artifact(of: good, from: base) != nil)
         #expect(await SpiralAppCatalog.artifact(of: stale, from: base) == nil, "a stale module is never published")
-        #expect(await InteractivePostCatalogScreenViewModel.still(of: good, from: base, languages: ["uk"]) != nil)
-        #expect(await InteractivePostCatalogScreenViewModel.still(of: good, from: base, languages: ["ru"]) != nil)
-        #expect(await InteractivePostCatalogScreenViewModel.still(of: good, from: base, languages: ["en"]) == nil,
+        #expect(await InteractivePostCatalogScreenViewModel.still(of: good, from: base) != nil)
+        let goodInRussian = try await Self.item("good", in: Self.load(from: base, languages: ["ru"]))
+        let goodInEnglish = try await Self.item("good", in: Self.load(from: base, languages: ["en"]))
+        #expect(await InteractivePostCatalogScreenViewModel.still(of: goodInRussian, from: base) != nil)
+        #expect(await InteractivePostCatalogScreenViewModel.still(of: goodInEnglish, from: base) == nil,
                 "the chosen language's stale still is not shown")
-        #expect(await InteractivePostCatalogScreenViewModel.still(of: stale, from: base, languages: ["uk"]) == nil, "a stale still is not shown")
+        #expect(await InteractivePostCatalogScreenViewModel.still(of: stale, from: base) == nil, "a stale still is not shown")
     }
 
-    /// A still in the app's language (question 412): uk for uk, ru for ru,
-    /// English for every other language, as the titles are chosen.
+    /// A still Rust chose is fetched and shown, whichever language it fell back to; no still, no picture.
     @Test
-    func theStillSpeaksTheAppsLanguage() throws {
-        let template = try Self.template(stills: #"{"uk":"t/still.uk.jpg","ru":"t/still.ru.jpg","en":"t/still.en.jpg"}"#,
-                                         digests: #"{"stills":{"uk":"aa","ru":"bb","en":"cc"}}"#)
-
-        #expect(template.still(for: ["uk"]) == .init(path: "t/still.uk.jpg", sha256: "aa"))
-        #expect(template.still(for: ["uk-UA"]) == .init(path: "t/still.uk.jpg", sha256: "aa"))
-        #expect(template.still(for: ["ru"]) == .init(path: "t/still.ru.jpg", sha256: "bb"))
-        #expect(template.still(for: ["en"]) == .init(path: "t/still.en.jpg", sha256: "cc"))
-        #expect(template.still(for: ["de"]) == .init(path: "t/still.en.jpg", sha256: "cc"), "any other language is English")
-        #expect(template.still(for: []) == .init(path: "t/still.en.jpg", sha256: "cc"))
-        #expect(template.still(for: ["de", "ru"]) == .init(path: "t/still.ru.jpg", sha256: "bb"), "as a title: the first the catalogue draws")
-
-        defer { Bundle.overrideLocalizations = nil }
-        Bundle.overrideLocalizations = ["ru"]
-        #expect(template.still() == .init(path: "t/still.ru.jpg", sha256: "bb"), "the app's language by default")
-    }
-
-    /// A still missing in the wanted language is the English one, and without
-    /// English whichever there is; no stills at all is a card without a
-    /// picture, and a language without a digest is fetched unchecked, as a
-    /// still was before digests (decision 96).
-    @Test
-    func aMissingStillFallsBackToEnglishThenAnyOther() async throws {
-        let noRussian = try Self.template(stills: #"{"uk":"t/still.uk.jpg","en":"t/still.en.jpg"}"#, digests: #"{"stills":{"en":"cc"}}"#)
-        #expect(noRussian.still(for: ["ru"]) == .init(path: "t/still.en.jpg", sha256: "cc"))
-        #expect(noRussian.still(for: ["uk"]) == .init(path: "t/still.uk.jpg", sha256: nil))
-
-        let ukrainianOnly = try Self.template(stills: #"{"uk":"t/still.uk.jpg"}"#)
-        #expect(ukrainianOnly.still(for: ["ru"]) == .init(path: "t/still.uk.jpg", sha256: nil))
-        #expect(ukrainianOnly.still(for: ["de"]) == .init(path: "t/still.uk.jpg", sha256: nil))
-
-        let futureOnly = try Self.template(stills: #"{"ru":"t/still.ru.jpg","pl":"t/still.pl.jpg"}"#)
-        #expect(futureOnly.still(for: ["de"]) == .init(path: "t/still.pl.jpg", sha256: nil), "without English, the first by code")
-
-        #expect(try Self.template(stills: nil).still(for: ["uk"]) == nil, "no stills, no picture")
-        #expect(try Self.template(stills: "{}").still(for: ["uk"]) == nil)
-
-        let base = try catalogue(index: nil)
-        let none = try Self.template(stills: nil)
-        #expect(await InteractivePostCatalogScreenViewModel.still(of: none, from: base, languages: ["uk"]) == nil)
+    func theStillRustChoseIsFetched() async throws {
+        let base = try catalogue(index: """
+        {"runtime":"1","sections":[{"id":"s","title":"S","items":["uk-only","none"]}],
+         "items":[{"id":"uk-only","title":"U","description":"","aspect":"1:1","source":"u.jsx","manifest":"m.json","stills":{"uk":"t/still.uk.jpg"}},
+                  {"id":"none","title":"N","description":"","aspect":"1:1","source":"n.jsx","manifest":"m.json"}]}
+        """)
         try Self.write(["t/still.uk.jpg": Self.picture(.white)], to: base)
-        #expect(await InteractivePostCatalogScreenViewModel.still(of: ukrainianOnly, from: base, languages: ["en"]) != nil,
-                "a fallback still is fetched and shown")
-    }
+        let english = try await Self.load(from: base, languages: ["en"])
 
-    /// The single `still` of a catalogue before question 412 is not read (decision 95).
-    @Test
-    func theSingleStillIsNotRead() throws {
-        let template = try Self.template(stills: nil, extra: #","still":"t/still.jpg""#, digests: #"{"still":"aa"}"#)
-        #expect(template.stills == nil)
-        #expect(template.sha256?.stills == nil)
-        #expect(template.still(for: ["en"]) == nil)
-    }
-
-    private static func template(stills: String?, extra: String = "", digests: String? = nil) throws -> SpiralAppTemplate {
-        let json = #"{"id":"t","title":"T","description":"","aspect":"1:1","source":"t/app.jsx","manifest":"t/manifest.json""#
-            + (stills.map { #","stills":"# + $0 } ?? "") + extra + (digests.map { #","sha256":"# + $0 } ?? "") + "}"
-        return try JSONDecoder().decode(SpiralAppTemplate.self, from: Data(json.utf8))
+        let ukrainianOnly = try Self.item("uk-only", in: english)
+        #expect(ukrainianOnly.still?.language == "uk")
+        #expect(await InteractivePostCatalogScreenViewModel.still(of: ukrainianOnly, from: base) != nil, "a fallback still is fetched and shown")
+        let none = try Self.item("none", in: english)
+        #expect(await InteractivePostCatalogScreenViewModel.still(of: none, from: base) == nil)
     }
 
     private static func picture(_ colour: UIColor) -> Data {
@@ -232,89 +234,6 @@ extension SpiralAppCatalogTests {
         let file = URLResponse(url: URL(filePath: "/tmp/app.js"), mimeType: nil, expectedContentLength: 4, textEncodingName: nil)
         #expect(SpiralAppCatalog.body(page, file, path: "dice/app.js") == page, "a file has no status")
     }
-
-    /// The carousel still lists only what this build runs; what it dropped
-    /// is remembered, not shown.
-    @Test
-    func theRunnableCatalogueRemembersWhatItDropped() throws {
-        let catalog = try JSONDecoder().decode(SpiralAppCatalog.self, from: Data(Self.index.utf8)).runnable
-        #expect(catalog.items.map(\.id) == ["poll"])
-        #expect(catalog.sections.first?.items == ["poll"])
-        #expect(catalog.needsNewerBuild == ["later"])
-        #expect(catalog.runnable == catalog, "filtering twice keeps what the first pass dropped")
-    }
-
-    // MARK: Question 412: what is new, who a template is for, how it plays
-
-    private static func decode(_ json: String) throws -> SpiralAppCatalog {
-        try JSONDecoder().decode(SpiralAppCatalog.self, from: Data(json.utf8))
-    }
-
-    private static func item(_ id: String, _ extra: String = "") -> String {
-        #"{"id":"\#(id)","title":"\#(id)","description":"","aspect":"1:1","source":"\#(id)/app.jsx","manifest":"\#(id)/manifest.json"\#(extra)}"#
-    }
-
-    private static func index(new: String? = nil, items: [String]) -> String {
-        #"{"version":1,"runtime":"1","sections":[{"id":"two","title":"Вдвох","items":["rps","dice"]}],"items":[\#(items.joined(separator: ","))]\#(new.map { #","new":\#($0)"# } ?? "")}"#
-    }
-
-    @Test
-    func theFactsAndWhatIsNewDecode() throws {
-        let catalog = try Self.decode(Self.index(new: #"["rps","dice"]"#,
-                                                 items: [Self.item("rps", #","players":"2","traits":["sealed","score"]"#),
-                                                         Self.item("dice", #","players":"2+","traits":["sameForAll"]"#)]))
-        #expect(catalog.newIDs == ["rps", "dice"], "in the catalogue's order: the first is the «New» card")
-        #expect(catalog.template("rps")?.players == .two)
-        #expect(catalog.template("rps")?.traits == [.sealed, .score])
-        #expect(catalog.template("dice")?.players == .group)
-        #expect(catalog.runnable.newIDs == ["rps", "dice"])
-    }
-
-    /// The catalogue on staging and prod today: none of the three keys.
-    @Test
-    func aCatalogueWithoutTheFactsDecodesAsBefore() throws {
-        let catalog = try Self.decode(Self.index(items: [Self.item("rps"), Self.item("dice")]))
-        #expect(catalog.items.count == 2)
-        #expect(catalog.newIDs.isEmpty)
-        #expect(catalog.template("rps")?.players == nil)
-        #expect(catalog.template("rps")?.traits == [])
-    }
-
-    /// Decision 96: a value from a newer catalogue is skipped, never a broken catalogue.
-    @Test
-    func anUnknownTraitOrPlayersValueIsSkipped() throws {
-        let catalog = try Self.decode(Self.index(items: [Self.item("rps", #","players":"3+","traits":["teleport","sealed",7,{"x":1},"score"]"#),
-                                                         Self.item("dice", #","players":2,"traits":"sealed""#)]))
-        #expect(catalog.items.count == 2, "a strange fact never drops a template")
-        #expect(catalog.template("rps")?.players == nil)
-        #expect(catalog.template("rps")?.traits == [.sealed, .score], "the ones this build knows, in order")
-        #expect(catalog.template("dice")?.players == nil)
-        #expect(catalog.template("dice")?.traits == [])
-    }
-
-    @Test
-    func aNewIDWithNoTemplateIsLeftOut() throws {
-        let catalog = try Self.decode(Self.index(new: #"["gone","dice","dice",3]"#, items: [Self.item("rps"), Self.item("dice")]))
-        #expect(catalog.newIDs == ["dice"], "an id that is no template, a repeat and a non-string go")
-        #expect(try Self.decode(Self.index(new: #""dice""#, items: [Self.item("dice")])).newIDs.isEmpty, "not a list: nothing new")
-        #expect(try Self.decode(Self.index(new: "null", items: [Self.item("dice")])).newIDs.isEmpty)
-    }
-
-    /// A new template this build can't run leaves the list with it.
-    @Test
-    func aNewTemplateForANewerRuntimeIsNotNew() throws {
-        let catalog = try Self.decode(Self.index(new: #"["rps","dice"]"#, items: [Self.item("rps", #","runtime":"9""#), Self.item("dice")])).runnable
-        #expect(catalog.newIDs == ["dice"])
-    }
-
-    /// The values `catalog-facts.mjs` (spiral-app-shell) packs, by hand: a
-    /// value the pack gains and this build lacks would be skipped silently.
-    @Test
-    func theAppKnowsEveryValueThePackWrites() {
-        #expect(Set(SpiralAppTemplate.Players.allCases.map(\.rawValue)) == ["1", "2", "2+"])
-        #expect(Set(SpiralAppTemplate.Trait.allCases.map(\.rawValue)) == ["sealed", "secret", "turns", "live", "sameForAll",
-                                                                          "score", "names", "agentFills", "shown", "together"])
-    }
 }
 
 /// A catalogue server that has `manifest.json` files and nothing else.
@@ -350,7 +269,7 @@ extension SpiralAppCatalogTests {
     /// A uk phone publishes the tug of war: the post stores «Перетягування каната». An en reader whose app has read the
     /// catalogue sees the template's en title; a post the catalogue doesn't know keeps the title it stored.
     @Test
-    func aTemplatesPostIsTitledInTheReadersLanguage() throws {
+    func aTemplatesPostIsTitledInTheReadersLanguage() async throws {
         let suite = "SpiralAppTemplateTitlesTests-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -360,19 +279,65 @@ extension SpiralAppCatalogTests {
          "items":[{"id":"tug-of-war","title":"Перетягування каната","titles":{"en":"Tug of war","ru":"Перетягивание каната"},
                    "description":"","aspect":"1:1","source":"tug-of-war/app.jsx","manifest":"tug-of-war/manifest.json"}]}
         """
-        let catalog = try JSONDecoder().decode(SpiralAppCatalog.self, from: Data(index.utf8))
         let titles = SpiralAppTemplateTitles(defaults: defaults)
         #expect(titles.title(forAppID: "tpl-tug-of-war", languages: ["en"]) == nil, "nothing kept yet: the stored title stands")
 
-        titles.store(catalog)
+        guard case .catalog = try await SpiralAppCatalog.fetch(from: AppSettings.catalogueFixture(index: index), languages: ["uk"], titles: titles) else {
+            Issue.record("the catalogue reads")
+            return
+        }
 
-        #expect(titles.title(forAppID: "tpl-tug-of-war", languages: ["en-US"]) == "Tug of war")
+        #expect(titles.title(forAppID: "tpl-tug-of-war", languages: ["en-US"]) == "Tug of war", "a read keeps every language, not the reader's")
         #expect(titles.title(forAppID: "tpl-tug-of-war", languages: ["uk"]) == "Перетягування каната")
-        #expect(titles.title(forAppID: "tpl-tug-of-war", languages: ["de"]) == "Tug of war", "another language reads English, as the catalogue does")
         #expect(titles.title(forAppID: "tpl-nosuch", languages: ["en"]) == nil, "a template the catalogue doesn't list keeps its stored title")
         #expect(titles.title(forAppID: "a1b2c3", languages: ["en"]) == nil, "an agent's own post isn't a template")
 
         let relaunched = SpiralAppTemplateTitles(defaults: defaults)
         #expect(relaunched.title(forAppID: "tpl-tug-of-war", languages: ["en"]) == "Tug of war", "kept across launches")
     }
+
+    /// The titles are kept as Rust writes them, under a key of their own: the dictionary an earlier build kept
+    /// goes and is never read (decision 97), and an answer from the old text never outlives a new read.
+    @Test
+    func theTitlesAreKeptAsRustWritesThem() throws {
+        let suite = "SpiralAppTemplateTitlesTests-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(["dice": ["uk": "Кубик", "en": "Old dice"]], forKey: "spiralCatalogTemplateTitles")
+
+        let titles = SpiralAppTemplateTitles(defaults: defaults)
+        #expect(titles.title(forAppID: "tpl-dice", languages: ["en"]) == nil, "the old dictionary is not read")
+
+        let first = try spiralCatalogParse(indexJson: Self.titled("Dice"), languages: ["en"]).titlesJson()
+        titles.store(titlesJSON: first)
+        #expect(defaults.object(forKey: "spiralCatalogTemplateTitles") == nil, "the old dictionary goes")
+        #expect(defaults.string(forKey: "spiralCatalogTemplateTitlesJSON") == first)
+        #expect(titles.title(forAppID: "tpl-dice", languages: ["en"]) == "Dice")
+
+        titles.store(titlesJSON: try spiralCatalogParse(indexJson: Self.titled("A die"), languages: ["en"]).titlesJson())
+        #expect(titles.title(forAppID: "tpl-dice", languages: ["en"]) == "A die", "a new read answers anew")
+    }
+
+    /// A post names its own app id: rows of posts that aren't templates are answered, and not remembered without end.
+    @Test
+    func untitledAppIDsAreRememberedWithinABound() throws {
+        let suite = "SpiralAppTemplateTitlesTests-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let titles = SpiralAppTemplateTitles(defaults: defaults)
+        titles.store(titlesJSON: try spiralCatalogParse(indexJson: Self.titled("Dice"), languages: ["en"]).titlesJson())
+
+        #expect(titles.title(forAppID: "tpl-dice", languages: ["en"]) == "Dice")
+        for index in 0..<500 {
+            #expect(titles.title(forAppID: "app-\(index)", languages: ["en"]) == nil)
+        }
+        #expect(titles.rememberedCount <= 17, "the template's title and at most 16 untitled ids")
+        #expect(titles.title(forAppID: "tpl-dice", languages: ["en"]) == "Dice", "a template's title outlives the untitled ones")
+    }
+
+    private static func titled(_ english: String) -> String {
+        #"{"runtime":"1","sections":[],"items":[{"id":"dice","title":"Кубик","titles":{"en":"\#(english)"},"description":"","aspect":"1:1","source":"d.jsx","manifest":"m.json"}]}"#
+    }
 }
+
+private struct CatalogueUnread: Error { }

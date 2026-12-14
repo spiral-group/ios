@@ -150,7 +150,24 @@ extension DevE2ETestCase {
     /// web sheet is gone.
     func finishWebSignIn() throws {
         let end = Date().addingTimeInterval(120)
+        let appScreens = onboardingPrompts + [element(A11yIdentifiers.aiConsentPromptScreen.notNow), homeAvatar]
         while Date() < end {
+            // The app's own next screen is up: the sheet is gone, though its last
+            // controls can linger in the tree half gone, and asking one whether it
+            // takes a tap fails the test (ID1b, 2026-11-29: «Activation point invalid»).
+            if appScreens.contains(where: \.exists) {
+                // A «Save Password?» can still come up over the app: keep
+                // dismissing it a moment longer (`canTap` reads the frame from a
+                // snapshot, so a lingering control can't fail the test).
+                let grace = Date().addingTimeInterval(3)
+                while Date() < grace {
+                    for notNow in [app.buttons["Not Now"], springboard.buttons["Not Now"], webView.buttons["Not Now"]] where canTap(notNow) {
+                        notNow.tap()
+                    }
+                    settle(0.5)
+                }
+                return
+            }
             for notNow in [app.buttons["Not Now"], springboard.buttons["Not Now"], webView.buttons["Not Now"]] where notNow.exists && notNow.isHittable {
                 settle(1) // the sheet animates up; a tap while it moves misses
                 // It may have gone meanwhile: a tap on a gone element fails the test.

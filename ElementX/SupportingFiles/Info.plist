@@ -86,6 +86,10 @@
 	<dict>
 		<key>UIColorName</key>
 		<string>colors/background-color</string>
+		<key>UIImageName</key>
+		<string>images/launch-logo</string>
+		<key>UIImageRespectsSafeAreaInsets</key>
+		<false/>
 	</dict>
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
@@ -106,7 +110,19 @@
 			<key>UTTypeIdentifier</key>
 			<string>$(PILLS_UT_TYPE_IDENTIFIER)</string>
 		</dict>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeDescription</key>
+			<string>Custom Emoticons</string>
+			<key>UTTypeIdentifier</key>
+			<string>$(EMOTICONS_UT_TYPE_IDENTIFIER)</string>
+		</dict>
 	</array>
+	<key>appClipBundleIdentifier</key>
+	<string>$(APP_CLIP_BUNDLE_IDENTIFIER)</string>
 	<key>appGroupIdentifier</key>
 	<string>$(APP_GROUP_IDENTIFIER)</string>
 	<key>baseBundleIdentifier</key>

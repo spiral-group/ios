@@ -39,6 +39,9 @@ nonisolated struct RoomSummary {
     
     let heroes: [UserProfile]
     let activeMembersCount: UInt
+    /// AGENT-PLATFORM (1.0.4, lane AZ): the joined and invited members the room's member hint names (its agents),
+    /// which the heroes already leave out; `roomListDescription`'s «others» leave them out too.
+    var activeServiceMembersCount: UInt = 0
     
     let lastMessage: AttributedString?
     let lastMessageDate: Date?
@@ -130,7 +133,10 @@ nonisolated extension RoomSummary: CustomStringConvertible {
         
         var heroComponents = heroes.compactMap(\.displayName)
         
-        let othersCount = Int(activeMembersCount) - heroes.count
+        // AGENT-PLATFORM (1.0.4, lane AZ, operator's Q5): the room's agents aren't «others».
+        let othersCount = SpiralRoomPeople.othersCount(activeMembersCount: Int(activeMembersCount),
+                                                       activeServiceMembersCount: Int(activeServiceMembersCount),
+                                                       heroesCount: heroes.count)
         if othersCount > 0 {
             heroComponents.append(L10n.commonManyMembers(othersCount))
         }

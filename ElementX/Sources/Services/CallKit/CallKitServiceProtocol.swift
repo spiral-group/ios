@@ -34,7 +34,9 @@ final class CallKitActionReply {
 
 enum CallKitServiceAction {
     case receivedIncomingCallRequest
-    case startCall(roomID: String, isVoiceCall: Bool)
+    /// An answered ring. AGENT-PLATFORM (1.0.4, multi-account iOS-3): `receiverID` is the account it rang for, which
+    /// the root opens it in, switching to it when another account is shown.
+    case startCall(roomID: String, isVoiceCall: Bool, receiverID: String?)
     case endCall(roomID: String)
     /// The receiver owns the microphone and must answer through `reply`,
     /// whether or not the change took effect.
@@ -46,7 +48,8 @@ enum CallKitServiceAction {
     // (`reportNewIncomingCall` failed — build/region without CallKit). The
     // in-app incoming screen is the fallback with the same accept/decline
     // semantics; it must never fire alongside a successful CallKit ring.
-    case startInAppRinging(roomID: String, callerDisplayName: String, callerAvatarData: Data?, isVoiceCall: Bool, rtcNotificationID: String?)
+    // AGENT-PLATFORM (1.0.4, multi-account iOS-3): `receiverID` is the ring's account; only its own flow shows it.
+    case startInAppRinging(roomID: String, callerDisplayName: String, callerAvatarData: Data?, isVoiceCall: Bool, rtcNotificationID: String?, receiverID: String?)
     /// The fallback ring is over (expired or answered elsewhere).
     case stopInAppRinging(roomID: String)
     /// Brief 0068 Slice 2 — call waiting: the ACTIVE call changed hands
@@ -54,6 +57,12 @@ enum CallKitServiceAction {
     /// with a held one behind it). The flow coordinator brings this
     /// room's screen forward; the other call's screen stays alive, held.
     case activeCallChanged(roomID: String)
+
+    /// AGENT-PLATFORM (1.0.4, multi-account iOS-3): the account an answered ring (`.startCall`) is for.
+    var receiverID: String? {
+        guard case .startCall(_, _, let receiverID) = self else { return nil }
+        return receiverID
+    }
 }
 
 /// Brief 0068 Slice 2: the second Spiral call, parked behind the active
@@ -70,6 +79,28 @@ protocol CallKitServiceProtocol {
     
     var ongoingCallRoomIDPublisher: CurrentValuePublisher<String?, Never> { get }
 
+    /// AGENT-PLATFORM (1.0.4, multi-account iOS-3): the account the live call is for: its ring's, or the one that
+    /// placed it. `nil` with no live call.
+    var ongoingCallUserID: String? { get }
+
+    /// AGENT-PLATFORM (1.0.4, multi-account iOS-3): the account the held call is for. `nil` with no held call.
+    var heldCallUserID: String? { get }
+
+    /// AGENT-PLATFORM (1.0.4, multi-account iOS-3): true only while the person can see or is in a call of ours: a ring
+    /// CallKit accepted or whose in-app ring screen is shown now (from `inAppRingShown(roomID:)` to
+    /// `inAppRingHidden(roomID:)`), an accepted call, or a connecting, live or held call. False for a ring whose in-app
+    /// screen isn't shown, even once its account is, and once the person hung up (a call marked ending); a cellular call
+    /// isn't ours. What refuses an account switch, a sign-in and a call back over it.
+    var hasCallInProgress: Bool { get }
+
+    /// AGENT-PLATFORM (1.0.4, multi-account iOS-3): a flow shows the in-app ring of `roomID`'s ring up (CallKit refused
+    /// it), so it counts in `hasCallInProgress` while shown.
+    func inAppRingShown(roomID: String)
+
+    /// AGENT-PLATFORM (1.0.4, multi-account iOS-3): the flow showing `roomID`'s in-app ring no longer does (it stopped,
+    /// or the screen went), so the ring counts no longer, though it rings on.
+    func inAppRingHidden(roomID: String)
+
     /// Brief 0068 Slice 2: the held Spiral call behind the active one, if any.
     var heldCallPublisher: CurrentValuePublisher<CallKitHeldCall?, Never> { get }
 
@@ -77,17 +108,16 @@ protocol CallKitServiceProtocol {
     /// one CallKit transaction so the system UI and Recents agree.
     func swapCalls()
     
-    func setClientProxy(_ clientProxy: ClientProxyProtocol)
-    
     /// `isVoiceCall` decides the CallKit metadata: a video call must be
     /// reported as one or the system UI, Recents and the lock screen all
     /// describe it wrongly. `callKitID` is the call the screen was opened
     /// for (`callKitID(forRoomID:)`), `nil` for a call it starts. Returns the
     /// CallKit call the screen registered, which is what it tears down by, or
     /// `nil` when the call it was opened for is gone: then it registers
-    /// nothing.
+    /// nothing. AGENT-PLATFORM (1.0.4, multi-account iOS-3): `userID` is the
+    /// screen's account, which a call placed here is for.
     @discardableResult
-    func setupCallSession(roomID: String, roomDisplayName: String, isVoiceCall: Bool, callKitID: UUID?) async -> UUID?
+    func setupCallSession(roomID: String, roomDisplayName: String, isVoiceCall: Bool, callKitID: UUID?, userID: String?) async -> UUID?
 
     /// The CallKit call a call screen for `roomID` is opened for: the room's
     /// live or held call, else the in-app ring the user accepted for it.
@@ -110,6 +140,18 @@ protocol CallKitServiceProtocol {
     /// is live, which is what signing out wants. A screen ends its own call
     /// with `tearDownCallSession(forRoomID:callKitID:)`.
     func tearDownCallSession(forRoomID roomID: String?)
+
+    /// Gives up the call of `roomID` as `tearDownCallSession(forRoomID:)`
+    /// does, and declines the ring of a call answered here that never got a
+    /// screen — answered from the CallKit banner or accepted in the app — so
+    /// its caller stops ringing: what the root does with a call it drops for
+    /// a sign-in (1.0.4). A call whose screen registered, or an outgoing
+    /// one, declines nothing.
+    func declineCallSession(forRoomID roomID: String)
+
+    /// Waits up to `timeout` for the declines sent so far to be answered, so
+    /// a sign-out doesn't revoke the token under them (1.0.4).
+    func waitForDeclines(upTo timeout: Duration) async
 
     /// A call screen's stop has begun. Its call is over for the app at once:
     /// the room no longer shows it as ongoing, and a new screen of the room
@@ -165,4 +207,8 @@ protocol CallKitServiceProtocol {
     /// membership echoes back as "answered elsewhere" and retires the ring
     /// before `setupCallSession` registers the call.
     func isAcceptedRingLive(forRoomID roomID: String) -> Bool
+
+    /// AGENT-PLATFORM (1.0.4, multi-account iOS-3): gives up, as its decline, the in-app ring `userID`'s account
+    /// accepted whose screen hasn't registered: that account's flow is stopping for a switch that keeps a call.
+    func declineAcceptedInAppRing(ofAccount userID: String)
 }

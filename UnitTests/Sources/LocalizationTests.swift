@@ -114,7 +114,7 @@ final class LocalizationTests {
             return value == NSLocalizedString(key, tableName: "Localizable", bundle: english, comment: "")
         }
         
-        #expect(Set(inEnglish) == sameInEveryLanguage)
+        #expect(Set(inEnglish) == sameInEveryLanguage.union(noCallSiteInSpiral))
     }
     
     /// Brands, formats with no words, an address and the test fixture. "Element Fade" is stripped from a Release build.
@@ -134,6 +134,86 @@ final class LocalizationTests {
                                             "screen_notification_settings_sound_element_fade",
                                             "screen_space_list_details",
                                             "test_untranslated_default_language_identifier"]
+    /// Upstream keys no Spiral screen reads (no `L10n` call site), shared with Element X Android through Localazy:
+    /// 26.11.3 brought them in English. A key that gets a call site gets a Russian value and leaves this list.
+    private let noCallSiteInSpiral: Set = ["a11y_active",
+                                           "a11y_inactive",
+                                           "a11y_state_collapsed",
+                                           "a11y_state_expanded",
+                                           "common_spoiler",
+                                           "emoji_picker_a11y_backspace",
+                                           "rich_text_editor_a11y_add_emoji",
+                                           "screen_search_from_your_messages_header",
+                                           "screen_select_account_permalink_room_subtitle",
+                                           "screen_select_account_permalink_title",
+                                           "slash_command_description_avatar",
+                                           "slash_command_description_avatar_for_room",
+                                           "slash_command_description_ban_user",
+                                           "slash_command_description_confetti",
+                                           "slash_command_description_crash_application",
+                                           "slash_command_description_deop_user",
+                                           "slash_command_description_devtools",
+                                           "slash_command_description_discard_session",
+                                           "slash_command_description_emote",
+                                           "slash_command_description_ignore_user",
+                                           "slash_command_description_invite_user",
+                                           "slash_command_description_join_room",
+                                           "slash_command_description_leave_room",
+                                           "slash_command_description_lenny",
+                                           "slash_command_description_nick",
+                                           "slash_command_description_nick_for_room",
+                                           "slash_command_description_op_user",
+                                           "slash_command_description_plain",
+                                           "slash_command_description_rainbow",
+                                           "slash_command_description_rainbow_emote",
+                                           "slash_command_description_remove_user",
+                                           "slash_command_description_room_avatar",
+                                           "slash_command_description_room_name",
+                                           "slash_command_description_shrug",
+                                           "slash_command_description_snow",
+                                           "slash_command_description_spoiler",
+                                           "slash_command_description_table_flip",
+                                           "slash_command_description_topic",
+                                           "slash_command_description_unban_user",
+                                           "slash_command_description_unflip",
+                                           "slash_command_description_unignore_user",
+                                           "slash_command_description_upgrade_room",
+                                           "slash_command_description_whois",
+                                           "slash_command_error",
+                                           "slash_command_error_discard_session_not_handled",
+                                           "slash_command_not_supported_in_threads",
+                                           "slash_command_parameters_error",
+                                           "slash_command_unrecognized"]
+    
+    /// Test SAS emoji descriptions are looked up by their index in the spec's emoji table
+    @Test
+    func sasEmojiDescriptions() {
+        Bundle.overrideLocalizations = ["de"]
+        
+        #expect(SessionVerificationEmoji(index: 0, symbol: "🐶", description: "Dog").localizedDescription == "Hund")
+        #expect(SessionVerificationEmoji(index: 36, symbol: "👍", description: "Thumbs Up").localizedDescription == "Daumen Hoch")
+        #expect(SessionVerificationEmoji(index: 41, symbol: "💡", description: "Light Bulb").localizedDescription == "Glühbirne")
+        
+        Bundle.overrideLocalizations = ["hr"]
+        
+        #expect(SessionVerificationEmoji(index: 23, symbol: "🍌", description: "Banana").localizedDescription == "banana")
+    }
+    
+    /// Test every emoji in the spec's SAS emoji table has a description
+    @Test
+    func sasEmojiTableIsComplete() {
+        Bundle.overrideLocalizations = ["en"]
+        
+        for index in 0..<64 {
+            #expect(SASL10n.localizedDescription(for: index) != nil)
+        }
+    }
+    
+    /// Test SAS emoji fall back to the SDK's description when they have no translation
+    @Test
+    func sasEmojiDescriptionFallback() {
+        #expect(SessionVerificationEmoji(index: 64, symbol: "❓", description: "Unknown").localizedDescription == "Unknown")
+    }
     
     /// Test untranslated strings
     @Test
@@ -152,10 +232,14 @@ final class LocalizationTests {
         Bundle.overrideLocalizations = ["uk"]
         #expect(UntranslatedL10n.commonOn == "Увімк.")
         #expect(UntranslatedL10n.actionApprovalApprove == "Схвалити")
+        // AGENT-PLATFORM (1.0.4): the identity-reset banner's button accepts the new identity; it must never read as
+        // «reject the person» (Element's «Dismiss» is «Відхилити» in Ukrainian).
+        #expect(UntranslatedL10n.cryptoIdentityChangePinViolationGotItSpiral == "Зрозуміло")
 
         Bundle.overrideLocalizations = ["ru"]
         #expect(UntranslatedL10n.commonOn == "Вкл.")
         #expect(UntranslatedL10n.actionApprovalApprove == "Одобрить")
+        #expect(UntranslatedL10n.cryptoIdentityChangePinViolationGotItSpiral == "Понятно")
 
         // A locale we don't support at all falls back to en.
         Bundle.overrideLocalizations = ["xx"]
@@ -347,6 +431,70 @@ final class LocalizationTests {
         }
     }
 
+    // MARK: - 1.0.4 low defects: copy
+
+    /// 1.0.4 low #14: an account may have no sign-in phrase (Sign in with Apple only), so the sign-out
+    /// confirmations (Settings' sign-out, the identity confirmation's) promise no phrase, in any language we
+    /// checked by its word for it, and still say the person can sign in again.
+    @Test(arguments: [("en", "phrase"), ("de", "phrase"), ("fr", "phrase"), ("es", "frase"),
+                      ("pl", "fraz"), ("uk", "фраз"), ("ru", "фраз")])
+    func signingOutPromisesNoSignInPhrase(_ language: String, _ phraseWord: String) {
+        Bundle.overrideLocalizations = [language]
+
+        for text in [UntranslatedL10n.screenSignoutConfirmationDialogContentSpiral,
+                     UntranslatedL10n.screenIdentityConfirmationSignOutContentSpiral] {
+            #expect(!text.localizedCaseInsensitiveContains(phraseWord), "\(language): \(text)")
+        }
+    }
+
+    @Test
+    func signingOutStillSaysYouCanSignInAgain() {
+        Bundle.overrideLocalizations = ["en"]
+
+        for text in [UntranslatedL10n.screenSignoutConfirmationDialogContentSpiral,
+                     UntranslatedL10n.screenIdentityConfirmationSignOutContentSpiral] {
+            #expect(text.localizedCaseInsensitiveContains("sign in again"), "\(text)")
+        }
+    }
+
+    /// 1.0.4 low #27: the agent's verification banner counts its requests as a plural.
+    @Test
+    func theVerificationBannerCountsInThePlural() {
+        Bundle.overrideLocalizations = ["en"]
+
+        #expect(UntranslatedL10n.screenAgentDetailVerificationBanner(1) == "1 verification request needs you")
+        #expect(UntranslatedL10n.screenAgentDetailVerificationBanner(2) == "2 verification requests need you")
+    }
+
+    /// 1.0.4 low #27: the Slavic locales use their few and many forms, not one sentence for every count.
+    @Test(arguments: [("uk", 2, "2 запити на верифікацію чекають на вас"), ("uk", 5, "5 запитів на верифікацію чекають на вас"),
+                      ("ru", 3, "3 запроса на подтверждение ждут вас"), ("ru", 11, "11 запросов на подтверждение ждут вас"),
+                      ("pl", 4, "4 prośby o weryfikację wymagają Twojej uwagi"), ("pl", 5, "5 próśb o weryfikację wymaga Twojej uwagi")])
+    func theVerificationBannerCountsByEachLanguagesRules(_ language: String, _ count: Int, _ expected: String) {
+        Bundle.overrideLocalizations = [language]
+
+        #expect(UntranslatedL10n.screenAgentDetailVerificationBanner(count) == expected)
+    }
+
+    /// 1.0.4 low #27: every shipped locale has the banner as a plural, so each counts by its own rules.
+    @Test
+    func theVerificationBannerIsAPluralInEveryLocale() throws {
+        for language in Bundle.app.localizations where !["Base", "en-US"].contains(language) {
+            let plurals = try untranslatedPlurals(language)
+            #expect(plurals["screen_agent_detail_verification_banner"]?.values.contains { $0["other"] != nil } == true,
+                    "\(language) has no plural for the verification banner")
+        }
+    }
+
+    /// 1.0.4 low #29: `notification_spiral_app_post` has no caller (the NSE names an interactive post another
+    /// way), so no locale carries it.
+    @Test
+    func noLocaleCarriesTheUnusedAppPostNotification() throws {
+        for language in Bundle.app.localizations where language != "Base" {
+            #expect(try untranslatedTable(language)["notification_spiral_app_post"] == nil, "\(language)")
+        }
+    }
+
     /// Every key and value of a locale's Untranslated table — .strings and
     /// .stringsdict; a plural's value is its format key, for the check above.
     private func untranslatedTable(_ language: String) throws -> [String: String] {
@@ -387,7 +535,8 @@ final class LocalizationTests {
                                             manifestJson: "{}", source: "", sha256: String(repeating: "0", count: 64),
                                             version: 1, generatedByAgentId: nil, targetRoomId: "!r:spiral.md")
         let builder = RoomMessageEventStringBuilder(attributedStringBuilder: AttributedStringBuilder(mentionBuilder: PlainMentionBuilder()),
-                                                    style: .plain)
+                                                    style: .plain,
+                                                    ownUserID: "@alice:spiral.md")
         func banner() -> String {
             String(builder.buildAttributedString(for: .interactiveDraft(content: draft), senderID: "@assistant-aria:spiral.md", senderDisplayName: "Aria", isOutgoing: false).characters)
         }

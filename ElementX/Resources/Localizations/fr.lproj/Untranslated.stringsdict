@@ -365,6 +365,22 @@
 			<string>%1$d en attente</string>
 		</dict>
 	</dict>
+	<key>a11y_tab_badge_other_accounts</key>
+	<dict>
+		<key>COUNT</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%1$d non lu dans d’autres comptes</string>
+			<key>other</key>
+			<string>%1$d non lus dans d’autres comptes</string>
+		</dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@COUNT@</string>
+	</dict>
 	<key>screen_agents_chat_count</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
@@ -411,6 +427,22 @@
 			<string>Outils modifiés %1$d fois</string>
 			<key>other</key>
 			<string>Outils modifiés %1$d fois</string>
+		</dict>
+	</dict>
+	<key>screen_agent_detail_verification_banner</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@COUNT@</string>
+		<key>COUNT</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%1$d demande de vérification requiert votre attention</string>
+			<key>other</key>
+			<string>%1$d demandes de vérification requièrent votre attention</string>
 		</dict>
 	</dict>
 </dict>

@@ -1,11 +1,3 @@
-"soft_logout_clear_data_dialog_content" = "Ștergeți toate datele stocate în prezent pe acest dispozitiv?\nAutentificați-vă din nou pentru a accesa datele contului și mesajele.";
-"soft_logout_clear_data_dialog_title" = "Ștergeți datele";
-"soft_logout_clear_data_notice" = "Atenție: datele dumneavoastră personale (inclusiv cheile de criptare) sunt încă stocate pe acest dispozitiv.\n\nȘtergeți-le dacă ați terminat de folosit acest dispozitiv sau dacă doriți să vă autentificați într-un alt cont.";
-"soft_logout_clear_data_submit" = "Ștergeți toate datele";
-"soft_logout_clear_data_title" = "Ștergeți datele personale";
-"soft_logout_signin_e2e_warning_notice" = "Autentificați-vă pentru a recupera cheile de criptare stocate exclusiv pe acest dispozitiv. Aveți nevoie de ele pentru a citi toate mesajele securizate pe orice dispozitiv.";
-"soft_logout_signin_notice" = "Administratorul homeserver-ului dumneavoastră (%1$s) v-a deconectat de la contul %2$s (%3$s).";
-"soft_logout_signin_title" = "Autentificare";
 "screen_home_tab_agents" = "Agenți";
 "screen_agent_spaces_title" = "Agenți";
 "screen_agent_spaces_kind_personal" = "Personal";
@@ -17,6 +9,7 @@
 "screen_agent_detail_error_title" = "Acest agent nu a putut fi încărcat";
 /* AGENT-PLATFORM (1.0.2 critic polish): Spiral's “Couldn't load …” for each failed read, the recovery key's unknown state, the catalogue's setting-up and update actions, and a room's name in quotes. Localazy: change %1$@ -> %1$s */
 "screen_add_tool_load_failed" = "Instrumentele nu au putut fi încărcate";
+"screen_add_tool_agent_joining" = "Asistentul intră în chat…";
 "screen_agent_sheet_load_failed" = "Agenții acestei conversații nu au putut fi încărcați";
 "screen_agent_activity_load_failed" = "Activitatea nu a putut fi încărcată";
 "screen_notifications_hub_load_failed" = "Notificările nu au putut fi încărcate";
@@ -30,7 +23,6 @@
 "screen_interactive_catalog_room_name_quoted" = "„%1$@”";
 "screen_agent_detail_no_rooms" = "Încă nu este în nicio conversație. Atingeți „Adăugați în conversație” pentru a-l aduce într-una.";
 "screen_agent_detail_no_tools" = "Niciun instrument";
-"screen_agent_detail_verification_banner" = "%1$d cerere de verificare vă așteaptă";
 "screen_agent_in_room_section_title" = "Instrumente";
 "screen_agent_in_room_remove" = "Eliminați agentul din conversație";
 "screen_agent_in_room_remove_alert_title" = "Eliminați agentul?";
@@ -104,7 +96,17 @@
 "screen_approval_detail_action_edit" = "Editați ciorna";
 "screen_approval_detail_action_save" = "Salvați și trimiteți";
 "screen_approval_detail_send_failed_title" = "Mesajul nu a putut fi livrat";
-"screen_approval_detail_send_failed_subtitle" = "Decizia dumneavoastră a fost înregistrată, dar mesajul nu a ajuns în cameră. Puteți reîncerca sau puteți renunța, iar orchestratorul va reîncerca automat.";
+"screen_approval_detail_send_failed_message" = "Mesajul nu a fost trimis. Îl puteți scrie din nou în chat.";
+"screen_approval_detail_send_failed_message_not_in_chat" = "Mesajul nu a fost trimis.";
+"screen_approval_detail_closed_approved" = "Ați aprobat această cerere.";
+"screen_approval_detail_closed_edited" = "Ați aprobat-o cu modificările dvs.";
+"screen_approval_detail_closed_rejected" = "Ați respins această cerere.";
+"screen_approval_detail_closed_not_blocked" = "Ați ales să nu blocați această persoană.";
+"screen_approval_detail_closed_expired" = "Această cerere s-a închis. Nu s-a trimis nimic.";
+"screen_approval_detail_closed_approved_not_sent" = "Ați aprobat această cerere, dar mesajul nu a fost trimis.";
+"screen_approval_detail_closed_edited_not_sent" = "Ați aprobat-o cu modificările dvs., dar mesajul nu a fost trimis.";
+"screen_approval_detail_closed_expired_block" = "Această cerere s-a închis. Nimeni nu a fost blocat.";
+"screen_approval_detail_sent_section_title" = "Mesaj trimis";
 "action_approval_approve" = "Aprobați";
 "action_approval_reject" = "Respingeți";
 "notification_approval_action_failed_title" = "Decizia nu a putut fi livrată";
@@ -278,7 +280,7 @@
 "screen_identity_confirmation_cannot_confirm_spiral" = "Fără dispozitiv sau cheie de recuperare?";
 "screen_identity_confirmation_sign_out_spiral" = "Deconectare";
 "screen_identity_confirmation_sign_out_title_spiral" = "Vă deconectați?";
-"screen_identity_confirmation_sign_out_content_spiral" = "Acest dispozitiv va fi deconectat de la Spiral. Vă puteți conecta din nou cu fraza de conectare.";
+"screen_identity_confirmation_sign_out_content_spiral" = "Acest dispozitiv va fi deconectat de la Spiral. Va trebui să vă conectați din nou pentru a vă folosi contul aici.";
 "screen_identity_confirmation_sign_out_submit_spiral" = "Deconectare";
 "screen_recovery_key_confirm_title_spiral" = "Deblocați-vă mesajele";
 "screen_recovery_key_confirm_description_spiral" = "Introduceți cheia de recuperare. Asigurați-vă că nimeni nu vă poate vedea ecranul.";
@@ -290,13 +292,10 @@
 "screen_recovery_key_confirm_success_spiral" = "Mesaje deblocate";
 "screen_recovery_key_setup_title_spiral" = "Creați-vă cheia de recuperare";
 "screen_recovery_key_setup_description_spiral" = "Vă deblochează istoricul mesajelor pe un dispozitiv nou. Dacă o pierdeți, puteți crea alta în Setări.";
-"screen_recovery_key_setup_generate_key_spiral" = "Creați cheia de recuperare";
 "screen_recovery_key_setup_generate_key_description_spiral" = "Nu o împărtășiți cu nimeni.";
 "screen_recovery_key_change_title_spiral" = "Creați o nouă cheie de recuperare?";
 "screen_recovery_key_change_description_spiral" = "Faceți asta dacă ați pierdut cheia actuală. După ce creați una nouă, cea veche nu mai funcționează.";
-"screen_recovery_key_change_generate_key_spiral" = "Creați o cheie nouă";
 "screen_recovery_key_change_generate_key_description_spiral" = "Nu o împărtășiți cu nimeni.";
-"screen_recovery_key_generating_key_spiral" = "Se creează…";
 "screen_recovery_key_save_title_spiral" = "Păstrați cheia într-un loc sigur";
 "screen_recovery_key_save_description_spiral" = "Salvați-o într-un manager de parole sau într-o notă criptată ori notați-o și păstrați-o într-un loc sigur.";
 "screen_recovery_key_save_key_description_spiral" = "Copiați-o sau salvați-o înainte de a continua.";
@@ -304,8 +303,6 @@
 "screen_recovery_key_copied_to_clipboard_spiral" = "Cheie de recuperare copiată";
 "screen_recovery_key_setup_confirmation_title_spiral" = "Ați salvat cheia?";
 "screen_recovery_key_setup_confirmation_description_spiral" = "După acest pas, nu veți mai putea vedea această cheie.";
-"screen_recovery_key_setup_success_spiral" = "Cheie de recuperare creată";
-"screen_recovery_key_change_success_spiral" = "Cheie de recuperare nouă creată";
 "screen_encryption_reset_title_spiral" = "Resetați criptarea";
 "screen_encryption_reset_footer_spiral" = "Resetați doar dacă nu puteți confirma pe alt dispozitiv și nu aveți cheia de recuperare.";
 "screen_encryption_reset_bullet_1_spiral" = "Contul, contactele, setările și lista de conversații rămân.";
@@ -349,7 +346,7 @@
 "confirm_recovery_key_banner_secondary_button_title_spiral" = "Ați pierdut cheia?";
 /* AGENT-PLATFORM (Brief 0083): Settings' sign-out alert, in the identity screen's words, and the profile, call and filter labels that fell back to English. */
 "screen_signout_confirmation_dialog_title_spiral" = "Vă deconectați?";
-"screen_signout_confirmation_dialog_content_spiral" = "Acest dispozitiv va fi deconectat de la Spiral. Vă puteți conecta din nou cu fraza de conectare.";
+"screen_signout_confirmation_dialog_content_spiral" = "Acest dispozitiv va fi deconectat de la Spiral. Va trebui să vă conectați din nou pentru a vă folosi contul aici.";
 "screen_signout_confirmation_dialog_submit_spiral" = "Deconectare";
 "screen_profile_action_call" = "Apelați";
 "screen_profile_action_more" = "Mai multe";
@@ -418,6 +415,11 @@
 "spiral_app_open_full_screen" = "Deschideți pe tot ecranul";
 "a11y_spiral_app_post" = "Interactivă, %1$@";
 "spiral_app_needs_update" = "Actualizați aplicația pentru a deschide";
+/* AGENT-PLATFORM (1.0.4, lane AY; operator, 2026-12-05): a live post that fails. failed_to_start: its code didn't load or come up, with Retry; try_again_later: a temporary failure; tap_to_open: Android's waiting card only, unused on iOS. */
+"screen_post_failed_to_start" = "Această postare nu a putut fi pornită";
+"screen_post_tap_to_open" = "Atingeți pentru a deschide";
+"screen_post_try_again_later" = "Postarea nu a putut fi deschisă acum. Încercați din nou";
+"screen_interactive_post_move_not_counted" = "Cineva a mutat înaintea dvs., așa că mutarea dvs. nu a contat.";
 "screen_interactive_catalog_all_count" = "Toate (%1$d)";
 "screen_interactive_catalog_error_title" = "Catalogul nu a putut fi încărcat";
 "screen_interactive_catalog_error_hint" = "Verificați conexiunea și încercați din nou.";
@@ -608,6 +610,7 @@
 "screen_native_call_assistants_new_translation_others" = "Asistentul tău îi traduce pe %1$@. Ceilalți sunt deja traduși, gratuit.";
 "screen_native_call_assistants_start_translation" = "Pornește traducerea";
 "screen_native_call_assistants_start_translation_detail" = "Folosește limita ta. Oricine alege această limbă ascultă gratuit.";
+"screen_native_call_assistants_start_translation_alone" = "Poți porni traducerea când se alătură cineva.";
 "screen_native_call_assistants_listen_language" = "Ascultă în %1$@";
 "screen_native_call_assistants_listen_free_by" = "Gratuit: asistentul lui %1$@ traduce deja.";
 "screen_native_call_assistants_listen_free" = "Gratuit: alt asistent traduce deja.";
@@ -755,6 +758,9 @@
 "screen_feed_author_block_message" = "Nu veți mai vedea postările celuilalt, iar persoana nu vă poate trimite mesaje. Persoana este blocată peste tot în Spiral, nu doar în flux. O puteți debloca din Setări.";
 "screen_feed_author_block_failed" = "Blocarea nu a reușit. Încercați din nou.";
 "screen_feed_author_chat_failed" = "Conversația nu a putut fi deschisă. Încercați din nou.";
+"screen_feed_author_chat_agent_paused" = "Agentul tău este în pauză. Reia-l ca să poți discuta cu el.";
+"screen_feed_author_chat_rate_limited" = "Prea multe încercări. Așteaptă un minut și încearcă din nou.";
+"screen_feed_author_chat_setup_failed" = "Chatul cu agentul tău nu a putut fi configurat. Scrie la support@spiral.md.";
 "screen_feed_author_no_posts" = "Nicio postare încă";
 "screen_feed_author_not_available" = "Postările acestui cont nu sunt disponibile.";
 "screen_feed_author_posts_load_failed" = "Postările nu au putut fi încărcate";
@@ -1024,6 +1030,8 @@
 "screen_your_data_export_failed" = "Datele dvs. nu au putut fi exportate. Încercați din nou.";
 "screen_native_call_tile_incoming" = "Apel primit";
 "screen_room_interactive_post_publish_new" = "Publicați ca nouă";
+"screen_room_interactive_draft_checking" = "Se verifică…";
+"screen_room_interactive_draft_live_post_unknown" = "Nu s-a putut verifica";
 "screen_approval_detail_not_found_message" = "A fost închisă și nu s-a trimis nimic.";
 "screen_room_interactive_draft_by_agent" = "Generată de agentul dvs.";
 "screen_your_data_call_ongoing" = "În desfășurare";
@@ -1042,7 +1050,6 @@
 "notification_interactive_post_result" = "Joc terminat";
 "screen_agent_tools_list_needs_update_title" = "Actualizați aplicația pentru a edita acest instrument";
 "screen_agent_activity_action_summarised_chat" = "A rezumat o conversație";
-"notification_spiral_app_post" = "Interactivă: %1$@";
 "notification_interactive_post_mention" = "Ați fost menționat";
 "screen_approval_detail_target_blocked_title" = "Netrimis — ați blocat această persoană";
 "screen_agent_detail_add_to_chat_empty_title" = "Nicio conversație în care să fie adăugat";
@@ -1068,6 +1075,8 @@
 "screen_room_interactive_post_pick_agent_title" = "Cine să o creeze?";
 "screen_agent_settings_visitor_ask_first_description" = "O persoană nouă așteaptă până când sunteți de acord";
 "screen_ai_consent_prompt_failed" = "Alegerea dvs. nu a putut fi salvată. Verificați conexiunea și încercați din nou.";
+/* AGENT-PLATFORM (operator, 2026-12-03): the consent sheet over a room tool's arm, the line on top; %1$@ is the tool's name. English until translated. Localazy: change %1$@ -> %1$s */
+"screen_ai_consent_prompt_tool_context" = "Instrumentul „%1$@” funcționează cu IA. Pentru a-l activa, permiteți IA.";
 "screen_legal_information_source_request_spiral" = "Solicitați codul sursă";
 "screen_notifications_hub_visitor_missed_call" = "Apel pierdut";
 "screen_native_call_status_on_hold_detail" = "Un apel telefonic l-a întrerupt pe acesta. Se reia când închideți.";
@@ -1096,6 +1105,7 @@
 "a11y_native_call_disable_speaker" = "Dezactivați difuzorul";
 "a11y_native_call_end" = "Încheiați apelul";
 "screen_agent_activity_action_published_post" = "A publicat o postare";
+"screen_agent_activity_action_record_call" = "Înregistrarea apelului";
 "screen_arm_tool_turn_off_confirm_message" = "Agentul nu mai face acest lucru în această conversație, pentru nimeni. Îl puteți reactiva oricând.";
 "spiral_app_card_line_by" = "De la %1$@";
 "state_event_spiral_tool_language_changed_by_you" = "Ați modificat Traducere: %1$@ → %2$@";
@@ -1103,6 +1113,13 @@
 "screen_room_thread_list_load_failed" = "Firele nu au putut fi încărcate";
 "screen_agent_activity_action_unblocked_someone" = "A deblocat pe cineva";
 "screen_room_interactive_post_no_origin" = "Această postare a fost creată înainte ca ea să poată fi modificată din firul său.";
+"screen_room_interactive_post_change_too_large" = "Această postare este prea mare pentru a fi trimisă asistentului tău.";
+"screen_room_interactive_post_update_too_large" = "Această actualizare este prea mare pentru a fi trimisă.";
+"screen_room_interactive_post_update_deleted" = "Această postare a fost ștearsă, așa că nu poate fi actualizată.";
+"screen_room_interactive_post_update_not_possible" = "Această postare nu poate fi actualizată.";
+"screen_room_interactive_post_publish_too_large" = "Această postare este prea mare pentru a fi publicată.";
+"screen_room_spiral_post_moves_paused" = "Mutările tale din acest chat sunt întrerupte din cauza unei schimbări de securitate.";
+"screen_room_spiral_post_moves_paused_review" = "Verifică";
 "screen_native_call_tile_cancelled" = "Apel anulat";
 "screen_agent_detail_add_to_chat_failure" = "Agentul nu a putut fi adăugat în această conversație";
 "screen_agent_activity_reason_already_asked_owner" = "V-a întrebat deja";
@@ -1115,6 +1132,7 @@
 "notice_summary_moved_body" = "Nu l-am putut publica în camera apelului, așa că îl găsiți aici.";
 "spiral_app_viewer_subtitle" = "Postare interactivă";
 "screen_native_call_agent_center_error_gone" = "Acea sesiune a agentului s-a încheiat deja.";
+"screen_native_call_agent_center_error_agent_left" = "Asistentul a părăsit acest chat.";
 "a11y_native_call_agent_block_airing" = "%1$@, traduce în %2$@";
 "state_event_spiral_tool_on_by_you" = "Ați activat %1$@";
 "screen_native_call_agent_block_recording" = "Înregistrare";
@@ -1122,6 +1140,11 @@
 "screen_agent_detail_pause" = "Pauză";
 "screen_security_messages_section" = "Mesaje";
 "screen_agent_activity_reason_relationship_unavailable" = "Contactul nu a putut fi verificat";
+"screen_agent_activity_reason_recording_covered" = "Alt asistent înregistrează deja apelul";
+"screen_agent_activity_reason_e2ee_state_unknown" = "Criptarea conversației nu a putut fi verificată";
+"screen_agent_activity_reason_owner_dm_unreachable" = "Nu erai în chat cu asistentul tău";
+"screen_agent_activity_reason_agent_not_joined" = "Asistentul tău încă nu intrase în chat";
+"screen_agent_activity_reason_tool_member_unavailable" = "O persoană de pe lista sa nu mai este disponibilă";
 "screen_ai_consent_prompt_allow" = "Permiteți";
 "screen_arm_tool_turn_off_confirm_title" = "Dezactivați acest instrument?";
 "screen_agent_activity_action_replied_in_chat" = "A răspuns într-o conversație";
@@ -1146,6 +1169,7 @@
 "notice_referral_joined_hint" = "Deschide profilul persoanei";
 "screen_agent_blocked_load_failure" = "Lista persoanelor blocate nu a putut fi încărcată";
 "screen_room_interactive_draft_published_into" = "Publicată în %1$@";
+"screen_room_interactive_draft_updated_into" = "Actualizată în %1$@";
 "state_event_spiral_tool_off_by_system" = "%1$@ a fost dezactivat pentru %2$@";
 "a11y_native_call_swap_to_held_call" = "Comutați la apelul cu %@";
 "screen_native_call_audio_route_iphone" = "iPhone";
@@ -1220,6 +1244,8 @@
 "screen_agent_settings_visitor_off_description" = "Spune o dată că v-a transmis mesajul, iar dvs. îl vedeți în Notificări";
 "action_add_agent_to_chat" = "Adăugați în conversație";
 "screen_deactivate_account_spiral_failed" = "Contul nu a putut fi șters. Încercați din nou peste un minut.";
+"screen_deactivate_account_spiral_confirmation" = "Ștergi contul %1$@? Acțiunea nu poate fi anulată.";
+"screen_deactivate_account_spiral_account_header" = "Se va șterge";
 "screen_agent_activity_action_changed_call_mode" = "A schimbat modul în care participă la un apel";
 "a11y_native_call_unmute_microphone" = "Activați microfonul";
 "screen_media_viewer_position" = "%1$d din %2$d";
@@ -1232,6 +1258,9 @@
 "screen_approval_detail_block_explainer" = "Dacă blocați această persoană, agentul dvs. îi ignoră mesajele peste tot. Persoana nu este anunțată.";
 "screen_start_invited" = "Ați fost invitat în Spiral";
 "screen_agent_tools_list_unavailable_message" = "Acest instrument nu funcționează pentru acest agent în această conversație. Îl puteți dezactiva.";
+"screen_agent_tools_list_not_editable_subtitle" = "Nu poate fi schimbat aici";
+"screen_agent_tools_list_not_editable_title" = "Acest instrument nu poate fi schimbat aici";
+"screen_agent_tools_list_not_editable_message" = "A fost configurat într-un mod pe care acest ecran nu îl poate afișa. Îl poți dezactiva.";
 "screen_agent_in_room_tool_unavailable_message" = "Setările sale pot fi citite din interiorul conversației. Deschideți conversația din Conversații și modificați instrumentul acolo.";
 "screen_agent_settings_visitor_ask_first" = "Întreabă-mă";
 "screen_room_interactive_post_marker_published" = "Publicată în „%1$@”";
@@ -1290,7 +1319,7 @@
 "screen_agent_activity_action_left_call" = "A părăsit un apel";
 "screen_your_data_memory_description" = "Pentru a șterge ce știu asistenții dvs. despre cineva, deschideți profilul persoanei respective.";
 "screen_room_interactive_generating_failed" = "Nu a putut fi creată";
-"screen_settings_new_phrase_message" = "Folosiți această opțiune dacă ați pierdut fraza de conectare. Veți alege 12 cuvinte noi, iar fraza veche nu va mai funcționa. Cheile de conectare (passkeys) vor fi revocate. Rămâneți conectat pe acest dispozitiv, iar mesajele dvs. nu sunt afectate.";
+"screen_settings_new_phrase_message" = "Folosiți această opțiune dacă ați pierdut fraza de conectare. Veți alege 12 cuvinte noi, iar fraza veche nu va mai funcționa. Cheile de conectare (passkeys) vor fi revocate, iar conectarea cu Google sau Apple va fi eliminată — o puteți adăuga din nou aici. Rămâneți conectat pe acest dispozitiv, iar mesajele dvs. nu sunt afectate.";
 "screen_security_this_device_section" = "Acest dispozitiv";
 "screen_room_interactive_draft_version" = "Ciornă v%1$d";
 "screen_agent_activity_action_remembered" = "Și-a amintit ceva despre un contact";
@@ -1325,9 +1354,10 @@
 "screen_agent_spaces_assistant_pending" = "Asistentul dvs. încă se configurează";
 "screen_room_member_details_erase_assistant_memory_alert_title" = "Ștergeți ce știu asistenții dvs. despre %1$@?";
 "screen_settings_new_phrase_failed" = "Schimbarea frazei nu a putut începe. Încercați din nou.";
+"screen_settings_new_phrase_unconfirmed" = "Schimbarea nu a putut fi confirmată. Dacă ați salvat o frază nouă, folosiți-o pentru a vă conecta.";
 /* AGENT-PLATFORM (1.0.3): sign-in methods — the first phrase for an account made with Apple, Sign in with Apple for a phrase account. */
 "screen_settings_add_phrase_title" = "Adăugați o frază de conectare";
-"screen_settings_add_phrase_message" = "Veți alege 12 cuvinte. Ele vă deschid contul pe orice dispozitiv, pe lângă Conectare cu Apple. Rămâneți conectat pe acest dispozitiv, iar mesajele dvs. nu sunt afectate.";
+"screen_settings_add_phrase_message" = "Veți alege 12 cuvinte. Ele vă deschid contul pe orice dispozitiv, pe lângă celelalte moduri în care vă conectați. Rămâneți conectat pe acest dispozitiv, iar mesajele dvs. nu sunt afectate.";
 "screen_settings_add_phrase_auth_reason" = "Confirmați că sunteți dvs. pentru a adăuga o frază de conectare";
 "screen_settings_add_phrase_done" = "Fraza de conectare a fost adăugată";
 "screen_settings_add_phrase_failed" = "Adăugarea frazei nu a putut începe. Încercați din nou.";
@@ -1337,8 +1367,16 @@
 "screen_settings_apple_add_title" = "Adăugați Conectare cu Apple";
 "screen_settings_apple_auth_reason" = "Confirmați că sunteți dvs. pentru a adăuga Conectare cu Apple";
 "screen_settings_apple_linked" = "Conectare cu Apple a fost adăugată";
-"screen_settings_apple_taken" = "Acest Apple ID este deja folosit de alt cont Spiral";
+"screen_settings_apple_taken" = "Acest ID Apple este deja asociat cu alt cont Spiral.";
 "screen_settings_apple_failed" = "Adăugarea Conectare cu Apple nu a putut începe. Încercați din nou.";
+/* AGENT-PLATFORM (1.0.4, G7): Sign in with Google for an account, shaped like the Apple keys. */
+"screen_settings_google_title" = "Conectare cu Google";
+"screen_settings_google_connected" = "Conectat";
+"screen_settings_google_add_title" = "Adăugați Conectare cu Google";
+"screen_settings_google_auth_reason" = "Confirmați că sunteți dvs. pentru a adăuga Conectare cu Google";
+"screen_settings_google_linked" = "Conectare cu Google a fost adăugată";
+"screen_settings_google_taken" = "Acest cont Google este deja asociat cu alt cont Spiral.";
+"screen_settings_google_failed" = "Adăugarea Conectare cu Google nu a putut începe. Încercați din nou.";
 "screen_deactivate_account_spiral_description" = "Ștergerea contului dvs. este %1$@. Această acțiune:";
 "screen_agent_activity_action_set_reminder" = "A setat un memento";
 "screen_agent_activity_action_cancelled_reminder" = "A anulat un memento";
@@ -1355,18 +1393,35 @@
 "screen_native_call_agent_block_not_delivered" = "Nelivrat";
 "screen_native_call_participant_reconnecting" = "Se reconectează…";
 "notification_approval_action_agent_paused_body" = "Nu s-a trimis nimic. Dezactivați pauza, apoi aprobați din nou.";
+"notification_approval_action_unconfirmed_title" = "Este posibil ca decizia ta să nu fi ajuns";
+"notification_approval_action_unconfirmed_body" = "Deschide cererea ca să verifici.";
+"notification_approval_action_send_failed_title" = "Aprobat, dar mesajul nu a fost trimis.";
+"notification_approval_action_not_sent_title" = "Decizia ta nu a fost trimisă";
+"notification_approval_action_not_sent_signed_out_body" = "Ești deconectat din contul în care a venit asta. Conectează-te la el, apoi deschide cererea.";
+"notification_approval_action_not_sent_no_account_body" = "Deschide cererea în Spiral ca să decizi.";
+"screen_account_route_end_call_to_switch" = "Încheie apelul ca să schimbi contul.";
+"screen_call_back_sign_in_to_account" = "Conectează-te la acel cont ca să suni înapoi.";
+"screen_call_back_open_chat" = "Deschide chatul ca să suni înapoi.";
+"screen_account_route_not_opened" = "Comută la acel cont ca să vezi.";
+"screen_account_route_still_loading" = "Acel cont încă se încarcă. Încearcă din nou într-o clipă.";
+"screen_account_switcher_title" = "Conturi";
+"screen_add_account_already_signed_in" = "Ești deja conectat ca %1$@. Alege alt cont de adăugat.";
 "screen_invite_people_share_message" = "Alăturați-vă mie pe Spiral — %1$@";
+"screen_invite_people_share_message_with_clip" = "Alăturați-vă mie pe Spiral — %1$@\nPe iPhone: %2$@";
 "screen_native_call_status_everyone_left" = "Toți au plecat";
 "screen_approval_detail_block_action_block" = "Blocați";
 "screen_agent_activity_action_answered_call" = "A răspuns la un apel";
 "screen_agent_activity_action_said_reply_not_sent" = "A spus că un răspuns nu a fost trimis";
 "notice_ai_consent_needed_title" = "Răspunsurile necesită IA";
+"notice_ai_consent_needed_allowed_title" = "IA este activată";
 "screen_advanced_settings_ai_consent_title" = "IA de la terți";
 "screen_native_call_camera_denied_settings" = "Deschideți Setările";
 "notification_approval_action_agent_paused_title" = "Agentul este în pauză";
 "screen_room_thread_list_empty_title" = "Încă niciun fir";
 "screen_agent_edit_persona_empty" = "Obligatoriu. Completați pentru a salva.";
 "screen_native_call_failure_join" = "Nu s-a putut intra în apel.";
+"screen_native_call_failure_join_connection" = "Apelul nu a putut fi pornit — verifică-ți conexiunea.";
+"screen_native_call_failure_joining_connection" = "Nu te-ai putut alătura apelului — verifică-ți conexiunea.";
 "screen_native_call_control_sound" = "Sunet";
 "screen_native_call_status_reconnecting" = "Se reconectează…";
 "notice_phrase_changed_body" = "Fraza veche nu mai permite conectarea.";
@@ -1375,6 +1430,7 @@
 "screen_settings_new_phrase_passcode_required" = "Setați mai întâi un cod de acces al dispozitivului — acesta protejează schimbarea frazei";
 "screen_deactivate_account_spiral_handle_prompt" = "Acest telefon nu are cod de acces, așa că introduceți numele dvs. de utilizator, %1$@, pentru a vă șterge contul.";
 "screen_security_sign_in_footer" = "Fraza de conectare vă deschide contul pe un dispozitiv nou. Dispozitive și sesiuni deschide pagina contului dvs. în browser.";
+"screen_security_sign_in_footer_no_phrase" = "Modurile în care vă conectați vă deschid contul pe un dispozitiv nou. Dispozitive și sesiuni deschide pagina contului dvs. în browser.";
 "screen_agent_settings_visitor_reply" = "Răspunde imediat";
 "screen_agent_activity_action_formatted_reply" = "A trimis un răspuns formatat";
 "common_terms_of_use_spiral" = "Termeni de utilizare";
@@ -1442,9 +1498,12 @@
 "screen_arm_tool_error_agent_does_not_join_calls" = "Acest agent nu intră în apeluri, așa că instrumentele pentru apeluri nu sunt disponibile pentru el.";
 "screen_room_interactive_generating_hint" = "De obicei, sub un minut";
 "notice_phrase_changed_on_device" = "Schimbată pe „%1$@”.";
-/* AGENT-PLATFORM (1.0.3): the owner-DM card when Sign in with Apple is added. It names no device (security review); a new phrase disconnects Apple. */
+/* AGENT-PLATFORM (1.0.3): the owner-DM card when Sign in with Apple is added. It names no device (security review); changing the phrase disconnects Apple, adding a first one doesn't (1.0.4). */
 "notice_apple_linked_title" = "Conectare cu Apple a fost adăugată";
-"notice_apple_linked_body" = "Dacă nu ați fost dvs., schimbați fraza de conectare: astfel Apple se deconectează.";
+"notice_apple_linked_body" = "Dacă nu ați fost dvs., deschideți Securitate și setați o frază de conectare nouă (dacă nu aveți una, adăugați-o, apoi schimbați-o): astfel Apple se deconectează.";
+/* AGENT-PLATFORM (1.0.4, G7): the owner-DM card when Sign in with Google is added. It names no device; changing the phrase disconnects Google, adding a first one doesn't. */
+"notice_google_linked_title" = "Conectare cu Google a fost adăugată";
+"notice_google_linked_body" = "Dacă nu ați fost dvs., deschideți Securitate și setați o frază de conectare nouă (dacă nu aveți una, adăugați-o, apoi schimbați-o): astfel Google se deconectează.";
 "screen_ai_consent_prompt_openai" = "OpenAI: mesajele pe care le citesc asistenții, vocea dvs. în apelurile cu ei și înregistrările pe care le transcriu.";
 "screen_agent_activity_action_used_tool" = "A folosit un instrument pentru un mesaj";
 "screen_approval_detail_escalation_first_contact" = "Cineva i-a scris agentului dvs. pentru prima dată, așa că vă întreabă înainte de a răspunde.";
@@ -1458,6 +1517,8 @@
 "screen_agent_room_tool_audience_anyone" = "pentru toți";
 "screen_native_call_video_paused" = "Video în pauză";
 "screen_room_interactive_post_updated" = "Postare actualizată";
+"screen_room_interactive_post_too_large" = "Această postare e mai mare de 2 MB, așa că nimeni n-ar putea s-o deschidă. Nu a fost publicată.";
+"screen_room_interactive_post_too_large_to_send" = "Această postare e mai mare de 2 MB, așa că nu poate fi trimisă.";
 "screen_native_call_camera_failed_message" = "Camera nu a putut porni, așa că apelul continuă doar audio. Încercați din nou butonul camerei peste câteva momente.";
 "screen_media_viewer_open" = "Deschideți";
 "screen_agent_room_tool_audience_except_named" = "pentru toți, cu excepția lui %1$@";
@@ -1485,6 +1546,7 @@
 "screen_room_details_agents" = "Agenți";
 "state_event_spiral_tool_off_by_you" = "Ați dezactivat %1$@";
 "screen_agent_detail_control_section" = "Control";
+"screen_agent_detail_owner_dm_unreachable" = "Ai ieșit din chatul cu %1$@, așa că nu te poate contacta. Atinge „Trimiteți mesaj” ca să revii în chat.";
 "screen_agent_activity_reason_escalation_rule_match" = "O regulă cere să fiți întrebat mai întâi";
 "screen_room_member_details_erase_assistant_memory_alert_message" = "Asistenții dvs. șterg definitiv ce dețin despre %1$@ — notițe, prospectare, aprobări și replicile persoanei din transcrierile apelurilor dvs. — și o scot din instrumentele dvs. din camere. Conversațiile dvs. cu ea rămân. Acțiunea nu poate fi anulată.";
 "screen_notifications_hub_visitors_section" = "De la oameni";
@@ -1548,3 +1610,9 @@
 "screen_invites_assistant_decline_warning_spiral" = "Dacă acesta este propriul tău asistent, chatul lui nu mai poate fi restaurat după ce refuzi.";
 "a11y_roomlist_remove_filter" = "Elimină filtrul: %1$@";
 "a11y_settings_share_profile" = "Distribuie profilul meu";
+"screen_room_agents_cancel_invite_message" = "Anulează invitația pentru %1$@. Proprietarul îl poate invita din nou.";
+"screen_room_agents_remove_from_chat_message" = "Elimină %1$@ din această conversație. Instrumentele sale din această conversație se opresc. Proprietarul îl poate adăuga din nou.";
+"screen_room_timeline_not_translated" = "Netradus";
+"crypto_identity_change_pin_violation_got_it_spiral" = "Am înțeles";
+"screen_room_interactive_post_accept_invite_first" = "Acceptă invitația asistentului tău, apoi creează din nou postarea.";
+"screen_room_header_connecting" = "Se conectează…";

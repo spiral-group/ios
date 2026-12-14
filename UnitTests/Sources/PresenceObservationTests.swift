@@ -33,12 +33,12 @@ struct PresenceObservationTests {
     
     // MARK: - One person
     
-    @Test
+    @Test("A person is observed and their presence delivered")
     func aPersonIsObservedAndTheirPresenceDelivered() async throws {
         let changes = PassthroughSubject<UserPresence?, Never>()
         let observation = PresenceObservation(userID: Self.alice, ownUserID: Self.me, service: service) { changes.send($0) }
         #expect(observation != nil)
-        #expect(service.observeReceivedInvocations == [Self.alice])
+        #expect(service.observeByReceivedInvocations.map(\.userID) == [Self.alice])
         
         let deferred = deferFulfillment(changes) { $0?.isOnline == true }
         presences.send([Self.alice: UserPresence(userID: Self.alice, state: .online, lastActiveAgo: 1, currentlyActive: true, receivedAt: .now)])
@@ -46,39 +46,51 @@ struct PresenceObservationTests {
         _ = observation
     }
     
-    @Test
+    @Test("Cancelling stops once and for all")
     func cancellingStopsOnceAndForAll() {
         let observation = PresenceObservation(userID: Self.alice, ownUserID: Self.me, service: service) { _ in }
         observation?.cancel()
         observation?.cancel()
-        #expect(service.stopObservingReceivedInvocations == [Self.alice])
+        #expect(service.stopObservingByReceivedInvocations.map(\.userID) == [Self.alice])
     }
     
-    @Test
+    // AGENT-PLATFORM (1.0.4): the service matches a stop to its observation by owner.
+    @Test("The observation starts and stops as one owner, itself")
+    func theObservationStartsAndStopsAsOneOwner() throws {
+        let observation = try #require(PresenceObservation(userID: Self.alice, ownUserID: Self.me, service: service) { _ in })
+        observation.cancel()
+        
+        let started = try #require(service.observeByReceivedInvocations.first?.owner)
+        let stopped = try #require(service.stopObservingByReceivedInvocations.first?.owner)
+        #expect(started == stopped)
+        #expect(started == ObjectIdentifier(observation))
+    }
+    
+    @Test("Releasing the observation stops observing")
     func releasingStopsObserving() async {
         var observation = PresenceObservation(userID: Self.alice, ownUserID: Self.me, service: service) { _ in }
         #expect(observation != nil)
         observation = nil
-        await settle { service.stopObservingCallsCount > 0 }
-        #expect(service.stopObservingReceivedInvocations == [Self.alice])
+        await settle { service.stopObservingByCallsCount > 0 }
+        #expect(service.stopObservingByReceivedInvocations.map(\.userID) == [Self.alice])
     }
     
-    @Test
+    @Test("Nobody worth observing gives no observation")
     func nobodyWorthObservingIsNil() {
         let nobodies: [String?] = [nil, Self.me, "@telegram_123:spiral.md", "@whatsappbot:spiral.md"]
         for userID in nobodies {
             #expect(PresenceObservation(userID: userID, ownUserID: Self.me, service: service) { _ in } == nil, "\(userID ?? "nil")")
         }
         #expect(PresenceObservation(userID: Self.alice, ownUserID: Self.me, service: nil) { _ in } == nil, "no service")
-        #expect(service.observeCallsCount == 0)
+        #expect(service.observeByCallsCount == 0)
     }
     
     // MARK: - An agent's pause
     
-    @Test
+    @Test("A paused agent is marked and follows the store")
     func aPausedAgentIsMarkedAndFollowsTheStore() async throws {
         let platform = agentPlatform(cards: [card(isPaused: true)])
-        let store = AgentsStore(service: platform)
+        let store = AgentsStore.standalone(service: platform)
         let changes = PassthroughSubject<UserPresence?, Never>()
         let observation = PresenceObservation(userID: Self.agent, ownUserID: Self.me, service: service, agentsStore: store) { changes.send($0) }
         presences.send([Self.agent: offlineAgent])
@@ -94,13 +106,13 @@ struct PresenceObservationTests {
     }
     
     /// Someone else's agent has no card, and a failed read says nothing: neither reads as paused.
-    @Test(arguments: [false, true])
+    @Test("An agent without a card, or whose read failed, isn't paused", arguments: [false, true])
     func anAgentWithoutACardIsNotPaused(readFails: Bool) async {
         let platform = agentPlatform(cards: [])
         if readFails {
             platform.listMyAgentSpacesReturnValue = .failure(.serverError(status: 500))
         }
-        let store = AgentsStore(service: platform)
+        let store = AgentsStore.standalone(service: platform)
         var delivered: [UserPresence?] = []
         let observation = PresenceObservation(userID: Self.agent, ownUserID: Self.me, service: service, agentsStore: store) { delivered.append($0) }
         presences.send([Self.agent: offlineAgent])
@@ -112,10 +124,10 @@ struct PresenceObservationTests {
         _ = observation
     }
     
-    @Test
+    @Test("A person reads no spaces, and an agent stops showing them")
     func aPersonReadsNoSpacesAndAnAgentStopsShowingThem() {
         let platform = agentPlatform(cards: [])
-        let store = AgentsStore(service: platform)
+        let store = AgentsStore.standalone(service: platform)
         
         let person = PresenceObservation(userID: Self.alice, ownUserID: Self.me, service: service, agentsStore: store) { _ in }
         #expect(!store.isShown(.spaces))
@@ -150,7 +162,7 @@ struct PresenceObservationTests {
     
     // MARK: - A list's rows
     
-    @Test
+    @Test("A scope replaces its set and is cleared on cancel")
     func aScopeReplacesItsSetAndIsClearedOnCancel() {
         let scope = PresenceScope(service: service)
         scope.observe([Self.alice])
@@ -163,7 +175,7 @@ struct PresenceObservationTests {
         #expect(Set(calls.map(\.scope)).count == 1, "one scope name throughout")
     }
     
-    @Test
+    @Test("Two lists never share a scope")
     func twoListsNeverShareAScope() {
         let first = PresenceScope(service: service)
         let second = PresenceScope(service: service)
@@ -176,7 +188,7 @@ struct PresenceObservationTests {
         _ = (first, second)
     }
     
-    @Test
+    @Test("Releasing a scope clears it")
     func releasingAScopeClearsIt() async {
         var scope: PresenceScope? = PresenceScope(service: service)
         scope?.observe([Self.alice])

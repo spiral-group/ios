@@ -22,6 +22,7 @@
 //
 
 import Foundation
+import MatrixRustSDK
 
 /// Where a generated post was made: a thread in the owner's DM with the agent.
 nonisolated struct SpiralAppOrigin: Equatable {
@@ -38,27 +39,18 @@ nonisolated struct SpiralLivePost: Equatable {
     let roomName: String
 
     static let contentKey = "com.spiral.live_post"
-    /// A marker's body starts with this, so a timeline only asks for the raw
-    /// JSON of messages that can be one.
+    /// A marker's body starts with this.
     static let bodyPrefix = "📌 "
-
-    /// The marker in a raw event, if it is one.
-    init?(eventJSON: String) {
-        guard let data = eventJSON.data(using: .utf8),
-              let event = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let content = event["content"] as? [String: Any],
-              let marker = content[Self.contentKey] as? [String: Any],
-              let roomID = marker["room_id"] as? String, !roomID.isEmpty,
-              let eventID = marker["event_id"] as? String, !eventID.isEmpty else {
-            return nil
-        }
-        self.init(roomID: roomID, eventID: eventID, roomName: marker["room_name"] as? String ?? "")
-    }
 
     init(roomID: String, eventID: String, roomName: String) {
         self.roomID = roomID
         self.eventID = eventID
         self.roomName = roomName
+    }
+
+    /// AGENT-PLATFORM (1.0.4, spiral.21): the marker Rust read from the server (`Room.spiralPostLivePost`).
+    init(_ marker: SpiralLivePostMarker) {
+        self.init(roomID: marker.roomId, eventID: marker.eventId, roomName: marker.roomName)
     }
 
     /// The `m.text` that says so, in the thread `threadRootEventID`.
@@ -178,6 +170,16 @@ nonisolated struct SpiralAppContainer: Equatable {
             out.append(body)
         }
         return out
+    }
+
+    /// How many bytes `pack` writes for these, counted without writing them:
+    /// a draft card weighs its post on every redraw (the readers' limit).
+    static func packedByteCount(manifestJSON: String, entry: String, source: String) -> Int {
+        var count = "\(magic)\n".utf8.count
+        for (name, bodyCount) in [("manifest.json", manifestJSON.utf8.count), (entry, source.utf8.count)] {
+            count += "\(name)\n\(bodyCount)\n".utf8.count + bodyCount
+        }
+        return count
     }
 
     /// Read packed bytes.

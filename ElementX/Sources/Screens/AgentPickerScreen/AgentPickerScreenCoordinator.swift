@@ -51,4 +51,9 @@ final class AgentPickerScreenCoordinator: CoordinatorProtocol {
     func toPresentable() -> AnyView {
         AnyView(AgentPickerScreen(context: viewModel.context))
     }
+
+    /// The agent with this ID tapped (1.0.4).
+    func selectAgentForTesting(id: String) {
+        viewModel.context.send(viewAction: .selectAgent(id: id))
+    }
 }

@@ -48,6 +48,8 @@ final class AgentToolsFlowCoordinator: FlowCoordinatorProtocol {
 
     private let stateMachine: AgentToolsFlowStateMachine
     private var cancellables = Set<AnyCancellable>()
+    /// The room's joined agents going to the store, while the flow lasts.
+    private var roomAgentsSubscription: AnyCancellable?
 
     /// The agents the sheet opened something for. States reference them by `agentID`.
     private var resolvedAgents: [AgentSummary] = []
@@ -95,7 +97,30 @@ final class AgentToolsFlowCoordinator: FlowCoordinatorProtocol {
     }
 
     func start(animated: Bool) {
+        wakeCataloguesOnAnAgentsJoin()
         stateMachine.processEvent(.presentAgentSheet)
+    }
+    
+    /// 1.0.4 (dev walk 2026-12-07): the room's joined agents, as the room sees them, go to the store, so an agent's join
+    /// wakes its tools catalogue that waits for the platform to see it (a just-added agent's), instead of the 503's
+    /// `Retry-After` alone. A member list not read yet says nothing; the same agents again change nothing.
+    private func wakeCataloguesOnAnAgentsJoin() {
+        let ownUserID = roomProxy.ownUserID
+        roomAgentsSubscription = roomProxy.membersPublisher
+            .compactMap { members in
+                AgentsStore.joinedAgents(in: members.map { ($0.userID, $0.membership == .join) }, ownUserID: ownUserID)
+            }
+            .removeDuplicates()
+            .sink { [weak self] joined in
+                guard let self else { return }
+                agentsStore.roomAgentsChanged(roomID: roomID, joined: joined)
+            }
+    }
+    
+    /// The flow ended: the room's agents stop going to the store, and what it last said of them goes too.
+    private func stopWakingCatalogues() {
+        roomAgentsSubscription = nil
+        agentsStore.roomAgentsUnwatched(roomID: roomID)
     }
 
     func handleAppRoute(_ appRoute: AppRoute, animated: Bool) {
@@ -213,6 +238,7 @@ final class AgentToolsFlowCoordinator: FlowCoordinatorProtocol {
 
         sheetStackCoordinator.setRootCoordinator(coordinator)
         navigationStackCoordinator.setSheetCoordinator(sheetStackCoordinator) { [weak self] in
+            self?.stopWakingCatalogues()
             self?.actionsSubject.send(.finished)
         }
     }
@@ -274,7 +300,8 @@ final class AgentToolsFlowCoordinator: FlowCoordinatorProtocol {
             let coordinator = CallTranslationToolScreenCoordinator(parameters: .init(roomID: roomID,
                                                                                      agentID: agent.agentID,
                                                                                      agentDisplayName: agent.displayName,
-                                                                                     agentPlatformService: agentPlatformService))
+                                                                                     agentPlatformService: agentPlatformService,
+                                                                                     agentsStore: agentsStore))
             pushScreen(coordinator, onDismissed: .dismissedArmTool)
             return
         }
@@ -289,6 +316,7 @@ final class AgentToolsFlowCoordinator: FlowCoordinatorProtocol {
                                                                            mode: mode,
                                                                            agentPlatformService: agentPlatformService,
                                                                            store: agentsStore)) else { return }
+        coordinator.showMemberNames(from: roomProxy) // 1.0.4 low defect #25
         armToolCoordinator = coordinator
 
         coordinator.actionsPublisher.sink { [weak self] action in
@@ -330,8 +358,8 @@ final class AgentToolsFlowCoordinator: FlowCoordinatorProtocol {
         coordinator.actionsPublisher.sink { [weak self] action in
             guard let self else { return }
             switch action {
-            case .confirm(let members):
-                armToolCoordinator?.applyMemberSelection(members)
+            case .confirm(let members, let displayNames):
+                armToolCoordinator?.applyMemberSelection(members, displayNames: displayNames)
                 sheetStackCoordinator.pop()
             }
         }

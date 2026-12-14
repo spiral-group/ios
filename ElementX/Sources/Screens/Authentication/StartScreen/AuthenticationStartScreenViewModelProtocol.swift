@@ -11,4 +11,6 @@ import Combine
 protocol AuthenticationStartScreenViewModelProtocol {
     var actions: AnyPublisher<AuthenticationStartScreenViewModelAction, Never> { get }
     var context: AuthenticationStartScreenViewModelType.Context { get }
+    
+    func showAccountAlreadySignedIn(userID: String) // AGENT-PLATFORM (1.0.4, multi-account iOS-5)
 }

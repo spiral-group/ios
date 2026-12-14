@@ -101,9 +101,9 @@ public struct SpiralColors: Sendable {
     /// accept button and a list row's counter (decision 307). Green text and icons keep
     /// iconSuccessPrimary, #4DB87E in dark.
     ///
-    /// Light #2D8659, dark #2D8659. Its ink, `textOnSolidPrimary` (#FFFFFF), reads 4.50:1 in both
+    /// Light #2A7D53, dark #2A7D53. Its ink, `textOnSolidPrimary` (#FFFFFF), reads 5.05:1 in both
     /// themes.
-    public let successFill = Color(light: 0x2D8659, dark: 0x2D8659)
+    public let successFill = Color(light: 0x2A7D53, dark: 0x2A7D53)
 
     /// The placeholder avatar (decision 328, critique F4): iOS's monogram gradient, darkened just
     /// enough for white initials. Its top stop from 52 pt, where the initial (0.5625 of the

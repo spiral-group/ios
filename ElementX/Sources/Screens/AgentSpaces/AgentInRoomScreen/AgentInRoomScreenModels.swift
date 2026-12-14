@@ -7,6 +7,7 @@
 //
 
 import Foundation
+import MatrixRustSDK
 
 // AGENT-PLATFORM: Brief 0037, artboard 0037-E — one agent inside one
 // room: what it does here (active tools) + the destructive remove.
@@ -46,6 +47,9 @@ struct AgentInRoomScreenViewState: BindableState {
     /// Display names of the people the tools' audiences list, as far as this
     /// device's copy of the chat knows them.
     var memberNames: [String: String] = [:]
+    /// AGENT-PLATFORM (1.0.4): what the tools' rows are drawn from. Placeholders until the room's own read answers,
+    /// so the rows appear once, in their final words.
+    var toolLines: AgentInRoomToolLines = .loading
     
     var isRemoving = false
     /// The tool whose form is being opened (row spinner).
@@ -57,10 +61,41 @@ struct AgentInRoomScreenViewState: BindableState {
         room.title(ownerDMRoomID: ownerDMRoomID, agentName: agent.displayName, deviceName: deviceRoomName)
     }
     
+    /// The tools' rows are waiting for the room's own read.
+    var isLoadingTools: Bool {
+        toolLines == .loading && !room.activeTools.isEmpty
+    }
+    
+    /// A tool's name: Rust's row's, as the room's tools list has it, else the agent's rooms' words.
+    func toolTitle(_ tool: AgentRoomToolSummary) -> String {
+        row(of: tool)?.title.title ?? tool.localizedTitle
+    }
+    
+    /// The line under a tool's name: Rust's row's, as the room's tools list has it, else the agent's rooms' line.
+    func toolLine(_ tool: AgentRoomToolSummary) -> String? {
+        guard let row = row(of: tool) else { return tool.localizedTrigger(memberNames: memberNames) }
+        return AgentToolTrigger.line(row.subtitle, memberNames: memberNames)
+    }
+    
+    private func row(of tool: AgentRoomToolSummary) -> SpiralToolRow? {
+        guard case .rows(let rows) = toolLines else { return nil }
+        return rows[tool.toolID]
+    }
+    
     /// The owner's own chat with the agent is theirs with it: the agent stays.
     var canRemoveFromRoom: Bool {
         room.roomID != ownerDMRoomID
     }
+}
+
+/// AGENT-PLATFORM (1.0.4): where the tools' rows take their words from.
+nonisolated enum AgentInRoomToolLines: Equatable {
+    /// The room's own read hasn't answered yet.
+    case loading
+    /// Rust's rows from the room's own read (`spiralOwnToolRow`), by tool id: the room's tools list's words.
+    case rows([String: SpiralToolRow])
+    /// The room's own read failed, or listed none of this agent's tools: the agent's rooms' words.
+    case agentRooms
 }
 
 struct AgentInRoomScreenViewStateBindings {
@@ -71,6 +106,13 @@ enum AgentInRoomScreenAlertType: Hashable {
     case confirmRemove
     case removeFailed
     case toolUnavailable
+    /// The catalogue says the tool can't fire here: only off (`spiralToolTap`).
+    case unavailable
+    /// The tool's kind or trigger is newer than this build: only off.
+    case needsUpdate
+    /// The form can't say how the tool is set up: only off.
+    case notEditableHere
+    case turnOffFailed
 }
 
 enum AgentInRoomScreenViewAction {

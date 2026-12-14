@@ -73,7 +73,7 @@ struct OutreachQueueAddScreen: View {
 
     private func summarySection(_ result: EnqueueOutreachResult) -> some View {
         Section {
-            HStack(spacing: 12) {
+            AgentStatusBadgeGroup {
                 AgentStatusBadge(title: UntranslatedL10n.screenOutreachQueueAddSummaryAccepted(result.accepted),
                                  variant: .success)
                 AgentStatusBadge(title: UntranslatedL10n.screenOutreachQueueAddSummaryRejected(result.rejected),
@@ -98,11 +98,7 @@ struct OutreachQueueAddScreen: View {
 
     private func resultRow(_ item: EnqueueOutreachItem) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 8) {
-                Text(item.targetMXID)
-                    .font(.compound.bodyMDSemibold)
-                    .foregroundStyle(.compound.textPrimary)
-                Spacer()
+            AgentIdentifierStatusRow(identifier: item.targetMXID) {
                 outcomeBadge(for: item.outcome)
             }
             if case .invalid(let reason) = item.outcome {
@@ -208,7 +204,7 @@ struct OutreachQueueAddScreen_Previews: PreviewProvider, TestablePreview {
     static func screen(state: OutreachQueueAddState, text: String) -> some View {
         let service = AgentPlatformServiceMock()
         service.enqueueOutreachTargetsAgentIDMxidsClosure = { _, _ in
-            try? await Task.sleep(for: .seconds(60))
+            await PreviewRequest.neverAnswers()
             return .failure(.serverError(status: 0))
         }
         let viewModel = OutreachQueueAddScreenViewModel(agentID: "preview-agent",

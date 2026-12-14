@@ -68,7 +68,8 @@ struct SpiralAppPrivateStoreTests {
         let list = await session.answer(method: "state.private.write", args: Data(#"{"state":[1,2]}"#.utf8), activation: SpiralAppActivation())
         #expect(list.contains("rejected"))
 
-        let big = String(repeating: "x", count: SpiralAppPrivateStore.maxBytes)
+        // Rust's bound, 8 KiB as a state is measured: the quotes and the key take it past.
+        let big = String(repeating: "x", count: 8 * 1024)
         let tooBig = await session.answer(method: "state.private.write", args: Data(#"{"state":{"x":"\#(big)"}}"#.utf8),
                                           activation: SpiralAppActivation())
         #expect(tooBig.contains("rejected"))

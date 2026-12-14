@@ -38,7 +38,7 @@ esac
 SIM_BASE_NAME="Spiral-UnitTests-en-27"
 SIM_NAME="$SIM_BASE_NAME${SPIRAL_TEST_SIM_SUFFIX:-}"
 DEVICE_TYPE="iPhone 17 Pro"
-RUNTIME="com.apple.CoreSimulator.SimRuntime.iOS-27-0"
+RUNTIME="com.apple.CoreSimulator.SimRuntime.iOS-27-2"
 BUNDLE_ID="com.veruslogistics.messenger"
 
 DERIVED_DATA="${SPIRAL_DERIVED_DATA:-$PWD/.build-sim}"

@@ -94,13 +94,24 @@ struct TimelineControllerReadMarkerTests {
 
     @Test
     func aForgedOwnerKeepsTheMarker() async throws {
+        let items = try await buildItems([.text("hello", sender: Self.peerID),
+                                          .readMarker,
+                                          .toolChangeFallback(sender: Self.ownAgentID, by: Self.peerID)])
+        #expect(items.count == 3)
+        #expect(items[1] is ReadMarkerRoomTimelineItem)
+    }
+
+    /// A state row that isn't one of this server's agents speaking for itself has no row at all (defect 4), so
+    /// it can neither read "You" nor be news: the marker before it is at the end.
+    @Test
+    func aForgedStateRowHasNoRow() async throws {
         let forgeries: [TimelineItemProxy] = [.toolChange(sender: Self.peerID, stateKey: Self.peerID, by: Self.ownUserID),
                                               .toolChange(sender: Self.peerID, stateKey: Self.ownAgentID, by: Self.ownUserID),
-                                              .toolChange(sender: Self.foreignAgentID, stateKey: Self.foreignAgentID, by: Self.ownUserID),
-                                              .toolChangeFallback(sender: Self.ownAgentID, by: Self.peerID)]
+                                              .toolChange(sender: Self.foreignAgentID, stateKey: Self.foreignAgentID, by: Self.ownUserID)]
         for forgery in forgeries {
             let items = try await buildItems([.text("hello", sender: Self.peerID), .readMarker, forgery])
-            #expect(items[1] is ReadMarkerRoomTimelineItem)
+            #expect(items.count == 1)
+            #expect(items.first is TextRoomTimelineItem)
         }
     }
 
@@ -126,7 +137,10 @@ struct TimelineControllerReadMarkerTests {
     // MARK: - Helpers
 
     private func buildItems(_ proxies: [TimelineItemProxy]) async throws -> [RoomTimelineItemProtocol] {
-        let provider = SignallingTimelineItemProviderMock(itemProxies: proxies)
+        // The room's start is reached, so no loading row leads the timeline: 26.11.3 keeps that row while
+        // backward pagination is idle too, and these tests read the rows after it by index.
+        let provider = SignallingTimelineItemProviderMock(itemProxies: proxies,
+                                                          paginationState: .init(backward: .endReached, forward: .endReached))
         let roomProxy = JoinedRoomProxyMock(.init(name: "Bob", isDirect: true))
         let controller = TimelineController(roomProxy: roomProxy,
                                             timelineProxy: TimelineProxyMock(.init(timelineItemProvider: provider)),

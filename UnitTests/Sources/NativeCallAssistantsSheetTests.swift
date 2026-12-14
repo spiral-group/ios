@@ -458,6 +458,155 @@ struct NativeCallAssistantsSheetTests {
         #expect(translationAction(viewModel) == nil)
     }
 
+    // MARK: Alone in the call (operator, 2026-12-07)
+
+    /// Nobody else in the call: Start is offered but disabled, with the line on why; a start that reaches the view model
+    /// anyway opens the sheet on it rather than doing nothing.
+    @Test
+    func aloneStartIsDisabledWithItsLine() {
+        let viewModel = NativeCallAssistantsLabModel.make(.alone)
+        let translation = viewModel.context.viewState.translation
+
+        #expect(translationAction(viewModel) == .start)
+        #expect(translation.isAlone)
+        #expect(NativeCallAssistantsCopy.startTranslationDisabledReason(translation, isStarting: false) == UntranslatedL10n.screenNativeCallAssistantsStartTranslationAlone)
+
+        viewModel.context.send(viewAction: .produceTranslation)
+
+        expectSheetOnTheDisabledStart(viewModel)
+        // The question the sheet rests on carries the reason under its title.
+        let reason = NativeCallAssistantsCopy.startTranslationDisabledReason(viewModel.context.viewState.translation, isStarting: false)
+        #expect(NativeCallAssistantsCopy.translationQuestionDetail(disabledReason: reason, listenOption: nil,
+                                                                   production: viewModel.context.viewState.translation.production) { $0 }
+            == UntranslatedL10n.screenNativeCallAssistantsStartTranslationAlone)
+    }
+
+    /// The reason Start waits outranks every other line under Translation's question; without it, each shows as before.
+    @Test
+    func theAloneReasonOutranksTheOtherQuestionLines() {
+        let reason = UntranslatedL10n.screenNativeCallAssistantsStartTranslationAlone
+        let listen = NativeCallTranslationState.Option(language: "en", covered: 1, needed: 1, producers: [NativeCallAssistantsLabModel.personAgent],
+                                                       producerOwners: ["Mira"], isYours: false, isNew: false)
+        let others = NativeCallTranslationState.Production.others(language: "en", speakers: ["Mira"])
+
+        for (option, production) in [(listen, nil), (nil, others), (nil, NativeCallTranslationState.Production.myLanguage("en")), (nil, nil)] as [(NativeCallTranslationState.Option?, NativeCallTranslationState.Production?)] {
+            #expect(NativeCallAssistantsCopy.translationQuestionDetail(disabledReason: reason, listenOption: option, production: production) { $0 } == reason)
+        }
+        #expect(NativeCallAssistantsCopy.translationQuestionDetail(disabledReason: nil, listenOption: listen, production: nil) { $0 }
+            == UntranslatedL10n.screenNativeCallAssistantsListenFreeBy("Mira"))
+        #expect(NativeCallAssistantsCopy.translationQuestionDetail(disabledReason: nil, listenOption: nil, production: others) { $0 }
+            == UntranslatedL10n.screenNativeCallAssistantsNewTranslationOthers(["Mira"].formatted(.list(type: .and))))
+        #expect(NativeCallAssistantsCopy.translationQuestionDetail(disabledReason: nil, listenOption: nil, production: .myLanguage("en")) { $0 }
+            == UntranslatedL10n.screenNativeCallAssistantsStartTranslationDetail)
+    }
+
+    /// A start already on its way when the others leave goes through and ends in Stop: its spinner wins, with no grey
+    /// and no reason. An add for another job (Notes) is no start of translation: alone, the reason shows, no spinner.
+    @Test(arguments: [(NativeCallAssistantJob.translation, true), (.summary, false)])
+    func anAddInFlightWhileAloneSpinsOnlyForTranslation(job: NativeCallAssistantJob, spins: Bool) {
+        let viewModel = NativeCallAssistantsLabModel.make(.alone)
+        viewModel.state.attachesSent[NativeCallAssistantsLabModel.myAgent] = job.attachParams(translation: job == .translation ? .forLanguage("en") : nil)
+        viewModel.state.agentActionsInFlight = [.add(agentID: NativeCallAssistantsLabModel.candidateID)]
+        let viewState = viewModel.context.viewState
+
+        #expect(viewState.translation.isAlone)
+        #expect(viewState.isStartingTranslation(ownSessionID: nil) == spins)
+        #expect((NativeCallAssistantsCopy.startTranslationDisabledReason(viewState.translation,
+                                                                         isStarting: viewState.isStartingTranslation(ownSessionID: nil)) == nil) == spins)
+    }
+
+    /// Your assistant in the call, its translation being switched on as the others leave: the spinner, no reason.
+    @Test
+    func aTranslationSwitchInFlightWhileAloneKeepsItsSpinner() {
+        let viewModel = NativeCallAssistantsLabModel.make(.alone)
+        viewModel.state.agentActionsInFlight = [.session(NativeCallAssistantsLabModel.sessionID, .translation)]
+        let viewState = viewModel.context.viewState
+
+        #expect(viewState.isStartingTranslation(ownSessionID: NativeCallAssistantsLabModel.sessionID))
+        #expect(NativeCallAssistantsCopy.startTranslationDisabledReason(viewState.translation, isStarting: true) == nil)
+        #expect(NativeCallAssistantsCopy.startTranslationDisabledReason(viewState.translation, isStarting: false) != nil)
+    }
+
+    /// Every other way into a start, alone, opens the sheet on the disabled Start: the capsule's or the menu's
+    /// «Continue», an assistant picked for Translation, and «Try again».
+    @Test(arguments: AloneStartEntry.allCases)
+    func everyStartAloneOpensTheSheetOnTheDisabledStart(entry: AloneStartEntry) {
+        // Its own store: a picked assistant or language stays out of the device's, where other tests read it.
+        let store = NativeCallMyLanguageStore(defaults: UserDefaults(suiteName: "NativeCallAssistantsSheetTests.\(UUID().uuidString)") ?? .standard) { "en" }
+        let viewModel = NativeCallAssistantsLabModel.make(.alone, myLanguageStore: store)
+
+        switch entry {
+        case .continueStoppedTrack:
+            viewModel.context.send(viewAction: .continueTranslation(language: "fr"))
+        case .pickAssistant:
+            viewModel.context.send(viewAction: .pickAssistant(agentID: NativeCallAssistantsLabModel.candidateID, job: .translation))
+        case .retry:
+            viewModel.context.send(viewAction: .retryAssistantJob(.translation))
+        }
+
+        expectSheetOnTheDisabledStart(viewModel)
+    }
+
+    enum AloneStartEntry: CaseIterable {
+        case continueStoppedTrack
+        case pickAssistant
+        case retry
+    }
+
+    private func expectSheetOnTheDisabledStart(_ viewModel: NativeCallScreenViewModel, sourceLocation: SourceLocation = #_sourceLocation) {
+        #expect(viewModel.context.isAgentCenterPresented, sourceLocation: sourceLocation)
+        #expect(viewModel.context.agentCenterPage == nil, sourceLocation: sourceLocation)
+        #expect(viewModel.context.assistantConfirmation == nil, sourceLocation: sourceLocation)
+        #expect(translationAction(viewModel) == .start, sourceLocation: sourceLocation)
+        #expect(viewModel.context.viewState.attachesSent.isEmpty, sourceLocation: sourceLocation)
+        #expect(viewModel.context.viewState.agentActionsInFlight.isEmpty, sourceLocation: sourceLocation)
+    }
+
+    /// Assistants aren't people (G1): yours and someone else's in the call still leave you alone.
+    @Test
+    func assistantsInTheCallDontEndBeingAlone() {
+        let viewModel = NativeCallAssistantsLabModel.make(.alone)
+        viewModel.state.participants += [participant(NativeCallAssistantsLabModel.myAgent, role: .agent),
+                                         participant(NativeCallAssistantsLabModel.personAgent, role: .agent)]
+
+        #expect(viewModel.context.viewState.translation.isAlone)
+        #expect(NativeCallAssistantsCopy.startTranslationDisabledReason(viewModel.context.viewState.translation, isStarting: false) != nil)
+    }
+
+    /// Someone joins: Start is enabled and asks for your language; they leave: disabled again.
+    @Test
+    func startFollowsSomeoneJoiningAndLeaving() {
+        let viewModel = NativeCallAssistantsLabModel.make(.alone)
+        let alone = viewModel.state.participants
+
+        viewModel.state.participants = alone + [participant(NativeCallAssistantsLabModel.person)]
+
+        #expect(translationAction(viewModel) == .start)
+        #expect(!viewModel.context.viewState.translation.isAlone)
+        #expect(NativeCallAssistantsCopy.startTranslationDisabledReason(viewModel.context.viewState.translation, isStarting: false) == nil)
+        #expect(viewModel.context.viewState.translation.productionParams == .forLanguage(viewModel.context.viewState.myLanguage))
+
+        viewModel.state.participants = alone
+
+        #expect(translationAction(viewModel) == .start)
+        #expect(viewModel.context.viewState.translation.isAlone)
+        #expect(NativeCallAssistantsCopy.startTranslationDisabledReason(viewModel.context.viewState.translation, isStarting: false) != nil)
+    }
+
+    /// Your translation runs and everyone else leaves: it stays on, Stop stays, nothing is written.
+    @Test
+    func aRunningTranslationIsLeftAsItIsWhenTheOthersLeave() {
+        let viewModel = NativeCallAssistantsLabModel.make(.translatingYou)
+        #expect(translationAction(viewModel) == .stop)
+
+        viewModel.state.participants.removeAll { $0.userID == NativeCallAssistantsLabModel.person }
+
+        #expect(viewModel.context.viewState.translation.isAlone)
+        #expect(translationAction(viewModel) == .stop)
+        #expect(viewModel.context.viewState.agentCenter.sessions.first?.translation.isOn == true)
+        #expect(viewModel.context.viewState.agentActionsInFlight.isEmpty)
+    }
+
     private let mira = NativeCallRecordingCoverTracker.Recorder(agentMxid: "@assistant-mira:example.org", ownerMxid: "@mira:example.org")
 
     private func cover(_ recorder: NativeCallRecordingCoverTracker.Recorder, _ phase: NativeCallRecordingCover.Phase) -> NativeCallRecordingCover {
@@ -468,6 +617,11 @@ struct NativeCallAssistantsSheetTests {
 
     private func translationAction(_ viewModel: NativeCallScreenViewModel) -> NativeCallTranslationAction? {
         NativeCallTranslationAction(stage: NativeCallOwnAssistantStage(viewModel.context), viewState: viewModel.context.viewState)
+    }
+
+    private func participant(_ userID: String, role: NativeCallParticipant.Role = .human) -> NativeCallParticipant {
+        NativeCallParticipant(id: "\(userID):DEVICE", userID: userID, role: role, mediaState: .connected,
+                              isSpeaking: false, isAudioEnabled: true, isLocal: false)
     }
 
     private func panel(isAvailable: Bool, isLoading: Bool, lastError: NativeAgentCenterError? = nil) -> NativeCallAgentPresentation.Panel {

@@ -283,15 +283,11 @@ struct RoomDetailsScreenViewModelTests {
         
         #expect(context.viewState.dmRecipientInfo?.member == RoomMemberDetails(withProxy: recipient))
         
-        #expect(!context.viewState.isProcessingIgnoreRequest)
-        let deferredProcessing = deferFulfillment(viewModel.context.observe(\.viewState.isProcessingIgnoreRequest),
-                                                  transitionValues: [true, false])
+        let deferredIgnored = deferFulfillment(viewModel.context.observe(\.viewState.dmRecipientInfo)) { $0?.member.isIgnored == true }
         
         context.send(viewAction: .ignoreConfirmed)
         
-        try await deferredProcessing.fulfill()
-        
-        #expect(context.viewState.dmRecipientInfo?.member.isIgnored == true)
+        try await deferredIgnored.fulfill()
     }
     
     @Test
@@ -314,13 +310,11 @@ struct RoomDetailsScreenViewModelTests {
         
         #expect(context.viewState.dmRecipientInfo?.member == RoomMemberDetails(withProxy: recipient))
         
-        #expect(!context.viewState.isProcessingIgnoreRequest)
-        let deferredProcessing = deferFulfillment(viewModel.context.observe(\.viewState.isProcessingIgnoreRequest),
-                                                  transitionValues: [true, false])
+        let deferredAlert = deferFulfillment(context.observe(\.alertInfo)) { $0 != nil }
         
         context.send(viewAction: .ignoreConfirmed)
         
-        try await deferredProcessing.fulfill()
+        try await deferredAlert.fulfill()
         
         #expect(context.viewState.dmRecipientInfo?.member.isIgnored == false)
         #expect(context.alertInfo != nil)
@@ -398,15 +392,11 @@ struct RoomDetailsScreenViewModelTests {
         
         #expect(context.viewState.dmRecipientInfo?.member == RoomMemberDetails(withProxy: recipient))
         
-        #expect(!context.viewState.isProcessingIgnoreRequest)
-        let deferredProcessing = deferFulfillment(viewModel.context.observe(\.viewState.isProcessingIgnoreRequest),
-                                                  transitionValues: [true, false])
+        let deferredUnignored = deferFulfillment(viewModel.context.observe(\.viewState.dmRecipientInfo)) { $0?.member.isIgnored == false }
         
         context.send(viewAction: .unignoreConfirmed)
         
-        try await deferredProcessing.fulfill()
-        
-        #expect(context.viewState.dmRecipientInfo?.member.isIgnored == false)
+        try await deferredUnignored.fulfill()
     }
     
     @Test
@@ -429,14 +419,12 @@ struct RoomDetailsScreenViewModelTests {
         
         #expect(context.viewState.dmRecipientInfo?.member == RoomMemberDetails(withProxy: recipient))
         
-        #expect(!context.viewState.isProcessingIgnoreRequest)
         let deferredAlert = deferFulfillment(context.observe(\.alertInfo)) { $0 != nil }
         
         context.send(viewAction: .unignoreConfirmed)
         
         try await deferredAlert.fulfill()
         
-        #expect(!context.viewState.isProcessingIgnoreRequest)
         #expect(context.viewState.dmRecipientInfo?.member.isIgnored == true)
         #expect(context.alertInfo != nil)
     }
@@ -945,7 +933,161 @@ struct RoomDetailsScreenViewModelTests {
         try await deferredShared.fulfill()
     }
     
+    // MARK: - People without this server's agents (1.0.4)
+    
+    @Test("People and the header count leave out the agents the member hint names; the Agents row still has them")
+    mutating func peopleLeaveOutHintedAgents() async throws {
+        let assistant = RoomMemberProxyMock(with: .init(userID: "@assistant-me:matrix.org", displayName: "Me · assistant", membership: .join, isServiceMember: true))
+        let agent = RoomMemberProxyMock(with: .init(userID: "@agent-acme-1:matrix.org", displayName: "Acme", membership: .join, isServiceMember: true))
+        let userSession = UserSessionMock(.init())
+        let service = AgentProfileMock.configure(userSession)
+        service.fetchRoomToolsRoomIDReturnValue = .success(.init(roomID: "!people:matrix.org", agents: [
+            RoomToolAgentEntry(agentID: "mine", matrixUserID: assistant.userID, displayName: "Me · assistant", ownerUserID: RoomMemberProxyMock.mockMe.userID, isMine: true, tools: []),
+            RoomToolAgentEntry(agentID: "acme", matrixUserID: agent.userID, displayName: "Acme", ownerUserID: nil, isMine: false, tools: [])
+        ]))
+        try await setUpPeople(members: [.mockMe, .mockAlice, .mockBob, assistant, agent], userSession: userSession)
+        
+        #expect(context.viewState.joinedPeopleCount == 3)
+        #expect(context.viewState.joinedMembersCount == 5, "leaving still sees everyone who's joined")
+        try await deferFulfillment(context.observe(\.viewState.agentsCount)) { $0 == 2 }.fulfill()
+        #expect(context.viewState.showsAgentsRow)
+    }
+    
+    @Test("The Agents row counts what its screen lists: the joined agents and those still invited")
+    mutating func agentsRowCountsPendingAgents() async throws {
+        let assistant = RoomMemberProxyMock(with: .init(userID: "@assistant-me:matrix.org", displayName: "Me · assistant", membership: .join))
+        let pending = RoomMemberProxyMock(with: .init(userID: "@agent-acme-1:matrix.org", displayName: "Acme", membership: .invite))
+        let userSession = UserSessionMock(.init())
+        let service = AgentProfileMock.configure(userSession)
+        service.fetchRoomToolsRoomIDReturnValue = .success(.init(roomID: "!people:matrix.org", agents: [
+            RoomToolAgentEntry(agentID: "mine", matrixUserID: assistant.userID, displayName: "Me · assistant", ownerUserID: RoomMemberProxyMock.mockMe.userID, isMine: true, tools: [])
+        ]))
+        // The platform lists the assistant joined before the members hear of its join: it counts once.
+        let stillInvitedAssistant = RoomMemberProxyMock(with: .init(userID: assistant.userID, displayName: "Me · assistant", membership: .invite))
+        try await setUpPeople(members: [.mockMe, .mockAlice, stillInvitedAssistant, pending], userSession: userSession)
+        
+        try await deferFulfillment(context.observe(\.viewState.agentsCount)) { $0 == 2 }.fulfill()
+        #expect(context.viewState.agentsCount == 2)
+    }
+    
+    @Test("The Agents row leaves out a pending agent whose owner couldn't be read, as its screen does")
+    mutating func agentsRowLeavesOutPendingAgentsOfUnknownOwner() async throws {
+        let assistant = RoomMemberProxyMock(with: .init(userID: "@assistant-me:matrix.org", displayName: "Me · assistant", membership: .join))
+        let pending = RoomMemberProxyMock(with: .init(userID: "@agent-acme-1:matrix.org", displayName: "Acme", membership: .invite))
+        let userSession = UserSessionMock(.init())
+        let service = AgentProfileMock.configure(userSession, spacesRead: .fails)
+        service.fetchRoomToolsRoomIDReturnValue = .success(.init(roomID: "!people:matrix.org", agents: [
+            RoomToolAgentEntry(agentID: "mine", matrixUserID: assistant.userID, displayName: "Me · assistant", ownerUserID: RoomMemberProxyMock.mockMe.userID, isMine: true, tools: [])
+        ]))
+        try await setUpPeople(members: [.mockMe, .mockAlice, assistant, pending], userSession: userSession)
+        
+        try await deferFulfillment(context.observe(\.viewState.agentsCount)) { $0 == 1 }.fulfill()
+        #expect(service.listMyAgentSpacesCalled, "the row reads whose the pending agent is, as the screen does")
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(context.viewState.agentsCount == 1, "the screen lists the pending agent only once it knows whose it is")
+    }
+    
+    @Test("The Agents row shows no number while it reads whose a pending agent is, rather than one less and then a jump")
+    mutating func agentsRowWaitsForPendingAgentsOwner() async throws {
+        let assistant = RoomMemberProxyMock(with: .init(userID: "@assistant-me:matrix.org", displayName: "Me · assistant", membership: .join))
+        let pending = RoomMemberProxyMock(with: .init(userID: "@agent-acme-1:matrix.org", displayName: "Acme", membership: .invite))
+        let userSession = UserSessionMock(.init())
+        let service = AgentProfileMock.configure(userSession, spacesRead: .hangs)
+        service.fetchRoomToolsRoomIDReturnValue = .success(.init(roomID: "!people:matrix.org", agents: [
+            RoomToolAgentEntry(agentID: "mine", matrixUserID: assistant.userID, displayName: "Me · assistant", ownerUserID: RoomMemberProxyMock.mockMe.userID, isMine: true, tools: [])
+        ]))
+        try await setUpPeople(members: [.mockMe, .mockAlice, assistant, pending], userSession: userSession)
+        
+        let store = try #require(userSession.agentsStore)
+        // The room's agents have been read (the spaces never answer): without them the row would have no number anyway.
+        for _ in 0..<200 where store.value(.roomTools(roomID: "!people:matrix.org"))?.roomTools == nil {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(store.value(.roomTools(roomID: "!people:matrix.org"))?.roomTools?.agents.count == 1)
+        try await Task.sleep(for: .milliseconds(100)) // the row has heard of it
+        #expect(service.listMyAgentSpacesCalled)
+        #expect(context.viewState.agentsCount == nil)
+    }
+    
+    @Test("A members update after the screen stopped doesn't start reading the spaces")
+    mutating func agentsRowStopsShowingTheSpaces() async throws {
+        let pending = RoomMemberProxyMock(with: .init(userID: "@agent-acme-1:matrix.org", displayName: "Acme", membership: .invite))
+        let userSession = UserSessionMock(.init())
+        let service = AgentProfileMock.configure(userSession)
+        let membersSubject = CurrentValueSubject<[RoomMemberProxyProtocol], Never>([RoomMemberProxyMock.mockMe, RoomMemberProxyMock.mockAlice])
+        try await setUpPeople(members: [.mockMe, .mockAlice], userSession: userSession, membersSubject: membersSubject)
+        
+        viewModel.stop()
+        membersSubject.send([RoomMemberProxyMock.mockMe, RoomMemberProxyMock.mockAlice, pending])
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(!service.listMyAgentSpacesCalled)
+    }
+    
+    @Test("Another server's agent, and a person named like one, count under People")
+    mutating func peopleCountOtherServersAgents() async throws {
+        let foreignAgent = RoomMemberProxyMock(with: .init(userID: "@agent-x:example.org", displayName: "X", membership: .join))
+        let foreignAssistant = RoomMemberProxyMock(with: .init(userID: "@assistant-carol:example.org", displayName: "Carol · assistant", membership: .join))
+        try await setUpPeople(members: [.mockMe, .mockAlice, foreignAgent, foreignAssistant])
+        
+        #expect(context.viewState.joinedPeopleCount == 4)
+    }
+    
+    @Test("An agent's identity warning doesn't light People, which no longer lists it; a person's does", arguments: [false, true])
+    mutating func peopleWarningIsForPeopleOnly(personHasViolation: Bool) async throws {
+        let assistant = RoomMemberProxyMock(with: .init(userID: "@assistant-me:matrix.org", membership: .join, isServiceMember: true))
+        let clientProxy = ClientProxyMock(.init())
+        clientProxy.userIdentityForFallBackToServerClosure = { userID, _ in
+            let isViolation = userID == assistant.userID || (personHasViolation && userID == RoomMemberProxyMock.mockAlice.userID)
+            return .success(UserIdentityProxyMock(.init(verificationState: isViolation ? .verificationViolation : .verified)))
+        }
+        try await setUpPeople(members: [.mockMe, .mockAlice, assistant], userSession: UserSessionMock(.init(clientProxy: clientProxy)))
+        
+        try await deferFulfillment(context.observe(\.viewState.hasMemberIdentityVerificationStateViolations)) { $0 == personHasViolation }.fulfill()
+        try await Task.sleep(for: .milliseconds(200)) // every member read has had its turn
+        #expect(context.viewState.hasMemberIdentityVerificationStateViolations == personHasViolation)
+        #expect(!clientProxy.userIdentityForFallBackToServerReceivedInvocations.contains { $0.userID == assistant.userID })
+    }
+    
+    @Test("People counts the agent until its member hint arrives, then leaves it out")
+    mutating func peopleCountFollowsTheHint() async throws {
+        let assistant = RoomMemberProxyMock(with: .init(userID: "@assistant-me:matrix.org", membership: .join))
+        let members: [RoomMemberProxyMock] = [.mockMe, .mockAlice, .mockBob, assistant]
+        let infoSubject = CurrentValueSubject<RoomInfoProxyProtocol, Never>(RoomInfoProxyMock(JoinedRoomProxyMockConfiguration(members: members)))
+        try await setUpPeople(members: members, infoSubject: infoSubject)
+        #expect(context.viewState.joinedPeopleCount == 4)
+        
+        let deferred = deferFulfillment(context.observe(\.viewState.joinedPeopleCount)) { $0 == 3 }
+        let hinted = RoomInfoProxyMock(JoinedRoomProxyMockConfiguration(members: members))
+        hinted.activeServiceMembersCount = 1
+        hinted.serviceMembers = [assistant.userID]
+        infoSubject.send(hinted)
+        try await deferred.fulfill()
+    }
+    
     // MARK: - Private
+    
+    /// AGENT-PLATFORM (1.0.4): a group whose members are read.
+    private mutating func setUpPeople(members: [RoomMemberProxyMock],
+                                      userSession: UserSessionMock = UserSessionMock(.init()),
+                                      membersSubject: CurrentValueSubject<[RoomMemberProxyProtocol], Never>? = nil,
+                                      infoSubject: CurrentValueSubject<RoomInfoProxyProtocol, Never>? = nil) async throws {
+        roomProxyMock = JoinedRoomProxyMock(.init(id: "!people:matrix.org", name: "People", members: members))
+        if let membersSubject {
+            roomProxyMock.membersPublisher = membersSubject.asCurrentValuePublisher()
+        }
+        if let infoSubject {
+            roomProxyMock.infoPublisher = infoSubject.asCurrentValuePublisher()
+        }
+        viewModel = RoomDetailsScreenViewModel(roomProxy: roomProxyMock,
+                                               userSession: userSession,
+                                               analyticsService: AnalyticsServiceMock(.init()),
+                                               userIndicatorController: UserIndicatorControllerMock(),
+                                               notificationSettingsProxy: notificationSettingsProxyMock,
+                                               attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder()))
+        if membersSubject == nil {
+            try await deferFulfillment(context.observe(\.viewState.accountOwner)) { $0 != nil }.fulfill()
+        }
+    }
     
     /// AGENT-PLATFORM (Brief 0083): the mock's `hasOngoingCall` defaults to `true`, so every test here says which.
     private mutating func setUpCallShortcuts(hasOngoingCall: Bool, intent: CallIntent? = nil, canJoinCall: Bool = true) async throws {

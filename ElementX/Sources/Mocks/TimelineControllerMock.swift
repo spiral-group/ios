@@ -19,6 +19,7 @@ struct TimelineControllerMockConfiguration {
     var timelineItemsTimestamps: [TimelineItemIdentifier: Date] = [:]
     var paginationState: TimelinePaginationState = .initial
     var allowedGalleryItemTypes: [TimelineAllowedGalleryItemType]?
+    var notTranslatedEventIDs: Set<String> = [] // AGENT-PLATFORM (1.0.4, lane AU)
 }
 
 @MainActor extension TimelineControllerMock {
@@ -64,6 +65,7 @@ struct TimelineControllerMockConfiguration {
         paginationState = configuration.paginationState
         timelineItems = configuration.timelineItems
         readProgress = .init(timelineItems: configuration.timelineItems, ownUserID: RoomMemberProxyMock.mockMe.userID)
+        notTranslatedEventIDs = configuration.notTranslatedEventIDs // AGENT-PLATFORM (1.0.4, lane AU)
         
         callbacks.send(.paginationState(configuration.paginationState))
         callbacks.send(.isLive(true))
@@ -190,12 +192,13 @@ struct TimelineControllerMockConfiguration {
             return .success(())
         }
         
-        sendVoiceMessageUrlAudioInfoWaveformRequestHandleClosure = { [weak self, timelineProxy] url, audioInfo, waveform, requestHandle in
+        sendVoiceMessageUrlAudioInfoWaveformInReplyToEventIDRequestHandleClosure = { [weak self, timelineProxy] url, audioInfo, waveform, inReplyToEventID, requestHandle in
             self?.callbacks.send(.messageSentOrEdited)
             if let timelineProxy {
                 return await timelineProxy.sendVoiceMessage(url: url,
                                                             audioInfo: audioInfo,
                                                             waveform: waveform,
+                                                            inReplyToEventID: inReplyToEventID,
                                                             requestHandle: requestHandle).mapError(TimelineControllerError.timelineProxyError)
             }
             return .success(())

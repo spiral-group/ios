@@ -15,6 +15,16 @@
 // so adding a fifth post costs a dictionary lookup rather than another parse of
 // everything.
 //
+// AGENT-PLATFORM (W9 § 6.8, 2026-12-02): except a redacted action, which names
+// no post any more: still typed as an action it goes to every post, as the
+// shared Rust fold counts it; a redacted `m.room.encrypted` goes to the post
+// whose action this feed routed under that id, else to every post. Both are
+// kept for posts that mount later, since `/relations` lists them no more.
+//
+// AGENT-PLATFORM (1.0.4, I2 on iOS, W9 § 7): which post an action is of, and
+// whether an event is a redaction, are read by the shared Rust crate
+// (`spiralActionPostId`, `spiralRedaction`), as every post's reader reads them.
+//
 
 import Foundation
 import MatrixRustSDK
@@ -25,6 +35,16 @@ final class SpiralAppActionFeed {
 
     private let roomProxy: JoinedRoomProxyProtocol
     private var listeners: [String: [UUID: Listener]] = [:]
+    /// The post each action routed here belongs to, by event id: where its
+    /// redaction goes. Bounded; past it a redaction goes to every post, which
+    /// each reader judges for itself.
+    private var postOfAction: [String: String] = [:]
+    /// The room's redacted events heard so far, oldest first, for a post that
+    /// mounts after they went by, with whether each is still typed as an
+    /// action. Bounded like the actions a reader keeps.
+    private var redactions: [(event: SpiralObservedEvent, isAction: Bool)] = []
+    private var redactionIDs: Set<String> = []
+    static let maxKeptRedactions = 2000
     private var subscription: TaskHandle?
     /// Whether this feed has taken responsibility for the room's subscription.
     ///
@@ -55,6 +75,12 @@ final class SpiralAppActionFeed {
         if !ownsRoomSubscription {
             ownsRoomSubscription = true
             await subscribe()
+        }
+
+        // What the room already said about redacted actions; the post's reader
+        // takes only those it can attribute.
+        if !redactions.isEmpty {
+            listener(redactions.map(\.event))
         }
 
         return token
@@ -102,7 +128,9 @@ final class SpiralAppActionFeed {
             self?.route(events)
         }
 
-        switch await roomProxy.subscribeToSpiralEvents(types: [SpiralAppAction.eventType],
+        // `m.room.encrypted` too: a redacted action in an encrypted room keeps
+        // that type for good, and a post must hear of it (see `route`).
+        switch await roomProxy.subscribeToSpiralEvents(types: [SpiralAppPostSession.actionEventType, Self.encryptedEventType],
                                                        listener: listener) {
         case .success(let handle):
             subscription = handle
@@ -115,38 +143,54 @@ final class SpiralAppActionFeed {
 
     private func route(_ events: [SpiralObservedEvent]) {
         var byPost: [String: [SpiralObservedEvent]] = [:]
+        var unattributed: [SpiralObservedEvent] = []
 
         for event in events {
-            // An event that could not be decrypted still has to reach its post,
-            // which counts it as a hole rather than as absent — so it is routed
-            // on whatever the envelope says and judged there.
-            guard let postEventID = Self.postEventID(ofRawEventJSON: event.eventJson) else { continue }
-            byPost[postEventID, default: []].append(event)
+            // Only what every reader takes as an action of the post it names:
+            // anything else that post's reader would refuse anyway.
+            if let postEventID = spiralActionPostId(rawEvent: event.eventJson) {
+                byPost[postEventID, default: []].append(event)
+                if postOfAction.count >= Self.maxKeptRedactions * 10 { postOfAction.removeAll() }
+                postOfAction[event.eventId] = postEventID
+            } else if let redaction = spiralRedaction(rawEvent: event.eventJson) {
+                // Its relation went with its content, so it names no post, and
+                // `/relations` lists it no more: this is the only way a post
+                // hears that the hole it left is a deletion.
+                keep(event, isAction: redaction.isAction)
+                if !redaction.isAction, let postEventID = postOfAction[event.eventId] {
+                    byPost[postEventID, default: []].append(event)
+                } else {
+                    // Still typed as an action, it counts for every post, as the
+                    // shared Rust fold counts it, whoever was mounted when its
+                    // action came by. A redacted `m.room.encrypted` whose action
+                    // came by a relations read, or never: each reader counts it
+                    // only against one of its own (`SpiralAppStateReader`).
+                    unattributed.append(event)
+                }
+            }
         }
 
-        for (postEventID, batch) in byPost {
-            guard let handlers = listeners[postEventID] else { continue }
+        for (postEventID, handlers) in listeners {
+            let batch = (byPost[postEventID] ?? []) + unattributed
+            guard !batch.isEmpty else { continue }
             for handler in handlers.values {
                 handler(batch)
             }
         }
     }
 
-    /// Which post an action belongs to, read from the envelope alone.
-    ///
-    /// Deliberately not a full parse: routing needs one field, and every
-    /// listener parses properly anyway. Reading more here would mean two places
-    /// that know what an action looks like.
-    static func postEventID(ofRawEventJSON json: String) -> String? {
-        guard let data = json.data(using: .utf8),
-              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              root["type"] as? String == SpiralAppAction.eventType,
-              let content = root["content"] as? [String: Any],
-              let relatesTo = content["m.relates_to"] as? [String: Any],
-              relatesTo["rel_type"] as? String == "m.reference" else {
-            return nil
-        }
-
-        return relatesTo["event_id"] as? String
+    /// Keep a redaction for posts that mount later. When full, the oldest
+    /// redacted `m.room.encrypted` goes first: it counts only for a post that
+    /// knows its id, while one still typed as an action counts for every post.
+    private func keep(_ redaction: SpiralObservedEvent, isAction: Bool) {
+        guard redactionIDs.insert(redaction.eventId).inserted else { return }
+        redactions.append((redaction, isAction))
+        guard redactions.count > Self.maxKeptRedactions else { return }
+        let evicted = redactions.firstIndex { !$0.isAction } ?? redactions.startIndex
+        redactionIDs.remove(redactions.remove(at: evicted).event.eventId)
     }
+
+    /// The type an action has in an encrypted room on a phone that never
+    /// decrypted it, and keeps for good there once it is redacted.
+    static let encryptedEventType = "m.room.encrypted"
 }

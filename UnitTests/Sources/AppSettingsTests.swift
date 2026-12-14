@@ -46,6 +46,6 @@ private extension AppSettings {
                  historySharingDetailsURL: historySharingDetailsURL, // AGENT-PLATFORM (Brief 0083 L1b): no accountProvisioningHost
                  bugReportApplicationID: bugReportApplicationID,
                  analyticsTermsURL: analyticsTermsURL,
-                 mapTilerConfiguration: mapTilerConfiguration.publisher.value)
+                 bundledMapTilerConfiguration: bundledMapTilerConfiguration)
     }
 }

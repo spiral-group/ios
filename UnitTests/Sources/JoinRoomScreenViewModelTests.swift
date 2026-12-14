@@ -15,9 +15,12 @@ final class JoinRoomScreenViewModelTests {
     private enum TestMode {
         case joined
         case knocked
+        case knockRestricted(canJoinRoom: Bool)
         case invited
         case banned
         case alreadyJoined
+        case left
+        case leftSpace
     }
     
     var viewModel: JoinRoomScreenViewModelProtocol!
@@ -102,6 +105,13 @@ final class JoinRoomScreenViewModelTests {
         #expect(userSettings.account.seenInvites.isEmpty, "Only an invited room should register the room ID as a seen invite.")
     }
     
+    @Test(arguments: [(true, JoinRoomScreenMode.joinable), (false, .knockable)])
+    func knockRestrictedMode(canJoinRoom: Bool, expectedMode: JoinRoomScreenMode) async throws {
+        setupViewModel(mode: .knockRestricted(canJoinRoom: canJoinRoom))
+        
+        try await deferFulfillment(viewModel.context.$viewState) { $0.mode == expectedMode }.fulfill()
+    }
+    
     @Test
     func cancelKnock() async throws {
         setupViewModel(mode: .knocked)
@@ -138,6 +148,72 @@ final class JoinRoomScreenViewModelTests {
         let deferred = deferFulfillment(viewModel.actionsPublisher) { $0 == .joined(.roomID("1")) }
         roomListSubject.send([.mock(id: "1", name: "Test")])
         try await deferred.fulfill()
+    }
+    
+    /// AGENT-PLATFORM (1.0.4, owner DM re-invite): a room the person left, open before the invite sent again arrives,
+    /// shows that invite once the sync delivers it.
+    @Test
+    func membershipChangeWhileLeftShowsTheInvite() async throws {
+        setupViewModel(mode: .left)
+        try await deferFulfillment(viewModel.context.$viewState) { $0.mode == .inviteRequired }.fulfill()
+        
+        // The invite sent again arrives through the room list.
+        clientProxy.roomPreviewForIdentifierViaReturnValue = .success(RoomPreviewProxyMock.invited())
+        clientProxy.roomForIdentifierClosure = { _ in .invited(InvitedRoomProxyMock(.init())) }
+        let deferred = deferFulfillment(viewModel.context.$viewState) { $0.mode == .invited(isDM: false) }
+        roomListSubject.send([.mock(id: "1", name: "Test", membership: .invited)])
+        try await deferred.fulfill()
+    }
+    
+    /// AGENT-PLATFORM (1.0.4, owner DM re-invite): a left room missing from the room list, or still left there, hasn't
+    /// changed: the screen doesn't reload.
+    @Test
+    func aLeftRoomMissingFromTheListOrStillLeftDoesntReload() async throws {
+        setupViewModel(mode: .left)
+        try await deferFulfillment(viewModel.context.$viewState) { $0.mode == .inviteRequired }.fulfill()
+        let lookUps = clientProxy.roomForIdentifierCallsCount
+        
+        clientProxy.roomPreviewForIdentifierViaReturnValue = .success(RoomPreviewProxyMock.invited())
+        clientProxy.roomForIdentifierClosure = { _ in .invited(InvitedRoomProxyMock(.init())) }
+        let noReload = deferFailure(viewModel.context.$viewState, timeout: .seconds(1)) { $0.mode == .invited(isDM: false) }
+        roomListSubject.send([.mock(id: "2", name: "Another room", membership: .invited)])
+        roomListSubject.send([.mock(id: "1", name: "Test", membership: .left)])
+        roomListSubject.send([])
+        try await noReload.fulfill()
+        
+        #expect(clientProxy.roomForIdentifierCallsCount == lookUps)
+    }
+    
+    /// AGENT-PLATFORM (1.0.4, owner DM re-invite): the lookup still says left after the list said otherwise (the invited
+    /// room couldn't be built): the screen reloaded once, and further room list changes don't make it reload again.
+    @Test
+    func aLeftRoomReloadsOnceEvenWhenItsLookupStillSaysLeft() async throws {
+        setupViewModel(mode: .left)
+        try await deferFulfillment(viewModel.context.$viewState) { $0.mode == .inviteRequired }.fulfill()
+        let lookUps = clientProxy.roomForIdentifierCallsCount
+        
+        roomListSubject.send([.mock(id: "1", name: "Test", membership: .invited)])
+        for _ in 0..<200 where clientProxy.roomForIdentifierCallsCount <= lookUps {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        roomListSubject.send([.mock(id: "1", name: "Test 2", membership: .invited)])
+        roomListSubject.send([.mock(id: "1", name: "Test 3", membership: .invited)])
+        try await Task.sleep(for: .milliseconds(500))
+        
+        #expect(clientProxy.roomForIdentifierCallsCount == lookUps + 1, "no reload loop")
+    }
+    
+    /// AGENT-PLATFORM (1.0.4, owner DM re-invite): a left space keeps upstream's behaviour: no left-room watch.
+    @Test
+    func aLeftSpaceIsntWatched() async throws {
+        setupViewModel(mode: .leftSpace)
+        try await deferFulfillment(viewModel.context.$viewState) { $0.mode == .inviteRequired }.fulfill()
+        let lookUps = clientProxy.roomForIdentifierCallsCount
+        
+        roomListSubject.send([.mock(id: "1", name: "Test", membership: .invited)])
+        try await Task.sleep(for: .milliseconds(500))
+        
+        #expect(clientProxy.roomForIdentifierCallsCount == lookUps)
     }
     
     @Test
@@ -213,6 +289,9 @@ final class JoinRoomScreenViewModelTests {
                 roomProxy.cancelKnockReturnValue = .success(())
                 return .knocked(roomProxy)
             }
+        case .knockRestricted(let canJoinRoom):
+            clientProxy.roomPreviewForIdentifierViaReturnValue = .success(RoomPreviewProxyMock.knockableRestricted)
+            clientProxy.canJoinRoomWithReturnValue = canJoinRoom
         case .joined:
             clientProxy.roomPreviewForIdentifierViaReturnValue = .success(RoomPreviewProxyMock.joinable)
         case .invited:
@@ -234,6 +313,12 @@ final class JoinRoomScreenViewModelTests {
             clientProxy.roomForIdentifierClosure = { roomID in
                 .joined(JoinedRoomProxyMock(.init(id: roomID)))
             }
+        case .left:
+            clientProxy.roomPreviewForIdentifierViaReturnValue = .success(RoomPreviewProxyMock.inviteRequired)
+            clientProxy.roomForIdentifierClosure = { _ in .left }
+        case .leftSpace:
+            clientProxy.roomPreviewForIdentifierViaReturnValue = .success(RoomPreviewProxyMock(.init(roomType: .space, joinRule: .invite)))
+            clientProxy.roomForIdentifierClosure = { _ in .left }
         }
         
         viewModel = JoinRoomScreenViewModel(source: .generic(roomID: "1", via: []),
@@ -258,5 +343,137 @@ extension JoinRoomScreenViewModelAction: @MainActor @retroactive Equatable {
         default:
             false
         }
+    }
+}
+
+/// 1.0.4 (AD63): «Decline and block» is offered only for an inviter that may be blocked (`SpiralBlockRule`); plain
+/// Decline is unchanged. And a direct invite whose inviter can't be read may be the person's own assistant's (A14-3).
+@MainActor
+struct JoinRoomScreenInviterBlockTests {
+    private static let roomID = "!agent-invite"
+    
+    @Test
+    func aPersonsInviteOffersDeclineAndBlock() async throws {
+        let store = await AgentProfileMock.readStore(.answers)
+        let viewModel = makeViewModel(inviterID: "@bob:spiral.md", agentsStore: store)
+        try await deferFulfillment(viewModel.context.$viewState) { $0.mode.isInvite && $0.roomDetails?.inviter != nil }.fulfill()
+        
+        #expect(viewModel.context.viewState.offersBlockInviter)
+        let presented = deferFulfillment(viewModel.actionsPublisher) { $0 == .presentDeclineAndBlock(userID: "@bob:spiral.md") }
+        viewModel.context.send(viewAction: .declineInviteAndBlock(userID: "@bob:spiral.md"))
+        try await presented.fulfill()
+    }
+    
+    @Test
+    func someoneElsesAgentsInviteOffersDeclineAndBlock() async throws {
+        let store = await AgentProfileMock.readStore(.answers)
+        let viewModel = makeViewModel(inviterID: AgentProfileMock.othersAgentID, agentsStore: store)
+        try await deferFulfillment(viewModel.context.$viewState) { $0.mode.isInvite && $0.offersBlockInviter }.fulfill()
+        
+        let presented = deferFulfillment(viewModel.actionsPublisher) { $0 == .presentDeclineAndBlock(userID: AgentProfileMock.othersAgentID) }
+        viewModel.context.send(viewAction: .declineInviteAndBlock(userID: AgentProfileMock.othersAgentID))
+        try await presented.fulfill()
+    }
+    
+    @Test
+    func theOwnAgentsInviteOffersOnlyDecline() async throws {
+        let store = await AgentProfileMock.readStore(.answers)
+        let inviterID = AgentProfileMock.salesAgent.matrixUserID
+        let viewModel = makeViewModel(inviterID: inviterID, agentsStore: store)
+        try await deferFulfillment(viewModel.context.$viewState) { $0.mode.isInvite && $0.roomDetails?.inviter != nil }.fulfill()
+        
+        #expect(!viewModel.context.viewState.offersBlockInviter)
+        try await Self.expectNoDeclineAndBlock(viewModel, userID: inviterID)
+        try await Self.expectPlainDecline(viewModel)
+    }
+    
+    @Test
+    func anAgentWhoseOwnerCantBeReadOffersOnlyDecline() async throws {
+        let store = await AgentProfileMock.readStore(.fails)
+        let inviterID = AgentProfileMock.othersAgentID
+        let viewModel = makeViewModel(inviterID: inviterID, agentsStore: store)
+        try await deferFulfillment(viewModel.context.$viewState) { $0.mode.isInvite && $0.roomDetails?.inviter != nil }.fulfill()
+        
+        #expect(!viewModel.context.viewState.offersBlockInviter)
+        try await Self.expectNoDeclineAndBlock(viewModel, userID: inviterID)
+        try await Self.expectPlainDecline(viewModel)
+    }
+    
+    /// review M1: an assistant's invite still being told offers no block, whatever the store says meanwhile: a new
+    /// account's first «someone else's» is read again while the store still says it.
+    @Test
+    func anAssistantsInviteStillBeingToldOffersNoBlock() {
+        var state = JoinRoomScreenViewState(roomID: "!r")
+        state.inviterMayBeBlocked = true
+        for invite: AssistantInvite in [.unconfirmed(isReading: true), .unconfirmed(isReading: false), .undetermined, .own] {
+            state.assistantInvite = invite
+            #expect(!state.offersBlockInviter, "\(invite)")
+        }
+        state.assistantInvite = .none
+        #expect(state.offersBlockInviter)
+        state.inviterMayBeBlocked = false
+        #expect(!state.offersBlockInviter)
+    }
+    
+    /// review L3 (1.0.4): a direct preview with no local room says nothing of its sender, so it isn't an invite whose
+    /// sender couldn't be read: Decline stays.
+    @Test
+    func aDirectPreviewWithNoLocalRoomKeepsDecline() async throws {
+        let clientProxy = ClientProxyMock(.init(userID: "@anna:spiral.md"))
+        clientProxy.roomPreviewForIdentifierViaReturnValue = .success(RoomPreviewProxyMock.inviteDM(roomID: Self.roomID))
+        clientProxy.roomForIdentifierClosure = { _ in nil }
+        clientProxy.staticRoomSummaryProvider = RoomSummaryProviderMock(.init(state: .loaded([])))
+        let userSession = UserSessionMock(.init(clientProxy: clientProxy, userSettings: UserSettings.mock()))
+        AgentProfileMock.configure(userSession)
+        let viewModel = JoinRoomScreenViewModel(source: .generic(roomID: Self.roomID, via: []),
+                                                userSession: userSession,
+                                                userIndicatorController: UserIndicatorControllerMock())
+        try await deferFulfillment(viewModel.context.$viewState) { $0.mode.isInvite }.fulfill()
+        #expect(viewModel.context.viewState.assistantInvite == .none)
+        try await Self.expectPlainDecline(viewModel)
+    }
+    
+    /// A14-3: the inviter of a direct invite couldn't be read, so it may be the person's own assistant: no Decline.
+    @Test
+    func aDirectInviteWithNoInviterOffersNoDecline() async throws {
+        let store = await AgentProfileMock.readStore(.answers)
+        let viewModel = makeViewModel(inviterID: nil, agentsStore: store)
+        try await deferFulfillment(viewModel.context.$viewState) { $0.mode.isInvite && $0.assistantInvite == .unconfirmed(isReading: false) }.fulfill()
+        
+        #expect(!viewModel.context.viewState.assistantInvite.allowsDecline)
+        let noAlert = deferFailure(viewModel.context.$viewState, timeout: .seconds(1)) { $0.bindings.alertInfo != nil }
+        viewModel.context.send(viewAction: .declineInvite)
+        try await noAlert.fulfill()
+    }
+    
+    // MARK: - Helpers
+    
+    private static func expectNoDeclineAndBlock(_ viewModel: JoinRoomScreenViewModel, userID: String) async throws {
+        let noBlock = deferFailure(viewModel.actionsPublisher, timeout: .seconds(1)) { $0 == .presentDeclineAndBlock(userID: userID) }
+        viewModel.context.send(viewAction: .declineInviteAndBlock(userID: userID))
+        try await noBlock.fulfill()
+        #expect(viewModel.context.alertInfo == nil)
+    }
+    
+    /// Plain Decline is still offered.
+    private static func expectPlainDecline(_ viewModel: JoinRoomScreenViewModel) async throws {
+        let alert = deferFulfillment(viewModel.context.$viewState) { $0.bindings.alertInfo?.id == .declineInvite }
+        viewModel.context.send(viewAction: .declineInvite)
+        try await alert.fulfill()
+    }
+    
+    private func makeViewModel(inviterID: String?, agentsStore: AgentsStore) -> JoinRoomScreenViewModel {
+        let clientProxy = ClientProxyMock(.init(userID: "@anna:spiral.md"))
+        clientProxy.roomPreviewForIdentifierViaReturnValue = .success(RoomPreviewProxyMock.inviteDM(roomID: Self.roomID))
+        let invitedRoom = InvitedRoomProxyMock(.init(id: Self.roomID))
+        invitedRoom.inviter = inviterID.map { RoomMemberProxyMock(with: .init(userID: $0, displayName: "Inviter", membership: .join)) }
+        clientProxy.roomForIdentifierClosure = { _ in .invited(invitedRoom) }
+        clientProxy.staticRoomSummaryProvider = RoomSummaryProviderMock(.init(state: .loaded([])))
+        let userSession = UserSessionMock(.init(clientProxy: clientProxy, userSettings: UserSettings.mock()))
+        AgentProfileMock.configure(userSession)
+        userSession.agentsStore = agentsStore
+        return JoinRoomScreenViewModel(source: .generic(roomID: Self.roomID, via: []),
+                                       userSession: userSession,
+                                       userIndicatorController: UserIndicatorControllerMock())
     }
 }

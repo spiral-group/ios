@@ -263,7 +263,7 @@ struct TimelineMediaPreviewDataSourceTests {
         let dataSource = try assertInitialDataSource()
         
         // When one of the items changes but no pagination has occurred.
-        let deferred = deferFailure(dataSource.previewItemsPaginationPublisher, timeout: .seconds(1)) { _ in true }
+        let deferred = deferFailure(dataSource.previewItemsPaginationPublisher, timeout: .milliseconds(300)) { _ in true }
         dataSource.updatePreviewItems(itemViewStates: initialMediaViewStates)
         
         // Then no pagination should be detected and none of the data should have changed.
@@ -336,7 +336,7 @@ struct TimelineMediaPreviewDataSourceTests {
         #expect(dataSource.previewItems.count == 1, "The initial item should be in the preview items array.")
         
         // When the timeline loads more items but still doesn't include the initial item.
-        let failure = deferFailure(dataSource.previewItemsPaginationPublisher, timeout: .seconds(1)) { _ in true }
+        let failure = deferFailure(dataSource.previewItemsPaginationPublisher, timeout: .milliseconds(300)) { _ in true }
         let loadedItems = newChunk().map { RoomTimelineItemViewState(item: $0, groupStyle: .single) }
         dataSource.updatePreviewItems(itemViewStates: loadedItems)
         try await failure.fulfill()

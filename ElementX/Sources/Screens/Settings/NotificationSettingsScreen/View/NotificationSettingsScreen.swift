@@ -184,6 +184,7 @@ struct NotificationSettingsScreen: View {
             .foregroundStyle(.compound.textPrimary)
             .listRowBackground(Color.compound.bgSubtlePrimary) // AGENT-PLATFORM (Brief 0083): the grouped list's cards.
             .listRowSeparatorTint(ListRowColor.separatorTint)
+            .listRowInsets(ListRowPadding.insets)
         } header: {
             Text(L10n.screenNotificationSettingsSoundSectionTitle)
                 .compoundListSectionHeader()
@@ -325,9 +326,29 @@ struct NotificationSettingsScreen_Previews: PreviewProvider, TestablePreview, Sp
         return viewModel
     }()
     
+    // AGENT-PLATFORM (1.0.4): the feed's section on its kept answer, with Sound below it in place.
+    static let feedOnViewModel = feedViewModel(isOn: true)
+    static let feedOffViewModel = feedViewModel(isOn: false)
+    
+    static func feedViewModel(isOn: Bool) -> FeedNotificationSettingsViewModel {
+        let service = FeedServiceMock()
+        service.notificationSettingsReturnValue = isOn ? .success(FeedNotificationSettings(likes: .everyone, comments: .everyone, replies: .everyone)) : .failure(.unavailable)
+        let userSettings = UserSettings.mock()
+        userSettings.account.feedIsOn = isOn
+        return FeedNotificationSettingsViewModel(feedService: service, accountSettings: userSettings.account, userIndicatorController: UserIndicatorControllerMock())
+    }
+    
     static var previews: some View {
         NotificationSettingsScreen(context: viewModel.context)
             .snapshotPreferences(expect: viewModel.context.observe(\.viewState.settings).map { $0 != nil })
+        
+        NotificationSettingsScreen(context: viewModel.context, feedContext: feedOnViewModel.context)
+            .snapshotPreferences(expect: feedOnViewModel.context.observe(\.viewState.settingsState).map { if case .loaded = $0 { true } else { false } })
+            .previewDisplayName("Feed on")
+        
+        NotificationSettingsScreen(context: viewModel.context, feedContext: feedOffViewModel.context)
+            .snapshotPreferences(expect: viewModel.context.observe(\.viewState.settings).map { $0 != nil })
+            .previewDisplayName("Feed off")
         
         NotificationSettingsScreen(context: viewModelConfigurationMismatch.context)
             .snapshotPreferences(expect: viewModelConfigurationMismatch.context.observe(\.viewState.settings).map { $0 != nil })

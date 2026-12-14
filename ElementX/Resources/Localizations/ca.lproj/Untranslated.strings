@@ -1,11 +1,3 @@
-"soft_logout_clear_data_dialog_content" = "Vols esborrar totes les dades emmagatzemades actualment en aquest dispositiu?\nTorna a iniciar sessió per accedir a les dades i els missatges del teu compte.";
-"soft_logout_clear_data_dialog_title" = "Esborra les dades";
-"soft_logout_clear_data_notice" = "Atenció: les teves dades personals (incloses les claus de xifratge) encara estan emmagatzemades en aquest dispositiu.\n\nEsborra-les si has acabat d'utilitzar aquest dispositiu o si vols iniciar sessió amb un altre compte.";
-"soft_logout_clear_data_submit" = "Esborra totes les dades";
-"soft_logout_clear_data_title" = "Esborra les dades personals";
-"soft_logout_signin_e2e_warning_notice" = "Inicia sessió per recuperar les claus de xifratge emmagatzemades exclusivament en aquest dispositiu. Les necessites per llegir tots els teus missatges segurs en qualsevol dispositiu.";
-"soft_logout_signin_notice" = "L'administrador del teu servidor domèstic (%1$s) t'ha desconnectat del teu compte %2$s (%3$s).";
-"soft_logout_signin_title" = "Inicia sessió";
 "screen_home_tab_agents" = "Agents";
 "screen_agent_spaces_title" = "Agents";
 "screen_agent_spaces_kind_personal" = "Personal";
@@ -17,6 +9,7 @@
 "screen_agent_detail_error_title" = "No s'ha pogut carregar aquest agent";
 /* AGENT-PLATFORM (1.0.2 critic polish): Spiral's “Couldn't load …” for each failed read, the recovery key's unknown state, the catalogue's setting-up and update actions, and a room's name in quotes. Localazy: change %1$@ -> %1$s */
 "screen_add_tool_load_failed" = "No s'han pogut carregar les eines";
+"screen_add_tool_agent_joining" = "L'assistent s'està unint a aquest xat…";
 "screen_agent_sheet_load_failed" = "No s'han pogut carregar els agents d'aquest xat";
 "screen_agent_activity_load_failed" = "No s'ha pogut carregar l'activitat";
 "screen_notifications_hub_load_failed" = "No s'han pogut carregar les notificacions";
@@ -30,7 +23,6 @@
 "screen_interactive_catalog_room_name_quoted" = "«%1$@»";
 "screen_agent_detail_no_rooms" = "Encara no és a cap xat. Toca «Afegeix al xat» per portar-lo a un.";
 "screen_agent_detail_no_tools" = "Cap eina";
-"screen_agent_detail_verification_banner" = "%1$d sol·licitud de verificació necessita la teva atenció";
 "screen_agent_in_room_section_title" = "Eines";
 "screen_agent_in_room_remove" = "Treu l'agent del xat";
 "screen_agent_in_room_remove_alert_title" = "Vols treure l'agent?";
@@ -104,7 +96,17 @@
 "screen_approval_detail_action_edit" = "Edita l'esborrany";
 "screen_approval_detail_action_save" = "Desa i envia";
 "screen_approval_detail_send_failed_title" = "No s'ha pogut lliurar el missatge";
-"screen_approval_detail_send_failed_subtitle" = "La teva decisió s'ha registrat, però el missatge no ha arribat a la sala. Pots tornar-ho a provar, o descartar-ho i l'orquestrador ho reintentarà automàticament.";
+"screen_approval_detail_send_failed_message" = "El missatge no s'ha enviat. El pots tornar a escriure al xat.";
+"screen_approval_detail_send_failed_message_not_in_chat" = "El missatge no s'ha enviat.";
+"screen_approval_detail_closed_approved" = "Ho has aprovat.";
+"screen_approval_detail_closed_edited" = "Ho has aprovat amb les teves edicions.";
+"screen_approval_detail_closed_rejected" = "Ho has rebutjat.";
+"screen_approval_detail_closed_not_blocked" = "Has decidit no bloquejar aquesta persona.";
+"screen_approval_detail_closed_expired" = "Aquesta sol·licitud s'ha tancat. No s'ha enviat res.";
+"screen_approval_detail_closed_approved_not_sent" = "Ho has aprovat, però el missatge no s'ha enviat.";
+"screen_approval_detail_closed_edited_not_sent" = "Ho has aprovat amb les teves edicions, però el missatge no s'ha enviat.";
+"screen_approval_detail_closed_expired_block" = "Aquesta sol·licitud s'ha tancat. No s'ha bloquejat ningú.";
+"screen_approval_detail_sent_section_title" = "Missatge enviat";
 "action_approval_approve" = "Aprova";
 "action_approval_reject" = "Rebutja";
 "notification_approval_action_failed_title" = "No s'ha pogut lliurar la decisió";
@@ -278,7 +280,7 @@
 "screen_identity_confirmation_cannot_confirm_spiral" = "Sense dispositiu ni clau de recuperació?";
 "screen_identity_confirmation_sign_out_spiral" = "Tanca sessió";
 "screen_identity_confirmation_sign_out_title_spiral" = "Vols tancar la sessió?";
-"screen_identity_confirmation_sign_out_content_spiral" = "Aquest dispositiu tancarà la sessió de Spiral. Pots tornar a iniciar sessió amb la teva frase d’accés.";
+"screen_identity_confirmation_sign_out_content_spiral" = "Aquest dispositiu tancarà la sessió de Spiral. Hauràs de tornar a iniciar sessió per fer servir el teu compte aquí.";
 "screen_identity_confirmation_sign_out_submit_spiral" = "Tanca sessió";
 "screen_recovery_key_confirm_title_spiral" = "Desbloqueja els teus missatges";
 "screen_recovery_key_confirm_description_spiral" = "Introdueix la clau de recuperació. Assegura’t que ningú no pugui veure la pantalla.";
@@ -290,13 +292,10 @@
 "screen_recovery_key_confirm_success_spiral" = "Missatges desbloquejats";
 "screen_recovery_key_setup_title_spiral" = "Crea la teva clau de recuperació";
 "screen_recovery_key_setup_description_spiral" = "Desbloqueja l’historial de missatges en un dispositiu nou. Si la perds, en pots crear una de nova a Configuració.";
-"screen_recovery_key_setup_generate_key_spiral" = "Crea una clau de recuperació";
 "screen_recovery_key_setup_generate_key_description_spiral" = "No la comparteixis amb ningú.";
 "screen_recovery_key_change_title_spiral" = "Vols crear una clau de recuperació nova?";
 "screen_recovery_key_change_description_spiral" = "Fes-ho si has perdut la clau actual. Quan en creïs una de nova, l’antiga deixarà de funcionar.";
-"screen_recovery_key_change_generate_key_spiral" = "Crea una clau nova";
 "screen_recovery_key_change_generate_key_description_spiral" = "No la comparteixis amb ningú.";
-"screen_recovery_key_generating_key_spiral" = "S’està creant…";
 "screen_recovery_key_save_title_spiral" = "Guarda la clau en un lloc segur";
 "screen_recovery_key_save_description_spiral" = "Desa-la en un gestor de contrasenyes o en una nota xifrada, o anota-la i guarda-la en un lloc segur.";
 "screen_recovery_key_save_key_description_spiral" = "Copia-la o desa-la abans de continuar.";
@@ -304,8 +303,6 @@
 "screen_recovery_key_copied_to_clipboard_spiral" = "Clau de recuperació copiada";
 "screen_recovery_key_setup_confirmation_title_spiral" = "Has desat la clau?";
 "screen_recovery_key_setup_confirmation_description_spiral" = "Després d’aquest pas, ja no podràs tornar a veure aquesta clau.";
-"screen_recovery_key_setup_success_spiral" = "Clau de recuperació creada";
-"screen_recovery_key_change_success_spiral" = "Nova clau de recuperació creada";
 "screen_encryption_reset_title_spiral" = "Restableix el xifrat";
 "screen_encryption_reset_footer_spiral" = "Restableix-lo només si no pots confirmar en un altre dispositiu i no tens la clau de recuperació.";
 "screen_encryption_reset_bullet_1_spiral" = "El teu compte, els contactes, la configuració i la llista de xats es mantenen.";
@@ -349,7 +346,7 @@
 "confirm_recovery_key_banner_secondary_button_title_spiral" = "Has perdut la clau?";
 /* AGENT-PLATFORM (Brief 0083): Settings' sign-out alert, in the identity screen's words, and the profile, call and filter labels that fell back to English. */
 "screen_signout_confirmation_dialog_title_spiral" = "Vols tancar la sessió?";
-"screen_signout_confirmation_dialog_content_spiral" = "Aquest dispositiu tancarà la sessió de Spiral. Pots tornar a iniciar sessió amb la teva frase d’accés.";
+"screen_signout_confirmation_dialog_content_spiral" = "Aquest dispositiu tancarà la sessió de Spiral. Hauràs de tornar a iniciar sessió per fer servir el teu compte aquí.";
 "screen_signout_confirmation_dialog_submit_spiral" = "Tanca sessió";
 "screen_profile_action_call" = "Truca";
 "screen_profile_action_more" = "Més";
@@ -418,6 +415,11 @@
 "spiral_app_open_full_screen" = "Obre a pantalla completa";
 "a11y_spiral_app_post" = "Interactiva, %1$@";
 "spiral_app_needs_update" = "Actualitza l'app per obrir-la";
+/* AGENT-PLATFORM (1.0.4, lane AY; operator, 2026-12-05): a live post that fails. failed_to_start: its code didn't load or come up, with Retry; try_again_later: a temporary failure; tap_to_open: Android's waiting card only, unused on iOS. */
+"screen_post_failed_to_start" = "No s'ha pogut iniciar aquesta publicació";
+"screen_post_tap_to_open" = "Toca per obrir";
+"screen_post_try_again_later" = "Ara no s'ha pogut obrir la publicació. Torna-ho a provar";
+"screen_interactive_post_move_not_counted" = "Algú ha mogut abans, i la teva jugada no ha comptat.";
 "screen_interactive_catalog_all_count" = "Totes (%1$d)";
 "screen_interactive_catalog_error_title" = "No s'ha pogut carregar el catàleg";
 "screen_interactive_catalog_error_hint" = "Comprova la connexió i torna-ho a intentar.";
@@ -608,6 +610,7 @@
 "screen_native_call_assistants_new_translation_others" = "El teu assistent tradueix %1$@. Els altres ja es tradueixen, gratis.";
 "screen_native_call_assistants_start_translation" = "Inicia la traducció";
 "screen_native_call_assistants_start_translation_detail" = "Fa servir el teu límit. Qui triï aquest idioma l'escolta gratis.";
+"screen_native_call_assistants_start_translation_alone" = "Podràs iniciar la traducció quan algú s'hi uneixi.";
 "screen_native_call_assistants_listen_language" = "Escolta en: %1$@";
 "screen_native_call_assistants_listen_free_by" = "Gratuït: l'assistent de %1$@ ja tradueix.";
 "screen_native_call_assistants_listen_free" = "Gratuït: un altre assistent ja tradueix.";
@@ -755,6 +758,9 @@
 "screen_feed_author_block_message" = "No veureu les publicacions l'un de l'altre i aquesta persona no et podrà enviar missatges. El bloqueig s'aplica a tot Spiral, no només al feed. La pots desbloquejar a Configuració.";
 "screen_feed_author_block_failed" = "No s'ha pogut bloquejar. Torna-ho a intentar.";
 "screen_feed_author_chat_failed" = "No s'ha pogut obrir el xat. Torna-ho a intentar.";
+"screen_feed_author_chat_agent_paused" = "El teu agent està en pausa. Reprèn-lo per xatejar-hi.";
+"screen_feed_author_chat_rate_limited" = "Massa intents. Espera un minut i torna-ho a provar.";
+"screen_feed_author_chat_setup_failed" = "No s'ha pogut configurar el xat amb el teu agent. Escriu a support@spiral.md.";
 "screen_feed_author_no_posts" = "Encara no hi ha publicacions";
 "screen_feed_author_not_available" = "Les publicacions d'aquest compte no estan disponibles.";
 "screen_feed_author_posts_load_failed" = "No s'han pogut carregar les publicacions";
@@ -1024,6 +1030,8 @@
 "screen_your_data_export_failed" = "No s'han pogut exportar les teves dades. Torna-ho a provar.";
 "screen_native_call_tile_incoming" = "Trucada entrant";
 "screen_room_interactive_post_publish_new" = "Publica com a nova";
+"screen_room_interactive_draft_checking" = "S'està comprovant…";
+"screen_room_interactive_draft_live_post_unknown" = "No s'ha pogut comprovar";
 "screen_approval_detail_not_found_message" = "Es va tancar i no es va enviar res.";
 "screen_room_interactive_draft_by_agent" = "Generada pel teu agent";
 "screen_your_data_call_ongoing" = "En curs";
@@ -1042,7 +1050,6 @@
 "notification_interactive_post_result" = "Fi de la partida";
 "screen_agent_tools_list_needs_update_title" = "Actualitza l'app per editar aquesta eina";
 "screen_agent_activity_action_summarised_chat" = "Ha resumit un xat";
-"notification_spiral_app_post" = "Interactiva: %1$@";
 "notification_interactive_post_mention" = "T'han mencionat";
 "screen_approval_detail_target_blocked_title" = "No enviat: has bloquejat aquesta persona";
 "screen_agent_detail_add_to_chat_empty_title" = "No hi ha cap xat on afegir-lo";
@@ -1068,6 +1075,8 @@
 "screen_room_interactive_post_pick_agent_title" = "Qui l'ha de fer?";
 "screen_agent_settings_visitor_ask_first_description" = "Una persona nova espera fins que hi estiguis d'acord";
 "screen_ai_consent_prompt_failed" = "No s'ha pogut desar la teva elecció. Comprova la connexió i torna-ho a provar.";
+/* AGENT-PLATFORM (operator, 2026-12-03): the consent sheet over a room tool's arm, the line on top; %1$@ is the tool's name. English until translated. Localazy: change %1$@ -> %1$s */
+"screen_ai_consent_prompt_tool_context" = "L'eina «%1$@» funciona amb IA. Per activar-la, permet la IA.";
 "screen_legal_information_source_request_spiral" = "Demana el codi font";
 "screen_notifications_hub_visitor_missed_call" = "Trucada perduda";
 "screen_native_call_status_on_hold_detail" = "Una trucada telefònica ha interromput aquesta. Es reprendrà quan pengis.";
@@ -1096,6 +1105,7 @@
 "a11y_native_call_disable_speaker" = "Desactiva l'altaveu";
 "a11y_native_call_end" = "Penja";
 "screen_agent_activity_action_published_post" = "Ha publicat una publicació";
+"screen_agent_activity_action_record_call" = "Gravació de la trucada";
 "screen_arm_tool_turn_off_confirm_message" = "L'agent deixa de fer això en aquest xat per a tothom. Pots tornar-la a activar quan vulguis.";
 "spiral_app_card_line_by" = "De %1$@";
 "state_event_spiral_tool_language_changed_by_you" = "Has canviat Tradueix: %1$@ → %2$@";
@@ -1103,6 +1113,13 @@
 "screen_room_thread_list_load_failed" = "No s'han pogut carregar els fils";
 "screen_agent_activity_action_unblocked_someone" = "Ha desbloquejat algú";
 "screen_room_interactive_post_no_origin" = "Aquesta publicació es va fer abans que es pogués canviar des del seu fil.";
+"screen_room_interactive_post_change_too_large" = "Aquesta publicació és massa gran per enviar-la al vostre assistent.";
+"screen_room_interactive_post_update_too_large" = "Aquesta actualització és massa gran per enviar-la.";
+"screen_room_interactive_post_update_deleted" = "Aquesta publicació s'ha suprimit, per això no es pot actualitzar.";
+"screen_room_interactive_post_update_not_possible" = "Aquesta publicació no es pot actualitzar.";
+"screen_room_interactive_post_publish_too_large" = "Aquesta publicació és massa gran per publicar-la.";
+"screen_room_spiral_post_moves_paused" = "Les teves jugades en aquest xat estan aturades per un canvi de seguretat.";
+"screen_room_spiral_post_moves_paused_review" = "Revisa";
 "screen_native_call_tile_cancelled" = "Trucada cancel·lada";
 "screen_agent_detail_add_to_chat_failure" = "No s'ha pogut afegir l'agent a aquest xat";
 "screen_agent_activity_reason_already_asked_owner" = "Ja t'ho ha preguntat";
@@ -1115,6 +1132,7 @@
 "notice_summary_moved_body" = "No l'he pogut publicar a la sala de la trucada, així que te'l deixo aquí.";
 "spiral_app_viewer_subtitle" = "Publicació interactiva";
 "screen_native_call_agent_center_error_gone" = "Aquesta sessió de l'agent ja ha acabat.";
+"screen_native_call_agent_center_error_agent_left" = "L'assistent ha sortit d'aquest xat.";
 "a11y_native_call_agent_block_airing" = "%1$@, traduint a %2$@";
 "state_event_spiral_tool_on_by_you" = "Has activat %1$@";
 "screen_native_call_agent_block_recording" = "Gravant";
@@ -1122,6 +1140,11 @@
 "screen_agent_detail_pause" = "Pausa";
 "screen_security_messages_section" = "Missatges";
 "screen_agent_activity_reason_relationship_unavailable" = "No s'ha pogut comprovar el contacte";
+"screen_agent_activity_reason_recording_covered" = "Un altre assistent ja està gravant la trucada";
+"screen_agent_activity_reason_e2ee_state_unknown" = "No s’ha pogut comprovar el xifratge del xat";
+"screen_agent_activity_reason_owner_dm_unreachable" = "No eres al xat amb el teu assistent";
+"screen_agent_activity_reason_agent_not_joined" = "El teu assistent encara no s’havia unit al xat";
+"screen_agent_activity_reason_tool_member_unavailable" = "Una persona de la seva llista ja no està disponible";
 "screen_ai_consent_prompt_allow" = "Permet";
 "screen_arm_tool_turn_off_confirm_title" = "Vols desactivar aquesta eina?";
 "screen_agent_activity_action_replied_in_chat" = "Ha respost en un xat";
@@ -1146,6 +1169,7 @@
 "notice_referral_joined_hint" = "Obre el seu perfil";
 "screen_agent_blocked_load_failure" = "No s'ha pogut carregar qui està bloquejat";
 "screen_room_interactive_draft_published_into" = "Publicada a %1$@";
+"screen_room_interactive_draft_updated_into" = "Actualitzada a %1$@";
 "state_event_spiral_tool_off_by_system" = "%1$@ s'ha desactivat per a %2$@";
 "a11y_native_call_swap_to_held_call" = "Canvia a la trucada amb %@";
 "screen_native_call_audio_route_iphone" = "iPhone";
@@ -1220,6 +1244,8 @@
 "screen_agent_settings_visitor_off_description" = "Diu una vegada que t'ha passat el missatge, i el veus a Notificacions";
 "action_add_agent_to_chat" = "Afegeix al xat";
 "screen_deactivate_account_spiral_failed" = "No s'ha pogut suprimir el compte. Torna-ho a provar d'aquí a un minut.";
+"screen_deactivate_account_spiral_confirmation" = "Vols suprimir el compte %1$@? No es pot desfer.";
+"screen_deactivate_account_spiral_account_header" = "S'eliminarà";
 "screen_agent_activity_action_changed_call_mode" = "Ha canviat com participa en una trucada";
 "a11y_native_call_unmute_microphone" = "Activa el micròfon";
 "screen_media_viewer_position" = "%1$d de %2$d";
@@ -1232,6 +1258,9 @@
 "screen_approval_detail_block_explainer" = "Si la bloqueges, el teu agent ignora els seus missatges a tot arreu. No se li notifica.";
 "screen_start_invited" = "T'han convidat a Spiral";
 "screen_agent_tools_list_unavailable_message" = "Aquesta eina no funciona per a aquest agent en aquest xat. Pots desactivar-la.";
+"screen_agent_tools_list_not_editable_subtitle" = "No es pot canviar aquí";
+"screen_agent_tools_list_not_editable_title" = "Aquesta eina no es pot canviar aquí";
+"screen_agent_tools_list_not_editable_message" = "S'ha configurat d'una manera que aquesta pantalla no pot mostrar. Pots desactivar-la.";
 "screen_agent_in_room_tool_unavailable_message" = "La seva configuració només es pot llegir des del xat. Obre el xat des de Xats i canvia-hi l'eina.";
 "screen_agent_settings_visitor_ask_first" = "Pregunta'm";
 "screen_room_interactive_post_marker_published" = "Publicada a «%1$@»";
@@ -1290,7 +1319,7 @@
 "screen_agent_activity_action_left_call" = "Ha sortit d'una trucada";
 "screen_your_data_memory_description" = "Per esborrar el que els teus assistents saben d'algú, obre el seu perfil.";
 "screen_room_interactive_generating_failed" = "No s'ha pogut crear";
-"screen_settings_new_phrase_message" = "Fes servir això si has perdut la teva frase d'accés. Triaràs 12 paraules noves i la frase antiga deixarà de funcionar. Les claus d'accés (passkeys) es revocaran. Mantindràs la sessió iniciada en aquest dispositiu i els teus missatges no es veuran afectats.";
+"screen_settings_new_phrase_message" = "Fes servir això si has perdut la teva frase d'accés. Triaràs 12 paraules noves i la frase antiga deixarà de funcionar. Les claus d'accés (passkeys) es revocaran i l'inici de sessió amb Google o Apple es desconnectarà; el pots tornar a afegir aquí. Mantindràs la sessió iniciada en aquest dispositiu i els teus missatges no es veuran afectats.";
 "screen_security_this_device_section" = "Aquest dispositiu";
 "screen_room_interactive_draft_version" = "Esborrany v%1$d";
 "screen_agent_activity_action_remembered" = "Ha recordat alguna cosa d'un contacte";
@@ -1325,9 +1354,10 @@
 "screen_agent_spaces_assistant_pending" = "El teu assistent encara s'està configurant";
 "screen_room_member_details_erase_assistant_memory_alert_title" = "Vols esborrar el que els teus assistents saben de %1$@?";
 "screen_settings_new_phrase_failed" = "No s'ha pogut començar a canviar la frase. Torna-ho a provar.";
+"screen_settings_new_phrase_unconfirmed" = "No s'ha pogut confirmar el canvi. Si has desat una frase nova, fes-la servir per iniciar la sessió.";
 /* AGENT-PLATFORM (1.0.3): sign-in methods — the first phrase for an account made with Apple, Sign in with Apple for a phrase account. */
 "screen_settings_add_phrase_title" = "Afegeix una frase d'accés";
-"screen_settings_add_phrase_message" = "Triaràs 12 paraules. Obren el teu compte en qualsevol dispositiu, a més d'Inicia la sessió amb Apple. Mantindràs la sessió iniciada en aquest dispositiu i els teus missatges no es veuran afectats.";
+"screen_settings_add_phrase_message" = "Triaràs 12 paraules. Obren el teu compte en qualsevol dispositiu, a més de les altres maneres d'accedir-hi. Mantindràs la sessió iniciada en aquest dispositiu i els teus missatges no es veuran afectats.";
 "screen_settings_add_phrase_auth_reason" = "Confirma que ets tu per afegir una frase d'accés";
 "screen_settings_add_phrase_done" = "S'ha afegit la frase d'accés";
 "screen_settings_add_phrase_failed" = "No s'ha pogut començar a afegir la frase. Torna-ho a provar.";
@@ -1337,8 +1367,16 @@
 "screen_settings_apple_add_title" = "Afegeix Inicia la sessió amb Apple";
 "screen_settings_apple_auth_reason" = "Confirma que ets tu per afegir Inicia la sessió amb Apple";
 "screen_settings_apple_linked" = "S'ha afegit Inicia la sessió amb Apple";
-"screen_settings_apple_taken" = "Aquest Apple ID ja s'utilitza en un altre compte de Spiral";
+"screen_settings_apple_taken" = "Aquest ID d'Apple ja està vinculat a un altre compte de Spiral.";
 "screen_settings_apple_failed" = "No s'ha pogut començar a afegir Inicia la sessió amb Apple. Torna-ho a provar.";
+/* AGENT-PLATFORM (1.0.4, G7): Sign in with Google for an account, shaped like the Apple keys. */
+"screen_settings_google_title" = "Inicia la sessió amb Google";
+"screen_settings_google_connected" = "Connectat";
+"screen_settings_google_add_title" = "Afegeix Inicia la sessió amb Google";
+"screen_settings_google_auth_reason" = "Confirma que ets tu per afegir Inicia la sessió amb Google";
+"screen_settings_google_linked" = "S'ha afegit Inicia la sessió amb Google";
+"screen_settings_google_taken" = "Aquest compte de Google ja està vinculat a un altre compte de Spiral.";
+"screen_settings_google_failed" = "No s'ha pogut començar a afegir Inicia la sessió amb Google. Torna-ho a provar.";
 "screen_deactivate_account_spiral_description" = "Suprimir el teu compte és %1$@. Això:";
 "screen_agent_activity_action_set_reminder" = "Ha creat un recordatori";
 "screen_agent_activity_action_cancelled_reminder" = "Ha cancel·lat un recordatori";
@@ -1355,18 +1393,36 @@
 "screen_native_call_agent_block_not_delivered" = "No lliurat";
 "screen_native_call_participant_reconnecting" = "Tornant a connectar…";
 "notification_approval_action_agent_paused_body" = "No s'ha enviat res. Desactiva la pausa i torna a aprovar-ho.";
+"notification_approval_action_unconfirmed_title" = "És possible que la teva decisió no hagi arribat";
+"notification_approval_action_unconfirmed_body" = "Obre la sol·licitud per comprovar-ho.";
+"notification_approval_action_send_failed_title" = "Aprovat, però el missatge no s'ha enviat.";
+"notification_approval_action_not_sent_title" = "La teva decisió no s'ha enviat";
+"notification_approval_action_not_sent_signed_out_body" = "Has tancat la sessió del compte on ha arribat això. Inicia-hi la sessió i després obre la sol·licitud.";
+"notification_approval_action_not_sent_no_account_body" = "Obre la sol·licitud a Spiral per decidir.";
+"screen_account_route_end_call_to_switch" = "Acaba la trucada per canviar de compte.";
+"screen_call_back_sign_in_to_account" = "Inicia la sessió en aquell compte per tornar la trucada.";
+"screen_call_back_open_chat" = "Obre el xat per tornar la trucada.";
+"screen_account_route_not_opened" = "Canvia a aquell compte per veure-ho.";
+"screen_account_route_still_loading" = "Aquell compte encara s'està carregant. Torna-ho a provar d'aquí a un moment.";
+"screen_account_switcher_title" = "Comptes";
+"screen_add_account_already_signed_in" = "Ja has iniciat la sessió com a %1$@. Tria un altre compte per afegir-lo.";
+"common_add_another_account" = "Afegeix un compte";
 "screen_invite_people_share_message" = "Uneix-te a mi a Spiral: %1$@";
+"screen_invite_people_share_message_with_clip" = "Uneix-te a mi a Spiral: %1$@\nA l'iPhone: %2$@";
 "screen_native_call_status_everyone_left" = "Tothom ha sortit";
 "screen_approval_detail_block_action_block" = "Bloqueja";
 "screen_agent_activity_action_answered_call" = "Ha contestat una trucada";
 "screen_agent_activity_action_said_reply_not_sent" = "Ha dit que una resposta no ha sortit";
 "notice_ai_consent_needed_title" = "Les respostes necessiten IA";
+"notice_ai_consent_needed_allowed_title" = "La IA està activada";
 "screen_advanced_settings_ai_consent_title" = "IA de tercers";
 "screen_native_call_camera_denied_settings" = "Obre Configuració";
 "notification_approval_action_agent_paused_title" = "L'agent està en pausa";
 "screen_room_thread_list_empty_title" = "Encara no hi ha fils";
 "screen_agent_edit_persona_empty" = "Obligatori. Emplena'l per desar.";
 "screen_native_call_failure_join" = "No s'ha pogut unir a la trucada.";
+"screen_native_call_failure_join_connection" = "No s'ha pogut iniciar la trucada: comproveu la connexió.";
+"screen_native_call_failure_joining_connection" = "No s'ha pogut unir a la trucada: comproveu la connexió.";
 "screen_native_call_control_sound" = "So";
 "screen_native_call_status_reconnecting" = "Tornant a connectar…";
 "notice_phrase_changed_body" = "La frase antiga ja no serveix per iniciar sessió.";
@@ -1375,6 +1431,7 @@
 "screen_settings_new_phrase_passcode_required" = "Primer configura un codi del dispositiu: protegeix el canvi de frase";
 "screen_deactivate_account_spiral_handle_prompt" = "Aquest telèfon no té codi, així que escriu el teu nom d'usuari, %1$@, per suprimir el compte.";
 "screen_security_sign_in_footer" = "La teva frase d'accés obre el teu compte en un dispositiu nou. Dispositius i sessions obre la pàgina del teu compte al navegador.";
+"screen_security_sign_in_footer_no_phrase" = "Les teves maneres d'accedir obren el teu compte en un dispositiu nou. Dispositius i sessions obre la pàgina del teu compte al navegador.";
 "screen_agent_settings_visitor_reply" = "Respon de seguida";
 "screen_agent_activity_action_formatted_reply" = "Ha enviat una resposta amb format";
 "common_terms_of_use_spiral" = "Condicions d'ús";
@@ -1442,9 +1499,12 @@
 "screen_arm_tool_error_agent_does_not_join_calls" = "Aquest agent no s'uneix a trucades, així que les eines de trucada no estan disponibles per a ell.";
 "screen_room_interactive_generating_hint" = "Normalment, menys d'un minut";
 "notice_phrase_changed_on_device" = "Canviada a «%1$@».";
-/* AGENT-PLATFORM (1.0.3): the owner-DM card when Sign in with Apple is added. It names no device (security review); a new phrase disconnects Apple. */
+/* AGENT-PLATFORM (1.0.3): the owner-DM card when Sign in with Apple is added. It names no device (security review); changing the phrase disconnects Apple, adding a first one doesn't (1.0.4). */
 "notice_apple_linked_title" = "S'ha afegit Inicia la sessió amb Apple";
-"notice_apple_linked_body" = "Si no has estat tu, canvia la teva frase d'accés: això desconnecta Apple.";
+"notice_apple_linked_body" = "Si no has estat tu, obre Seguretat i defineix una frase d'accés nova (si no en tens cap, afegeix-ne una i després canvia-la): això desconnecta Apple.";
+/* AGENT-PLATFORM (1.0.4, G7): the owner-DM card when Sign in with Google is added. It names no device; changing the phrase disconnects Google, adding a first one doesn't. */
+"notice_google_linked_title" = "S'ha afegit Inicia la sessió amb Google";
+"notice_google_linked_body" = "Si no has estat tu, obre Seguretat i defineix una frase d'accés nova (si no en tens cap, afegeix-ne una i després canvia-la): això desconnecta Google.";
 "screen_ai_consent_prompt_openai" = "OpenAI: els missatges que llegeixen els assistents, la teva veu a les trucades amb ells i les gravacions que transcriuen.";
 "screen_agent_activity_action_used_tool" = "Ha fet servir una eina en un missatge";
 "screen_approval_detail_escalation_first_contact" = "Algú ha escrit al teu agent per primera vegada, així que et pregunta abans de respondre.";
@@ -1458,6 +1518,8 @@
 "screen_agent_room_tool_audience_anyone" = "per a tothom";
 "screen_native_call_video_paused" = "Vídeo en pausa";
 "screen_room_interactive_post_updated" = "S'ha actualitzat la publicació";
+"screen_room_interactive_post_too_large" = "Aquesta publicació és més gran de 2 MB, així que ningú no la podria obrir. No s'ha publicat.";
+"screen_room_interactive_post_too_large_to_send" = "Aquesta publicació és més gran de 2 MB, així que no es pot enviar.";
 "screen_native_call_camera_failed_message" = "La càmera no s'ha pogut iniciar, així que la trucada continua només amb àudio. Torna a provar el botó de la càmera d'aquí a un moment.";
 "screen_media_viewer_open" = "Obre";
 "screen_agent_room_tool_audience_except_named" = "per a tothom excepte %1$@";
@@ -1485,6 +1547,7 @@
 "screen_room_details_agents" = "Agents";
 "state_event_spiral_tool_off_by_you" = "Has desactivat %1$@";
 "screen_agent_detail_control_section" = "Control";
+"screen_agent_detail_owner_dm_unreachable" = "Has sortit del xat amb %1$@, així que no et pot contactar. Toca «Envia missatge» per tornar al xat.";
 "screen_agent_activity_reason_escalation_rule_match" = "Una regla diu que t'ho pregunti abans";
 "screen_room_member_details_erase_assistant_memory_alert_message" = "Els teus assistents suprimeixen per sempre el que guarden sobre %1$@ —notes, prospecció, aprovacions i les seves intervencions a les transcripcions de les teves trucades— i la treuen de les teves eines de sala. Els teus xats amb aquesta persona es mantenen. Això no es pot desfer.";
 "screen_notifications_hub_visitors_section" = "De la gent";
@@ -1548,3 +1611,9 @@
 "screen_invites_assistant_decline_warning_spiral" = "Si és el teu propi assistent, el seu xat no es podrà recuperar després de rebutjar-lo.";
 "a11y_roomlist_remove_filter" = "Elimina el filtre: %1$@";
 "a11y_settings_share_profile" = "Comparteix el meu perfil";
+"screen_room_agents_cancel_invite_message" = "Cancel·la la invitació a %1$@. El seu propietari el pot tornar a convidar.";
+"screen_room_agents_remove_from_chat_message" = "Treu %1$@ d'aquest xat. Les seves eines en aquest xat s'aturen. El seu propietari el pot tornar a afegir.";
+"screen_room_timeline_not_translated" = "Sense traduir";
+"crypto_identity_change_pin_violation_got_it_spiral" = "Entesos";
+"screen_room_interactive_post_accept_invite_first" = "Accepta la invitació del teu assistent i torna a fer la publicació.";
+"screen_room_header_connecting" = "Connectant…";

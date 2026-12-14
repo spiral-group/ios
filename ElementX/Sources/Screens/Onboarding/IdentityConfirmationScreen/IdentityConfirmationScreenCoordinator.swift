@@ -12,7 +12,8 @@ import SwiftUI
 struct IdentityConfirmationScreenCoordinatorParameters {
     let userSession: UserSessionProtocol
     let userSettings: UserSettings
-    // AGENT-PLATFORM (1.0.3): no `userIndicatorController`; the screen shows no modal «Loading…» (see the view model).
+    /// AGENT-PLATFORM (1.0.4, SDK spiral.28): false over a room, where it offers «Close» instead of «Sign out».
+    var canSignOut = true
 }
 
 enum IdentityConfirmationScreenCoordinatorAction {
@@ -20,8 +21,9 @@ enum IdentityConfirmationScreenCoordinatorAction {
     case recoveryKey
     /// Only possible in debug builds.
     case skip
-    case reset
-    case logoutConfirmed
+    case reset(hasConfirmationOptions: Bool)
+    case logoutWithoutConfirmation
+    case close // AGENT-PLATFORM (1.0.4, SDK spiral.28)
 }
 
 final class IdentityConfirmationScreenCoordinator: CoordinatorProtocol {
@@ -35,8 +37,8 @@ final class IdentityConfirmationScreenCoordinator: CoordinatorProtocol {
     }
     
     init(parameters: IdentityConfirmationScreenCoordinatorParameters) {
-        viewModel = IdentityConfirmationScreenViewModel(userSession: parameters.userSession,
-                                                        userSettings: parameters.userSettings)
+        viewModel = IdentityConfirmationScreenViewModel(userSession: parameters.userSession, userSettings: parameters.userSettings,
+                                                        canSignOut: parameters.canSignOut) // AGENT-PLATFORM (spiral.28)
     }
     
     func start() {
@@ -51,10 +53,12 @@ final class IdentityConfirmationScreenCoordinator: CoordinatorProtocol {
                 actionsSubject.send(.recoveryKey)
             case .skip:
                 actionsSubject.send(.skip)
-            case .reset:
-                actionsSubject.send(.reset)
-            case .logoutConfirmed:
-                actionsSubject.send(.logoutConfirmed)
+            case .reset(let hasConfirmationOptions):
+                actionsSubject.send(.reset(hasConfirmationOptions: hasConfirmationOptions))
+            case .logoutWithoutConfirmation:
+                actionsSubject.send(.logoutWithoutConfirmation)
+            case .close: // AGENT-PLATFORM (1.0.4, SDK spiral.28)
+                actionsSubject.send(.close)
             }
         }
         .store(in: &cancellables)
@@ -62,5 +66,16 @@ final class IdentityConfirmationScreenCoordinator: CoordinatorProtocol {
     
     func toPresentable() -> AnyView {
         AnyView(IdentityConfirmationScreen(context: viewModel.context))
+    }
+    
+    // AGENT-PLATFORM (1.0.4, SDK spiral.28): what the chooser shows, so a test can wait until its methods are known;
+    // the screen offers «Reset» only then.
+    var contextForTesting: IdentityConfirmationScreenViewModelType.Context {
+        viewModel.context
+    }
+    
+    // AGENT-PLATFORM (1.0.4, SDK spiral.28): «Reset» chosen.
+    func resetForTesting() {
+        viewModel.context.send(viewAction: .reset)
     }
 }

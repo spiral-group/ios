@@ -477,6 +477,30 @@
 			<string>%1$d بالانتظار</string>
 		</dict>
 	</dict>
+	<key>a11y_tab_badge_other_accounts</key>
+	<dict>
+		<key>COUNT</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>zero</key>
+			<string>%1$d غير مقروءة في حسابات أخرى</string>
+			<key>one</key>
+			<string>%1$d غير مقروءة في حسابات أخرى</string>
+			<key>two</key>
+			<string>%1$d غير مقروءة في حسابات أخرى</string>
+			<key>few</key>
+			<string>%1$d غير مقروءة في حسابات أخرى</string>
+			<key>many</key>
+			<string>%1$d غير مقروءة في حسابات أخرى</string>
+			<key>other</key>
+			<string>%1$d غير مقروءة في حسابات أخرى</string>
+		</dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@COUNT@</string>
+	</dict>
 	<key>screen_native_call_status_agent_count</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
@@ -644,6 +668,30 @@
 			<string>%1$d عضوًا</string>
 			<key>other</key>
 			<string>%1$d عضو</string>
+		</dict>
+	</dict>
+	<key>screen_agent_detail_verification_banner</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@COUNT@</string>
+		<key>COUNT</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>zero</key>
+			<string>%1$d طلب تحقق بانتظارك</string>
+			<key>one</key>
+			<string>%1$d طلب تحقق بانتظارك</string>
+			<key>two</key>
+			<string>%1$d طلبا تحقق بانتظارك</string>
+			<key>few</key>
+			<string>%1$d طلبات تحقق بانتظارك</string>
+			<key>many</key>
+			<string>%1$d طلب تحقق بانتظارك</string>
+			<key>other</key>
+			<string>%1$d طلب تحقق بانتظارك</string>
 		</dict>
 	</dict>
 </dict>

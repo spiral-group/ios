@@ -3,6 +3,8 @@
 //
 // AGENT-PLATFORM (Brief 0066, ADR-0007): one running app — a session bound to
 // a host.
+// AGENT-PLATFORM (plan item for 1.0.4, 2026-12-03): `catchUp` on a push from
+// a re-read of history.
 //
 // This exists because the binding was a checklist and someone skipped a line.
 // Starting an app is five steps: make a session, bind the bridge to it, forward
@@ -23,6 +25,7 @@
 
 import Combine
 import Foundation
+import MatrixRustSDK
 import UIKit
 
 @MainActor
@@ -81,6 +84,9 @@ final class SpiralAppInstance {
     /// host: a pooled host's last touch belonged to somebody else's post.
     let activation: SpiralAppActivation
     private let touchRecorder: SpiralAppTouchRecorder
+    /// What the app was granted at its mount, which the bridge checks every
+    /// call against (posts crate P5): nothing before the mount.
+    private var granted: [SpiralPostCapability] = []
     private var forwarding: AnyCancellable?
     private var membersForwarding: AnyCancellable?
     /// Whether this app has already been taken down.
@@ -110,13 +116,16 @@ final class SpiralAppInstance {
         touchRecorder = SpiralAppTouchRecorder(activation: activation)
         host = pool.acquire()
         host.containerView.addGestureRecognizer(touchRecorder)
+        // What VoiceOver and Switch Control activate on the post runs in the
+        // web process and passes no recogniser: the host hears it instead.
+        host.onActivation = { activation.recordReportedActivation() }
         // The frame's `userActivation` is dropped here on purpose: it is the
         // post's own word for whether the reader asked.
-        host.bind { [weak session] method, args, _ in
-            guard let session else {
-                return SpiralAppBridge.failure(code: "gone", message: "this app is no longer mounted")
-            }
-            return await session.answer(method: method, args: args, activation: activation)
+        // An instance that is gone answers as a gone session does: its post is
+        // no longer mounted, which is not the same as a method it wasn't granted.
+        host.bind { [weak self] method, args, _ in
+            guard let self else { return SpiralAppInstance.unmountedReply() }
+            return await answer(method: method, argsJSON: args)
         }
 
         // Subscribed before anything is mounted, deliberately. A push to an
@@ -126,13 +135,23 @@ final class SpiralAppInstance {
         //
         // Only what was vouched for: the SDK takes any push as the state, so
         // the empty fold of a read still running would draw an untouched post.
+        //
+        // A state folded by a re-read of the post's history carries
+        // `catchUp: true`, and a live one no such field: the SDK takes the
+        // first as its base, so the post neither animates nor plays a sound for
+        // moves made before its reader was looking (plan item for 1.0.4,
+        // shell README § Pushes).
         forwarding = session.snapshotPublisher
             .filter(\.readiness.isVouched)
             .sink { [weak host] snapshot in
                 Task {
-                    await host?.push(["kind": "state.changed",
-                                      "state": snapshot.state.jsonObject,
-                                      "seq": snapshot.seq])
+                    var push: [String: Any] = ["kind": "state.changed",
+                                               "state": snapshot.state,
+                                               "seq": snapshot.seq]
+                    if snapshot.catchUp {
+                        push["catchUp"] = true
+                    }
+                    await host?.push(push)
                 }
             }
         // The people too (§ 5.67): someone who joins while the post is
@@ -164,9 +183,8 @@ final class SpiralAppInstance {
     /// Two failures that used to be one `false`, and the difference decides
     /// whether the reader ever sees the app. An INTERRUPTED start is not the
     /// artifact's fault — its slot was taken, or the page churned under the
-    /// call — so the post deserves another turn. A REFUSED one is the app
-    /// asking for something it will not get, and trying again would only
-    /// refuse it again.
+    /// call — so the post deserves another turn. A REFUSED one is a shell
+    /// that never came or a mount that failed, which a fresh host may cure.
     ///
     /// Measured 2026-09-16: two posts ended their day on an interrupted start
     /// and never tried again, so they sat on screen as cards while everything
@@ -183,17 +201,33 @@ final class SpiralAppInstance {
         case needsNewerApp
     }
 
+    /// The bridge, as bound to this instance's host: every call checked
+    /// against what this mount was granted (posts crate P5), nothing before
+    /// the mount.
+    private func answer(method: String, argsJSON: String) async -> String {
+        await session.answer(method: method, argsJSON: argsJSON, granted: granted, activation: activation)
+    }
+
+    /// What a call to an app that is no longer mounted gets.
+    nonisolated static func unmountedReply() -> String {
+        spiralPostBridgeFailure(code: .gone, message: "this app is no longer mounted")
+    }
+
     /// Run the artifact. The session is its owner's to start.
-    func start(_ artifact: SpiralAppArtifact, instanceID: String) async -> Outcome {
+    /// - Parameter title: the post's title, which the shell names its page by for a screen reader; nil for none.
+    func start(_ artifact: SpiralAppArtifact, instanceID: String, title: String? = nil) async -> Outcome {
         guard let capabilities = SpiralAppCapability.granted(requestedBy: artifact.manifest,
                                                              from: SpiralAppCapability.production) else {
             // Refused whole rather than granted in part: an app expecting
             // something it will not get is better not started than started
             // half-working, inside a frame whose console reaches nobody.
+            // AGENT-PLATFORM (1.0.4, lane BD): final, as a newer runtime is. The registry checks this before it
+            // takes a host (`SpiralAppHostRegistry.mountIfStillWanted`); here it only guards the mount.
             MXLog.error("[SpiralApp] \(instanceID) asked for a capability this runtime does not grant")
-            return .refused
+            return .needsNewerApp
         }
 
+        granted = SpiralAppBridge.granted(capabilities)
         do {
             try await host.waitUntilReady()
             // A cold shell is a long wait, and a stop during it has given the
@@ -202,9 +236,15 @@ final class SpiralAppInstance {
             try await host.mount(SpiralAppMount(instanceID: instanceID,
                                                 artifact: artifact,
                                                 capabilities: capabilities,
-                                                viewerID: session.context["userId"] as? String ?? ""))
+                                                viewerID: session.context["userId"] as? String ?? "",
+                                                title: title))
             // The read has been going on all this while, and usually got here
-            // first. The row's cover stays on an app that has only `{}` to draw.
+            // first. The shell asked for it (with the roster and the clock) as
+            // the frame loaded and handed it over in `spiral-init`, so the
+            // app's first render already has it
+            // (1.0.4; spiral-app-shell README § The handshake). A verdict
+            // later than the shell's budget leaves the app starting from `{}`,
+            // and the row's cover stays on until it is in.
             return await session.hasReadableState() ? .started : .unreadable
         } catch SpiralAppHostError.newerRuntime {
             MXLog.info("[SpiralApp] \(instanceID) needs runtime \(artifact.runtimeVersion), newer than this build")
@@ -258,6 +298,7 @@ final class SpiralAppInstance {
         forwarding = nil
         membersForwarding = nil
         session.onExpandRequested = nil
+        host.onActivation = nil
         host.containerView.removeGestureRecognizer(touchRecorder)
     }
 }

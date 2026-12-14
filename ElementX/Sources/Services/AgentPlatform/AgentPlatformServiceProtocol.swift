@@ -71,7 +71,18 @@ protocol AgentPlatformServiceProtocol: RoomToolsServiceProtocol {
     /// fan-out set for the orchestrator's OWN push channel (no
     /// Matrix carrier event). Called next to the Synapse pusher
     /// registration; best-effort.
-    func registerPushDevice(pushkey: String, appID: String) async -> Result<Void, AgentPlatformError>
+    ///
+    /// AGENT-PLATFORM (1.0.4): `clientSecret` is the account's Spiral push secret, its pushes' `cs`. Without
+    /// `takerClientSecret` the key is taken from every other account that registered it. With it, the `client_secret`
+    /// of the account that took the key, the registration is an `append`: they keep it, and a refusal is
+    /// `.pushKeyConflict`.
+    func registerPushDevice(pushkey: String, appID: String, clientSecret: String, takerClientSecret: String?) async -> Result<Void, AgentPlatformError>
+
+    /// `POST /api/v1/me/push-devices/remove` (1.0.4). Takes this device off the
+    /// Spiral push registry when notifications are turned off and at sign-out,
+    /// next to the Matrix pusher's deletion. The key travels in the body; a key
+    /// no longer registered is also a success.
+    func removePushDevice(pushkey: String) async -> Result<Void, AgentPlatformError>
 
     /// `PUT /api/v1/me/notifications/last-seen` (Brief 0041 D1b).
     /// Bumps the owner's marker to "now" (server clock). Returns
@@ -220,17 +231,21 @@ protocol AgentPlatformServiceProtocol: RoomToolsServiceProtocol {
     /// A one-time identity-page link that replaces the account phrase
     /// without the old one (`POST /api/v1/me/phrase-reset`). The caller
     /// asks for Face ID / the passcode first.
-    func createPhraseReset() async -> Result<URL, AgentPlatformError>
+    func createPhraseReset() async -> Result<IdentityPageLink, AgentPlatformError>
 
     // MARK: - Sign-in methods (1.0.3)
 
-    /// Whether the account has a phrase and Sign in with Apple
+    /// Whether the account has a phrase, Sign in with Apple and Sign in with Google
     /// (`GET /api/v1/me/sign-in-methods`). A failure means unknown.
     func fetchSignInMethods() async -> Result<SignInMethods, AgentPlatformError>
     /// A one-time identity-page link that adds Sign in with Apple to the
     /// account (`POST /api/v1/me/apple-link`). The caller asks for Face ID /
     /// the passcode first.
-    func createAppleLink() async -> Result<URL, AgentPlatformError>
+    func createAppleLink() async -> Result<IdentityPageLink, AgentPlatformError>
+    /// 1.0.4 (G7): a one-time identity-page link that adds Sign in with Google to the
+    /// account (`POST /api/v1/me/google-link`). The caller asks for Face ID /
+    /// the passcode first.
+    func createGoogleLink() async -> Result<IdentityPageLink, AgentPlatformError>
 
     // MARK: - Account deletion (Brief 0078)
     
@@ -299,9 +314,6 @@ protocol AgentPlatformServiceProtocol: RoomToolsServiceProtocol {
     /// The public feed's read side (lane I1).
     var feed: FeedServiceProtocol { get }
 
-    /// The one change stream of the app (decision 289).
-    var sync: PlatformSyncServiceProtocol { get }
-
     // MARK: - Unified Tool + Trigger control (Brief 0036 / ADR-0048)
 
     //
@@ -339,6 +351,14 @@ protocol AgentPlatformServiceProtocol: RoomToolsServiceProtocol {
     /// the owner sent into `roomID` (ADR-0017: an invite first, never a
     /// force-join), so it is in the chat when this returns.
     func joinRoom(agentID: String, roomID: String) async -> Result<Void, AgentPlatformError>
+
+    /// `POST /api/v1/agents/{id}/owner-dm/invite` — gives the owner back
+    /// their DM with their own agent (1.0.4): one who declined its invite
+    /// or left it is invited again; a room that can't be repaired is
+    /// replaced by a new owner DM. The owner is only invited, never joined
+    /// (ADR-0017). 409 `/errors/agent-paused` is `.agentPaused`, any other
+    /// 409 (an archived agent) a `.conflict`; 503 is the homeserver down.
+    func inviteOwnerToAgentDM(agentID: String) async -> Result<OwnerDMInvite, AgentPlatformError>
 
     /// `POST /api/v1/agent-spaces` — create a company space (artboard
     /// 0037-H). Returns the new space's summary so the flow can open
@@ -402,11 +422,11 @@ protocol AgentPlatformServiceProtocol: RoomToolsServiceProtocol {
 
     /// `PUT /api/v1/voice-sessions/{id}/controls/translation`
     /// (`state: enabled`, ADR-0094 A.2). CAS-guarded by `revision`; 0 = no
-    /// override row yet. A 503 is retried once after its `Retry-After`.
+    /// override row yet. A 503 is retried within the service's bound, on its `Retry-After` (`setVoiceSwitch`).
     func setVoiceTranslation(sessionID: String, params: VoiceTranslationParams, revision: Int32) async -> Result<VoiceControlsState, VoiceControlsError>
 
     /// `PUT /api/v1/voice-sessions/{id}/controls/translation`
-    /// (`state: disabled`).
+    /// (`state: disabled`). A 503 is retried as `setVoiceSwitch`'s.
     func disableVoiceTranslation(sessionID: String, revision: Int32) async -> Result<VoiceControlsState, VoiceControlsError>
 
     /// `POST /api/v1/agents/{id}/voice-sessions` with attach-time
@@ -430,10 +450,20 @@ protocol AgentPlatformServiceProtocol: RoomToolsServiceProtocol {
 
     /// `PUT …/controls/{control}` with `state=enabled|disabled` and no
     /// params — every on/off session control, CAS-guarded by `revision`.
+    /// A 503 (the agent hasn't joined the room yet) changed nothing and is
+    /// retried within the service's bound, on its `Retry-After` up to 5 s,
+    /// as `/tools`' is; after the last try it is the answer.
     func setVoiceSwitch(sessionID: String, control: VoiceSessionSwitch, enabled: Bool, revision: Int32) async -> Result<VoiceControlsState, VoiceControlsError>
 }
 
 // MARK: - DTOs (lifecycle-stable mirrors of generated types)
+
+/// A one-time identity page and the nonce its return link must carry (1.0.4, lane AR): the flow acts only on a
+/// `spiral://…&nonce=` return whose nonce equals `returnNonce`, once, so no other app can end it or claim a result.
+nonisolated struct IdentityPageLink: Equatable {
+    let url: URL
+    let returnNonce: String
+}
 
 /// Slim shape consumed by the Settings screen. Wrapping the
 /// generated `Operations.ListMyPersonalAgents.Output` keeps the
@@ -587,6 +617,31 @@ nonisolated struct ApprovalDetail: Equatable, Identifiable {
     /// sending. Surfaced in the generic-card layout to give
     /// the owner context.
     let escalationReason: String?
+    /// What became of an approved or edited card's message, as the platform says it (`approval.delivery`), decided
+    /// by its own clock and announced with `approval.changed`. `nil` for a card that sends no message. The decide's
+    /// own `delivery.kind` (`ApprovalDeliveryOutcome`) is what that one decide did, not this.
+    var messageDelivery: ApprovalMessageDelivery?
+}
+
+/// The platform's `approval.delivery`: what became of an approved or edited card's message.
+nonisolated enum ApprovalMessageDelivery: Equatable {
+    /// Decided, no event recorded yet: the send may still be running.
+    case sending
+    /// Its event is recorded.
+    case sent
+    /// The send failed, or no event came within the platform's grace after the decision.
+    case notSent
+    /// A value newer than this build (decision 96): it says nothing this build can show.
+    case unknown(String)
+
+    init(wire: String) {
+        switch wire {
+        case "sending": self = .sending
+        case "sent": self = .sent
+        case "not_sent": self = .notSent
+        default: self = .unknown(wire)
+        }
+    }
 }
 
 extension ApprovalDetail {
@@ -687,7 +742,8 @@ nonisolated enum ApprovalDecision: Equatable {
 
 /// `DecideResponse` from the backend. The delivery outcome is the
 /// half the UI cares about — `.sent` is the happy path,
-/// `.sendFailed` triggers a retry CTA, `.notSent` is the
+/// `.sendFailed` says the decision stands but the message didn't
+/// go (nothing resends it), `.notSent` is the
 /// rejection path, `.deferred` should never reach the client
 /// (would indicate server-side dispatcher bug), `.applied` is an
 /// approved block request.
@@ -844,6 +900,24 @@ nonisolated struct VerificationEmoji: Equatable, Hashable {
     /// the user sees the localised label, not the wire's
     /// English-only string.
     let description: String
+
+    /// The label in the user's language. Upstream keys the SAS table by
+    /// the emoji's index in the spec (26.11), so the wire's English name is
+    /// looked up in the English table first; an unknown name stays as sent.
+    @MainActor var localizedDescription: String {
+        guard let index = Self.indexByEnglishDescription[description.lowercased()] else { return description }
+        return SASL10n.localizedDescription(for: index) ?? description
+    }
+
+    /// Each English name in the spec's SAS table, lowercased, to its index. Internal for tests.
+    @MainActor static let indexByEnglishDescription: [String: Int] = {
+        guard let path = Bundle.app.path(forResource: "SAS", ofType: "strings", inDirectory: nil, forLocalization: "en"),
+              let table = NSDictionary(contentsOfFile: path) as? [String: String] else {
+            return [:]
+        }
+        return Dictionary(table.compactMap { key, value in Int(key).map { (value.lowercased(), $0) } },
+                          uniquingKeysWith: { first, _ in first })
+    }()
 }
 
 /// Slim row shape consumed by `VerificationsListScreen`. Mirrors
@@ -1360,6 +1434,17 @@ nonisolated enum AgentPlatformError: Error, CustomStringConvertible {
     /// 503 on an agent's create or rename that carried a name: the backend
     /// could not check it, so it wrote nothing. Worth a retry.
     case displayNameUnchecked
+    /// 429 `/errors/too-many-requests` on the owner DM repair (1.0.4): a new
+    /// owner DM was minted less than a minute ago. Nothing changed; a retry
+    /// after a minute can succeed.
+    case rateLimited
+    /// 502 `/errors/homeserver-refused` on the owner DM repair (1.0.4): the
+    /// homeserver refused it. Nothing changed, and a retry won't help.
+    case homeserverRefused
+    /// 409 `/errors/push-client-secret-taken`, `/errors/push-key-owners-cap-reached` or
+    /// `/errors/push-append-taker-mismatch` on a push registration with `append` (1.0.4): nothing changed. The app
+    /// registers its accounts again, the first one without `append`.
+    case pushKeyConflict(type: String)
     /// 400 — malformed request body / params.
     case validation(detail: String)
     /// 5xx — server side problem.
@@ -1390,6 +1475,9 @@ nonisolated enum AgentPlatformError: Error, CustomStringConvertible {
         case .displayNameReserved: return "display name reserved — nothing was written"
         case .displayNameInvalidCharacters: return "display name has control or text-direction characters — nothing was written"
         case .displayNameUnchecked: return "display name could not be checked — nothing was written"
+        case .rateLimited: return "rate limited — nothing changed, retry in a minute"
+        case .homeserverRefused: return "the homeserver refused — nothing changed, a retry won't help"
+        case .pushKeyConflict(let type): return "push key conflict \(type) — nothing changed"
         case .validation(let d): return "validation failed: \(d)"
         case .serverError(let s): return "server error \(s)"
         case .transport(let e): return "transport: \(e.localizedDescription)"
@@ -1403,6 +1491,21 @@ nonisolated enum AgentPlatformError: Error, CustomStringConvertible {
 nonisolated struct AgentSpacesDirectory: Equatable {
     let spaces: [AgentSpaceSummary]
     let provisioningStatus: MyPersonalAgentsView.ProvisioningStatus
+}
+
+/// The owner DM `POST /agents/{id}/owner-dm/invite` answers (1.0.4): the
+/// room to open, and whether the owner is in it or has an invite to accept.
+nonisolated struct OwnerDMInvite: Equatable {
+    enum Membership: Equatable {
+        /// The owner is in the room: open it.
+        case join
+        /// An invite waits for the owner (sent again, or a new room): the
+        /// room opens on the join screen.
+        case invite
+    }
+
+    let roomID: String
+    let membership: Membership
 }
 
 /// One space in the directory — the row artboard 0037-A renders.
@@ -1517,6 +1620,12 @@ nonisolated struct AgentReadModel: Equatable {
     var visitorPolicy: AgentVisitorPolicy?
     /// Paused: replies to nobody, fires no tools, joins no calls (decision 194).
     var paused = false
+    /// `false` only to the person the agent acts for, once they left or declined
+    /// its DM: the agent can't reach them there (operator, 2026-11-29).
+    var ownerDMReachable: Bool
+    /// The owner DM's room, read only by the person the agent acts for; `nil` to anyone else and while the agent has no
+    /// owner DM yet. Message opens it while it is reachable (1.0.4, «Four answers from the night's report»).
+    var ownerDMRoomID: String?
 }
 
 /// The language the personal assistant hears calls in and writes call

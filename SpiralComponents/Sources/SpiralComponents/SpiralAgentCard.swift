@@ -145,7 +145,7 @@ public struct SpiralAgentCard<Avatar: View, Accessory: View, Actions: View>: Vie
                     .accessibilityAddTraits(.isHeader)
 
                 if let subtitle {
-                    Text(subtitle)
+                    Text(identifier: subtitle)
                         .font(.compound.bodyMD)
                         .foregroundStyle(.compound.textSecondary)
                         .textSelection(.enabled)
@@ -175,8 +175,8 @@ public struct SpiralAgentCard<Avatar: View, Accessory: View, Actions: View>: Vie
     /// "● Online · 4 chats · 2 tools": the status first, then the facts.
     @ViewBuilder
     private func statusLine(alignment: HorizontalAlignment) -> some View {
-        let text = Self.keepingSeparators([status?.title, details].compactMap(\.self).joined(separator: " · "))
-        if !text.isEmpty {
+        let text = statusText
+        if !text.characters.isEmpty {
             HStack(alignment: .firstTextBaseline, spacing: CompoundDesignTokens.space1X) {
                 SpiralAgentStatusMark(status: status)
                 Text(text)
@@ -187,8 +187,30 @@ public struct SpiralAgentCard<Avatar: View, Accessory: View, Actions: View>: Vie
         }
     }
 
+    private var statusText: AttributedString {
+        SpiralAgentStatusLine.text(statusTitle: status?.title, details: details)
+    }
+
     private static func keepingSeparators(_ text: String) -> String {
         text.keepingSeparators
+    }
+}
+
+/// The words of an agent card's status line.
+enum SpiralAgentStatusLine {
+    /// The status first, then the facts, where an agent's address (the details of a public profile's card) is an
+    /// identifier run: it never hyphenates, after a status too («● Online · @x:server»).
+    static func text(statusTitle: String?, details: String?) -> AttributedString {
+        var text = AttributedString(statusTitle?.keepingSeparators ?? "")
+        if let details {
+            if !text.characters.isEmpty {
+                text += AttributedString(" · ".keepingSeparators)
+            }
+            text += details.looksLikeMatrixIdentifier
+                ? AttributedString(identifier: details)
+                : AttributedString(details.keepingSeparators)
+        }
+        return text
     }
 }
 

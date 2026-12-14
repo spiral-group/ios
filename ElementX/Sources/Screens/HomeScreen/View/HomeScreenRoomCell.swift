@@ -9,6 +9,7 @@
 import Combine
 import Compound
 import MatrixRustSDKMocks
+import SpiralComponents // AGENT-PLATFORM (1.0.4)
 import SwiftUI
 
 struct HomeScreenRoomCell: View {
@@ -111,12 +112,24 @@ struct HomeScreenRoomCell: View {
         }
     }
     
-    private var name: some View {
-        HStack(alignment: .firstTextBaseline, spacing: CompoundDesignTokens.space1X) {
-            Text(room.name)
+    // AGENT-PLATFORM (1.0.4): an agent's name gives way in its owner's part, never in its role («Olena Kov… · assistant»);
+    // wrapped, its second line never starts with the dot.
+    @ViewBuilder
+    private var nameText: some View {
+        let isAgent = room.dmUserID.map(SpiralAppPostSession.isAgent) ?? false
+        if isAgent, !dynamicTypeSize.isAccessibilitySize {
+            SpiralAgentNameLine(room.name)
+        } else {
+            Text(isAgent ? room.name.keepingSeparators : room.name)
                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
                 // AGENT-PLATFORM (Brief 0083): at accessibility sizes the name wraps to its second line before it's cut.
                 .fixedSize(horizontal: false, vertical: dynamicTypeSize.isAccessibilitySize)
+        }
+    }
+
+    private var name: some View {
+        HStack(alignment: .firstTextBaseline, spacing: CompoundDesignTokens.space1X) {
+            nameText
                 // AGENT-PLATFORM (Brief 0072, ADR-0083; Brief 0083, decision 357): the dot and the sparkle are on the
                 // avatar, which VoiceOver skips — say them with the name.
                 .accessibilityLabel(nameAccessibilityLabel)
@@ -355,6 +368,11 @@ struct HomeScreenRoomCell_Previews: PreviewProvider, TestablePreview {
                 makeRoom(heroes: [], name: "Design team", avatarURL: nil)]
     }()
     
+    // AGENT-PLATFORM (1.0.4): an agent's name and role read in the name's own direction, whatever the screen's.
+    static let agentNameRooms = [makeRoom(heroes: [.init(userID: "@assistant-olena:matrix.org", displayName: "Olena Kovalenko-Shevchenko · assistant")]),
+                                 makeRoom(heroes: [.init(userID: "@assistant-sara:matrix.org", displayName: "سارة أحمد · مساعد")]),
+                                 makeRoom(heroes: [.init(userID: "@assistant-sara-2:matrix.org", displayName: "سارة عبد الرحمن الهاشمي · assistant")])]
+    
     static var previews: some View {
         VStack(spacing: 0) {
             ForEach(genericRooms) { room in
@@ -397,6 +415,14 @@ struct HomeScreenRoomCell_Previews: PreviewProvider, TestablePreview {
         }
         .previewLayout(.sizeThatFits)
         .previewDisplayName("People, groups and agents")
+        
+        VStack(spacing: 0) {
+            ForEach(agentNameRooms) { room in
+                HomeScreenRoomCell(room: room, isSelected: false, mediaProvider: MediaProviderMock(.init())) { _ in }
+            }
+        }
+        .previewLayout(.sizeThatFits)
+        .previewDisplayName("Agent names")
     }
     
     static func mockRoom(summary: RoomSummary) -> HomeScreenRoom? {

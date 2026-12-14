@@ -11,6 +11,9 @@ import SwiftUI
 enum SettingsScreenViewModelAction {
     
     case userDetails
+    // AGENT-PLATFORM (1.0.4, multi-account iOS-5): upstream's account list, in Spiral's Settings.
+    case addAccount
+    case switchAccount(userID: String)
     case userStatusEmojiPicker(EmojiPickerScreenContinuation)
     case invitePeople // AGENT-PLATFORM (Brief 0073).
     // AGENT-PLATFORM (decision 187): the sign-in phrase, devices, Encryption,
@@ -38,6 +41,10 @@ struct SettingsScreenViewState: BindableState {
     /// `nil` when no link can be built (an ID on another homeserver), and the bar shows no share button.
     let shareLink: URL?
     var showUserStatusInput = false
+    /// AGENT-PLATFORM (1.0.4, multi-account; operator 2026-11-30, concept A «Others only»): the other signed-in accounts,
+    /// most recently shown first, as upstream lists them under the profile. The shown account is the profile card, never
+    /// listed again; the long-press sheet lists every account and ticks it.
+    var otherAccounts: [UserSessionDetails]
     var showAccountDeactivation: Bool
     /// AGENT-PLATFORM (Brief 0078): the exports, for a Spiral account.
     var showYourData = false
@@ -93,6 +100,9 @@ struct SettingsScreenViewStateBindings {
 enum SettingsScreenViewAction {
     
     case userDetails
+    // AGENT-PLATFORM (1.0.4, multi-account iOS-5)
+    case addAccount
+    case switchAccount(userID: String)
     case userStatus(UserStatusAction)
     case invitePeople // AGENT-PLATFORM (Brief 0073).
     case security // AGENT-PLATFORM (decision 187).

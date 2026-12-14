@@ -23,6 +23,26 @@ nonisolated protocol KeychainControllerProtocol: ClientSessionDelegate {
     func removeRestorationTokenForUsername(_ username: String)
     func removeAllRestorationTokens()
     
+    /// Collects the homeservers of the sessions stored in the restoration tokens, skipping any tokens that can't be read.
+    ///
+    /// Unlike ``restorationTokens()`` this is non-destructive and doesn't log, so is safe to call before logging is configured.
+    func collectSessionHomeservers() -> Set<String>
+    
+    // MARK: Spiral push secrets
+    
+    // AGENT-PLATFORM (1.0.4 multi-account): one random secret per account, the `client_secret` of its Spiral push
+    // registration and the `cs` its pushes carry back, kept in the app group's keychain for the extension.
+    
+    /// The account's Spiral push secret, made at random the first time it is asked for. Nil when the keychain refuses.
+    func spiralPushSecret(forUserID userID: String) -> String?
+    /// Forgets the account's secret, at its sign-out or deletion.
+    func removeSpiralPushSecret(forUserID userID: String)
+    /// Forgets every account's secret, as the store is reset.
+    func removeAllSpiralPushSecrets()
+    /// The account on this device whose secret `secret` is, without making one. The extension matches `cs` by it.
+    /// Throws when the keychain can't be read, which is no proof that nobody holds the secret.
+    func userID(forSpiralPushSecret secret: String) throws -> String?
+    
     // MARK: App Secrets
     
     /// Whether or not an App Lock PIN code has been set.

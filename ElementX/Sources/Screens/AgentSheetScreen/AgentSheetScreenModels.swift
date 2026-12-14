@@ -51,6 +51,8 @@ enum AgentSheetQuickAdd: Equatable {
     case none
     /// The catalogue is on its way: the rows hold their place.
     case loading
+    /// 1.0.4 (dev walk 2026-12-07): the platform waits for the agent to join the chat before it says what fires here.
+    case joining
     /// Rows straight to the form; `hasMore` adds "All tools".
     case kinds([AgentToolKind], hasMore: Bool)
     /// The catalogue couldn't be read, so nothing says what fires here.
@@ -66,6 +68,11 @@ struct AgentSheetGroup: Equatable, Identifiable {
     var quickAdd = AgentSheetQuickAdd.none
     /// The owner's own chat with the agent is theirs with it: the agent stays.
     var canRemoveFromChat = false
+    /// AGENT-PLATFORM (1.0.4): someone else's agent, which this person may kick here, joined or still invited. Their own
+    /// client removes it (ADR-0082).
+    var canRemoveAsModerator = false
+    /// AGENT-PLATFORM (1.0.4): invited and not joined yet: «Pending», no tools, and removing it cancels the invite.
+    var isPending = false
     
     var id: String {
         agent.id
@@ -75,7 +82,7 @@ struct AgentSheetGroup: Equatable, Identifiable {
 enum AgentSheetListState: Equatable {
     /// `GET /rooms/:room_id/tools` in flight.
     case loading
-    /// The person's own agents (editable) and other participants' agents with tools (read-only). Brief 0043 P4:
+    /// The person's own agents (editable) and other participants' agents, with their tools (read-only). Brief 0043 P4:
     /// everyone sees the room's full tool picture, each edits only their own.
     case loaded(mine: [AgentSheetGroup], others: [AgentSheetGroup])
     /// The read failed: Retry, never "no tools".
@@ -90,6 +97,14 @@ struct AgentSheetScreenViewState: BindableState {
     var removingAgentID: String?
     /// The sync's state at the top while the stream is not live (decision 289).
     var syncStatus: PlatformSyncStatus?
+    /// AGENT-PLATFORM (1.0.4): «Add agent» is an invite, so it shows only to someone the room lets invite, as Element's own
+    /// Invite does; to anyone else the invite would end in a 403.
+    var canAddAgent = false
+    /// AGENT-PLATFORM (1.0.4): no agent here and no way to add one: the sheet says so rather than standing blank.
+    var showsCannotAddNote: Bool {
+        guard !canAddAgent, case .loaded(let mine, let others) = listState else { return false }
+        return mine.isEmpty && others.isEmpty
+    }
     var bindings = AgentSheetScreenViewStateBindings()
 }
 
@@ -99,12 +114,17 @@ struct AgentSheetScreenViewStateBindings {
 
 enum AgentSheetScreenAlertType: Hashable {
     case confirmRemove
+    /// AGENT-PLATFORM (1.0.4): removing someone else's agent as the room's moderator.
+    case confirmRemoveAsModerator
     case removeFailed
     case turnOffFailed
     /// A tool whose kind, trigger or scope this build does not know.
     case needsUpdate
     /// A listed tool that can't fire for this agent here.
     case unavailable
+    /// A tool set up in a way the form can't say (a trigger of the other moment, a call tool for some speakers only),
+    /// which no update helps: only off.
+    case notEditableHere
 }
 
 // MARK: - View → ViewModel actions
@@ -119,6 +139,8 @@ enum AgentSheetScreenViewAction {
     case addToolOfKind(AgentToolKind, agentID: String)
     case viewProfile(agentID: String)
     case removeAgent(agentID: String)
+    /// AGENT-PLATFORM (1.0.4): «Remove from chat» on someone else's agent; `agentID` is its group's.
+    case removeAsModerator(agentID: String)
     case addAgent
     case done
 }

@@ -86,6 +86,12 @@ nonisolated enum SpiralEnvironment {
     var oAuthRedirectURL: URL { baseURL.appending(path: "oidc/login") }
     var catalogURL: URL { baseURL.appending(path: "catalog/") }
     
+    /// Whether an invitation also offers Apple's default App Clip link (1.0.4). That link opens the Clip published on
+    /// the App Store, which is prod's: a Staging or dev-stack token would reach the wrong server.
+    var sharesAppClipLink: Bool {
+        self == .production
+    }
+    
     /// The word beside the app's name in a build that isn't prod. A word for
     /// developers, so it stays out of `L10n`.
     var screenMark: String? {

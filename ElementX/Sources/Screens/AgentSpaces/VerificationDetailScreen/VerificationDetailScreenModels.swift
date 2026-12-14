@@ -113,6 +113,9 @@ struct VerificationDetailScreenViewState: BindableState {
     /// "expires in 4m 32s" relative countdown in the header.
     /// Nil while still loading.
     var deadlineAt: Date?
+    /// A `.refresh` read is on its way. The pull to refresh waits on it, and it disables Retry while the wait
+    /// is read again quietly (1.0.4 low #23).
+    var isRefreshing = false
 
     var bindings: VerificationDetailScreenViewStateBindings
 }
@@ -133,8 +136,9 @@ enum VerificationDetailScreenViewAction {
     /// SwiftUI `.onAppear`. Triggers the initial GET.
     case appeared
     /// Pull-to-refresh or inline retry button. Re-fetches the
-    /// row (useful in `.waitingForEmojis` to pick up the
-    /// `pending_owner` transition).
+    /// row in `.waitingForEmojis` (to pick up the
+    /// `pending_owner` transition) or `.failed`; ignored in
+    /// every other state.
     case refresh
     /// User tapped "They match" — POSTs to `/confirm`. The
     /// implementing service hard-codes

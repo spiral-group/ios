@@ -4,6 +4,8 @@
 // AGENT-PLATFORM: feed (Brief 0082). `FeedServiceProtocol` over the generated
 // client: the four read routes of lane B1a, the problem types mapped into
 // `FeedError`, and the first page of Latest kept on disk for the offline state.
+// Latest's first page also keeps whether the feed is on in the account's
+// settings (1.0.4), for the first frame of Notifications' feed section.
 //
 
 import AgentPlatformClient
@@ -15,6 +17,8 @@ import OpenAPIRuntime
 final class FeedService: FeedServiceProtocol {
     let client: AgentPlatformClient
     private let firstPageCache: FeedFirstPageCache?
+    /// The session's own account, where the feed's last on/off answer is kept; `nil` keeps nothing.
+    private let accountSettings: AccountSettings?
     let draftStore: FeedDraftStore?
     /// The app's language, sent with Latest and an author's posts: an official post with translations is shown in it.
     /// Explicit, as the ephemeral session would send the device's language list, or nothing.
@@ -28,8 +32,9 @@ final class FeedService: FeedServiceProtocol {
     /// - Parameter cacheDirectory: the session's cache directory, deleted with
     ///   the session at sign-out; `nil` keeps nothing on disk.
     /// - Parameter language: the reader's language, the app's own unless a test says otherwise.
-    init(client: AgentPlatformClient, cacheDirectory: URL?, language: String? = FeedAppLanguage.current) {
+    init(client: AgentPlatformClient, cacheDirectory: URL?, accountSettings: AccountSettings? = nil, language: String? = FeedAppLanguage.current) {
         self.client = client
+        self.accountSettings = accountSettings
         self.language = language
         firstPageCache = cacheDirectory.map(FeedFirstPageCache.init(directory:))
         draftStore = cacheDirectory.map(FeedDraftStore.init(directory:))
@@ -57,8 +62,16 @@ final class FeedService: FeedServiceProtocol {
             }
         }
 
-        if cursor == nil, case .success(let page) = result {
-            firstPageCache?.store(page)
+        if cursor == nil {
+            switch result {
+            case .success(let page):
+                firstPageCache?.store(page)
+                accountSettings?.keepFeedIsOn(true)
+            case .failure(.unavailable):
+                accountSettings?.keepFeedIsOn(false)
+            case .failure:
+                break
+            }
         }
         return result
     }
@@ -241,5 +254,13 @@ nonisolated struct FeedFirstPageCache {
     func load() -> FeedPage? {
         guard let data = try? Data(contentsOf: fileURL) else { return nil }
         return try? JSONDecoder().decode(FeedPage.self, from: data)
+    }
+}
+
+extension AccountSettings {
+    /// Keeps the feed's answer for the next first frame, unless the account was signed out meanwhile: its settings stay gone.
+    nonisolated func keepFeedIsOn(_ isOn: Bool) {
+        guard !isReset, feedIsOn != isOn else { return }
+        feedIsOn = isOn
     }
 }

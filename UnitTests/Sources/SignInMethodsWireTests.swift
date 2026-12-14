@@ -28,11 +28,11 @@ struct SignInMethodsWireTests {
 
     @Test
     func aFullAnswerDecodes() async throws {
-        stub(status: 200, body: #"{"phrase":false,"apple":true,"apple_available":true}"#)
+        stub(status: 200, body: #"{"phrase":false,"apple":true,"apple_available":true,"google":false,"google_available":false}"#)
 
         let methods = try await service.fetchSignInMethods().get()
 
-        #expect(methods == SignInMethods(phrase: false, apple: true, appleAvailable: true))
+        #expect(methods == SignInMethods(phrase: false, apple: true, appleAvailable: true, google: false, googleAvailable: false))
         #expect(methods.addsFirstPhrase)
         #expect(methods.appleRow == .linked)
         #expect(lastRequest?.url?.path() == "/api/v1/me/sign-in-methods")
@@ -65,11 +65,11 @@ struct SignInMethodsWireTests {
     /// Forward tolerance (decision 96): a field this build does not know is ignored.
     @Test
     func anExtraFieldIsIgnored() async throws {
-        stub(status: 200, body: #"{"phrase":true,"apple":false,"apple_available":true,"passkeys":2,"google":{"linked":true}}"#)
+        stub(status: 200, body: #"{"phrase":true,"apple":false,"apple_available":true,"google":false,"google_available":false,"passkeys":2,"a_future_method":{"linked":true}}"#)
 
         let methods = try await service.fetchSignInMethods().get()
 
-        #expect(methods == SignInMethods(phrase: true, apple: false, appleAvailable: true))
+        #expect(methods == SignInMethods(phrase: true, apple: false, appleAvailable: true, google: false, googleAvailable: false))
         #expect(methods.appleRow == .add)
     }
 
@@ -91,7 +91,7 @@ struct SignInMethodsWireTests {
                       "javascript:alert(1)",
                       "not a url"])
     func anAppleLinkOffTheIdentityHostIsRefused(url: String) async {
-        stub(status: 200, body: #"{"url":"\#(url)"}"#)
+        stub(status: 200, body: #"{"url":"\#(url)","return_nonce":"2xtKImuvMg2MXo6288fS38BAfc7oakLkkhzTCCv2g80"}"#)
 
         guard case .failure(.validation) = await service.createAppleLink() else {
             Issue.record("\(url) should be refused")
@@ -102,15 +102,17 @@ struct SignInMethodsWireTests {
     /// New phrase's page gets the same check.
     @Test
     func aPhraseResetLinkIsCheckedToo() async throws {
-        stub(status: 200, body: #"{"url":"spiral://phrase-changed?result=changed","expires_at":"2026-11-20T12:00:00Z"}"#)
+        stub(status: 200, body: #"{"url":"spiral://phrase-changed?result=changed","expires_at":"2026-11-20T12:00:00Z","return_nonce":"2xtKImuvMg2MXo6288fS38BAfc7oakLkkhzTCCv2g80"}"#)
         guard case .failure(.validation) = await service.createPhraseReset() else {
             Issue.record("A non-https phrase-reset link should be refused")
             return
         }
         
-        stub(status: 200, body: #"{"url":"https://id.platform.test/rotate?ticket=t2","expires_at":"2026-11-20T12:00:00Z"}"#)
-        let url = try await service.createPhraseReset().get()
-        #expect(url.host() == "id.platform.test")
+        stub(status: 200, body: #"{"url":"https://id.platform.test/rotate?ticket=t2","expires_at":"2026-11-20T12:00:00Z","return_nonce":"2xtKImuvMg2MXo6288fS38BAfc7oakLkkhzTCCv2g80"}"#)
+        let link = try await service.createPhraseReset().get()
+        #expect(link.url.host() == "id.platform.test")
+        #expect(link.returnNonce == "2xtKImuvMg2MXo6288fS38BAfc7oakLkkhzTCCv2g80")
+        #expect(lastRequest?.url?.path() == "/api/v1/me/phrase-reset")
     }
     
     /// Without a known identity host (a platform URL of no known environment), `https` with a host is enough.
@@ -127,13 +129,113 @@ struct SignInMethodsWireTests {
     
     @Test
     func theAppleLinkIsTheIdentityPage() async throws {
-        stub(status: 200, body: #"{"url":"https://id.platform.test/link/apple?ticket=t1","expires_at":"2026-11-20T12:00:00Z"}"#)
+        stub(status: 200, body: #"{"url":"https://id.platform.test/link/apple?ticket=t1","return_nonce":"2xtKImuvMg2MXo6288fS38BAfc7oakLkkhzTCCv2g80"}"#)
 
-        let url = try await service.createAppleLink().get()
+        let link = try await service.createAppleLink().get()
 
-        #expect(url.absoluteString == "https://id.platform.test/link/apple?ticket=t1")
+        #expect(link.url.absoluteString == "https://id.platform.test/link/apple?ticket=t1")
+        #expect(link.returnNonce == "2xtKImuvMg2MXo6288fS38BAfc7oakLkkhzTCCv2g80")
         #expect(lastRequest?.url?.path() == "/api/v1/me/apple-link")
         #expect(lastRequest?.httpMethod == "POST")
+    }
+
+    // AGENT-PLATFORM (1.0.4, lane AR): the flow keeps `return_nonce` to know its own return, so a link without one
+    // (or with an empty one, which an empty `&nonce=` would match) never opens.
+    @Test(arguments: [#"{"url":"https://id.platform.test/link/apple?ticket=t1"}"#,
+                      #"{"url":"https://id.platform.test/link/apple?ticket=t1","return_nonce":""}"#,
+                      #"{"url":"https://id.platform.test/link/apple?ticket=t1","return_nonce":null}"#])
+    func anAppleLinkWithoutAReturnNonceIsAFailure(body: String) async {
+        stub(status: 200, body: body)
+
+        guard case .failure = await service.createAppleLink() else {
+            Issue.record("A link without a return nonce should not open")
+            return
+        }
+    }
+    
+    @Test(arguments: [#"{"url":"https://id.platform.test/rotate?ticket=t2","expires_at":"2026-11-20T12:00:00Z"}"#,
+                      #"{"url":"https://id.platform.test/rotate?ticket=t2","expires_at":"2026-11-20T12:00:00Z","return_nonce":""}"#,
+                      #"{"url":"https://id.platform.test/rotate?ticket=t2","expires_at":"2026-11-20T12:00:00Z","return_nonce":null}"#])
+    func aPhraseResetWithoutAReturnNonceIsAFailure(body: String) async {
+        stub(status: 200, body: body)
+
+        guard case .failure = await service.createPhraseReset() else {
+            Issue.record("A link without a return nonce should not open")
+            return
+        }
+    }
+
+    // MARK: - Sign in with Google (1.0.4, G7)
+
+    @Test("Google's two fields decode: linked, and offered by the server")
+    func googleDecodes() async throws {
+        stub(status: 200, body: #"{"phrase":true,"apple":false,"apple_available":true,"google":true,"google_available":true}"#)
+
+        let methods = try await service.fetchSignInMethods().get()
+
+        #expect(methods == SignInMethods(phrase: true, apple: false, appleAvailable: true, google: true, googleAvailable: true))
+        #expect(methods.googleRow == .linked)
+        #expect(methods.appleRow == .add)
+    }
+
+    /// The Google fields are required: a server without them is a failure (unknown), never «Google: no».
+    @Test("An answer without Google's keys is a failure, not «no Google»")
+    func anAnswerWithoutGoogleIsAFailure() async {
+        stub(status: 200, body: #"{"phrase":true,"apple":false,"apple_available":true}"#)
+
+        guard case .failure = await service.fetchSignInMethods() else {
+            Issue.record("An answer without google should not decode")
+            return
+        }
+    }
+
+    @Test("The Google link is the identity page, with its return nonce")
+    func theGoogleLinkIsTheIdentityPage() async throws {
+        stub(status: 200, body: #"{"url":"https://id.platform.test/link/google?ticket=t1","return_nonce":"2xtKImuvMg2MXo6288fS38BAfc7oakLkkhzTCCv2g80"}"#)
+
+        let link = try await service.createGoogleLink().get()
+
+        #expect(link.url.absoluteString == "https://id.platform.test/link/google?ticket=t1")
+        #expect(link.returnNonce == "2xtKImuvMg2MXo6288fS38BAfc7oakLkkhzTCCv2g80")
+        #expect(lastRequest?.url?.path() == "/api/v1/me/google-link")
+        #expect(lastRequest?.httpMethod == "POST")
+    }
+
+    @Test("A Google link off the identity host, or without a return nonce, never opens",
+          arguments: [#"{"url":"https://evil.test/link/google?ticket=t1","return_nonce":"2xtKImuvMg2MXo6288fS38BAfc7oakLkkhzTCCv2g80"}"#,
+                      #"{"url":"http://id.platform.test/link/google?ticket=t1","return_nonce":"2xtKImuvMg2MXo6288fS38BAfc7oakLkkhzTCCv2g80"}"#,
+                      #"{"url":"https://id.platform.test/link/google?ticket=t1"}"#,
+                      #"{"url":"https://id.platform.test/link/google?ticket=t1","return_nonce":""}"#])
+    func aBadGoogleLinkIsAFailure(body: String) async {
+        stub(status: 200, body: body)
+
+        guard case .failure = await service.createGoogleLink() else {
+            Issue.record("\(body) should not open")
+            return
+        }
+    }
+
+    @Test("A server without Google answers 404: a failure, never a link")
+    func aServerWithoutGoogleIsAFailure() async {
+        stub(status: 404, body: #"{"type":"/errors/not-found","title":"x","status":404,"detail":"x"}"#)
+
+        guard case .failure(.notFound) = await service.createGoogleLink() else {
+            Issue.record("A 404 should be not found")
+            return
+        }
+    }
+
+    @Test("The answer 1.0.3 cached, without Google's keys, still reads: Google unknown, the rest as cached")
+    func aCacheWithoutGoogleDecodes() throws {
+        let cached = Data(#"{"phrase":true,"apple":false,"appleAvailable":true}"#.utf8)
+
+        let methods = try JSONDecoder().decode(SignInMethods.self, from: cached)
+
+        #expect(methods == SignInMethods(phrase: true, apple: false, appleAvailable: true, google: nil, googleAvailable: false))
+        #expect(methods.appleRow == .add)
+        #expect(methods.googleRow == nil)
+        let roundTrip = SignInMethods(phrase: true, apple: false, appleAvailable: true, google: true, googleAvailable: true)
+        #expect(try JSONDecoder().decode(SignInMethods.self, from: JSONEncoder().encode(roundTrip)) == roundTrip)
     }
 
     // MARK: - Helpers

@@ -35,5 +35,6 @@ struct UserSessionMockConfiguration {
         
         liveLocationService = configuration.liveLocationService
         notificationService = configuration.notificationService
+        presenceLane = PresenceLane(clientProxy: configuration.clientProxy) // AGENT-PLATFORM (1.0.4)
     }
 }

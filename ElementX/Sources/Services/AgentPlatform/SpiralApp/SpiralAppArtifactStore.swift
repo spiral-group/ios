@@ -3,6 +3,10 @@
 //
 // AGENT-PLATFORM (Brief 0066, ADR-0007 § 5.13): artifact bytes, fetched and
 // verified before anything is allowed to run them.
+// AGENT-PLATFORM (2026-12-03): a fetch is shared by digest and source.
+// AGENT-PLATFORM (1.0.4): the download is Rust's (`spiralPostArtifactFetch`): bounded
+// before anything is decrypted, and never through the SDK media cache, which a
+// hostile post could poison. This store's in-memory cache by digest is the only one.
 //
 // A post names its artifact by `sha256` and says where the bytes live. This
 // turns that pair into a `SpiralAppArtifact`, or refuses. There is deliberately
@@ -37,30 +41,27 @@ enum SpiralAppArtifactStoreError: Error, Equatable {
 
 /// Fetches artifacts and verifies them against the digest the post claims.
 actor SpiralAppArtifactStore {
-    /// An artifact is one JSX module and a manifest; the runtime ships with the
-    /// client, not in here. Twenty kilobytes is typical, so this is about a
-    /// hundredfold headroom and still small enough that a mistake cannot be
-    /// mistaken for a plausible app.
-    ///
-    /// Checked after the download, not before: the media API hands back the
-    /// whole body and offers no length up front, so this bounds what gets
-    /// parsed and cached rather than what gets transferred.
-    static let maxArtifactBytes = 2 * 1024 * 1024
-
     /// How many verified artifacts to keep. Small on purpose — a timeline shows
     /// few distinct apps, and an unbounded cache keyed by a value an author
     /// controls is a way to be grown without limit.
     private static let maxCachedArtifacts = 16
 
-    private let mediaLoader: MediaLoaderProtocol
+    /// A post's artifact as Rust downloads it: `ClientProxyProtocol.spiralPostArtifact`.
+    typealias Fetch = @MainActor (MediaSource) async -> Result<Data, SpiralArtifactFetchError>
+
+    private let fetch: Fetch
     private var cache: [String: SpiralAppArtifact] = [:]
     private var insertionOrder: [String] = []
-    /// One fetch per digest, however many callers ask at once. A room showing
-    /// four posts of the same app must not fetch it four times.
+    /// One fetch per digest AND source, however many callers ask at once. A
+    /// room showing four posts of the same app must not fetch it four times.
+    /// By digest alone, a post claiming a real game's digest over junk took
+    /// the real post down with it: mounted together, the real one joined the
+    /// junk fetch, was refused and stayed a card. The verified `cache` stays
+    /// keyed by digest: verified bytes are the same whoever named them.
     private var inFlight: [String: Task<SpiralAppArtifact, Error>] = [:]
 
-    init(mediaLoader: MediaLoaderProtocol) {
-        self.mediaLoader = mediaLoader
+    init(fetch: @escaping Fetch) {
+        self.fetch = fetch
     }
 
     /// The artifact this post names, fetched and verified.
@@ -71,17 +72,18 @@ actor SpiralAppArtifactStore {
             return .success(cached)
         }
 
+        let key = digest + "\n" + (post.source.mediaSourceJSON ?? "")
         let task: Task<SpiralAppArtifact, Error>
-        if let existing = inFlight[digest] {
+        if let existing = inFlight[key] {
             task = existing
         } else {
-            task = Task { [mediaLoader] in
-                try await Self.fetchAndVerify(post: post, digest: digest, using: mediaLoader)
+            task = Task { [fetch] in
+                try await Self.fetchAndVerify(post: post, digest: digest, using: fetch)
             }
-            inFlight[digest] = task
+            inFlight[key] = task
         }
 
-        defer { inFlight[digest] = nil }
+        defer { inFlight[key] = nil }
 
         do {
             let artifact = try await task.value
@@ -115,7 +117,7 @@ actor SpiralAppArtifactStore {
 
     private static func fetchAndVerify(post: SpiralAppPost,
                                        digest: String,
-                                       using mediaLoader: MediaLoaderProtocol) async throws -> SpiralAppArtifact {
+                                       using fetch: Fetch) async throws -> SpiralAppArtifact {
         // One constructor for both shapes: `fromJson` reads `{"url"}` and
         // `{"file"}` alike, and `Source.mediaSourceJSON` is what puts the
         // encrypted one under `file` so the SDK decrypts it.
@@ -125,16 +127,12 @@ actor SpiralAppArtifactStore {
         let source = try MediaSource.fromJson(json: json)
 
         let packed: Data
-        do {
-            packed = try await mediaLoader.loadMediaContentForSource(.init(source: source,
-                                                                           mimeType: "application/octet-stream"))
-        } catch {
+        switch await fetch(source) {
+        case .success(let bytes):
+            packed = bytes
+        case .failure(let error):
             MXLog.error("[SpiralApp] could not fetch \(digest): \(error)")
-            throw SpiralAppArtifactStoreError.unavailable
-        }
-
-        guard packed.count <= maxArtifactBytes else {
-            throw SpiralAppArtifactStoreError.tooLarge(packed.count)
+            throw SpiralAppArtifactStoreError(error)
         }
 
         // `verified` checks the digest before it parses anything, so unverified
@@ -144,5 +142,17 @@ actor SpiralAppArtifactStore {
         }
 
         return artifact
+    }
+}
+
+private extension SpiralAppArtifactStoreError {
+    /// What a failed download means for the post (operator 2026-12-07: a file the server no longer has is refused, as
+    /// Android). A refusal is never cached, so a reopen asks again.
+    init(_ error: SpiralArtifactFetchError) {
+        switch error {
+        case .TooLarge(let atLeast): self = .tooLarge(Int(clamping: atLeast))
+        case .NotFound, .Undecryptable: self = .refused
+        case .Unavailable: self = .unavailable
+        }
     }
 }

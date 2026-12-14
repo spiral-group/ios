@@ -15,6 +15,8 @@ enum EncryptionResetFlowCoordinatorAction: Equatable {
     case resetComplete
     /// The flow was cancelled.
     case cancel
+    /// The user chose to sign out instead of resetting.
+    case logoutWithoutConfirmation
 }
 
 struct EncryptionResetFlowCoordinatorParameters {
@@ -23,6 +25,9 @@ struct EncryptionResetFlowCoordinatorParameters {
     let userIndicatorController: UserIndicatorControllerProtocol
     let navigationStackCoordinator: NavigationStackCoordinator
     let windowManger: WindowManagerProtocol
+    var mode: EncryptionResetScreenMode = .hasConfirmationOptions
+    /// AGENT-PLATFORM (1.0.4, SDK spiral.28): false over a room, where «Cancel» replaces «Sign out».
+    var canSignOut = true
 }
 
 class EncryptionResetFlowCoordinator: FlowCoordinatorProtocol {
@@ -32,6 +37,8 @@ class EncryptionResetFlowCoordinator: FlowCoordinatorProtocol {
     
     private let navigationStackCoordinator: NavigationStackCoordinator
     private let windowManager: WindowManagerProtocol
+    private let mode: EncryptionResetScreenMode
+    private let canSignOut: Bool // AGENT-PLATFORM (1.0.4, SDK spiral.28)
     
     enum State: StateType {
         /// The state machine hasn't started.
@@ -66,6 +73,8 @@ class EncryptionResetFlowCoordinator: FlowCoordinatorProtocol {
         userIndicatorController = parameters.userIndicatorController
         navigationStackCoordinator = parameters.navigationStackCoordinator
         windowManager = parameters.windowManger
+        mode = parameters.mode
+        canSignOut = parameters.canSignOut // AGENT-PLATFORM (spiral.28)
         
         stateMachine = .init(state: .initial)
         configureStateMachine()
@@ -113,7 +122,9 @@ class EncryptionResetFlowCoordinator: FlowCoordinatorProtocol {
     
     private func presentEncryptionResetScreen() {
         let coordinator = EncryptionResetScreenCoordinator(parameters: .init(clientProxy: userSession.clientProxy,
-                                                                             userIndicatorController: userIndicatorController))
+                                                                             mode: mode,
+                                                                             userIndicatorController: userIndicatorController,
+                                                                             canSignOut: canSignOut)) // AGENT-PLATFORM (spiral.28)
         
         coordinator.actionsPublisher.sink { [weak self] action in
             guard let self else { return }
@@ -125,6 +136,8 @@ class EncryptionResetFlowCoordinator: FlowCoordinatorProtocol {
                 stateMachine.tryEvent(.confirmPassword, userInfo: passwordPublisher)
             case .cancel:
                 actionsSubject.send(.cancel)
+            case .logoutWithoutConfirmation:
+                actionsSubject.send(.logoutWithoutConfirmation)
             case .resetFinished:
                 actionsSubject.send(.resetComplete)
             }

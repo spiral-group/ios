@@ -3,6 +3,7 @@
 //
 
 import Compound
+import MatrixRustSDK
 import SpiralComponents
 import SwiftUI
 
@@ -14,6 +15,8 @@ struct AddToolScreen: View {
             switch context.viewState.listState {
             case .loading:
                 loadingSection
+            case .joining:
+                joiningSection
             case .loaded(let text, let calls):
                 if text.isEmpty, calls.isEmpty {
                     nothingOfferedSection
@@ -39,10 +42,38 @@ struct AddToolScreen: View {
         Section {
             ListRow(kind: .custom {
                 SpiralPreloader(label: L10n.commonLoading) {
-                    SpiralPlaceholderRows(count: AgentToolKind.allCases.count, leading: .icon)
+                    kindPlaceholders
                 }
             })
+        } header: {
+            headerPlace
         }
+    }
+    
+    // 1.0.4 (operator 2026-12-07): while the agent joins the chat, a line with a spinner instead of the placeholders, in
+    // their place, so neither the line coming nor the kinds after it move anything.
+    private var joiningSection: some View {
+        Section {
+            ListRow(kind: .custom {
+                AgentJoiningLine {
+                    kindPlaceholders
+                }
+            })
+        } header: {
+            headerPlace
+        }
+    }
+    
+    private var kindPlaceholders: some View {
+        SpiralPlaceholderRows(count: AgentToolKind.allCases.count, leading: .icon)
+    }
+    
+    /// The kinds' first header's place, kept while loading or joining so the header coming doesn't move the rows.
+    private var headerPlace: some View {
+        Text(L10n.commonText)
+            .compoundListSectionHeader()
+            .hidden()
+            .accessibilityHidden(true)
     }
     
     private var nothingOfferedSection: some View {
@@ -60,7 +91,7 @@ struct AddToolScreen: View {
                             kind: .navigationLink {
                                 context.send(viewAction: .selectKind(kind))
                             })
-                            .accessibilityIdentifier(A11yIdentifiers.addToolScreen.kind(kind.rawValue))
+                            .accessibilityIdentifier(A11yIdentifiers.addToolScreen.kind(kind.wire))
                 }
             } header: {
                 Text(header)
@@ -73,11 +104,12 @@ struct AddToolScreen: View {
 // MARK: - Previews
 
 struct AddToolScreen_Previews: PreviewProvider, TestablePreview, SpiralGatedPreview {
-    static let groupViewModel = makeViewModel(AgentToolKind.allCases.map(\.rawValue))
+    static let groupViewModel = makeViewModel(AgentToolKind.allCases.map(\.wire))
     /// The owner's chat with their assistant: only the call tools fire there (ADR-0088).
     static let ownerDMViewModel = makeViewModel(["call_summary", "call_recording"])
     static let failedViewModel = makeViewModel(nil)
     static let loadingViewModel = makeViewModel([], isLoading: true)
+    static let joiningViewModel = makeJoiningViewModel()
     
     static var previews: some View {
         ElementNavigationStack {
@@ -103,10 +135,28 @@ struct AddToolScreen_Previews: PreviewProvider, TestablePreview, SpiralGatedPrev
         }
         .environment(\.spiralPreloaderDelay, .zero)
         .previewDisplayName("Loading")
+        
+        ElementNavigationStack {
+            AddToolScreen(context: joiningViewModel.context)
+        }
+        .environment(\.spiralPreloaderDelay, .zero)
+        .snapshotPreferences(expect: joiningViewModel.context.observe(\.viewState.listState).map { if case .joining = $0 { true } else { false } })
+        .previewDisplayName("Joining")
     }
     
     private static func hasAnswered(_ viewModel: AddToolScreenViewModel) -> some AsyncSequence<Bool, Never> {
         viewModel.context.observe(\.viewState.listState).map { if case .loading = $0 { false } else { true } }
+    }
+    
+    /// The platform's answer while the agent hasn't joined, waited on for a day: what the screen shows meanwhile.
+    private static func makeJoiningViewModel() -> AddToolScreenViewModel {
+        let service = AgentPlatformServiceMock()
+        service.fetchToolsCatalogAgentIDRoomIDClosure = { _, _ in
+            RoomKindWait.current?.startWaiting()
+            try? await Task.sleep(for: .seconds(24 * 3600))
+            return .failure(.serverError(status: 503))
+        }
+        return AddToolScreenViewModel(roomID: "!room:example.com", agentID: "agent-1", agentDisplayName: "Your assistant", store: AgentsStore.standalone(service: service))
     }
     
     private static func makeViewModel(_ kinds: [String]?, isLoading: Bool = false) -> AddToolScreenViewModel {
@@ -118,16 +168,12 @@ struct AddToolScreen_Previews: PreviewProvider, TestablePreview, SpiralGatedPrev
                 return .failure(.serverError(status: 0))
             }
         } else if let kinds {
-            service.fetchToolsCatalogAgentIDRoomIDReturnValue = .success(ToolsCatalogView(agentID: "agent-1",
-                                                                                          roomID: "!room:example.com",
-                                                                                          paramsSchema: [:],
-                                                                                          triggerSchema: [:],
-                                                                                          textTranslationLanguages: [],
+            service.fetchToolsCatalogAgentIDRoomIDReturnValue = .success(ToolsCatalogView(textTranslationLanguages: [],
                                                                                           voiceTranslationLanguages: [],
                                                                                           availableToolKinds: kinds))
         } else {
             service.fetchToolsCatalogAgentIDRoomIDReturnValue = .failure(.serverError(status: 500))
         }
-        return AddToolScreenViewModel(roomID: "!room:example.com", agentID: "agent-1", agentDisplayName: "Your assistant", store: AgentsStore(service: service))
+        return AddToolScreenViewModel(roomID: "!room:example.com", agentID: "agent-1", agentDisplayName: "Your assistant", store: AgentsStore.standalone(service: service))
     }
 }

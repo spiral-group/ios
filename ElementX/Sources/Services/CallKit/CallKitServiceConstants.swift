@@ -40,27 +40,165 @@ nonisolated enum CallKitNotificationKey: String {
     /// display name alone cannot make that call — for a DM it already IS
     /// the caller's name.
     case isDM
+    /// AGENT-PLATFORM (1.0.4): the account the call's notification came for,
+    /// which a decline sent before its session restored is sent as.
+    case receiverID
+}
+
+// AGENT-PLATFORM (1.0.4, multi-account iOS-3): the VoIP payload the NSE hands CallKit, built in one place so a test can
+// read it. `receiverID` is the account the call's notification matched: its ring is watched, answered and declined there.
+nonisolated enum CallKitVoIPPayload {
+    // swiftlint:disable:next function_parameter_count
+    static func make(roomID: String,
+                     roomDisplayName: String,
+                     isDM: Bool,
+                     callerID: String,
+                     callerDisplayName: String?,
+                     callerAvatarData: Data?,
+                     remainingRingSeconds: Int,
+                     rtcNotifyEventID: String,
+                     isVoiceCall: Bool,
+                     receiverID: String) -> [String: Any] {
+        var payload: [String: Any] = [CallKitNotificationKey.isDM.rawValue: isDM,
+                                      CallKitNotificationKey.roomID.rawValue: roomID,
+                                      CallKitNotificationKey.roomDisplayName.rawValue: roomDisplayName,
+                                      CallKitNotificationKey.callerID.rawValue: callerID,
+                                      CallKitNotificationKey.callerDisplayName.rawValue: callerDisplayName ?? roomDisplayName,
+                                      CallKitNotificationKey.remainingRingSeconds.rawValue: remainingRingSeconds,
+                                      CallKitNotificationKey.rtcNotifyEventID.rawValue: rtcNotifyEventID,
+                                      CallKitNotificationKey.isVoiceCall.rawValue: isVoiceCall,
+                                      CallKitNotificationKey.receiverID.rawValue: receiverID]
+        payload[CallKitNotificationKey.callerAvatarData.rawValue] = callerAvatarData
+        return payload
+    }
+}
+
+// AGENT-PLATFORM (1.0.4, multi-account iOS-3): what a CallKit call's handle says, which is all a Recents redial hands
+// back: the caller (a ring) or the room (a call placed here), and the account the call was for, so the redial opens
+// there. Two accounts rung by one person get two entries rather than one that opens in either.
+nonisolated struct CallKitRecentsHandle: Equatable {
+    /// The caller's Matrix ID for a ring, the room ID for a call placed here.
+    let value: String
+    /// The account; `nil` in an entry from before 1.0.4.
+    let userID: String?
+
+    /// Never in a Matrix user ID, so the last one splits off the account.
+    private static let separator: Character = "|"
+
+    init(value: String, userID: String?) {
+        self.value = value
+        self.userID = userID
+    }
+
+    /// Reads a handle back; one without an account (before 1.0.4) is all value.
+    init(_ handle: String) {
+        guard let index = handle.lastIndex(of: Self.separator),
+              MatrixEntityRegex.isMatrixUserIdentifier(String(handle[handle.index(after: index)...])) else {
+            self.init(value: handle, userID: nil)
+            return
+        }
+        self.init(value: String(handle[..<index]), userID: String(handle[handle.index(after: index)...]))
+    }
+
+    var handle: String {
+        userID.map { "\(value)\(Self.separator)\($0)" } ?? value
+    }
 }
 
 // AGENT-PLATFORM (Brief 0063): CallKit handle -> room routing for Recents redial;
 // replaces upstream's `CallKitServiceNotificationDiscardDelta` constant.
-nonisolated enum CallKitRoomRouting {
-    private static let roomIDsByHandleKey = "callKitRoomIDsByHandle"
+// AGENT-PLATFORM (1.0.4, multi-account iOS-2): kept per account, so one account's
+// sign-out forgets only its own Recents, in the defaults it is given (tests use their own).
+nonisolated struct CallKitRoomRouting {
+    /// `[userID: [handle: roomID]]`.
+    private static let roomIDsByAccountKey = "callKitRoomIDsByAccount"
+    /// The table before 1.0.4, one for every account: `[handle: roomID]`.
+    private static let unownedRoomIDsByHandleKey = "callKitRoomIDsByHandle"
+    /// The account that wrote the table before 1.0.4, the only one that may adopt it (`assignUnownedEntries`).
+    private static let unownedRoomIDsWriterKey = "callKitRoomIDsByHandleWriter"
 
-    static func store(roomID: String, for handle: String) {
-        var roomIDsByHandle = UserDefaults.standard.dictionary(forKey: roomIDsByHandleKey) as? [String: String] ?? [:]
-        roomIDsByHandle[handle] = roomID
-        UserDefaults.standard.set(roomIDsByHandle, forKey: roomIDsByHandleKey)
+    /// The app's table, in `UserDefaults.standard` as before 1.0.4.
+    static let standard = CallKitRoomRouting(suiteName: nil)
+
+    /// The defaults' suite, `nil` for `.standard`. A name rather than the defaults, which aren't `Sendable`.
+    private let suiteName: String?
+
+    init(suiteName: String?) {
+        self.suiteName = suiteName
     }
 
-    static func roomID(for handle: String) -> String? {
-        (UserDefaults.standard.dictionary(forKey: roomIDsByHandleKey) as? [String: String])?[handle]
+    private var userDefaults: UserDefaults {
+        suiteName.flatMap(UserDefaults.init(suiteName:)) ?? .standard
+    }
+
+    func store(roomID: String, for handle: String, userID: String) {
+        var table = roomIDsByAccount
+        table[userID, default: [:]][handle] = roomID
+        userDefaults.set(table, forKey: Self.roomIDsByAccountKey)
+    }
+
+    /// AGENT-PLATFORM (1.0.4, multi-account iOS-3): the room a Recents handle calls back into, in `userID`'s account
+    /// only: nothing for an account signed out, though another account has the handle.
+    func roomID(for handle: String, userID: String) -> String? {
+        roomIDsByAccount[userID]?[handle]
+    }
+
+    /// AGENT-PLATFORM (1.0.4, multi-account iOS-3): every account's room for a handle that names no account (one
+    /// account signed in at the call, or a Recents entry from before 1.0.4). One alone is that account's; two are a
+    /// guess the redial never makes.
+    func entries(for handle: String) -> [(roomID: String, userID: String)] {
+        roomIDsByAccount.compactMap { userID, table in table[handle].map { (roomID: $0, userID: userID) } }
+    }
+
+    /// AGENT-PLATFORM (1.0.4): names the account that wrote the table before 1.0.4, the one live in 1.0.3, once, before
+    /// any account restores. Without a writer (`nil`) the table is forgotten: another account adopting it would redial
+    /// into rooms it may not be in.
+    func assignUnownedEntries(toWriter writer: String?) {
+        guard userDefaults.object(forKey: Self.unownedRoomIDsByHandleKey) != nil,
+              userDefaults.string(forKey: Self.unownedRoomIDsWriterKey) == nil else { return }
+        guard let writer else {
+            forgetUnownedEntries()
+            return
+        }
+        userDefaults.set(writer, forKey: Self.unownedRoomIDsWriterKey)
+    }
+
+    /// The table before 1.0.4 becomes its writer's, once, when that account's session is restored; any other account
+    /// adopts nothing. An entry the account has already wins.
+    func adoptUnownedEntries(userID: String) {
+        guard let unowned = userDefaults.dictionary(forKey: Self.unownedRoomIDsByHandleKey) as? [String: String],
+              userDefaults.string(forKey: Self.unownedRoomIDsWriterKey) == userID else { return }
+        var table = roomIDsByAccount
+        table[userID, default: [:]].merge(unowned) { current, _ in current }
+        userDefaults.set(table, forKey: Self.roomIDsByAccountKey)
+        forgetUnownedEntries()
     }
 
     /// Audit W6-5-6: the table survived logout and grew forever — a Recents
     /// redial after switching accounts routed into the PREVIOUS account's
-    /// room mapping. Cleared whenever the user session is torn down.
-    static func clearAll() {
-        UserDefaults.standard.removeObject(forKey: roomIDsByHandleKey)
+    /// room mapping. An account's entries go when it is removed.
+    func clear(userID: String) {
+        // AGENT-PLATFORM (1.0.4): the table before 1.0.4 goes with its writer, adopted or not.
+        if userDefaults.string(forKey: Self.unownedRoomIDsWriterKey) == userID {
+            forgetUnownedEntries()
+        }
+        var table = roomIDsByAccount
+        guard table.removeValue(forKey: userID) != nil else { return }
+        userDefaults.set(table, forKey: Self.roomIDsByAccountKey)
+    }
+
+    /// The table before 1.0.4 without adopting it: its writer is gone, or unknown.
+    func forgetUnownedEntries() {
+        userDefaults.removeObject(forKey: Self.unownedRoomIDsByHandleKey)
+        userDefaults.removeObject(forKey: Self.unownedRoomIDsWriterKey)
+    }
+
+    func clearAll() {
+        userDefaults.removeObject(forKey: Self.roomIDsByAccountKey)
+        forgetUnownedEntries()
+    }
+
+    private var roomIDsByAccount: [String: [String: String]] {
+        userDefaults.dictionary(forKey: Self.roomIDsByAccountKey) as? [String: [String: String]] ?? [:]
     }
 }

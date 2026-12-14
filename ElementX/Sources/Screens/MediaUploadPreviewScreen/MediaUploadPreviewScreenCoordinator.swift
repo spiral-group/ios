@@ -13,6 +13,7 @@ struct MediaUploadPreviewScreenCoordinatorParameters {
     let mediaURLs: [URL]
     let caption: NSAttributedString?
     let title: String?
+    let imageDrawingEnabled: Bool
     let mediaUploadingPreprocessor: MediaUploadingPreprocessor
     let timelineController: TimelineControllerProtocol
     let clientProxy: ClientProxyProtocol
@@ -36,6 +37,7 @@ final class MediaUploadPreviewScreenCoordinator: CoordinatorProtocol {
         viewModel = MediaUploadPreviewScreenViewModel(mediaURLs: parameters.mediaURLs,
                                                       caption: parameters.caption,
                                                       title: parameters.title,
+                                                      imageDrawingEnabled: parameters.imageDrawingEnabled,
                                                       mediaUploadingPreprocessor: parameters.mediaUploadingPreprocessor,
                                                       timelineController: parameters.timelineController,
                                                       clientProxy: parameters.clientProxy,

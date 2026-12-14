@@ -43,6 +43,9 @@ struct UserIndicator: Equatable, Identifiable {
     var message: String?
     var icon: KeyPath<CompoundIcons, Image>?
     var persistent = false
+    /// AGENT-PLATFORM (1.0.4): a non-persistent indicator whose display time runs only while it is on top, so a
+    /// persistent one submitted over it (a join screen's loader) doesn't use its time up unseen. Off by default.
+    var waitsWhileCovered = false
     
     // MARK: - Associated values from the type
     

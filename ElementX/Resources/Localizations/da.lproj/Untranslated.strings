@@ -1,11 +1,3 @@
-"soft_logout_clear_data_dialog_content" = "Ryd alle data, der i øjeblikket er gemt på denne enhed?\nLog ind igen for at få adgang til dine kontodata og beskeder.";
-"soft_logout_clear_data_dialog_title" = "Ryd data";
-"soft_logout_clear_data_notice" = "Advarsel: Dine personlige data (herunder krypteringsnøgler) er stadig gemt på denne enhed.\n\nRyd dem, hvis du er færdig med at bruge denne enhed, eller vil logge ind på en anden konto.";
-"soft_logout_clear_data_submit" = "Ryd alle data";
-"soft_logout_clear_data_title" = "Ryd personlige data";
-"soft_logout_signin_e2e_warning_notice" = "Log ind for at gendanne krypteringsnøgler, der udelukkende er gemt på denne enhed. Du har brug for dem for at læse alle dine sikre beskeder på enhver enhed.";
-"soft_logout_signin_notice" = "Administratoren af din homeserver (%1$s) har logget dig ud af din konto %2$s (%3$s).";
-"soft_logout_signin_title" = "Log ind";
 "screen_home_tab_agents" = "Agenter";
 "screen_agent_spaces_title" = "Agenter";
 "screen_agent_spaces_kind_personal" = "Personligt";
@@ -17,6 +9,7 @@
 "screen_agent_detail_error_title" = "Kunne ikke indlæse denne agent";
 /* AGENT-PLATFORM (1.0.2 critic polish): Spiral's “Couldn't load …” for each failed read, the recovery key's unknown state, the catalogue's setting-up and update actions, and a room's name in quotes. Localazy: change %1$@ -> %1$s */
 "screen_add_tool_load_failed" = "Kunne ikke indlæse værktøjerne";
+"screen_add_tool_agent_joining" = "Assistenten deltager i chatten…";
 "screen_agent_sheet_load_failed" = "Kunne ikke indlæse denne chats agenter";
 "screen_agent_activity_load_failed" = "Kunne ikke indlæse aktiviteten";
 "screen_notifications_hub_load_failed" = "Kunne ikke indlæse dine notifikationer";
@@ -30,7 +23,6 @@
 "screen_interactive_catalog_room_name_quoted" = "“%1$@”";
 "screen_agent_detail_no_rooms" = "Ikke i nogen chat endnu. Tryk på »Føj til chat« for at tage den med i en.";
 "screen_agent_detail_no_tools" = "Ingen værktøjer";
-"screen_agent_detail_verification_banner" = "%1$d verifikationsanmodning har brug for dig";
 "screen_agent_in_room_section_title" = "Værktøjer";
 "screen_agent_in_room_remove" = "Fjern agent fra chat";
 "screen_agent_in_room_remove_alert_title" = "Fjern agenten?";
@@ -104,7 +96,17 @@
 "screen_approval_detail_action_edit" = "Redigér udkast";
 "screen_approval_detail_action_save" = "Gem og send";
 "screen_approval_detail_send_failed_title" = "Kunne ikke levere beskeden";
-"screen_approval_detail_send_failed_subtitle" = "Din beslutning blev registreret, men beskeden nåede ikke frem til rummet. Du kan prøve igen, eller afvise den, hvorefter orkestratoren automatisk prøver igen.";
+"screen_approval_detail_send_failed_message" = "Beskeden blev ikke sendt. Du kan skrive den igen i chatten.";
+"screen_approval_detail_send_failed_message_not_in_chat" = "Beskeden blev ikke sendt.";
+"screen_approval_detail_closed_approved" = "Du godkendte dette.";
+"screen_approval_detail_closed_edited" = "Du godkendte det med dine ændringer.";
+"screen_approval_detail_closed_rejected" = "Du afviste dette.";
+"screen_approval_detail_closed_not_blocked" = "Du valgte ikke at blokere denne person.";
+"screen_approval_detail_closed_expired" = "Denne anmodning er lukket. Intet blev sendt.";
+"screen_approval_detail_closed_approved_not_sent" = "Du godkendte dette, men beskeden blev ikke sendt.";
+"screen_approval_detail_closed_edited_not_sent" = "Du godkendte det med dine ændringer, men beskeden blev ikke sendt.";
+"screen_approval_detail_closed_expired_block" = "Denne anmodning er lukket. Ingen blev blokeret.";
+"screen_approval_detail_sent_section_title" = "Besked sendt";
 "action_approval_approve" = "Godkend";
 "action_approval_reject" = "Afvis";
 "notification_approval_action_failed_title" = "Kunne ikke levere beslutning";
@@ -278,7 +280,7 @@
 "screen_identity_confirmation_cannot_confirm_spiral" = "Ingen enhed eller gendannelsesnøgle?";
 "screen_identity_confirmation_sign_out_spiral" = "Log ud";
 "screen_identity_confirmation_sign_out_title_spiral" = "Log ud?";
-"screen_identity_confirmation_sign_out_content_spiral" = "Denne enhed bliver logget ud af Spiral. Du kan logge ind igen med din loginfrase.";
+"screen_identity_confirmation_sign_out_content_spiral" = "Denne enhed bliver logget ud af Spiral. Du skal logge ind igen for at bruge din konto her.";
 "screen_identity_confirmation_sign_out_submit_spiral" = "Log ud";
 "screen_recovery_key_confirm_title_spiral" = "Lås dine beskeder op";
 "screen_recovery_key_confirm_description_spiral" = "Indtast din gendannelsesnøgle. Sørg for, at ingen kan se din skærm.";
@@ -290,13 +292,10 @@
 "screen_recovery_key_confirm_success_spiral" = "Beskeder låst op";
 "screen_recovery_key_setup_title_spiral" = "Opret din gendannelsesnøgle";
 "screen_recovery_key_setup_description_spiral" = "Den låser din beskedhistorik op på en ny enhed. Hvis du mister den, kan du oprette en ny i Indstillinger.";
-"screen_recovery_key_setup_generate_key_spiral" = "Opret gendannelsesnøgle";
 "screen_recovery_key_setup_generate_key_description_spiral" = "Del den ikke med nogen.";
 "screen_recovery_key_change_title_spiral" = "Opret en ny gendannelsesnøgle?";
 "screen_recovery_key_change_description_spiral" = "Gør det, hvis du har mistet din nuværende nøgle. Når du opretter en ny, holder den gamle op med at virke.";
-"screen_recovery_key_change_generate_key_spiral" = "Opret ny nøgle";
 "screen_recovery_key_change_generate_key_description_spiral" = "Del den ikke med nogen.";
-"screen_recovery_key_generating_key_spiral" = "Opretter…";
 "screen_recovery_key_save_title_spiral" = "Opbevar din nøgle et sikkert sted";
 "screen_recovery_key_save_description_spiral" = "Gem den i en adgangskodeadministrator eller en krypteret note, eller skriv den ned, og opbevar den et sikkert sted.";
 "screen_recovery_key_save_key_description_spiral" = "Kopiér eller gem den, før du fortsætter.";
@@ -304,8 +303,6 @@
 "screen_recovery_key_copied_to_clipboard_spiral" = "Gendannelsesnøgle kopieret";
 "screen_recovery_key_setup_confirmation_title_spiral" = "Har du gemt nøglen?";
 "screen_recovery_key_setup_confirmation_description_spiral" = "Efter dette trin kan du ikke se nøglen igen.";
-"screen_recovery_key_setup_success_spiral" = "Gendannelsesnøgle oprettet";
-"screen_recovery_key_change_success_spiral" = "Ny gendannelsesnøgle oprettet";
 "screen_encryption_reset_title_spiral" = "Nulstil kryptering";
 "screen_encryption_reset_footer_spiral" = "Nulstil kun, hvis du ikke kan bekræfte på en anden enhed og ikke har din gendannelsesnøgle.";
 "screen_encryption_reset_bullet_1_spiral" = "Din konto, dine kontakter, indstillinger og chatliste bliver bevaret.";
@@ -349,7 +346,7 @@
 "confirm_recovery_key_banner_secondary_button_title_spiral" = "Mistet din nøgle?";
 /* AGENT-PLATFORM (Brief 0083): Settings' sign-out alert, in the identity screen's words, and the profile, call and filter labels that fell back to English. */
 "screen_signout_confirmation_dialog_title_spiral" = "Log ud?";
-"screen_signout_confirmation_dialog_content_spiral" = "Denne enhed bliver logget ud af Spiral. Du kan logge ind igen med din loginfrase.";
+"screen_signout_confirmation_dialog_content_spiral" = "Denne enhed bliver logget ud af Spiral. Du skal logge ind igen for at bruge din konto her.";
 "screen_signout_confirmation_dialog_submit_spiral" = "Log ud";
 "screen_profile_action_call" = "Opkald";
 "screen_profile_action_more" = "Mere";
@@ -418,6 +415,11 @@
 "spiral_app_open_full_screen" = "Åbn i fuld skærm";
 "a11y_spiral_app_post" = "Interaktivt, %1$@";
 "spiral_app_needs_update" = "Opdater appen for at åbne det";
+/* AGENT-PLATFORM (1.0.4, lane AY; operator, 2026-12-05): a live post that fails. failed_to_start: its code didn't load or come up, with Retry; try_again_later: a temporary failure; tap_to_open: Android's waiting card only, unused on iOS. */
+"screen_post_failed_to_start" = "Opslaget kunne ikke startes";
+"screen_post_tap_to_open" = "Tryk for at åbne";
+"screen_post_try_again_later" = "Opslaget kunne ikke åbnes lige nu. Prøv igen";
+"screen_interactive_post_move_not_counted" = "Nogen trak først, så dit træk talte ikke.";
 "screen_interactive_catalog_all_count" = "Alle %1$d";
 "screen_interactive_catalog_error_title" = "Kunne ikke indlæse kataloget";
 "screen_interactive_catalog_error_hint" = "Tjek din forbindelse, og prøv igen.";
@@ -608,6 +610,7 @@
 "screen_native_call_assistants_new_translation_others" = "Din assistent oversætter %1$@. De andre bliver allerede oversat, gratis.";
 "screen_native_call_assistants_start_translation" = "Start oversættelse";
 "screen_native_call_assistants_start_translation_detail" = "Bruger din grænse. Alle, der vælger dette sprog, lytter gratis.";
+"screen_native_call_assistants_start_translation_alone" = "Du kan starte oversættelse, når nogen deltager.";
 "screen_native_call_assistants_listen_language" = "Lyt på %1$@";
 "screen_native_call_assistants_listen_free_by" = "Gratis: %1$@s assistent oversætter allerede.";
 "screen_native_call_assistants_listen_free" = "Gratis: en anden assistent oversætter allerede.";
@@ -755,6 +758,9 @@
 "screen_feed_author_block_message" = "I ser ikke hinandens opslag, og personen kan ikke skrive til dig. Det blokerer personen overalt i Spiral, ikke kun i feedet. Du kan fjerne blokeringen i Indstillinger.";
 "screen_feed_author_block_failed" = "Kunne ikke blokere. Prøv igen.";
 "screen_feed_author_chat_failed" = "Kunne ikke åbne samtalen. Prøv igen.";
+"screen_feed_author_chat_agent_paused" = "Din agent er sat på pause. Genoptag den for at chatte med den.";
+"screen_feed_author_chat_rate_limited" = "For mange forsøg. Vent et minut, og prøv igen.";
+"screen_feed_author_chat_setup_failed" = "Chatten med din agent kunne ikke oprettes. Skriv til support@spiral.md.";
 "screen_feed_author_no_posts" = "Ingen opslag endnu";
 "screen_feed_author_not_available" = "Denne kontos opslag er ikke tilgængelige.";
 "screen_feed_author_posts_load_failed" = "Kunne ikke indlæse opslagene";
@@ -1024,6 +1030,8 @@
 "screen_your_data_export_failed" = "Kunne ikke eksportere dine data. Prøv igen.";
 "screen_native_call_tile_incoming" = "Indgående opkald";
 "screen_room_interactive_post_publish_new" = "Udgiv som nyt";
+"screen_room_interactive_draft_checking" = "Tjekker…";
+"screen_room_interactive_draft_live_post_unknown" = "Kunne ikke tjekke";
 "screen_approval_detail_not_found_message" = "Den blev lukket, og intet blev sendt.";
 "screen_room_interactive_draft_by_agent" = "Lavet af din agent";
 "screen_your_data_call_ongoing" = "Igangværende";
@@ -1042,7 +1050,6 @@
 "notification_interactive_post_result" = "Spillet er slut";
 "screen_agent_tools_list_needs_update_title" = "Opdater appen for at redigere dette værktøj";
 "screen_agent_activity_action_summarised_chat" = "Opsummerede en chat";
-"notification_spiral_app_post" = "Interaktivt: %1$@";
 "notification_interactive_post_mention" = "Du blev nævnt";
 "screen_approval_detail_target_blocked_title" = "Ikke sendt — du har blokeret denne person";
 "screen_agent_detail_add_to_chat_empty_title" = "Ingen chats at tilføje den til";
@@ -1068,6 +1075,8 @@
 "screen_room_interactive_post_pick_agent_title" = "Hvem skal bygge det?";
 "screen_agent_settings_visitor_ask_first_description" = "En ny person venter, indtil du siger ja";
 "screen_ai_consent_prompt_failed" = "Kunne ikke gemme dit valg. Tjek din forbindelse, og prøv igen.";
+/* AGENT-PLATFORM (operator, 2026-12-03): the consent sheet over a room tool's arm, the line on top; %1$@ is the tool's name. English until translated. Localazy: change %1$@ -> %1$s */
+"screen_ai_consent_prompt_tool_context" = "Værktøjet »%1$@« arbejder med AI. Tillad AI for at slå det til.";
 "screen_legal_information_source_request_spiral" = "Anmod om kildekoden";
 "screen_notifications_hub_visitor_missed_call" = "Ubesvaret opkald";
 "screen_native_call_status_on_hold_detail" = "Et telefonopkald afbrød dette opkald. Det fortsætter, når du lægger på.";
@@ -1096,6 +1105,7 @@
 "a11y_native_call_disable_speaker" = "Slå højttaler fra";
 "a11y_native_call_end" = "Afslut opkald";
 "screen_agent_activity_action_published_post" = "Udgav et opslag";
+"screen_agent_activity_action_record_call" = "Optagelse af opkald";
 "screen_arm_tool_turn_off_confirm_message" = "Agenten holder op med at gøre dette i denne chat for alle. Du kan slå det til igen når som helst.";
 "spiral_app_card_line_by" = "Fra %1$@";
 "state_event_spiral_tool_language_changed_by_you" = "Du ændrede Oversæt: %1$@ → %2$@";
@@ -1103,6 +1113,13 @@
 "screen_room_thread_list_load_failed" = "Kunne ikke indlæse trådene";
 "screen_agent_activity_action_unblocked_someone" = "Fjernede en blokering";
 "screen_room_interactive_post_no_origin" = "Dette opslag blev lavet, før det kunne ændres fra sin tråd.";
+"screen_room_interactive_post_change_too_large" = "Dette opslag er for stort til at blive sendt til din assistent.";
+"screen_room_interactive_post_update_too_large" = "Denne opdatering er for stor til at blive sendt.";
+"screen_room_interactive_post_update_deleted" = "Dette opslag er blevet slettet, så det kan ikke opdateres.";
+"screen_room_interactive_post_update_not_possible" = "Dette opslag kan ikke opdateres.";
+"screen_room_interactive_post_publish_too_large" = "Dette opslag er for stort til at blive udgivet.";
+"screen_room_spiral_post_moves_paused" = "Dine træk i denne chat er sat på pause af en sikkerhedsændring.";
+"screen_room_spiral_post_moves_paused_review" = "Gennemgå";
 "screen_native_call_tile_cancelled" = "Annulleret opkald";
 "screen_agent_detail_add_to_chat_failure" = "Kunne ikke tilføje agenten til denne chat";
 "screen_agent_activity_reason_already_asked_owner" = "Har allerede spurgt dig";
@@ -1115,6 +1132,7 @@
 "notice_summary_moved_body" = "Jeg kunne ikke lægge den op i opkaldets rum, så her er den.";
 "spiral_app_viewer_subtitle" = "Interaktivt opslag";
 "screen_native_call_agent_center_error_gone" = "Den agentsession er allerede afsluttet.";
+"screen_native_call_agent_center_error_agent_left" = "Assistenten har forladt denne chat.";
 "a11y_native_call_agent_block_airing" = "%1$@, oversætter til %2$@";
 "state_event_spiral_tool_on_by_you" = "Du slog %1$@ til";
 "screen_native_call_agent_block_recording" = "Optager";
@@ -1122,6 +1140,11 @@
 "screen_agent_detail_pause" = "Pausér";
 "screen_security_messages_section" = "Beskeder";
 "screen_agent_activity_reason_relationship_unavailable" = "Kunne ikke tjekke kontakten";
+"screen_agent_activity_reason_recording_covered" = "En anden assistent optager allerede opkaldet";
+"screen_agent_activity_reason_e2ee_state_unknown" = "Chattens kryptering kunne ikke kontrolleres";
+"screen_agent_activity_reason_owner_dm_unreachable" = "Du var ikke i chatten med din assistent";
+"screen_agent_activity_reason_agent_not_joined" = "Din assistent havde ikke deltaget i chatten endnu";
+"screen_agent_activity_reason_tool_member_unavailable" = "En person på dets liste er ikke længere tilgængelig";
 "screen_ai_consent_prompt_allow" = "Tillad";
 "screen_arm_tool_turn_off_confirm_title" = "Slå dette værktøj fra?";
 "screen_agent_activity_action_replied_in_chat" = "Svarede i en chat";
@@ -1146,6 +1169,7 @@
 "notice_referral_joined_hint" = "Åbner personens profil";
 "screen_agent_blocked_load_failure" = "Kunne ikke indlæse, hvem der er blokeret";
 "screen_room_interactive_draft_published_into" = "Udgivet i %1$@";
+"screen_room_interactive_draft_updated_into" = "Opdateret i %1$@";
 "state_event_spiral_tool_off_by_system" = "%1$@ blev slået fra for %2$@";
 "a11y_native_call_swap_to_held_call" = "Skift til opkaldet med %@";
 "screen_native_call_audio_route_iphone" = "iPhone";
@@ -1220,6 +1244,8 @@
 "screen_agent_settings_visitor_off_description" = "Siger én gang, at beskeden er givet videre til dig, og du ser den under Notifikationer";
 "action_add_agent_to_chat" = "Føj til chat";
 "screen_deactivate_account_spiral_failed" = "Kunne ikke slette kontoen. Prøv igen om et minut.";
+"screen_deactivate_account_spiral_confirmation" = "Slet kontoen %1$@? Det kan ikke fortrydes.";
+"screen_deactivate_account_spiral_account_header" = "Dette slettes";
 "screen_agent_activity_action_changed_call_mode" = "Ændrede, hvordan den deltager i et opkald";
 "a11y_native_call_unmute_microphone" = "Slå mikrofonens lyd til";
 "screen_media_viewer_position" = "%1$d af %2$d";
@@ -1232,6 +1258,9 @@
 "screen_approval_detail_block_explainer" = "Hvis du blokerer personen, ignorerer din agent vedkommendes beskeder overalt. Personen får ikke besked om det.";
 "screen_start_invited" = "Du er blevet inviteret til Spiral";
 "screen_agent_tools_list_unavailable_message" = "Dette værktøj kører ikke for denne agent i denne chat. Du kan slå det fra.";
+"screen_agent_tools_list_not_editable_subtitle" = "Kan ikke ændres her";
+"screen_agent_tools_list_not_editable_title" = "Dette værktøj kan ikke ændres her";
+"screen_agent_tools_list_not_editable_message" = "Det er sat op på en måde, som denne skærm ikke kan vise. Du kan slå det fra.";
 "screen_agent_in_room_tool_unavailable_message" = "Dets indstillinger kan læses inde fra chatten. Åbn chatten fra Samtaler, og ændr værktøjet der.";
 "screen_agent_settings_visitor_ask_first" = "Spørg mig";
 "screen_room_interactive_post_marker_published" = "Udgivet i »%1$@«";
@@ -1290,7 +1319,7 @@
 "screen_agent_activity_action_left_call" = "Forlod et opkald";
 "screen_your_data_memory_description" = "Åbn en persons profil for at slette det, dine assistenter ved om vedkommende.";
 "screen_room_interactive_generating_failed" = "Kunne ikke oprette det";
-"screen_settings_new_phrase_message" = "Brug dette, hvis du har mistet din loginfrase. Du vælger 12 nye ord, og den gamle frase holder op med at virke. Loginnøgler (adgangsnøgler) bliver tilbagekaldt. Du forbliver logget ind på denne enhed, og dine beskeder påvirkes ikke.";
+"screen_settings_new_phrase_message" = "Brug dette, hvis du har mistet din loginfrase. Du vælger 12 nye ord, og den gamle frase holder op med at virke. Loginnøgler (adgangsnøgler) bliver tilbagekaldt, og forbindelsen til Log ind med Google eller Apple bliver fjernet — du kan tilføje det igen her. Du forbliver logget ind på denne enhed, og dine beskeder påvirkes ikke.";
 "screen_security_this_device_section" = "Denne enhed";
 "screen_room_interactive_draft_version" = "Kladde v%1$d";
 "screen_agent_activity_action_remembered" = "Huskede noget om en kontakt";
@@ -1325,9 +1354,10 @@
 "screen_agent_spaces_assistant_pending" = "Din assistent er stadig ved at blive sat op";
 "screen_room_member_details_erase_assistant_memory_alert_title" = "Slet det, dine assistenter ved om %1$@?";
 "screen_settings_new_phrase_failed" = "Kunne ikke begynde at ændre frasen. Prøv igen.";
+"screen_settings_new_phrase_unconfirmed" = "Ændringen kunne ikke bekræftes. Hvis du har gemt en ny frase, så log ind med den.";
 /* AGENT-PLATFORM (1.0.3): sign-in methods — the first phrase for an account made with Apple, Sign in with Apple for a phrase account. */
 "screen_settings_add_phrase_title" = "Tilføj loginfrase";
-"screen_settings_add_phrase_message" = "Du vælger 12 ord. De åbner din konto på enhver enhed, ved siden af Log ind med Apple. Du forbliver logget ind på denne enhed, og dine beskeder påvirkes ikke.";
+"screen_settings_add_phrase_message" = "Du vælger 12 ord. De åbner din konto på enhver enhed, ved siden af dine andre måder at logge ind på. Du forbliver logget ind på denne enhed, og dine beskeder påvirkes ikke.";
 "screen_settings_add_phrase_auth_reason" = "Bekræft, at det er dig, for at tilføje en loginfrase";
 "screen_settings_add_phrase_done" = "Loginfrasen er tilføjet";
 "screen_settings_add_phrase_failed" = "Kunne ikke begynde at tilføje frasen. Prøv igen.";
@@ -1337,8 +1367,16 @@
 "screen_settings_apple_add_title" = "Tilføj Log ind med Apple";
 "screen_settings_apple_auth_reason" = "Bekræft, at det er dig, for at tilføje Log ind med Apple";
 "screen_settings_apple_linked" = "Log ind med Apple er tilføjet";
-"screen_settings_apple_taken" = "Dette Apple-id bruges allerede af en anden Spiral-konto";
+"screen_settings_apple_taken" = "Dette Apple-id er allerede knyttet til en anden Spiral-konto.";
 "screen_settings_apple_failed" = "Kunne ikke begynde at tilføje Log ind med Apple. Prøv igen.";
+/* AGENT-PLATFORM (1.0.4, G7): Sign in with Google for an account, shaped like the Apple keys. */
+"screen_settings_google_title" = "Log ind med Google";
+"screen_settings_google_connected" = "Forbundet";
+"screen_settings_google_add_title" = "Tilføj Log ind med Google";
+"screen_settings_google_auth_reason" = "Bekræft, at det er dig, for at tilføje Log ind med Google";
+"screen_settings_google_linked" = "Log ind med Google er tilføjet";
+"screen_settings_google_taken" = "Denne Google-konto er allerede knyttet til en anden Spiral-konto.";
+"screen_settings_google_failed" = "Kunne ikke begynde at tilføje Log ind med Google. Prøv igen.";
 "screen_deactivate_account_spiral_description" = "Sletning af din konto er %1$@. Det vil:";
 "screen_agent_activity_action_set_reminder" = "Satte en påmindelse";
 "screen_agent_activity_action_cancelled_reminder" = "Annullerede en påmindelse";
@@ -1355,18 +1393,35 @@
 "screen_native_call_agent_block_not_delivered" = "Ikke leveret";
 "screen_native_call_participant_reconnecting" = "Genopretter forbindelse…";
 "notification_approval_action_agent_paused_body" = "Intet blev sendt. Slå pausen fra, og godkend igen.";
+"notification_approval_action_unconfirmed_title" = "Din beslutning er måske ikke gået igennem";
+"notification_approval_action_unconfirmed_body" = "Åbn anmodningen for at tjekke det.";
+"notification_approval_action_send_failed_title" = "Godkendt, men beskeden blev ikke sendt.";
+"notification_approval_action_not_sent_title" = "Din beslutning blev ikke sendt";
+"notification_approval_action_not_sent_signed_out_body" = "Du er logget ud af den konto, det kom til. Log ind på den, og åbn derefter anmodningen.";
+"notification_approval_action_not_sent_no_account_body" = "Åbn anmodningen i Spiral for at beslutte.";
+"screen_account_route_end_call_to_switch" = "Afslut opkaldet for at skifte konto.";
+"screen_call_back_sign_in_to_account" = "Log ind på den konto for at ringe tilbage.";
+"screen_call_back_open_chat" = "Åbn chatten for at ringe tilbage.";
+"screen_account_route_not_opened" = "Skift til den konto for at se det.";
+"screen_account_route_still_loading" = "Den konto indlæses stadig. Prøv igen om et øjeblik.";
+"screen_account_switcher_title" = "Konti";
+"screen_add_account_already_signed_in" = "Du er allerede logget ind som %1$@. Vælg en anden konto at tilføje.";
 "screen_invite_people_share_message" = "Kom med på Spiral — %1$@";
+"screen_invite_people_share_message_with_clip" = "Kom med på Spiral — %1$@\nPå iPhone: %2$@";
 "screen_native_call_status_everyone_left" = "Alle er gået";
 "screen_approval_detail_block_action_block" = "Bloker";
 "screen_agent_activity_action_answered_call" = "Besvarede et opkald";
 "screen_agent_activity_action_said_reply_not_sent" = "Sagde, at et svar ikke blev sendt";
 "notice_ai_consent_needed_title" = "Svar kræver AI";
+"notice_ai_consent_needed_allowed_title" = "AI er slået til";
 "screen_advanced_settings_ai_consent_title" = "AI fra tredjepart";
 "screen_native_call_camera_denied_settings" = "Åbn Indstillinger";
 "notification_approval_action_agent_paused_title" = "Agenten er sat på pause";
 "screen_room_thread_list_empty_title" = "Ingen tråde endnu";
 "screen_agent_edit_persona_empty" = "Påkrævet. Udfyld det for at gemme.";
 "screen_native_call_failure_join" = "Kunne ikke deltage i opkaldet.";
+"screen_native_call_failure_join_connection" = "Opkaldet kunne ikke startes – tjek din forbindelse.";
+"screen_native_call_failure_joining_connection" = "Kunne ikke deltage i opkaldet – tjek din forbindelse.";
 "screen_native_call_control_sound" = "Lyd";
 "screen_native_call_status_reconnecting" = "Genopretter forbindelse…";
 "notice_phrase_changed_body" = "Den gamle frase kan ikke længere bruges til at logge ind.";
@@ -1375,6 +1430,7 @@
 "screen_settings_new_phrase_passcode_required" = "Indstil først en adgangskode til enheden — den beskytter ændringen af frasen";
 "screen_deactivate_account_spiral_handle_prompt" = "Denne telefon har ingen adgangskode, så skriv dit brugernavn, %1$@, for at slette din konto.";
 "screen_security_sign_in_footer" = "Din loginfrase åbner din konto på en ny enhed. Enheder og sessioner åbner din kontoside i browseren.";
+"screen_security_sign_in_footer_no_phrase" = "Dine måder at logge ind på åbner din konto på en ny enhed. Enheder og sessioner åbner din kontoside i browseren.";
 "screen_agent_settings_visitor_reply" = "Svar med det samme";
 "screen_agent_activity_action_formatted_reply" = "Sendte et formateret svar";
 "common_terms_of_use_spiral" = "Brugsvilkår";
@@ -1442,9 +1498,12 @@
 "screen_arm_tool_error_agent_does_not_join_calls" = "Denne agent deltager ikke i opkald, så opkaldsværktøjer er ikke tilgængelige for den.";
 "screen_room_interactive_generating_hint" = "Normalt under et minut";
 "notice_phrase_changed_on_device" = "Ændret på »%1$@«.";
-/* AGENT-PLATFORM (1.0.3): the owner-DM card when Sign in with Apple is added. It names no device (security review); a new phrase disconnects Apple. */
+/* AGENT-PLATFORM (1.0.3): the owner-DM card when Sign in with Apple is added. It names no device (security review); changing the phrase disconnects Apple, adding a first one doesn't (1.0.4). */
 "notice_apple_linked_title" = "Log ind med Apple er tilføjet";
-"notice_apple_linked_body" = "Hvis det ikke var dig, så skift din loginfrase: det fjerner forbindelsen til Apple.";
+"notice_apple_linked_body" = "Hvis det ikke var dig, så åbn Sikkerhed og vælg en ny loginfrase (har du ingen, så tilføj en og skift den derefter): det fjerner forbindelsen til Apple.";
+/* AGENT-PLATFORM (1.0.4, G7): the owner-DM card when Sign in with Google is added. It names no device; changing the phrase disconnects Google, adding a first one doesn't. */
+"notice_google_linked_title" = "Log ind med Google er tilføjet";
+"notice_google_linked_body" = "Hvis det ikke var dig, så åbn Sikkerhed og vælg en ny loginfrase (har du ingen, så tilføj en og skift den derefter): det fjerner forbindelsen til Google.";
 "screen_ai_consent_prompt_openai" = "OpenAI: beskeder, som assistenter læser, din stemme i opkald med dem og optagelser, de transskriberer.";
 "screen_agent_activity_action_used_tool" = "Brugte et værktøj på en besked";
 "screen_approval_detail_escalation_first_contact" = "Nogen skrev til din agent for første gang, så den spørger dig, før den svarer.";
@@ -1458,6 +1517,8 @@
 "screen_agent_room_tool_audience_anyone" = "for alle";
 "screen_native_call_video_paused" = "Video sat på pause";
 "screen_room_interactive_post_updated" = "Opslaget er opdateret";
+"screen_room_interactive_post_too_large" = "Dette opslag er større end 2 MB, så ingen ville kunne åbne det. Det blev ikke udgivet.";
+"screen_room_interactive_post_too_large_to_send" = "Dette opslag er større end 2 MB, så det kan ikke sendes.";
 "screen_native_call_camera_failed_message" = "Kameraet kunne ikke starte, så opkaldet fortsætter med lyd. Prøv kameraknappen igen om lidt.";
 "screen_media_viewer_open" = "Åbn";
 "screen_agent_room_tool_audience_except_named" = "for alle undtagen %1$@";
@@ -1485,6 +1546,7 @@
 "screen_room_details_agents" = "Agenter";
 "state_event_spiral_tool_off_by_you" = "Du slog %1$@ fra";
 "screen_agent_detail_control_section" = "Styring";
+"screen_agent_detail_owner_dm_unreachable" = "Du har forladt din chat med %1$@, så den kan ikke nå dig. Tryk på »Besked« for at vende tilbage til chatten.";
 "screen_agent_activity_reason_escalation_rule_match" = "En regel siger, at du skal spørges først";
 "screen_room_member_details_erase_assistant_memory_alert_message" = "Dine assistenter sletter permanent det, de har om %1$@ — noter, opsøgning, godkendelser og deres linjer i dine opkaldsudskrifter — og fjerner vedkommende fra dine rumværktøjer. Dine chats med personen bliver. Dette kan ikke fortrydes.";
 "screen_notifications_hub_visitors_section" = "Fra personer";
@@ -1548,3 +1610,9 @@
 "screen_invites_assistant_decline_warning_spiral" = "Hvis det er din egen assistent, kan dens chat ikke gendannes, når du har afvist.";
 "a11y_roomlist_remove_filter" = "Fjern filter: %1$@";
 "a11y_settings_share_profile" = "Del min profil";
+"screen_room_agents_cancel_invite_message" = "Annullerer invitationen til %1$@. Dens ejer kan invitere den igen.";
+"screen_room_agents_remove_from_chat_message" = "Fjerner %1$@ fra denne chat. Dens værktøjer i denne chat stopper. Dens ejer kan tilføje den igen.";
+"screen_room_timeline_not_translated" = "Ikke oversat";
+"crypto_identity_change_pin_violation_got_it_spiral" = "Forstået";
+"screen_room_interactive_post_accept_invite_first" = "Accepter din assistents invitation, og lav derefter opslaget igen.";
+"screen_room_header_connecting" = "Forbinder…";

@@ -18,7 +18,9 @@ struct SpiralAppRuntimeLevelTests {
     /// The names each runtime level added, by the module path a post imports.
     private static let namesAddedByLevel: [String: [String: Set<String>]] = [
         "1.2": ["/runtime/v1/play.js": ["animate", "spring", "EASE", "burst", "crossings"],
-                "/runtime/v1/react.js": ["useLayoutEffect"]]
+                "/runtime/v1/react.js": ["useLayoutEffect"]],
+        // The kit's own Picker, where a native `<select>` popup used to open (lane AB).
+        "1.3": ["/runtime/v1/ui.js": ["Picker"]]
     ]
 
     @Test

@@ -30,14 +30,25 @@ protocol PresenceObserverServiceProtocol {
     /// view shows nothing for an unknown user rather than guess.
     var presencePublisher: CurrentValuePublisher<[String: UserPresence], Never> { get }
     
-    /// A screen shows this user; counted, so two screens can show the same one.
-    func observe(_ userID: String)
-    func stopObserving(_ userID: String)
+    /// A screen (`owner`) shows this user; two screens can show the same one.
+    /// 1.0.4: by owner, so a stop from a screen of a flow stopped since (a
+    /// `pause` forgot it) can't end the next flow's observation of the same user.
+    func observe(_ userID: String, by owner: ObjectIdentifier)
+    func stopObserving(_ userID: String, by owner: ObjectIdentifier)
     /// A list shows these users right now (replaces the scope's previous set).
     func setObserved(_ userIDs: Set<String>, scope: String)
+    /// The account's flow stopped (1.0.4: another account is shown): no poll
+    /// until `resume`. Whom the screens observed is forgotten, and what they
+    /// observe meanwhile is ignored: the stopped flow's screens may outlive it
+    /// without ever saying they stopped, and the next flow's screens observe
+    /// again as they appear, after its `resume`.
+    func pause()
+    /// The account's flow shows it again: the poll picks up at once.
+    func resume()
     /// The session ended (sign-out, account deletion, clear cache): stop for
     /// good. Screens of the ended session can outlive it and still call in,
-    /// and its token is dead, so a stopped service never polls again.
+    /// and its token is dead, so a stopped service never polls again, nor
+    /// resumes.
     func stop()
 }
 
@@ -55,13 +66,18 @@ final class PresenceObserverService: PresenceObserverServiceProtocol {
     /// How long a 403 keeps a user out of the poll.
     private let forbiddenCooldown: TimeInterval
     
-    private var refCounts: [String: Int] = [:]
+    /// Who observes each user, focused (AGENT-PLATFORM 1.0.4: by owner, was a count).
+    private var observers: [String: Set<ObjectIdentifier>] = [:]
     private var scopes: [String: Set<String>] = [:]
     private var forbiddenUntil: [String: Date] = [:]
     private var lastRequested: [String: Date] = [:]
-    private var inFlight: Set<String> = []
+    /// Who is being asked, by the pause generation of the round asking (1.0.4).
+    private var inFlight: [String: Int] = [:]
+    /// Moves on at every `pause` and `resume`, so a round on its way across one asks no further (1.0.4).
+    private var pauseGeneration = 0
     private var isForegroundActive: Bool
     private var isStopped = false
+    private var isPaused = false
     private var pollTask: Task<Void, Never>?
     private var cancellables = Set<AnyCancellable>()
     
@@ -103,25 +119,24 @@ final class PresenceObserverService: PresenceObserverServiceProtocol {
     
     // MARK: - Protocol
     
-    func observe(_ userID: String) {
-        guard !isStopped else { return }
-        refCounts[userID, default: 0] += 1
+    func observe(_ userID: String, by owner: ObjectIdentifier) {
+        guard !isStopped, !isPaused else { return }
+        observers[userID, default: []].insert(owner)
         reschedule()
         refreshSoon()
     }
     
-    func stopObserving(_ userID: String) {
-        guard let count = refCounts[userID] else { return }
-        if count <= 1 {
-            refCounts[userID] = nil
-        } else {
-            refCounts[userID] = count - 1
+    func stopObserving(_ userID: String, by owner: ObjectIdentifier) {
+        // An owner from before a `pause` is no longer there: its late stop changes nothing.
+        guard observers[userID]?.remove(owner) != nil else { return }
+        if observers[userID]?.isEmpty == true {
+            observers[userID] = nil
         }
         reschedule()
     }
     
     func setObserved(_ userIDs: Set<String>, scope: String) {
-        guard !isStopped else { return }
+        guard !isStopped, !isPaused else { return }
         if userIDs.isEmpty {
             scopes[scope] = nil
         } else {
@@ -131,13 +146,31 @@ final class PresenceObserverService: PresenceObserverServiceProtocol {
         refreshSoon()
     }
     
+    func pause() {
+        guard !isStopped, !isPaused else { return }
+        isPaused = true
+        pauseGeneration += 1
+        observers.removeAll()
+        scopes.removeAll()
+        reschedule()
+    }
+    
+    func resume() {
+        guard !isStopped, isPaused else { return }
+        isPaused = false
+        pauseGeneration += 1
+        // What was read before the account was hidden is old news: everyone shown is asked now.
+        lastRequested.removeAll()
+        reschedule()
+    }
+    
     func stop() {
         guard !isStopped else { return }
         isStopped = true
         cancellables.removeAll()
         pollTask?.cancel()
         pollTask = nil
-        refCounts.removeAll()
+        observers.removeAll()
         scopes.removeAll()
         inFlight.removeAll()
     }
@@ -147,7 +180,7 @@ final class PresenceObserverService: PresenceObserverServiceProtocol {
     /// Whom to poll at all: everything observed, minus ourselves, users
     /// without meaningful presence, and users still inside a 403 cooldown.
     private var pollable: Set<String> {
-        let observed = Set(refCounts.keys).union(scopes.values.reduce(into: Set<String>()) { $0.formUnion($1) })
+        let observed = Set(observers.keys).union(scopes.values.reduce(into: Set<String>()) { $0.formUnion($1) })
         let ownUserID = clientProxy.userID
         let now = now()
         return observed.filter { userID in
@@ -162,7 +195,7 @@ final class PresenceObserverService: PresenceObserverServiceProtocol {
     private func due(at now: Date) -> Set<String> {
         pollable.filter { userID in
             guard let last = lastRequested[userID] else { return true }
-            let interval = refCounts[userID] != nil ? focusedInterval : listInterval
+            let interval = observers[userID] != nil ? focusedInterval : listInterval
             return now.timeIntervalSince(last) >= interval
         }
     }
@@ -184,7 +217,7 @@ final class PresenceObserverService: PresenceObserverServiceProtocol {
     /// in whom to poll needs no restart — only the first tick is brought
     /// forward when the loop was idle.
     private func reschedule() {
-        let shouldRun = !isStopped && isForegroundActive && !pollable.isEmpty
+        let shouldRun = !isStopped && !isPaused && isForegroundActive && !pollable.isEmpty
         if !shouldRun {
             pollTask?.cancel()
             pollTask = nil
@@ -204,14 +237,19 @@ final class PresenceObserverService: PresenceObserverServiceProtocol {
     /// few at a time, and publish one dictionary at the end so a list
     /// re-renders once per round.
     private func refresh() async {
-        guard !isStopped else { return }
+        guard !isStopped, !isPaused else { return }
+        let generation = pauseGeneration
         let start = now()
-        let userIDs = due(at: start).subtracting(inFlight)
+        let userIDs = due(at: start).subtracting(inFlight.keys)
         guard !userIDs.isEmpty else { return }
-        inFlight.formUnion(userIDs)
-        defer { inFlight.subtract(userIDs) }
         for userID in userIDs {
+            inFlight[userID] = generation
             lastRequested[userID] = start
+        }
+        defer {
+            for userID in userIDs where inFlight[userID] == generation {
+                inFlight[userID] = nil
+            }
         }
         
         // `maxConcurrentRequests` at a time. Child `Task`s inherit this actor
@@ -221,6 +259,8 @@ final class PresenceObserverService: PresenceObserverServiceProtocol {
         for chunk in userIDs.sorted().chunked(into: maxConcurrentRequests) {
             // A round in flight when the session ended asks no further.
             guard !isStopped else { return }
+            // 1.0.4: nor one across a pause or a resume; what came back is still kept.
+            guard generation == pauseGeneration else { break }
             let tasks = chunk.map { userID in
                 Task { await (userID, clientProxy.userPresence(for: userID)) }
             }
@@ -252,6 +292,14 @@ final class PresenceObserverService: PresenceObserverServiceProtocol {
         }
         if changed {
             presenceSubject.send(presences)
+        }
+        if generation != pauseGeneration {
+            // Across a pause or a resume, which forgot when they were asked: these were just answered, and the rest
+            // of the round is asked now.
+            for (userID, _) in results {
+                lastRequested[userID] = now
+            }
+            refreshSoon()
         }
     }
 }

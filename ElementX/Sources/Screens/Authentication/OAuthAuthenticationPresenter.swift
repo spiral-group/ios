@@ -24,7 +24,26 @@ class OAuthAuthenticationPresenter: NSObject {
     /// The data required to complete a request.
     struct Request {
         let session: ASWebAuthenticationSession
-        let continuation: CheckedContinuation<Response, Never>
+        let continuation: ResponseContinuation // AGENT-PLATFORM (1.0.4, lane U): resumed once, by `cancel()` too.
+    }
+    
+    /// AGENT-PLATFORM (1.0.4, lane U): a request's continuation, resumed by whichever of the session, a universal link
+    /// or `cancel()` answers first; the others do nothing.
+    final class ResponseContinuation: @unchecked Sendable {
+        private let lock = NSLock()
+        private var continuation: CheckedContinuation<Response, Never>?
+        
+        init(_ continuation: CheckedContinuation<Response, Never>) {
+            self.continuation = continuation
+        }
+        
+        func resume(returning response: Response) {
+            let continuation = lock.withLock {
+                defer { self.continuation = nil }
+                return self.continuation
+            }
+            continuation?.resume(returning: response)
+        }
     }
     
     struct Response {
@@ -34,6 +53,11 @@ class OAuthAuthenticationPresenter: NSObject {
     }
     
     private var activeRequest: Request?
+    /// AGENT-PLATFORM (1.0.4, lane U): set by `cancel()`: a sign-in not exchanged yet ends as a cancellation.
+    private var isCancelled = false
+    /// AGENT-PLATFORM (1.0.4, lane U): set by `cancel(silently: true)`, when the flow that started this was left for a
+    /// route: a failure it meets afterwards shows nothing over what replaced it. The flow still shown says its failures.
+    private var isSilenced = false
     
     init(authenticationService: AuthenticationServiceProtocol,
          redirectURL: URL,
@@ -59,9 +83,16 @@ class OAuthAuthenticationPresenter: NSObject {
     /// A caller that passes it shows its own wait, so no «Loading…» is drawn over it.
     func authenticate(using oAuthData: OAuthAuthorizationDataProxy,
                       exchangingCallback: (() -> Void)? = nil) async -> Result<UserSessionProtocol, AuthenticationServiceError> {
+        // AGENT-PLATFORM (1.0.4, lane U): cancelled before it started, it doesn't start.
+        guard !isCancelled else {
+            await authenticationService.abortOAuthLogin(data: oAuthData)
+            return .failure(.oAuthError(.userCancellation))
+        }
+        
         let authenticationURL = presenterHook.update(oAuthData.url, homeserver: oAuthData.homeserver)
         
-        let response = await withCheckedContinuation { continuation in
+        let response = await withCheckedContinuation { checkedContinuation in
+            let continuation = ResponseContinuation(checkedContinuation) // AGENT-PLATFORM (1.0.4, lane U)
             let session = ASWebAuthenticationSession(url: authenticationURL, callback: .oAuthRedirectURL(redirectURL)) { url, error in
                 MXLog.info("Handling callback from the session.")
                 continuation.resume(returning: Response(url: url, isExternal: false, error: error))
@@ -88,6 +119,12 @@ class OAuthAuthenticationPresenter: NSObject {
             activeRequest?.session.cancel()
         }
         activeRequest = nil
+        
+        // AGENT-PLATFORM (1.0.4, lane U): cancelled before a callback came, the login is aborted and nothing is shown.
+        if isCancelled {
+            await authenticationService.abortOAuthLogin(data: oAuthData)
+            return .failure(.oAuthError(.userCancellation))
+        }
         
         guard let url = response.url else {
             // Check for user cancellation (on the WAS sheet) to avoid showing an alert in that instance.
@@ -121,9 +158,16 @@ class OAuthAuthenticationPresenter: NSObject {
         case .failure(.oAuthError(.userCancellation)): // Check for user cancellation (on the MAS web page)
             // No need to show an error here, just return the failure.
             return .failure(.oAuthError(.userCancellation))
+        case .failure(.accountAlreadyLoggedIn(let userID)): // AGENT-PLATFORM (1.0.4, multi-account iOS-5)
+            // The flow says so in its own words, not «Unknown error».
+            MXLog.info("Adding an account ended at \(userID), already signed in.")
+            return .failure(.accountAlreadyLoggedIn(userID: userID))
         case .failure(let error):
             MXLog.error("Error occurred: \(error)")
-            showFailureIndicator()
+            // AGENT-PLATFORM (1.0.4, lane U): a flow left while it exchanged the callback says nothing over what replaced it.
+            if !isSilenced {
+                showFailureIndicator()
+            }
             return .failure(error)
         }
     }
@@ -139,9 +183,16 @@ class OAuthAuthenticationPresenter: NSObject {
         activeRequest.continuation.resume(returning: Response(url: url, isExternal: true, error: nil))
     }
     
-    func cancel() {
-        activeRequest?.session.cancel()
+    /// AGENT-PLATFORM (1.0.4, lane U): `silently` when the flow is left for a route (`AuthenticationFlowCoordinator.abandon`).
+    func cancel(silently: Bool = false) {
+        isCancelled = true // AGENT-PLATFORM (1.0.4, lane U)
+        isSilenced = isSilenced || silently
+        let request = activeRequest
+        request?.session.cancel()
         activeRequest = nil // Programatically cancelling the session doesn't trigger a callback.
+        // AGENT-PLATFORM (1.0.4, lane U): so it is resumed here, and `authenticate` ends: the login is aborted, and the
+        // flow and this presenter are released instead of waiting forever.
+        request?.continuation.resume(returning: Response(url: nil, isExternal: false, error: nil))
     }
     
     /// AGENT-PLATFORM (1.0.3): an OAuth 2.0 error response (RFC 6749 § 4.1.2.1), in the query or, for the fragment

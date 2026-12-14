@@ -28,7 +28,7 @@ struct InvitePeopleScreenViewState: BindableState {
     var bindings = InvitePeopleScreenViewStateBindings()
     
     var shareText: String? {
-        invite.map { UntranslatedL10n.screenInvitePeopleShareMessage($0.link.webURL.absoluteString) }
+        invite?.link.shareMessage()
     }
     
     /// Brief 0083, question 359: the link's read is out. The page has its shape; only the link's values wait.

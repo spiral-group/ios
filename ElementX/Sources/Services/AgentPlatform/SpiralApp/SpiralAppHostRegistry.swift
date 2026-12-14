@@ -60,9 +60,21 @@ final class SpiralAppSlot: ObservableObject {
     /// people wrote, and nothing here is on disk for a purge to find.
     @Published fileprivate(set) var standIn: UIImage?
 
+    /// Why a post isn't running when it failed, so the card can say which
+    /// (operator, 2026-12-05). Never a newer runtime: that is `needsNewerApp`.
+    enum Failure {
+        /// Its code couldn't be fetched or wasn't the code the post names, or
+        /// the runtime didn't take it (`Outcome.refused`).
+        case failedToStart
+        /// It started, then something a moment may cure stopped it: its state
+        /// couldn't be read, or the system took its page twice.
+        case temporary
+    }
+
     /// The post didn't start, and it isn't for want of a host: the card says
-    /// so instead of looking as if nothing were wrong.
-    @Published fileprivate(set) var couldNotStart = false
+    /// so instead of looking as if nothing were wrong. Kept through the next
+    /// tries, and cleared only by a start that works.
+    @Published fileprivate(set) var failure: Failure?
 
     /// The post's code needs a newer app than this one; the card says so,
     /// and it is never started again here.
@@ -276,10 +288,16 @@ final class SpiralAppHostRegistry {
             notBefore.map { $0 > .now } ?? false
         }
 
+        /// Whether anything may start this post here: not wedged, and not one that needs a newer app.
+        // AGENT-PLATFORM (1.0.4, lane BD): a post this app can't run took a page on every watchdog beat.
+        var mayStart: Bool {
+            !isWedged && !slot.needsNewerApp
+        }
+
         /// A row the reader can see, with an app it may run and doesn't have.
         var wantsHost: Bool {
             guard let surface, surface.isOnScreen, surface.mayRunAutomatically else { return false }
-            return instance == nil && !isWedged && !isBackingOff
+            return instance == nil && mayStart && !isBackingOff
         }
     }
 
@@ -307,8 +325,16 @@ final class SpiralAppHostRegistry {
     private let roomProxy: JoinedRoomProxyProtocol
     /// One subscription for the whole room, however many posts are mounted.
     private let feed: SpiralAppActionFeed
-    /// § 5.87: set by a timeline that can show the resolve sheet.
-    var sendRefusals: SpiralAppSendRefusals?
+    /// AGENT-PLATFORM (1.0.4, SDK spiral.25): whose are the writes on the way: the post's in its room, shared with
+    /// this room's other timelines (a thread, the pinned list) and the next session of the post.
+    private let postWrites: SpiralAppPostWriteOwners
+    /// AGENT-PLATFORM (1.0.4, lane CD): the person's move in this post lost its
+    /// place to someone else's and wasn't sent again; set by the timeline,
+    /// which tells them.
+    var onMoveNotCounted: ((_ eventID: String) -> Void)?
+    /// AGENT-PLATFORM (1.0.4, SDK spiral.28): encryption refused a move of the person's for a security change in the
+    /// room; set by the timeline, which shows the room's line.
+    var onMovesPaused: ((SpiralMovesPaused) -> Void)?
     /// Warm web views, shared by every post in this room. An evicted app's
     /// host goes back here and the next app takes it, so an eviction no longer
     /// costs a WebContent process and a shell load. See `SpiralAppHostPool`.
@@ -319,8 +345,10 @@ final class SpiralAppHostRegistry {
          mediaProvider: MediaProviderProtocol? = nil,
          maxLiveHosts: Int = SpiralAppHostRegistry.defaultMaxLiveHosts,
          unmountDeadline: Duration = .seconds(2),
+         postWrites: SpiralAppPostWriteOwners = SpiralAppPostWriteOwners(),
          makeHost: @escaping @MainActor () -> SpiralAppHostProtocol) {
         self.artifacts = artifacts
+        self.postWrites = postWrites
         self.roomProxy = roomProxy
         self.mediaProvider = mediaProvider
         self.maxLiveHosts = maxLiveHosts
@@ -455,6 +483,8 @@ final class SpiralAppHostRegistry {
         entry.surface?.clear()
         // A picture of the version nobody should see any more.
         entry.slot.standIn = nil
+        // AGENT-PLATFORM (1.0.4, lane BD): the new artifact gets its own verdict on what it needs.
+        entry.slot.needsNewerApp = false
         let running = entry.instance
         entry.instance = nil
         entry.post = post
@@ -534,7 +564,7 @@ final class SpiralAppHostRegistry {
             // So the same half-second that repairs a missing container also
             // asks again for a missing app. `makeRoom` still decides whether
             // there is one to give.
-            if entry.instance == nil, entry.arming == nil, !entry.isBackingOff,
+            if entry.instance == nil, entry.arming == nil, entry.mayStart, !entry.isBackingOff,
                let surface = entry.surface, surface.isOnScreen, surface.mayRunAutomatically,
                couldFindAHost {
                 arm(eventID)
@@ -593,7 +623,7 @@ final class SpiralAppHostRegistry {
               pool.parkedCount == 0,
               liveHostCount + 1 < maxLiveHosts,
               !entries.values.contains(where: { $0.slot.phase == .loading }),
-              entries.values.contains(where: { $0.instance == nil && !$0.isWedged && !$0.isBackingOff }) else { return }
+              entries.values.contains(where: { $0.instance == nil && $0.mayStart && !$0.isBackingOff }) else { return }
         pool.prewarm()
     }
 
@@ -665,7 +695,7 @@ final class SpiralAppHostRegistry {
         guard isCovered else {
             MXLog.info("[SpiralApp] uncovered — asking again for the posts on screen")
             for (eventID, entry) in entries {
-                guard entry.instance == nil, entry.arming == nil,
+                guard entry.instance == nil, entry.arming == nil, entry.mayStart,
                       let surface = entry.surface, surface.isOnScreen, surface.mayRunAutomatically else { continue }
                 arm(eventID)
             }
@@ -765,6 +795,10 @@ final class SpiralAppHostRegistry {
             existing.lastWantedAt = .now
             entries[eventID] = existing
             existing.session?.wake()
+            // AGENT-PLATFORM (1.0.4, lane CD): the post opened full screen is the person asking for it: read at once.
+            if surface.viewportMode == .expanded {
+                existing.session?.personAsked()
+            }
             if let instance = existing.instance, surface.presented !== instance.containerView {
                 SpiralAppReturnTrace.entered(eventID, "phase=\(existing.slot.phase) standIn=\(SpiralAppReturnTrace.describe(existing.slot.standIn)) "
                     + "presented=\(surface.presented === instance.containerView) visible=\(String(format: "%.2f", surface.visibleFraction)) "
@@ -880,7 +914,9 @@ final class SpiralAppHostRegistry {
                                            roomProxy: roomProxy,
                                            feed: feed,
                                            mediaProvider: mediaProvider,
-                                           refusals: sendRefusals)
+                                           pending: postWrites.owner(of: eventID, in: roomProxy))
+        session.onMoveNotCounted = { [weak self] in self?.onMoveNotCounted?(eventID) }
+        session.onMovesPaused = { [weak self] in self?.onMovesPaused?($0) }
         entry.session = session
         entry.sessionCancellable = Self.follow(session.snapshotPublisher, into: entry.slot, names: memberName)
         entries[eventID] = entry
@@ -919,7 +955,7 @@ final class SpiralAppHostRegistry {
             .sink { [weak slot] summary in
                 if let line = summary.line {
                     slot?.summaryLine = line
-                    slot?.summaryWriter = summary.writer.map { ($0, names($0)) }
+                    slot?.summaryWriter = (summary.writer, names(summary.writer))
                 }
                 slot?.summaryCountdown = summary.countdownTo
             }
@@ -1216,7 +1252,7 @@ final class SpiralAppHostRegistry {
         // The row may have left, or been mounted by an earlier arming, while
         // this one was sleeping.
         guard let entry = entries[eventID], entry.instance == nil else { return }
-        guard !entry.isWedged, !entry.isBackingOff, !entry.slot.needsNewerApp else {
+        guard entry.mayStart, !entry.isBackingOff else {
             entries[eventID]?.arming = nil
             return
         }
@@ -1225,7 +1261,6 @@ final class SpiralAppHostRegistry {
         // the time goes, and a row that looks idle while it works is the one
         // people tap twice.
         entry.slot.phase = .loading
-        entry.slot.couldNotStart = false
         entries[eventID]?.loadingSince = .now
 
         // Three things that used to run one after the other: the download, the
@@ -1238,19 +1273,23 @@ final class SpiralAppHostRegistry {
 
         switch await fetching.value {
         case .failure(let error):
+            // AGENT-PLATFORM (1.0.4, lane BG): an old version's failure marked an edit failed and backed it off.
+            guard isStillCurrent(entry.post, eventID: eventID) else { return }
             // A post that cannot be fetched keeps its quiet card, and asks
             // again after a while.
             MXLog.info("[SpiralApp] not mounting \(eventID): \(error)")
             entries[eventID]?.arming = nil
             returnToCard(eventID)
-            noteFailure(eventID)
+            noteFailure(eventID, .failedToStart)
             return
         case .success(let artifact):
+            guard mayMount(artifact, fetchedFor: entry.post, eventID: eventID) else { return }
             // Awaiting the fetch means the world may have moved again — a
             // sheet may have come up over the room while it was on its way,
             // the row may have left, or the table may be moving.
             await scrollWatch.untilStill()
-            guard let current = entries[eventID], current.instance == nil else { return }
+            // AGENT-PLATFORM (1.0.4, lane BG): an edit during either wait has its own arming; this one is the old version's.
+            guard let current = entries[eventID], current.instance == nil, isStillCurrent(entry.post, eventID: eventID) else { return }
             // A row in the window but out of sight has nobody to start for.
             guard !isCovered, current.surface?.isOnScreen == true else {
                 entries[eventID]?.arming = nil
@@ -1261,27 +1300,11 @@ final class SpiralAppHostRegistry {
             // Everything live may be on screen, and a running app the reader
             // can see outranks one that has only just arrived. The newcomer
             // keeps its card and is armed again from `postDidDisappear`.
-            guard await makeRoom(for: eventID) else {
+            let hasRoom = await makeRoom(for: eventID)
+            guard isStillCurrent(entry.post, eventID: eventID) else { return }
+            guard hasRoom else {
                 #if DEBUG
-                let holders = entries
-                    .filter { $0.value.instance != nil }
-                    .map { "\($0.key.prefix(7))\(isVisible($0.key) ? "|seen" : "|unseen")" }
-                    .joined(separator: " ")
-                MXLog.info("[SpiralApp] no room for \(eventID.prefix(7)) — holders: \(holders)")
-                // The geometry the answer above came from. Seven posts once
-                // reported themselves on screen where three fit, and no amount
-                // of reading the decision could show why — only the frames
-                // could, and they did: rows tile the timeline, so five or six
-                // always touch the window and two or three of those are
-                // slivers. Cheap, DEBUG-only, and worth more than any log line
-                // about what the registry decided.
-                let seen = entries.compactMap { id, entry -> String? in
-                    guard let surface = entry.surface, let window = surface.window else { return nil }
-                    let frame = surface.convert(surface.bounds, to: window)
-                    guard frame.intersects(window.bounds) else { return nil }
-                    return "\(id.prefix(7))@\(Int(frame.minY))..\(Int(frame.maxY))h\(Int(frame.height))"
-                }.sorted()
-                MXLog.info("[SpiralApp] window \(Int(entries.values.compactMap { $0.surface?.window?.bounds.height }.first ?? 0))pt — on screen: \(seen.joined(separator: " "))")
+                logNoRoom(for: eventID)
                 #endif
                 entries[eventID]?.arming = nil
                 returnToCard(eventID)
@@ -1309,7 +1332,7 @@ final class SpiralAppHostRegistry {
             entries[eventID]?.surface?.present(instance.containerView)
             if let mode = entries[eventID]?.surface?.viewportMode { instance.setViewport(mode) }
 
-            let outcome = await instance.start(artifact, instanceID: eventID)
+            let outcome = await instance.start(artifact, instanceID: eventID, title: entry.post.title)
             if outcome != .started {
                 // Something else already took this instance down — an
                 // eviction, a release — so the row is already a card and this
@@ -1323,16 +1346,7 @@ final class SpiralAppHostRegistry {
                     return
                 }
 
-                // The post can't be read, so it must not look read: the card
-                // says so, and the read gets another try after a while.
-                if outcome == .unreadable {
-                    noteFailure(eventID)
-                    return
-                }
-
-                if outcome == .needsNewerApp {
-                    entries[eventID]?.slot.needsNewerApp = true
-                    entries[eventID]?.slot.standIn = nil
+                if noteStartFailure(eventID, outcome) {
                     return
                 }
 
@@ -1381,6 +1395,7 @@ final class SpiralAppHostRegistry {
             entries[eventID]?.retriedAfterDeath = false
             entries[eventID]?.failures = 0
             entries[eventID]?.notBefore = nil
+            entries[eventID]?.slot.failure = nil
 
             MXLog.info("[SpiralApp] mounted \(eventID) — \(liveHostCount) live, \(ExtensionLogger.formattedMemoryFootprint)")
         }
@@ -1465,7 +1480,7 @@ final class SpiralAppHostRegistry {
     ///
     /// The expand gate closes here too, not only at `onDismiss`: the row is
     /// ready again while the viewer still slides away, and a touch made inside
-    /// the viewer must not reopen it in that gap (M2; Fable review, 412).
+    /// the viewer must not reopen it in that gap (M2; review, 412).
     func viewerWillClose(eventID: String) {
         guard entries[eventID] != nil else { return }
         entries[eventID]?.isViewerClosing = true
@@ -1562,7 +1577,7 @@ final class SpiralAppHostRegistry {
 
         guard !entry.retriedAfterDeath else {
             MXLog.error("[SpiralApp] \(eventID) lost its content process twice — backing off")
-            noteFailure(eventID)
+            noteFailure(eventID, .temporary)
             return
         }
 
@@ -1629,17 +1644,104 @@ final class SpiralAppHostRegistry {
         return true
     }
 
+    #if DEBUG
+    /// Who holds the hosts, and where the rows are, when a post found no room.
+    // AGENT-PLATFORM (1.0.4, lane BG): moved out of `mountIfStillWanted`, at SwiftLint's complexity limit.
+    private func logNoRoom(for eventID: String) {
+        let holders = entries
+            .filter { $0.value.instance != nil }
+            .map { "\($0.key.prefix(7))\(isVisible($0.key) ? "|seen" : "|unseen")" }
+            .joined(separator: " ")
+        MXLog.info("[SpiralApp] no room for \(eventID.prefix(7)) — holders: \(holders)")
+        // The geometry the answer above came from. Seven posts once
+        // reported themselves on screen where three fit, and no amount
+        // of reading the decision could show why — only the frames
+        // could, and they did: rows tile the timeline, so five or six
+        // always touch the window and two or three of those are
+        // slivers. Cheap, DEBUG-only, and worth more than any log line
+        // about what the registry decided.
+        let seen = entries.compactMap { id, entry -> String? in
+            guard let surface = entry.surface, let window = surface.window else { return nil }
+            let frame = surface.convert(surface.bounds, to: window)
+            guard frame.intersects(window.bounds) else { return nil }
+            return "\(id.prefix(7))@\(Int(frame.minY))..\(Int(frame.maxY))h\(Int(frame.height))"
+        }.sorted()
+        MXLog.info("[SpiralApp] window \(Int(entries.values.compactMap { $0.surface?.window?.bounds.height }.first ?? 0))pt — on screen: \(seen.joined(separator: " "))")
+    }
+    #endif
+
+    /// What a start that didn't work leaves on the card. False for an
+    /// interrupted start, which may be given another turn.
+    private func noteStartFailure(_ eventID: String, _ outcome: SpiralAppInstance.Outcome) -> Bool {
+        switch outcome {
+        case .unreadable:
+            // The post can't be read, so it must not look read: the card
+            // says so, and the read gets another try after a while.
+            noteFailure(eventID, .temporary)
+        case .needsNewerApp:
+            noteNeedsNewerApp(eventID)
+        case .refused:
+            // The runtime didn't take it: the card says so. The watchdog's
+            // next try is unchanged, since a dead shell is cured by a fresh host.
+            entries[eventID]?.slot.failure = .failedToStart
+        case .started, .interrupted:
+            return false
+        }
+        return true
+    }
+
+    /// Whether a fetched artifact may go on to a host. Before `makeRoom`, which may take a running app's host for it.
+    // AGENT-PLATFORM (1.0.4, lane BD): a post asking for what this app can't give took a page on every watchdog beat.
+    private func mayMount(_ artifact: SpiralAppArtifact, fetchedFor post: SpiralAppPost, eventID: String) -> Bool {
+        guard isStillCurrent(post, eventID: eventID) else { return false }
+        // A post asking for what this app can't give needs a newer app: no host, no page, and nothing tries it again.
+        guard SpiralAppCapability.granted(requestedBy: artifact.manifest, from: SpiralAppCapability.production) != nil else {
+            entries[eventID]?.arming = nil
+            returnToCard(eventID)
+            noteNeedsNewerApp(eventID)
+            return false
+        }
+        return true
+    }
+
+    /// Whether the entry still holds the version an arming fetched. An edit while it was fetching has its own arming,
+    /// so whatever came back for the old version, artifact or failure, is dropped.
+    private func isStillCurrent(_ post: SpiralAppPost, eventID: String) -> Bool {
+        entries[eventID]?.post.digest == post.digest
+    }
+
+    /// The post needs a newer app than this one: final, so the card asks for an update once and offers no Retry.
+    private func noteNeedsNewerApp(_ eventID: String) {
+        MXLog.info("[SpiralApp] \(eventID) needs a newer app — not starting it again")
+        entries[eventID]?.slot.needsNewerApp = true
+        entries[eventID]?.slot.failure = nil
+        entries[eventID]?.slot.standIn = nil
+    }
+
     /// A post failed to start for a reason a moment may cure: a download, or a
-    /// read. The card says so, and the wait doubles, so the watchdog's
+    /// read. The card says which, and the wait doubles, so the watchdog's
     /// half-second doesn't turn a dead network into a request a second.
-    private func noteFailure(_ eventID: String) {
+    private func noteFailure(_ eventID: String, _ failure: SpiralAppSlot.Failure) {
         guard var entry = entries[eventID] else { return }
         entry.failures += 1
         entry.notBefore = .now + min(Self.longestBackOff, .seconds(1 << min(entry.failures, 6)))
-        entry.slot.couldNotStart = true
+        entry.slot.failure = failure
         // A picture says the post is there, and this one isn't.
         entry.slot.standIn = nil
         entries[eventID] = entry
+    }
+
+    /// The reader's Retry on a post that failed: the same start as any other,
+    /// now rather than when the back-off ends. A post that is running, or on
+    /// its way, is left alone, and so is one whose row may not run its app.
+    func retry(eventID: String) {
+        guard let entry = entries[eventID], entry.slot.failure != nil, entry.instance == nil, entry.arming == nil,
+              entry.mayStart, entry.surface?.mayRunAutomatically == true else { return }
+        MXLog.info("[SpiralApp] retrying \(eventID) at the reader's request")
+        // AGENT-PLATFORM (1.0.4, lane CD): Retry is the person asking: the post is read at once.
+        entry.session?.personAsked()
+        entries[eventID]?.notBefore = nil
+        arm(eventID)
     }
 
     /// An app that did not leave when told to. The second time it stays a
@@ -1650,6 +1752,8 @@ final class SpiralAppHostRegistry {
             MXLog.error("[SpiralApp] \(eventID) wedged its host twice — leaving it as a card")
             entries[eventID]?.isWedged = true
             entries[eventID]?.slot.standIn = nil
+            // Nothing starts it again until the app comes back: no Retry to offer.
+            entries[eventID]?.slot.failure = nil
         } else {
             MXLog.error("[SpiralApp] \(eventID) wedged its host")
             entries[eventID]?.hasWedged = true
@@ -1705,7 +1809,7 @@ final class SpiralAppHostRegistry {
         let waiting = entries
             .compactMap { id, entry -> (String, CGFloat)? in
                 guard let surface = entry.surface, surface.mayRunAutomatically,
-                      entry.instance == nil, entry.arming == nil else { return nil }
+                      entry.instance == nil, entry.arming == nil, entry.mayStart else { return nil }
                 let seen = surface.visibleFraction
                 guard seen > 0 else { return nil }
                 return (id, seen)

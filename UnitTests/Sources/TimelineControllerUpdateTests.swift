@@ -193,7 +193,6 @@ private final class LiveShapedTimelineItemProvider: TimelineItemProviderProtocol
     }
 
     let kind = TimelineKind.live
-    let membershipChangePublisher = Empty<Void, Never>().eraseToAnyPublisher()
 }
 
 private extension TimelineItemProxy {

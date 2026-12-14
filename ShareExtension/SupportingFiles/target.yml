@@ -106,8 +106,10 @@ targets:
     # constant. The extension never uses them but compiles AppSettings.
     - path: ../../ElementX/Sources/Services/AgentPlatform/SpiralLink.swift
     - path: ../../ElementX/Sources/Services/AgentPlatform/SpiralInviteLink.swift
+    # AGENT-PLATFORM (1.0.4): `SpiralInviteLink` reads Apple's default App Clip link through `ClipInviteLink`.
+    - path: ../../ElementX/Sources/Services/AgentPlatform/ClipInviteHandOff.swift
     - path: ../../ElementX/Sources/Services/AgentPlatform/PendingInvite.swift
-    - path: ../../ElementX/Sources/Application/TargetConfiguration.swift
+    - path: ../../ElementX/Sources/Application/Target.swift
     - path: ../../ElementX/Sources/Generated/Strings.swift
     # AGENT-PLATFORM (App Review 5.2): NotificationTone's default label is Spiral's own string.
     - path: ../../ElementX/Sources/Generated/Strings+Untranslated.swift

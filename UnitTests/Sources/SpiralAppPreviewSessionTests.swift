@@ -9,6 +9,9 @@
 // would learn nothing from it, and the first person to find the difference
 // would be someone in the room.
 //
+// AGENT-PLATFORM (1.0.4, I2 on iOS): a preview folds through the shared Rust
+// crate as a post does; operations travel as the JSON an app writes.
+//
 
 import Foundation
 @testable import Spiral
@@ -22,10 +25,10 @@ struct SpiralAppPreviewSessionTests {
     func anOperationChangesTheStateItReads() async {
         let session = Self.session()
 
-        _ = await session.apply(.increment(path: ["count"], by: 1), summary: nil)
-        _ = await session.apply(.increment(path: ["count"], by: 2), summary: nil)
+        _ = await session.apply(operationJSON: #"{"incr":{"path":["count"],"by":1}}"#, summaryJSON: nil)
+        _ = await session.apply(operationJSON: #"{"incr":{"path":["count"],"by":2}}"#, summaryJSON: nil)
 
-        #expect(session.snapshot.state == .object(["count": .number(3)]))
+        #expect(session.snapshot.stateJSON == #"{"count":3}"#)
     }
 
     @Test
@@ -33,7 +36,7 @@ struct SpiralAppPreviewSessionTests {
         let session = Self.session()
 
         #expect(session.snapshot.seq == 0)
-        _ = await session.apply(.set(path: ["a"], value: .string("x")), summary: nil)
+        _ = await session.apply(operationJSON: #"{"set":{"path":["a"],"value":"x"}}"#, summaryJSON: nil)
         #expect(session.snapshot.seq == 1)
     }
 
@@ -51,9 +54,7 @@ struct SpiralAppPreviewSessionTests {
         // published; the author should hit that wall on their own screen, while
         // they can still change the app.
         let session = Self.session()
-        let big = String(repeating: "x", count: SpiralAppPostSession.maxStateBytes + 1)
-
-        let result = await session.apply(.set(path: ["blob"], value: .string(big)), summary: nil)
+        let result = await session.apply(operationJSON: Self.blob, summaryJSON: nil)
 
         guard case .failure(let error) = result else {
             Issue.record("a preview accepted a state no post could carry")
@@ -63,14 +64,65 @@ struct SpiralAppPreviewSessionTests {
     }
 
     @Test
+    func itRefusesWhatEveryReaderWouldIgnoreAsAPostWould() async {
+        let session = Self.session()
+        _ = await session.apply(operationJSON: #"{"set":{"path":["n"],"value":9007199254740991}}"#, summaryJSON: nil)
+
+        // The number rule (W9 § 6.8): a fraction, or a number past 2^53, is no action.
+        let fraction = await session.apply(operationJSON: #"{"incr":{"path":["n"],"by":0.5}}"#, summaryJSON: nil)
+        let past = await session.apply(operationJSON: #"{"set":{"path":["m"],"value":1e308}}"#, summaryJSON: nil)
+        let fractionInSummary = await session.apply(operationJSON: #"{"incr":{"path":["m"],"by":1}}"#, summaryJSON: #"{"x":0.5}"#)
+        // The crate's summary bound, 32 levels (`MAX_VALUE_DEPTH`): one past it.
+        let deep = String(repeating: "[", count: 32) + "1" + String(repeating: "]", count: 32)
+        let deepSummary = await session.apply(operationJSON: #"{"incr":{"path":["m"],"by":1}}"#, summaryJSON: #"{"x":\#(deep)}"#)
+
+        for result in [fraction, past, fractionInSummary, deepSummary] {
+            if case .failure(.notApplicable) = result { } else { Issue.record("a preview accepted a write no reader applies") }
+        }
+        #expect(session.snapshot.stateJSON == #"{"n":9007199254740991}"#)
+    }
+
+    /// As in a post: `by.<userId>` is that user's alone (the crate's `prepareWrite`).
+    @Test
+    func itRefusesAWriteIntoSomeoneElsesNamespaceAsAPostWould() async {
+        let session = Self.session()
+
+        let theirs = await session.apply(operationJSON: #"{"set":{"path":["by","@other:spiral.md","v"],"value":1}}"#, summaryJSON: nil)
+        let mine = await session.apply(operationJSON: #"{"set":{"path":["by","@author:spiral.md","v"],"value":1}}"#, summaryJSON: nil)
+
+        if case .failure(.notOwner) = theirs { } else { Issue.record("a preview wrote into someone else's namespace") }
+        if case .failure = mine { Issue.record("a preview refused its own namespace") }
+        #expect(session.snapshot.stateJSON == #"{"by":{"@author:spiral.md":{"v":1}}}"#)
+    }
+
+    /// Both wrong: the summary is read before the write is prepared, as a post
+    /// reads it (P6), so the preview refuses it for its summary too.
+    @Test
+    func aWriteWhoseOperationAndSummaryAreBothWrongIsRefusedForItsSummary() async {
+        let session = Self.session()
+        _ = await session.apply(operationJSON: #"{"set":{"path":["keep"],"value":"me"}}"#, summaryJSON: nil)
+
+        let result = await session.apply(operationJSON: #"{"set":{"path":["by","@other:spiral.md","vote"],"value":"A"}}"#,
+                                         summaryJSON: "[1]", touched: true)
+
+        if case .failure(.notApplicable) = result { } else {
+            Issue.record("refused for its operation, not its summary: \(result)")
+        }
+        #expect(session.snapshot.stateJSON == #"{"keep":"me"}"#)
+        #expect(session.snapshot.seq == 1, "a refused write was counted")
+        // Nothing was written: the next write takes the next sequence number.
+        _ = await session.apply(operationJSON: #"{"set":{"path":["next"],"value":1}}"#, summaryJSON: nil)
+        #expect(session.snapshot.seq == 2)
+    }
+
+    @Test
     func arefusedWriteLeavesTheStateAlone() async {
         let session = Self.session()
-        _ = await session.apply(.set(path: ["keep"], value: .string("me")), summary: nil)
+        _ = await session.apply(operationJSON: #"{"set":{"path":["keep"],"value":"me"}}"#, summaryJSON: nil)
 
-        let big = String(repeating: "x", count: SpiralAppPostSession.maxStateBytes + 1)
-        _ = await session.apply(.set(path: ["blob"], value: .string(big)), summary: nil)
+        _ = await session.apply(operationJSON: Self.blob, summaryJSON: nil)
 
-        #expect(session.snapshot.state == .object(["keep": .string("me")]))
+        #expect(session.snapshot.stateJSON == #"{"keep":"me"}"#)
         #expect(session.snapshot.seq == 1, "a refused write was counted")
     }
 
@@ -110,6 +162,10 @@ struct SpiralAppPreviewSessionTests {
     }
 
     // MARK: - Helpers
+
+    /// A `set` of a string past the budget every post's state is held to
+    /// (16 KiB, the crate's `MAX_STATE_BYTES`).
+    private static let blob = #"{"set":{"path":["blob"],"value":""# + String(repeating: "x", count: 16 * 1024 + 1) + #""}}"#
 
     private static func session() -> SpiralAppPreviewSession {
         SpiralAppPreviewSession(userID: "@author:spiral.md",

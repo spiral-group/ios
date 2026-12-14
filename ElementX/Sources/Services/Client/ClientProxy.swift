@@ -15,6 +15,10 @@ import OrderedCollections
 // swiftlint:disable:next type_body_length
 class ClientProxy: ClientProxyProtocol {
     private let client: ClientProtocol
+    // AGENT-PLATFORM (1.0.4 R1): the session's platform sync, stopped before a logout or a deactivation request.
+    private weak var spiralPlatformSync: SpiralPlatformSyncProtocol?
+    /// AGENT-PLATFORM (1.0.4 R1): `logout()` has begun.
+    private(set) var isSigningOut = false
     private let networkMonitor: NetworkMonitorProtocol
     private let userSettings: UserSettings
     private let analyticsService: AnalyticsServiceProtocol
@@ -40,6 +44,8 @@ class ClientProxy: ClientProxyProtocol {
     
     // periphery:ignore - required for instance retention in the rust codebase
     private var verificationStateListenerTaskHandle: TaskHandle?
+    // AGENT-PLATFORM (1.0.4): handles the listener's updates one at a time, in order. Readable for tests.
+    private(set) var verificationStateUpdatesTask: Task<Void, Never>?
     
     // periphery:ignore - required for instance retention in the rust codebase
     private var sendQueueStatusListenerTaskHandle: TaskHandle?
@@ -77,64 +83,6 @@ class ClientProxy: ClientProxyProtocol {
     
     let eventStringBuilder: RoomEventStringBuilder
     
-    private static var roomCreationPowerLevelOverrides: PowerLevels {
-        .init(usersDefault: nil,
-              eventsDefault: nil,
-              stateDefault: nil,
-              ban: nil,
-              kick: nil,
-              redact: nil,
-              invite: Int32(0),
-              notifications: nil,
-              users: [:],
-              events: [
-                  "m.call.member": Int32(0),
-                  "org.matrix.msc3401.call.member": Int32(0)
-              ])
-    }
-    
-    private static var knockingRoomCreationPowerLevelOverrides: PowerLevels {
-        .init(usersDefault: nil,
-              eventsDefault: nil,
-              stateDefault: nil,
-              ban: nil,
-              kick: nil,
-              redact: nil,
-              invite: Int32(50),
-              notifications: nil,
-              users: [:],
-              events: [
-                  "m.call.member": Int32(0),
-                  "org.matrix.msc3401.call.member": Int32(0)
-              ])
-    }
-    
-    private static var standardSpaceCreationPowerLevelOverrides: PowerLevels {
-        .init(usersDefault: nil,
-              eventsDefault: Int32(100),
-              stateDefault: nil,
-              ban: nil,
-              kick: nil,
-              redact: nil,
-              invite: Int32(50),
-              notifications: nil,
-              users: [:],
-              events: [:])
-    }
-    
-    private static var publicSpaceCreationPowerLevelOverrides: PowerLevels {
-        .init(usersDefault: nil,
-              eventsDefault: Int32(100),
-              stateDefault: nil,
-              ban: nil,
-              kick: nil,
-              redact: nil,
-              invite: Int32(0),
-              notifications: nil,
-              users: [:],
-              events: [:])
-    }
-    
     private var loadCachedAvatarURLTask: Task<Void, Never>?
     private let userProfileSubject: CurrentValueSubject<UserProfile, Never>
     var userProfilePublisher: CurrentValuePublisher<UserProfile, Never> {
@@ -158,6 +106,8 @@ class ClientProxy: ClientProxyProtocol {
         // Stop the sync and cancel the delegate (in that order) before the client is released. No need to pause
         // the client as it's being deallocated, so the SDK tears it down anyway. Capture the sync service strongly
         // as `self` is being deallocated.
+        verificationStateUpdatesTask?.cancel() // AGENT-PLATFORM (1.0.4)
+        
         Task { [syncService, delegateHandle] in
             await syncService.stop()
             
@@ -220,9 +170,7 @@ class ClientProxy: ClientProxyProtocol {
         
         // Route media downloads through a content scanner when one has been configured for the server,
         // and expose a proxy for the active scanning of content in the timeline.
-        if let contentScannerURL = userSettings.app.contentScannerURL.publisher.value, let client = client as? Client {
-            let scanner = ContentScanner(scannerUrl: contentScannerURL.absoluteString)
-            await client.setContentScanner(contentScanner: scanner)
+        if let client = client as? Client, let scanner = await client.contentScanner() {
             contentScanner = ContentScannerProxy(contentScanner: scanner, client: client)
         } else {
             contentScanner = nil
@@ -238,7 +186,7 @@ class ClientProxy: ClientProxyProtocol {
         searchService = SearchServiceProxy(searchService: client.searchService(),
                                            timelineItemFactory: RoomTimelineItemFactory(userID: searchUserID,
                                                                                         attributedStringBuilder: AttributedStringBuilder(cacheKey: "search",
-                                                                                                                                         mentionBuilder: PlainMentionBuilder()),
+                                                                                                                                         mentionBuilder: PlainMentionBuilder(), rendersEmoticonsAsImages: false),
                                                                                         stateEventStringBuilder: RoomStateEventStringBuilder(userID: searchUserID)))
         
         capabilities = HomeserverCapabilitiesProxy(underlyingCapabilities: client.homeserverCapabilities())
@@ -258,11 +206,11 @@ class ClientProxy: ClientProxyProtocol {
         roomListStateUpdateTaskHandle = createRoomListServiceObserver(roomListService)
         roomListStateLoadingStateUpdateTaskHandle = createRoomListLoadingStateUpdateObserver(roomListService)
         
-        delegateHandle = try client.setDelegate(delegate: ClientDelegateWrapper { [weak self] isSoftLogout in
+        delegateHandle = try client.setDelegate(delegate: ClientDelegateWrapper { [weak self] in
             // Called by the SDK from arbitrary threads, hop to the main actor where the proxy lives.
             Task { @MainActor in
                 self?.hasEncounteredAuthError = true
-                self?.actionsSubject.send(.receivedAuthError(isSoftLogout: isSoftLogout))
+                self?.actionsSubject.send(.receivedAuthError)
             }
         } backgroundTaskErrorCallback: { error in
             switch error {
@@ -307,9 +255,10 @@ class ClientProxy: ClientProxyProtocol {
             mediaPreviewConfigListenerTaskHandle = await createMediaPreviewConfigObserver()
         }
         
-        // AGENT-PLATFORM (decision 253): no automatic call status (MSC4426) in 1.0.2 — it
-        // publishes "in a call" to others; see `isUserStatusSupported`.
-        
+        // AGENT-PLATFORM (DECISIONS 2026-11-30, «User status on in 1.0.4, without the automatic
+        // «in a call»»): `enableAutomaticCallStatus` is never called — MSC4426 publishes
+        // "in a call" to others. User Status itself is on; see `isUserStatusSupported`.
+
         liveLocationOwnInfoUpdatesListenerTaskHandle = createLiveLocationOwnInfoUpdatesObserver()
     }
     
@@ -404,22 +353,21 @@ class ClientProxy: ClientProxyProtocol {
         return digest.compactMap { String(format: "%02x", $0) }.joined()
     }()
     
-    func isOnlyDeviceLeft() async -> Result<Bool, ClientProxyError> {
-        do {
-            let result = try await client.encryption().isLastDevice()
-            return .success(result)
-        } catch {
-            MXLog.error("Failed checking isLastDevice with error: \(error)")
-            return .failure(.sdkError(error))
-        }
-    }
-    
     func hasDevicesToVerifyAgainst() async -> Result<Bool, ClientProxyError> {
         do {
             let result = try await client.encryption().hasDevicesToVerifyAgainst()
             return .success(result)
         } catch {
             MXLog.error("Failed checking hasDevicesToVerifyAgainst with error: \(error)")
+            return .failure(.sdkError(error))
+        }
+    }
+    
+    func hasEncryptedRooms() async -> Result<Bool, ClientProxyError> {
+        do {
+            return try await .success(client.hasEncryptedRooms(timeout: 5))
+        } catch {
+            MXLog.error("Failed checking hasEncryptedRooms with error: \(error)")
             return .failure(.sdkError(error))
         }
     }
@@ -527,72 +475,21 @@ class ClientProxy: ClientProxyProtocol {
         }?.id
     }
     
-    func createDirectRoom(with userID: String, expectedRoomName: String?) async -> Result<String, ClientProxyError> {
+    func createRoom(_ parameters: CreateRoomParameters) async -> Result<String, ClientProxyError> {
         do {
-            let parameters = CreateRoomParameters(name: nil,
-                                                  topic: nil,
-                                                  isEncrypted: !userSettings.app.forceDisableE2EE.publisher.value,
-                                                  isDirect: true,
-                                                  visibility: .private,
-                                                  preset: .trustedPrivateChat,
-                                                  invite: [userID],
-                                                  avatar: nil,
-                                                  powerLevelContentOverride: Self.roomCreationPowerLevelOverrides,
-                                                  historyVisibilityOverride: .invited)
-            let roomID = try await client.createRoom(request: parameters)
+            let roomID = try await client.createRoom(request: parameters.rustValue)
             
             await waitForRoomToSync(roomID: roomID)
             
             return .success(roomID)
         } catch {
-            MXLog.error("Failed creating direct room for userID: \(userID) with error: \(error)")
-            return .failure(.sdkError(error))
-        }
-    }
-    
-    func createRoom(name: String?,
-                    topic: String?,
-                    accessType: CreateRoomAccessType,
-                    isSpace: Bool,
-                    userIDs: [String],
-                    avatarURL: URL?,
-                    aliasLocalPart: String?) async -> Result<String, ClientProxyError> {
-        do {
-            let powerLevelContentOverride = if isSpace {
-                if accessType == .public {
-                    Self.publicSpaceCreationPowerLevelOverrides
-                } else {
-                    Self.standardSpaceCreationPowerLevelOverrides
-                }
+            if parameters.isDirect {
+                MXLog.error("Failed creating direct room for userID: \(parameters.userIDs.joined(separator: ", ")) with error: \(error)")
+            } else if parameters.isSpace {
+                MXLog.error("Failed creating space with error: \(error)")
             } else {
-                if accessType.isAskToJoin {
-                    Self.knockingRoomCreationPowerLevelOverrides
-                } else {
-                    Self.roomCreationPowerLevelOverrides
-                }
+                MXLog.error("Failed creating room with error: \(error)")
             }
-            
-            let parameters = CreateRoomParameters(name: name,
-                                                  topic: topic,
-                                                  isEncrypted: !userSettings.app.forceDisableE2EE.publisher.value && accessType.isEncrypted,
-                                                  isDirect: false,
-                                                  visibility: accessType.visibility,
-                                                  preset: accessType.preset,
-                                                  invite: userIDs,
-                                                  avatar: avatarURL?.absoluteString,
-                                                  powerLevelContentOverride: powerLevelContentOverride,
-                                                  joinRuleOverride: accessType.joinRuleOverride?.rustValue,
-                                                  historyVisibilityOverride: accessType.historyVisibilityOverride,
-                                                  // This is an FFI naming mistake, what is required is the `aliasLocalPart` not the whole alias
-                                                  canonicalAlias: aliasLocalPart,
-                                                  isSpace: isSpace)
-            let roomID = try await client.createRoom(request: parameters)
-            
-            await waitForRoomToSync(roomID: roomID)
-            
-            return .success(roomID)
-        } catch {
-            MXLog.error("Failed creating room with error: \(error)")
             return .failure(.sdkError(error))
         }
     }
@@ -815,10 +712,16 @@ class ClientProxy: ClientProxyProtocol {
         }
     }
     
-    // AGENT-PLATFORM (decision 253): User Status is off in 1.0.2 (presence privacy), whatever the
-    // homeserver supports, so Settings offers no status and nothing is published.
+    // AGENT-PLATFORM (DECISIONS 2026-11-30, reverses decision 253's «off in 1.0.2»): User Status
+    // follows the homeserver again (MSC4262 + a settable `m.status`); the automatic call status
+    // stays off, see `init`.
     func isUserStatusSupported() async -> Result<Bool, ClientProxyError> {
-        .success(false)
+        do {
+            return try await .success(client.isUserStatusSupported())
+        } catch {
+            MXLog.error("Failed detecting user status support with error: \(error)")
+            return .failure(.sdkError(error))
+        }
     }
     
     func setUserStatus(_ status: UserStatus.Raw) async -> Result<Void, ClientProxyError> {
@@ -890,6 +793,11 @@ class ClientProxy: ClientProxyProtocol {
     }
     
     func deactivateAccount(password: String, eraseData: Bool) async -> Result<Void, ClientProxyError> {
+        // AGENT-PLATFORM (1.0.4 R1): the SDK keeps the tokens after the request, so the sync stops first. A refusal
+        // (a wrong password) leaves it stopped until the session starts again: this path is Element's, a Spiral
+        // account is deleted through the platform (`SpiralAccountDeletion`), and starting the SDK's sync here would
+        // go behind `PlatformSync` (review A2).
+        spiralPlatformSync?.stop()
         do {
             try await client.deactivateAccount(password: password, eraseData: eraseData)
             return .success(())
@@ -899,6 +807,10 @@ class ClientProxy: ClientProxyProtocol {
     }
     
     func logout() async {
+        // AGENT-PLATFORM (1.0.4 R1): the session ends here: nothing starts its platform sync again
+        // (`PlatformSync.startAgainAfterAFailedSignOutRequest`), and the SDK requires the stop before the request.
+        isSigningOut = true
+        spiralPlatformSync?.stop()
         do {
             try await client.logout()
         } catch {
@@ -1020,13 +932,22 @@ class ClientProxy: ClientProxyProtocol {
     // MARK: Ignored users
     
     // AGENT-PLATFORM (Brief 0082)
-    func refreshAccessTokenIfExpired() async {
+    // AGENT-PLATFORM (1.0.4 R1): the platform's 401 is mended by the SDK, which shares one refresh per session
+    // with the platform sync's stream (spiral-platform).
+    func spiralNewerAccessToken(rejected: String) async -> String? {
+        await client.spiralNewerAccessToken(rejected: rejected)
+    }
+    
+    func makeSpiralPlatformSync(baseURL: URL, language: String?, effects: SpiralPlatformEffects) -> SpiralPlatformSyncProtocol? {
         do {
-            // Any authenticated request does (the NSE's `FeedPushTokenRefresher` uses the same one): on
-            // `M_UNKNOWN_TOKEN` the SDK refreshes, saves the session through its delegate and retries.
-            _ = try await client.ignoredUsers()
+            let sync = try client.spiralPlatformSync(config: SpiralPlatformConfig(baseUrl: baseURL.absoluteString, language: language, userAgent: nil),
+                                                     me: userID,
+                                                     effects: effects)
+            spiralPlatformSync = sync
+            return sync
         } catch {
-            MXLog.error("The access token check failed: \(type(of: error))")
+            MXLog.error("Failed making the platform sync: \(error)")
+            return nil
         }
     }
     
@@ -1181,6 +1102,17 @@ class ClientProxy: ClientProxyProtocol {
         }
     }
     
+    // AGENT-PLATFORM (1.0.4): a post's artifact, read with Rust's bound.
+    func spiralPostArtifact(source: MediaSource) async -> Result<Data, SpiralArtifactFetchError> {
+        do {
+            return try await .success(client.spiralPostArtifactFetch(source: source))
+        } catch let error as SpiralArtifactFetchError {
+            return .failure(error)
+        } catch {
+            return .failure(.Unavailable(msg: "\(error)"))
+        }
+    }
+
     // AGENT-PLATFORM (Brief 0072, ADR-0083)
     func userPresence(for userID: String) async -> Result<UserPresence, ClientProxyError> {
         do {
@@ -1206,6 +1138,11 @@ class ClientProxy: ClientProxyProtocol {
                     Task {
                         await self?.resumeServices()
                     }
+                } else if let self, case .running = desiredServiceState {
+                    // AGENT-PLATFORM (operator 2026-12-12): no network is no homeserver, at once, before the sync
+                    // service notices: the screens say «Connecting…» from this (`isConnectingPublisher`), in place of
+                    // Element's offline toast.
+                    homeserverReachabilitySubject.send(.unreachable)
                 }
             }
             .store(in: &cancellables)
@@ -1221,8 +1158,18 @@ class ClientProxy: ClientProxyProtocol {
         })
         
         await updateVerificationState(client.encryption().verificationState())
-        verificationStateListenerTaskHandle = client.encryption().verificationStateListener(listener: SDKListener { [weak self] verificationState in
-            Task { await self?.updateVerificationState(verificationState) }
+        // AGENT-PLATFORM (1.0.4, docs/project/DECISIONS.md «Verification state updates in order»): one consumer
+        // handles the SDK's updates in the order it sent them. A `Task` per update let an older `unverified`,
+        // waiting while the verification controller was built, land after `verified` and stay (E2E ID1).
+        let (verificationStateUpdates, verificationStateContinuation) = AsyncStream.makeStream(of: VerificationState.self,
+                                                                                               bufferingPolicy: .bufferingNewest(1))
+        verificationStateUpdatesTask = Task { [weak self] in
+            for await verificationState in verificationStateUpdates {
+                await self?.updateVerificationState(verificationState)
+            }
+        }
+        verificationStateListenerTaskHandle = client.encryption().verificationStateListener(listener: SDKListener { verificationState in
+            verificationStateContinuation.yield(verificationState)
         })
         
         sendQueueStatusListenerTaskHandle = client.subscribeToSendQueueStatus(listener: SDKListener.onMainActor { [weak self] roomID, error in
@@ -1306,6 +1253,10 @@ class ClientProxy: ClientProxyProtocol {
             
             if offline {
                 MXLog.warning("Ignoring sync services, network unreachable.")
+                // AGENT-PLATFORM (operator 2026-12-12): opened with no network (a cold launch, or back from the
+                // background on a plane), the homeserver is unreachable, not the launch's `.reachable` nor the
+                // background's `.suspended`: otherwise «Connecting…» never shows over stale data.
+                homeserverReachabilitySubject.send(.unreachable)
                 return
             }
             
@@ -1350,7 +1301,24 @@ class ClientProxy: ClientProxyProtocol {
     }
     
     private func updateVerificationState(_ verificationState: VerificationState) async {
-        let verificationState: SessionVerificationState = switch verificationState {
+        var verificationState = Self.sessionVerificationState(verificationState)
+        
+        // The session verification controller requires the user's identity which
+        // isn't available before a keys query response. Use the verification
+        // state updates as an aproximation for when that happens.
+        if await buildSessionVerificationControllerProxyIfPossible(verificationState: verificationState) {
+            // AGENT-PLATFORM (1.0.4): the build waits, and the SDK may have moved on meanwhile
+            // (unverified → verified as a new identity is self-signed), so publish its state now.
+            verificationState = Self.sessionVerificationState(client.encryption().verificationState())
+        }
+        
+        // Only update the session verification state after creating a session
+        // verification proxy to avoid race conditions
+        verificationStateSubject.send(verificationState)
+    }
+    
+    private static func sessionVerificationState(_ verificationState: VerificationState) -> SessionVerificationState {
+        switch verificationState {
         case .unknown:
             .unknown
         case .unverified:
@@ -1358,20 +1326,12 @@ class ClientProxy: ClientProxyProtocol {
         case .verified:
             .verified
         }
-        
-        // The session verification controller requires the user's identity which
-        // isn't available before a keys query response. Use the verification
-        // state updates as an aproximation for when that happens.
-        await buildSessionVerificationControllerProxyIfPossible(verificationState: verificationState)
-        
-        // Only update the session verification state after creating a session
-        // verification proxy to avoid race conditions
-        verificationStateSubject.send(verificationState)
     }
     
-    private func buildSessionVerificationControllerProxyIfPossible(verificationState: SessionVerificationState) async {
+    /// Returns whether it waited for the SDK to build the controller. // AGENT-PLATFORM (1.0.4)
+    private func buildSessionVerificationControllerProxyIfPossible(verificationState: SessionVerificationState) async -> Bool {
         guard sessionVerificationController == nil, verificationState != .unknown else {
-            return
+            return false
         }
         
         do {
@@ -1380,6 +1340,7 @@ class ClientProxy: ClientProxyProtocol {
         } catch {
             MXLog.error("Failed retrieving session verification controller proxy with error: \(error)")
         }
+        return true
     }
     
     private func loadUserAvatarURLFromCache() {
@@ -1622,10 +1583,10 @@ class ClientProxy: ClientProxyProtocol {
 }
 
 private final class ClientDelegateWrapper: ClientDelegate {
-    private let authErrorCallback: @Sendable (Bool) -> Void
+    private let authErrorCallback: @Sendable () -> Void
     private let backgroundTaskErrorCallback: @Sendable (MatrixRustSDK.BackgroundTaskFailureReason) -> Void
     
-    init(authErrorCallback: @escaping @Sendable (Bool) -> Void,
+    init(authErrorCallback: @escaping @Sendable () -> Void,
          backgroundTaskErrorCallback: @escaping @Sendable (MatrixRustSDK.BackgroundTaskFailureReason) -> Void) {
         self.authErrorCallback = authErrorCallback
         self.backgroundTaskErrorCallback = backgroundTaskErrorCallback
@@ -1635,7 +1596,8 @@ private final class ClientDelegateWrapper: ClientDelegate {
     
     func didReceiveAuthError(isSoftLogout: Bool) {
         MXLog.error("Received authentication error, softlogout=\(isSoftLogout)")
-        authErrorCallback(isSoftLogout)
+        // Note: soft logout isn't supported by MAS so we don't use it.
+        authErrorCallback()
     }
     
     // periphery:ignore - required by the SDK's delegate protocol
@@ -1679,8 +1641,9 @@ private struct ClientProxyServices {
         let roomListService = syncService.roomListService()
         
         let roomMessageEventStringBuilder = RoomMessageEventStringBuilder(attributedStringBuilder: AttributedStringBuilder(cacheKey: "roomList",
-                                                                                                                           mentionBuilder: PlainMentionBuilder()),
+                                                                                                                           mentionBuilder: PlainMentionBuilder(), rendersEmoticonsAsImages: false),
                                                                           style: .senderPrefixed,
+                                                                          ownUserID: try client.userId(), // AGENT-PLATFORM (1.0.4)
                                                                           templateTitle: RoomEventStringBuilder.readerLanguageTemplateTitle) // AGENT-PLATFORM
         
         eventStringBuilder = try RoomEventStringBuilder(stateEventStringBuilder: RoomStateEventStringBuilder(userID: client.userId()),
@@ -1820,51 +1783,6 @@ private extension ClientProxyPresence {
             .unavailable
         case .offline:
             .offline
-        }
-    }
-}
-
-private extension CreateRoomAccessType {
-    var isEncrypted: Bool {
-        switch self {
-        case .public:
-            false
-        default:
-            true
-        }
-    }
-    
-    var visibility: RoomVisibility {
-        isVisibilityPrivate ? .private : .public
-    }
-    
-    var preset: RoomPreset {
-        isVisibilityPrivate ? .privateChat : .publicChat
-    }
-    
-    var historyVisibilityOverride: RoomHistoryVisibility? {
-        isVisibilityPrivate ? .invited : nil
-    }
-    
-    var joinRuleOverride: JoinRule? {
-        switch self {
-        case .askToJoin:
-            .knock
-        case .spaceMembers(let spaceID):
-            .restricted(rules: [.roomMembership(roomID: spaceID)])
-        case .askToJoinWithSpaceMembers(let spaceID):
-            .knockRestricted(rules: [.roomMembership(roomID: spaceID)])
-        case .private, .public:
-            nil
-        }
-    }
-    
-    var isAskToJoin: Bool {
-        switch self {
-        case .askToJoin, .askToJoinWithSpaceMembers:
-            true
-        default:
-            false
         }
     }
 }

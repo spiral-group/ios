@@ -66,7 +66,7 @@ class InviteWelcomeScreenViewModel: InviteWelcomeScreenViewModelType, InviteWelc
         case .success(.some(let roomID)):
             actionsSubject.send(.openDirectChat(roomID: roomID))
         case .success(.none):
-            switch await clientProxy.createDirectRoom(with: userID, expectedRoomName: state.inviterProfile?.displayName) {
+            switch await clientProxy.createRoom(.directRoom(userID: userID)) {
             case .success(let roomID):
                 actionsSubject.send(.openDirectChat(roomID: roomID))
             case .failure:

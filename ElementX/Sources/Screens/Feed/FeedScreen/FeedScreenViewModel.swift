@@ -51,6 +51,13 @@ class FeedScreenViewModel: FeedScreenViewModelType, FeedScreenViewModelProtocol 
     /// Cards are built once per version of a post.
     private var itemCache: [String: FeedItem] = [:]
     private var loadGeneration: UInt64 = 0
+    /// Moves only when a first page replaces the list: a next page on its way is
+    /// dropped then, never by a read again that keeps the list or fails
+    /// (defects 2026-11-25 § 11: its spinner stayed for good).
+    private var listGeneration: UInt64 = 0
+    /// The old cursor whose "Load more" waits after two first pages were taken
+    /// over: its tap starts over from the first page, never reads on from it.
+    private var startOverCursor: String?
 
     private let actionsSubject: PassthroughSubject<FeedScreenViewModelAction, Never> = .init()
     var actionsPublisher: AnyPublisher<FeedScreenViewModelAction, Never> {
@@ -143,6 +150,14 @@ class FeedScreenViewModel: FeedScreenViewModelType, FeedScreenViewModelProtocol 
         case .loadMore:
             guard case .loaded(let loadMore) = content else { return }
             switch loadMore {
+            case .idle(let cursor) where state.isReadOnPaused && cursor == startOverCursor:
+                // Straight to the first page: the old cursor can only answer `invalidCursor`.
+                // Shown as loading at once, so the spinner's own `onAppear` does not ask again.
+                startOverCursor = nil
+                setContent(.loaded(.loading))
+                state.isReadOnPaused = false
+                let generation = listGeneration
+                Task { await startOver(after: cursor, generation: generation) }
             case .idle where state.isReadOnPaused:
                 state.isReadOnPaused = false
                 Task { await readOnIfNothingNew(visibleBefore: visibleCount) }
@@ -245,8 +260,10 @@ class FeedScreenViewModel: FeedScreenViewModelType, FeedScreenViewModelProtocol 
     ///     screen as it is until its answer is in.
     ///   - isManual: the person asked for it (pull to refresh, Retry, the
     ///     pill): over the read window it says "slow down" rather than wait.
+    ///   - isQuiet: nobody asked for a refresh (an old cursor starts from the
+    ///     first page): a failure says nothing, the bottom row says it.
     @discardableResult
-    func loadFirstPage(keepsWhatIsShown: Bool = false, isManual: Bool = false) async -> Bool {
+    func loadFirstPage(keepsWhatIsShown: Bool = false, isManual: Bool = false, isQuiet: Bool = false) async -> Bool {
         loadGeneration += 1
         let generation = loadGeneration
         let previous = content
@@ -264,6 +281,7 @@ class FeedScreenViewModel: FeedScreenViewModelType, FeedScreenViewModelProtocol 
             store.upsert(page.items + [page.pinned].compactMap(\.self))
             pinnedID = page.pinned?.id
             state.lastPinned = FeedLastPinned(page)
+            listGeneration += 1
             store.setList(.latest, FeedStoreList(ids: Self.ids(of: page.items, excluding: pinnedID), nextCursor: page.nextCursor))
             store.clearNewPosts()
             state.isReadOnPaused = false
@@ -272,11 +290,14 @@ class FeedScreenViewModel: FeedScreenViewModelType, FeedScreenViewModelProtocol 
             return true
         case .failure(let error):
             MXLog.error("Failed to read the first page of the feed: \(error)")
-            if error.isRateLimited, previous != .loading {
+            // A list stays as it is while it is read again, so what it shows now is the
+            // latest: a page that landed meanwhile, never the spinner it had (defects § 11).
+            let shown = if case .loaded = previous { content } else { previous }
+            if error.isRateLimited, shown != .loading {
                 // Over the read window: what was on screen stays, whatever it was.
-                setContent(previous)
+                setContent(shown)
             } else {
-                applyFirstPageFailure(error, previous: previous)
+                applyFirstPageFailure(error, previous: shown, isQuiet: isQuiet)
             }
             if isManual, error.isRateLimited {
                 FeedReadWindow.showSlowDown(userIndicatorController)
@@ -367,7 +388,7 @@ class FeedScreenViewModel: FeedScreenViewModelType, FeedScreenViewModelProtocol 
         }
     }
 
-    private func applyFirstPageFailure(_ error: FeedError, previous: Content) {
+    private func applyFirstPageFailure(_ error: FeedError, previous: Content, isQuiet: Bool) {
         if error == .unavailable {
             pinnedID = nil
             setContent(.unavailable)
@@ -377,7 +398,9 @@ class FeedScreenViewModel: FeedScreenViewModelType, FeedScreenViewModelProtocol 
         if case .loaded = previous {
             // A failed refresh leaves what was read; it says so instead of emptying the list.
             setContent(previous)
-            showRefreshFailure()
+            if !isQuiet {
+                showRefreshFailure()
+            }
             return
         }
 
@@ -393,12 +416,12 @@ class FeedScreenViewModel: FeedScreenViewModelType, FeedScreenViewModelProtocol 
 
     /// - Parameter isManual: a tap on the failed row; the sentinel scrolling in is not.
     func loadNextPage(cursor: String, isManual: Bool) async {
-        let generation = loadGeneration
+        let generation = listGeneration
         setContent(.loaded(.loading))
 
         let read = { [feedService] in await feedService.latest(cursor: cursor, limit: Self.pageSize) }
         let result = isManual ? await read() : await FeedReadWindow.retryingOnce(read)
-        guard generation == loadGeneration, case .loaded = content else { return }
+        guard generation == listGeneration, case .loaded = content else { return }
 
         switch result {
         case .success(let page):
@@ -407,8 +430,7 @@ class FeedScreenViewModel: FeedScreenViewModelType, FeedScreenViewModelProtocol 
             setContent(.loaded(Self.loadMore(after: page)))
             await readOnIfNothingNew(visibleBefore: visibleBefore)
         case .failure(.invalidCursor):
-            // An old or malformed cursor: the spec says to start from the first page.
-            await loadFirstPage()
+            await startOver(after: cursor, generation: generation)
         case .failure(let error):
             MXLog.error("Failed to read the next page of the feed: \(error)")
             setContent(.loaded(.failed(cursor: cursor)))
@@ -416,6 +438,37 @@ class FeedScreenViewModel: FeedScreenViewModelType, FeedScreenViewModelProtocol 
                 FeedReadWindow.showSlowDown(userIndicatorController)
             }
         }
+    }
+
+    /// An old or malformed cursor: the spec says to start from the first page.
+    /// This page's spinner must not stay with nothing on its way (defects § 11),
+    /// and `.idle` draws the same spinner, whose `onAppear` does not ask again
+    /// while it stays on screen. So: a first page that failed leaves the failed
+    /// row; one a read again took the place of (keeping the list, the cursor
+    /// still old) is asked for once more, and after that the row waits for a
+    /// tap ("Load more"), so this never loops.
+    private func startOver(after cursor: String, generation: UInt64, retriesLeft: Int = 1) async {
+        let firstPage = loadGeneration + 1
+        let replaced = await loadFirstPage(isQuiet: true)
+        guard !replaced, generation == listGeneration, content == .loaded(.loading) else { return }
+        if loadGeneration == firstPage {
+            setContent(.loaded(.failed(cursor: cursor)))
+        } else if retriesLeft > 0 {
+            await startOver(after: cursor, generation: generation, retriesLeft: retriesLeft - 1)
+        } else {
+            startOverCursor = cursor
+            state.isReadOnPaused = true
+            setContent(.loaded(.idle(cursor: cursor)))
+        }
+    }
+
+    /// Activity, who liked and the notices: the bottom row once the first page an
+    /// old cursor started did not replace the list. Failed when it failed; when a
+    /// read again took its place, nothing failed, so it reads on: their `.idle`
+    /// row is not the spinner, so it appears again and asks (the cursor still
+    /// old, from the first page again), once per read again that intervened.
+    static func afterFirstPageNotReplaced(cursor: String, superseded: Bool) -> LoadMoreState {
+        superseded ? .idle(cursor: cursor) : .failed(cursor: cursor)
     }
 
     /// Appends a page, dropping posts already shown (cursors overlap) and the pinned one.
@@ -434,7 +487,7 @@ class FeedScreenViewModel: FeedScreenViewModelType, FeedScreenViewModelProtocol 
     /// row it scanned): read on until something new shows or the cursor ends.
     private func readOnIfNothingNew(visibleBefore: Int) async {
         guard case .loaded(.idle(let cursor)) = content, visibleCount <= visibleBefore else { return }
-        let generation = loadGeneration
+        let generation = listGeneration
         // Shown as loading, so the sentinel's own load-more does not read the same page again.
         setContent(.loaded(.loading))
 
@@ -443,7 +496,7 @@ class FeedScreenViewModel: FeedScreenViewModelType, FeedScreenViewModelProtocol 
         } read: { [feedService] cursor in
             await FeedReadWindow.retryingOnce { await feedService.latest(cursor: cursor, limit: Self.pageSize) }
         } isCurrent: { [weak self] in
-            self?.loadGeneration == generation
+            self?.listGeneration == generation
         }
         guard let readOn, case .loaded = content else { return }
         append(readOn.posts, nextCursor: readOn.loadMore.cursor)

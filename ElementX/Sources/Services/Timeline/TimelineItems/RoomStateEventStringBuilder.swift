@@ -149,7 +149,7 @@ nonisolated struct RoomStateEventStringBuilder {
         }
     }
     
-    func buildString(for state: OtherState, sender: TimelineItemSender, isOutgoing: Bool, rawEventJSON: String? = nil) -> String? {
+    func buildString(for state: OtherState, stateKey: String? = nil, sender: TimelineItemSender, isOutgoing: Bool) -> String? { // AGENT-PLATFORM: stateKey
         let displayName = sender.disambiguatedDisplayName ?? sender.id
         
         switch state {
@@ -227,17 +227,17 @@ nonisolated struct RoomStateEventStringBuilder {
         case .spaceChild, .spaceParent: // Users shouldn't see the timeline of a Space.
             break
         case .custom(let eventType):
-            // AGENT-PLATFORM (Brief 0043/0044, ADR-0057/0058): Spiral room
-            // facts render as quiet gray rows for EVERY participant. The
-            // factory hands us the event's raw JSON, so we say what changed;
-            // we fall back to the generic line when the JSON isn't available
-            // or doesn't parse.
-            if eventType == SpiralToolsStateReader.eventType {
-                if let rawEventJSON,
-                   let event = SpiralToolsStateReader.parseEvent(rawEventJSON: rawEventJSON) {
-                    return spiralToolChangesRow(for: event, sender: sender)
+            // AGENT-PLATFORM (Brief 0043/0044, ADR-0057/0058; W6 § 8): the room
+            // list's line for Spiral's tools state, as Rust's
+            // `spiralToolsStateRow` reads it without the event's content (the
+            // timeline's rows read it in full, in the factory): none when it
+            // isn't one of this server's agents speaking for itself (defect 4).
+            if eventType == SpiralToolsTimeline.stateEventType {
+                guard let stateKey,
+                      let row = spiralToolsStateRow(rawJson: nil, sender: sender.id, stateKey: stateKey, ownUserId: userID) else {
+                    return nil
                 }
-                return UntranslatedL10n.stateEventSpiralToolsUpdated(displayName)
+                return buildSpiralToolsRowString(row, sender: sender)
             }
             // Other custom types: no actionable information.
         }
@@ -248,97 +248,36 @@ nonisolated struct RoomStateEventStringBuilder {
 
     // MARK: - AGENT-PLATFORM (Brief 0044, ADR-0058)
 
-    /// AGENT-PLATFORM (Brief 0066 § 5.89): the line for the agent-tools
-    /// FALLBACK — the message-like event the platform sends when the room
-    /// refused the agent's `com.spiral.tools` state row. It says the same
-    /// thing, so it reads the same; nil unless it is a fallback from one of
-    /// this server's agents.
-    func buildSpiralToolsFallbackString(rawEventJSON: String, sender: TimelineItemSender) -> String? {
-        guard let event = SpiralToolsStateReader.parseFallbackEvent(rawEventJSON: rawEventJSON, ownUserID: userID) else {
-            return nil
-        }
-        return spiralToolChangesRow(for: event, sender: sender)
-    }
-
-    /// The row for a tools event, the state row or its fallback: one line per
-    /// action in the event's `changes`. The snapshot when it has no list this
-    /// build can read; nil, so no row, when the list is empty.
-    private func spiralToolChangesRow(for event: SpiralToolsStateReader.ParsedEvent, sender: TimelineItemSender) -> String? {
+    /// The words of a tools row, the state event's or its fallback's, one line per line Rust read. Where a line is
+    /// «by you» it says «You» and names no agent; elsewhere the agent is the sender.
+    func buildSpiralToolsRowString(_ row: SpiralToolsRow, sender: TimelineItemSender) -> String {
         let agentName = sender.disambiguatedDisplayName ?? sender.id
-        guard let changes = event.changes else {
-            return spiralToolsLine(agentName: agentName, tools: event.tools)
-        }
-        guard !changes.isEmpty else { return nil }
-        let isOwnAgent = isOwnAgentSpeaking(event, sender: sender)
-        return changes.map { spiralToolChangeLine($0, agentName: agentName, isOwnAgent: isOwnAgent) }.joined(separator: "\n")
-    }
-
-    /// Whether a tools event, a state row or its fallback, is the agent's echo
-    /// of this user's own change: every action in it reads "You". A change the
-    /// system made, or one the event doesn't describe, is news to the owner too.
-    func isSpiralToolsEventByYou(rawEventJSON: String, sender: TimelineItemSender) -> Bool {
-        guard let event = SpiralToolsStateReader.parseEvent(rawEventJSON: rawEventJSON, ownUserID: userID),
-              let changes = event.changes else {
-            return false
-        }
-        return isOwnAgentSpeaking(event, sender: sender) && changes.allSatisfy { $0.actor == .owner }
-    }
-
-    /// The agent sends the event and `by` names its owner, the only person who
-    /// can change its tools. Anyone at the default level may send this state
-    /// type, so `by` counts only from one of this server's agents speaking for itself.
-    private func isOwnAgentSpeaking(_ event: SpiralToolsStateReader.ParsedEvent, sender: TimelineItemSender) -> Bool {
-        event.ownerUserID == userID
-            && event.agentMatrixUserID == sender.id
-            && SpiralAgentRoomGrants.isLocalAgent(sender.id, ownUserID: userID)
-    }
-
-    private func spiralToolChangeLine(_ change: SpiralToolChange, agentName: String, isOwnAgent: Bool) -> String {
-        let isByYou = isOwnAgent && change.actor == .owner
-        let name = spiralToolText(for: change.tool)
-        switch change.action {
-        case .turnedOn:
-            return isByYou ? UntranslatedL10n.stateEventSpiralToolOnByYou(name) : UntranslatedL10n.stateEventSpiralToolOn(agentName, name)
-        case .turnedOff:
-            if change.actor == .system {
-                return UntranslatedL10n.stateEventSpiralToolOffBySystem(name, agentName)
+        return row.lines.map { line in
+            switch line {
+            case .turnedOn(let byYou, let tool):
+                byYou ? UntranslatedL10n.stateEventSpiralToolOnByYou(tool.title) : UntranslatedL10n.stateEventSpiralToolOn(agentName, tool.title)
+            case .turnedOff(let byYou, let tool):
+                byYou ? UntranslatedL10n.stateEventSpiralToolOffByYou(tool.title) : UntranslatedL10n.stateEventSpiralToolOff(agentName, tool.title)
+            case .turnedOffBySystem(let tool):
+                UntranslatedL10n.stateEventSpiralToolOffBySystem(tool.title, agentName)
+            case .languageChanged(let byYou, let from, let to):
+                byYou
+                    ? UntranslatedL10n.stateEventSpiralToolLanguageChangedByYou(TranslationLanguageDisplayName.localizedName(for: from),
+                                                                                TranslationLanguageDisplayName.localizedName(for: to))
+                    : UntranslatedL10n.stateEventSpiralToolLanguageChanged(agentName,
+                                                                           TranslationLanguageDisplayName.localizedName(for: from),
+                                                                           TranslationLanguageDisplayName.localizedName(for: to))
+            case .changed(let byYou, let tool):
+                byYou ? UntranslatedL10n.stateEventSpiralToolChangedByYou(tool.title) : UntranslatedL10n.stateEventSpiralToolChanged(agentName, tool.title)
+            // The agent's tools now, every one by name: the event is a full snapshot.
+            case .snapshot(let tools):
+                tools.isEmpty
+                    ? UntranslatedL10n.stateEventSpiralToolsOff(agentName)
+                    : UntranslatedL10n.stateEventSpiralToolsActive(agentName, tools.map(\.title).joined(separator: " · "))
+            case .updated:
+                UntranslatedL10n.stateEventSpiralToolsUpdated(agentName)
             }
-            return isByYou ? UntranslatedL10n.stateEventSpiralToolOffByYou(name) : UntranslatedL10n.stateEventSpiralToolOff(agentName, name)
-        case .changed(let previous):
-            guard let oldLanguage = previous.targetLanguage, let newLanguage = change.tool.targetLanguage, oldLanguage != newLanguage else {
-                return isByYou ? UntranslatedL10n.stateEventSpiralToolChangedByYou(name) : UntranslatedL10n.stateEventSpiralToolChanged(agentName, name)
-            }
-            let from = TranslationLanguageDisplayName.localizedName(for: oldLanguage)
-            let to = TranslationLanguageDisplayName.localizedName(for: newLanguage)
-            return isByYou
-                ? UntranslatedL10n.stateEventSpiralToolLanguageChangedByYou(from, to)
-                : UntranslatedL10n.stateEventSpiralToolLanguageChanged(agentName, from, to)
         }
-    }
-
-    /// The snapshot line, for an event that doesn't say what it changed: the
-    /// agent's CURRENT tools. Empty tools = "turned all tools off"; otherwise
-    /// EVERY active tool is listed by name, joined with " · " — the event is a
-    /// full snapshot of the agent's tools, so the row shows the complete
-    /// current set rather than hiding the rest behind a "+N". Names reuse the
-    /// arm-tool / banner titles so the surfaces never drift.
-    private func spiralToolsLine(agentName: String, tools: [ToolsBannerEntry.Tool]) -> String {
-        guard !tools.isEmpty else {
-            return UntranslatedL10n.stateEventSpiralToolsOff(agentName)
-        }
-        let line = tools.map(spiralToolText(for:)).joined(separator: " · ")
-        return UntranslatedL10n.stateEventSpiralToolsActive(agentName, line)
-    }
-
-    /// One tool's compact name — translate shows its target language, every
-    /// other kind (including the call-artifact tools) its localized name via
-    /// `ToolDisplayName`, so a call summary / recording tool never falls back
-    /// to a raw "Call_summary" tag.
-    private func spiralToolText(for tool: ToolsBannerEntry.Tool) -> String {
-        if tool.kind == "translate" || tool.kind == "live_translate",
-           let language = tool.targetLanguage {
-            return UntranslatedL10n.screenAgentToolsListTitleTranslate(TranslationLanguageDisplayName.localizedName(for: language))
-        }
-        return ToolDisplayName.name(forKind: tool.kind)
+        .joined(separator: "\n")
     }
 }

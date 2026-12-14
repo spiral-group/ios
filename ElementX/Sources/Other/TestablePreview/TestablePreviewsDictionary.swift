@@ -11,6 +11,8 @@ enum TestablePreviewsDictionary {
     static let dictionary: [String: any PreviewProvider.Type] = {
         var dictionary: [String: any PreviewProvider.Type] = [
             "AIConsentPromptScreen_Previews" : AIConsentPromptScreen_Previews.self,
+            "AIConsentToolPromptScreen_Previews" : AIConsentToolPromptScreen_Previews.self,
+            "AccountSwitcherScreen_Previews" : AccountSwitcherScreen_Previews.self,
             "ActiveCallTimelineItemView_Previews" : ActiveCallTimelineItemView_Previews.self,
             "AddAgentPickerScreen_Previews" : AddAgentPickerScreen_Previews.self,
             "AddToolScreen_Previews" : AddToolScreen_Previews.self,
@@ -198,6 +200,7 @@ enum TestablePreviewsDictionary {
             "ResolveVerifiedUserSendFailureScreen_Previews" : ResolveVerifiedUserSendFailureScreen_Previews.self,
             "RoomAttachmentPicker_Previews" : RoomAttachmentPicker_Previews.self,
             "RoomAvatarImage_Previews" : RoomAvatarImage_Previews.self,
+            "RoomCallControlsToolbar_Previews" : RoomCallControlsToolbar_Previews.self,
             "RoomChangePermissionsScreen_Previews" : RoomChangePermissionsScreen_Previews.self,
             "RoomChangeRolesScreenRow_Previews" : RoomChangeRolesScreenRow_Previews.self,
             "RoomChangeRolesScreenSelectedItem_Previews" : RoomChangeRolesScreenSelectedItem_Previews.self,
@@ -227,6 +230,8 @@ enum TestablePreviewsDictionary {
             "RoomTopBlock_Previews" : RoomTopBlock_Previews.self,
             "SFNumberedListView_Previews" : SFNumberedListView_Previews.self,
             "ScanStateMediaEventsTimelineViews_Previews" : ScanStateMediaEventsTimelineViews_Previews.self,
+            "SearchScreenHistoryLimitSheet_Previews" : SearchScreenHistoryLimitSheet_Previews.self,
+            "SearchScreenMessagesNoResultsView_Previews" : SearchScreenMessagesNoResultsView_Previews.self,
             "SearchScreen_Previews" : SearchScreen_Previews.self,
             "SecureBackupKeyBackupScreen_Previews" : SecureBackupKeyBackupScreen_Previews.self,
             "SecureBackupRecoveryKeyScreen_Previews" : SecureBackupRecoveryKeyScreen_Previews.self,
@@ -242,7 +247,6 @@ enum TestablePreviewsDictionary {
             "SettingsScreenUserStatusRow_Previews" : SettingsScreenUserStatusRow_Previews.self,
             "SettingsScreen_Previews" : SettingsScreen_Previews.self,
             "ShimmerOverlay_Previews" : ShimmerOverlay_Previews.self,
-            "SoftLogoutScreen_Previews" : SoftLogoutScreen_Previews.self,
             "SpaceAddRoomsScreenSelectedItem_Previews" : SpaceAddRoomsScreenSelectedItem_Previews.self,
             "SpaceHeaderTopicSheetView_Previews" : SpaceHeaderTopicSheetView_Previews.self,
             "SpaceHeaderView_Previews" : SpaceHeaderView_Previews.self,

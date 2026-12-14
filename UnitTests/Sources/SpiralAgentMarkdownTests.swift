@@ -72,7 +72,28 @@ struct SpiralAgentMarkdownTests {
         let html = try #require(SpiralAgentMarkdown.html(fromBody: "Read [the terms](https://evil.example/x) <b>now</b>"))
         #expect(html == "<p>Read the terms (https://evil.example/x) &lt;b&gt;now&lt;/b&gt;</p>")
     }
-    
+
+    // MARK: - A bare e-mail address (1.0.4 low defect #26, the A15 § 5.3 vectors)
+
+    /// The parser makes a bare or angle-bracket address a `mailto:` link whose text is the address itself. Its words then
+    /// already say where it goes, as a bare URL's do, so it gets no ` (mailto:…)` after it.
+    @Test(arguments: [(body: "mail a@b.example", html: "<p>mail a@b.example</p>"),
+                      (body: "write to a@b.example **now**", html: "<p>write to a@b.example <strong>now</strong></p>"),
+                      (body: "<a@b.example>", html: "<p>a@b.example</p>"),
+                      (body: "**a@b.example**", html: "<p><strong>a@b.example</strong></p>")])
+    func aBareEmailAddressReadsAsItselfWithNoSuffix(body: String, html: String) {
+        #expect(SpiralAgentMarkdown.html(fromBody: body) == html)
+    }
+
+    /// The other side of the rule: a link whose words aren't its address still says where it goes, `mailto:` or not,
+    /// and something that isn't an address stays as typed.
+    @Test(arguments: [(body: "[write to me](mailto:a@b.example)", html: "<p>write to me (mailto:a@b.example)</p>"),
+                      (body: "[a@b.example](mailto:evil@c.example)", html: "<p>a@b.example (mailto:evil@c.example)</p>"),
+                      (body: "a@b **c**", html: "<p>a@b <strong>c</strong></p>")])
+    func aMailLinkWhoseWordsDifferKeepsWhereItGoes(body: String, html: String) {
+        #expect(SpiralAgentMarkdown.html(fromBody: body) == html)
+    }
+
     // MARK: - In the timeline
     
     private static func textItem(body: String, sender: String) -> EventTimelineItemProxy {

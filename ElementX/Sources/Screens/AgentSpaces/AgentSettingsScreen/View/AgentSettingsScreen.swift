@@ -351,7 +351,8 @@ struct AgentSettingsScreen_Previews: PreviewProvider, TestablePreview, SpiralGat
                                        persona: isRoleAgent ? nil : persona,
                                        roleBrief: isRoleAgent ? "Qualify inbound leads and answer pricing questions." : nil,
                                        voiceLanguage: isRoleAgent ? nil : .uk,
-                                       visitorPolicy: isRoleAgent ? nil : .askFirst)
+                                       visitorPolicy: isRoleAgent ? nil : .askFirst,
+                                       ownerDMReachable: true)
 
         let service = AgentPlatformServiceMock()
         service.fetchAgentEditSchemaAgentIDClosure = { _ in await answer(limits, with: schema) }
@@ -362,7 +363,7 @@ struct AgentSettingsScreen_Previews: PreviewProvider, TestablePreview, SpiralGat
         return AgentSettingsScreenViewModel(agent: card,
                                             section: section,
                                             agentPlatformService: service,
-                                            store: AgentsStore(service: service),
+                                            store: AgentsStore.standalone(service: service),
                                             userIndicatorController: UserIndicatorControllerMock())
     }
 

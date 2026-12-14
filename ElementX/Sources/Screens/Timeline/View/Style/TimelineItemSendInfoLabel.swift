@@ -200,12 +200,12 @@ private struct TimelineItemSendInfoLabel: View {
     
     // AGENT-PLATFORM (Brief 0083, decision 300a, question 357): a red authenticity warning stays in its mark. In the bubble
     // the red time fell under 4.5:1 on the grey in dark, so the time keeps the plain colour. On an own blue bubble the
-    // mark keeps its red on a white disc: red on the fill reads 1.2:1; on white, 5.67:1 in light and 3.49:1 in dark.
+    // mark keeps its red on a white disc: red on the fill reads 1.2:1; on white, the disc's red reads 4.52:1 in both themes.
     @ViewBuilder
     private func statusIconView(_ icon: KeyPath<CompoundIcons, Image>) -> some View {
         if sendInfo.status?.isCritical == true {
             CompoundIcon(icon, size: .xSmall, relativeTo: .compound.bodyXS)
-                .foregroundStyle(.compound.iconCriticalPrimary)
+                .foregroundStyle(ink?.criticalMarkDisc == nil ? .compound.iconCriticalPrimary : OwnBubbleStyle.criticalMark)
                 .background(ink?.criticalMarkDisc ?? .clear, in: .circle)
         } else {
             CompoundIcon(icon, size: .xSmall, relativeTo: .compound.bodyXS)

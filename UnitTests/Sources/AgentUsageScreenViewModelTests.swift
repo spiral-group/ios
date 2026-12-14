@@ -28,7 +28,7 @@ struct AgentUsageScreenViewModelTests {
         let service = AgentPlatformServiceMock()
         service.fetchAgentUsageAgentIDReturnValue = .success(Self.usage)
 
-        let viewModel = AgentUsageScreenViewModel(agentID: "agent-1", store: AgentsStore(service: service))
+        let viewModel = AgentUsageScreenViewModel(agentID: "agent-1", store: AgentsStore.standalone(service: service))
         let deferred = deferFulfillment(viewModel.context.observe(\.viewState.loadState)) { $0 == .loaded(AgentLimitPage(usage: Self.usage)) }
         try await deferred.fulfill()
 
@@ -40,7 +40,7 @@ struct AgentUsageScreenViewModelTests {
         let service = AgentPlatformServiceMock()
         service.fetchAgentUsageAgentIDReturnValue = .failure(.serverError(status: 500))
 
-        let viewModel = AgentUsageScreenViewModel(agentID: "agent-1", store: AgentsStore(service: service))
+        let viewModel = AgentUsageScreenViewModel(agentID: "agent-1", store: AgentsStore.standalone(service: service))
         let failed = deferFulfillment(viewModel.context.observe(\.viewState.loadState)) { $0 == .failure }
         try await failed.fulfill()
 
@@ -55,14 +55,14 @@ struct AgentUsageScreenViewModelTests {
     func theStreamsChangeReadsItAgainAndAFailureKeepsIt() async throws {
         let service = AgentPlatformServiceMock()
         service.fetchAgentUsageAgentIDReturnValue = .success(Self.usage)
-        let store = AgentsStore(service: service)
+        let store = try await AgentsStore.streamed(service: service)
 
         let viewModel = AgentUsageScreenViewModel(agentID: "agent-1", store: store)
         let loaded = deferFulfillment(viewModel.context.observe(\.viewState.loadState)) { $0 == .loaded(AgentLimitPage(usage: Self.usage)) }
         try await loaded.fulfill()
 
         service.fetchAgentUsageAgentIDReturnValue = .failure(.serverError(status: 503))
-        store.apply([.agentUsage(agentID: "agent-1")])
+        try await store.apply([.agentUsage(agentID: "agent-1")])
         await store.settle()
 
         #expect(service.fetchAgentUsageAgentIDCallsCount == 2)
@@ -183,7 +183,7 @@ struct AgentUsageScreenViewModelTests {
 
     /// Monday 00:00 UTC is still Sunday evening west of Greenwich: the weekday is the person's own.
     @Test
-    func theWeekdayIsTheLocalOne() throws {
+    func theWeekdayIsTheLocalOne() async throws {
         var newYork = Calendar(identifier: .gregorian)
         newYork.timeZone = try #require(TimeZone(identifier: "America/New_York"))
         let resetsAt = Self.weekStart.addingTimeInterval(7 * Self.day)

@@ -33,10 +33,12 @@ enum AssistantInvite: Equatable {
     }
 
     /// The server's assistants send their chat invite as a direct one; only the person's own personal assistant counts.
-    /// `ownership` is nil without the agent platform.
+    /// `ownership` is nil without the agent platform. A direct invite whose sender couldn't be read (the SDK's member
+    /// lookup failed) may be the person's assistant's: it stays `unconfirmed`, never `none` (1.0.4; Android A14-3).
     static func recognise(inviterID: String?, isDirect: Bool, ownership: (String) -> AgentOwnership?) -> AssistantInvite {
-        guard isDirect, let inviterID, SpiralAppPostSession.agentIDKind(inviterID) == .assistant,
-              let ownership = ownership(inviterID) else {
+        guard isDirect else { return .none }
+        guard let inviterID else { return .unconfirmed(isReading: false) }
+        guard SpiralAppPostSession.agentIDKind(inviterID) == .assistant, let ownership = ownership(inviterID) else {
             return .none
         }
 
@@ -50,9 +52,11 @@ enum AssistantInvite: Equatable {
         }
     }
 
-    /// Whether an invite from `inviterID` may be the person's assistant's, before its owner is known.
+    /// Whether an invite from `inviterID` may be the person's assistant's, before its owner is known. A direct invite
+    /// with no sender may be.
     static func isCandidate(inviterID: String?, isDirect: Bool) -> Bool {
-        guard isDirect, let inviterID else { return false }
+        guard isDirect else { return false }
+        guard let inviterID else { return true }
         return SpiralAppPostSession.agentIDKind(inviterID) == .assistant
     }
 }
@@ -62,7 +66,8 @@ enum AssistantInvite: Equatable {
 /// Two answers are checked before they're trusted. «Someone else's» is read again once: spaces read before the
 /// person's assistant existed (a new account's first minute) say so of their own assistant too. «Can't tell» hides
 /// Decline for a while, a read on its way or not; once the bound passes without an answer the invite is `undetermined`
-/// until a real answer comes, so a stranger's assistant can still be declined and blocked, behind a warning (1.0.3).
+/// until a real answer comes, so a stranger's assistant can still be declined, behind a warning (1.0.3); not blocked, since
+/// it may be the person's own (1.0.4, AD63).
 /// Later reads don't hide Decline again, and the bound's timer is the re-render that ends a join screen's wait.
 final class AssistantInviteSpacesWatch {
     private let store: AgentsStore
@@ -96,9 +101,11 @@ final class AssistantInviteSpacesWatch {
         }
     }
 
-    /// What the invite is to the person; reads the spaces while it may be their assistant's.
+    /// What the invite is to the person; reads the spaces while it may be their assistant's. An invite whose sender
+    /// couldn't be read stays unconfirmed with no clock: no answer about anyone can end it (as Android).
     func invite(inviterID: String?, isDirect: Bool) -> AssistantInvite {
-        guard AssistantInvite.isCandidate(inviterID: inviterID, isDirect: isDirect), let inviterID else { return .none }
+        guard AssistantInvite.isCandidate(inviterID: inviterID, isDirect: isDirect) else { return .none }
+        guard let inviterID else { return .unconfirmed(isReading: false) }
         update(isNeeded: true)
         let ownership = ownership(of: inviterID)
         if case .unknown = ownership, let since = unconfirmedSince[inviterID], ContinuousClock.now - since >= unconfirmedLimit {

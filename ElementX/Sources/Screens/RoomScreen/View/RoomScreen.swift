@@ -28,6 +28,18 @@ struct RoomScreen: View {
     @State private var markAsReadSource: MarkAsReadSource?
     @State private var topBlockHeight: CGFloat = 0 // AGENT-PLATFORM (Brief 0083, decision 345)
     
+    private var isMessageSelectionActive: Bool {
+        timelineContext.viewState.messageSelection.isActive
+    }
+    
+    private var isLiveLocationBannerVisible: Bool {
+        context.viewState.isSharingLiveLocation && !isMessageSelectionActive
+    }
+    
+    private var isKnockRequestsBannerVisible: Bool {
+        context.viewState.shouldSeeKnockRequests && !isMessageSelectionActive
+    }
+    
     init(context: RoomScreenViewModelType.Context,
          timelineContext: TimelineViewModelType.Context,
          composerToolbar: ComposerToolbar) {
@@ -81,10 +93,10 @@ struct RoomScreen: View {
             .topBanners([
                 TopBannerLayer(verticalBanners: [
                     TopBannerItem(topBlock, isVisible: isTopBlockVisible && !isVoiceOverEnabled), // AGENT-PLATFORM (Brief 0083, decision 345)
-                    TopBannerItem(liveLocationBanner, isVisible: context.viewState.isSharingLiveLocation && !isVoiceOverEnabled)
+                    TopBannerItem(liveLocationBanner, isVisible: isLiveLocationBannerVisible && !isVoiceOverEnabled)
                 ]),
                 // This can overlay on top of the stacked banners
-                TopBannerLayer(knockRequestsBanner, isVisible: context.viewState.shouldSeeKnockRequests)
+                TopBannerLayer(knockRequestsBanner, isVisible: isKnockRequestsBannerVisible)
             ], footer: dateBadge)
             .safeAreaInset(edge: .top) {
                 // When VoiceOver is enabled the scroll gestures don't trigger, so the banner never
@@ -92,12 +104,12 @@ struct RoomScreen: View {
                 // the timeline. So whenever VoiceOver is enabled we use a safe area inset to
                 // vertically stack it above the timeline instead.
                 // AGENT-PLATFORM (Brief 0044): the active-tools banner joins the stack.
-                if isTopBlockVisible || context.viewState.isSharingLiveLocation, isVoiceOverEnabled {
+                if isTopBlockVisible || isLiveLocationBannerVisible, isVoiceOverEnabled {
                     VStack(spacing: 0) {
                         if isTopBlockVisible {
                             topBlock
                         }
-                        if context.viewState.isSharingLiveLocation {
+                        if isLiveLocationBannerVisible {
                             liveLocationBanner
                         }
                     }
@@ -105,7 +117,7 @@ struct RoomScreen: View {
             }
             .timelineComposerBar { // AGENT-PLATFORM (Brief 0083, decision 334): a bar on iOS 26+, an inset before
                 VStack(spacing: 0) {
-                    RoomScreenFooterView(details: context.viewState.footerDetails,
+                    RoomScreenFooterView(details: context.viewState.shownFooterDetails, // AGENT-PLATFORM (spiral.28): was `footerDetails`
                                          mediaProvider: context.mediaProvider) { action in
                         context.send(viewAction: .footerViewAction(action))
                     }
@@ -126,8 +138,12 @@ struct RoomScreen: View {
             } floating: {
                 composerSuggestions
             }
+            .particleEffect(timelineContext.viewState.particleEffect)
             .navigationBarBackButtonHidden(isMessageSelectionActive)
-            .toolbarRole(.automatic) // AGENT-PLATFORM (Brief 0083, decision 344): the capsule is centred on iOS 26+ too
+            // AGENT-PLATFORM (operator 2026-12-12, variant A, replacing decision 344's centred capsule): the header leads,
+            // right after Back, on every phone and in every room, as the other screens with a room's header have it.
+            .toolbarRole(RoomHeaderView.toolbarRole)
+            .fixesTitleViewOnCancelledPop()
             .navigationTitle(L10n.screenRoomTitle) // Hidden but used for back button text.
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { toolbar }
@@ -135,6 +151,10 @@ struct RoomScreen: View {
             .overlay { loadingIndicator }
             .alert(item: $context.alertInfo)
             .timelineMediaPreview(viewModel: $context.mediaPreviewViewModel)
+            // AGENT-PLATFORM (1.0.4 low defect #30): a row arriving behind the photo isn't watched.
+            .onChange(of: context.mediaPreviewViewModel != nil) { _, isShowing in
+                timelineContext.send(viewAction: .coveringScreen(.mediaViewer, isShowing: isShowing))
+            }
             .onChange(of: pillSourceButtonIsVisible) { _, isVisible in
                 if !isVisible {
                     dismissMarkAsReadPill()
@@ -153,8 +173,9 @@ struct RoomScreen: View {
     
     // AGENT-PLATFORM (Brief 0083, decision 345): the pinned message and the active tools (Brief 0036), floating under the
     // header. The timeline's inset follows the block's height.
+    // Hidden while selecting messages, as upstream hides its pinned banner.
     private var isTopBlockVisible: Bool {
-        context.viewState.shouldShowPinnedEventsBanner || context.viewState.shouldShowActiveToolsBanner
+        (context.viewState.shouldShowPinnedEventsBanner || context.viewState.shouldShowActiveToolsBanner) && !isMessageSelectionActive
     }
     
     private var topBlock: some View {
@@ -321,10 +342,6 @@ struct RoomScreen: View {
         }
     }
     
-    private var isMessageSelectionActive: Bool {
-        timelineContext.viewState.messageSelection.isActive
-    }
-    
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         // .principal + .primaryAction works better than .navigation leading + trailing
@@ -336,6 +353,7 @@ struct RoomScreen: View {
                            dmRecipientDetails: context.viewState.dmRecipientDetails,
                            roomHistorySharingState: context.viewState.roomHistorySharingState,
                            typing: timelineContext.viewState.headerTyping, // AGENT-PLATFORM (Brief 0083, question 359)
+                           isConnecting: context.viewState.isConnecting, // AGENT-PLATFORM (operator 2026-12-12)
                            isCapsule: true, // AGENT-PLATFORM (Brief 0083, decision 344)
                            mediaProvider: context.mediaProvider) {
                 context.send(viewAction: .displayRoomDetails)
@@ -372,7 +390,7 @@ struct RoomScreen_Previews: PreviewProvider, TestablePreview, SpiralGatedPreview
     static let viewModels = makeViewModels()
     static let readOnlyViewModels = makeViewModels(canSendMessage: false)
     static let tombstonedViewModels = makeViewModels(hasSuccessor: true)
-    static let selectingViewModels = makeViewModels(isSelecting: true)
+    static let selectingViewModels = makeViewModels(hasPinnedEvents: true, isSelecting: true)
     static let composerViewModel = ComposerToolbarViewModel.mock()
     static let assistantDMViewModels = makeAssistantDMViewModels() // AGENT-PLATFORM (Brief 0083)
     static let dmWithPresenceViewModels = makeDMWithPresenceViewModels() // AGENT-PLATFORM (Brief 0083)
@@ -436,10 +454,11 @@ struct RoomScreen_Previews: PreviewProvider, TestablePreview, SpiralGatedPreview
         .previewDisplayName("Group with an agent")
     }
     
-    static func makeViewModels(canSendMessage: Bool = true, hasSuccessor: Bool = false, isSelecting: Bool = false) -> ViewModels {
+    static func makeViewModels(canSendMessage: Bool = true, hasSuccessor: Bool = false, hasPinnedEvents: Bool = false, isSelecting: Bool = false) -> ViewModels {
         let roomProxyMock = JoinedRoomProxyMock(.init(id: "stable_id",
                                                       name: "Preview room",
                                                       hasOngoingCall: true,
+                                                      pinnedEventIDs: hasPinnedEvents ? ["$pinned"] : [],
                                                       successor: hasSuccessor ? .init(roomId: UUID().uuidString, reason: nil) : nil,
                                                       powerLevelsConfiguration: .init(canUserSendMessage: canSendMessage)))
         let roomViewModel = RoomScreenViewModel.mock(roomProxyMock: roomProxyMock)
@@ -472,7 +491,7 @@ struct RoomScreen_Previews: PreviewProvider, TestablePreview, SpiralGatedPreview
 }
 
 // AGENT-PLATFORM (Brief 0083): the call bar over the room joins Spiral's gates with decision 307's green fill
-// (phase 3): its white read 2.48:1 on #4DB87E in dark (contrast triage, cause E), 4.50:1 on #2D8659.
+// (phase 3): its white read 2.48:1 on #4DB87E in dark (contrast triage, cause E), 5.05:1 on #2A7D53.
 struct RoomScreenMinimizedCall_Previews: PreviewProvider, TestablePreview, SpiralGatedPreview {
     // AGENT-PLATFORM (Brief 0063, G9): a live call to sit above the room in
     // the production-composition preview below.

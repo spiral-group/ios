@@ -764,6 +764,24 @@ struct NativeCallTranslationLabTests {
         #expect(button?.cover == .stopped)
     }
 
+    /// 1.0.4 («Four answers from the night's report»): a control turned on for an assistant that has left the room says
+    /// so on the call screen, apart from the call that ended.
+    @Test
+    func theCallScreenSaysTheAssistantHasLeftTheChat() {
+        let context = makeLab(.onePerson).viewModel.context
+
+        #expect(NativeCallAssistantsCopy.errorTitle(.agentLeft, context: context) == UntranslatedL10n.screenNativeCallAgentCenterErrorAgentLeft)
+        #expect(NativeCallAssistantsCopy.errorTitle(.gone, context: context) == UntranslatedL10n.screenNativeCallAssistantsErrorLeft)
+    }
+
+    /// The platform's 409 for an assistant that has left is final: its notice offers no «Try again», while a refusal a
+    /// retry can help still does (review, 2026-11-30).
+    @Test(arguments: [(NativeAgentCenterError.agentLeft, false), (.conflict, true), (.gone, true), (.unavailable("x"), true),
+                      (.rejected("x"), true)])
+    func onlyARefusalARetryCanHelpOffersTryAgain(error: NativeAgentCenterError, offersRetry: Bool) {
+        #expect(NativeCallAssistantsCopy.offersRetry(error) == offersRetry)
+    }
+
     /// Question 404: «Продовжити» asks «Записувати дзвінок?» as any start does, its line saying Mira's stopped and
     /// yours is a file of its own; «Записувати» then starts yours.
     @Test
@@ -1276,6 +1294,17 @@ struct NativeCallTranslationLabTests {
         return lab
     }
 
+    /// The same call with your assistant recording.
+    private func makeLabRecording() async -> NativeCallAssistantsLiveLab {
+        let lab = await makeLabTranslating()
+        let context = lab.viewModel.context
+        if let sessionID = context.viewState.agents.ownAgents.first?.control?.sessionID {
+            context.send(viewAction: .setAgentSwitch(sessionID: sessionID, control: .recording, enabled: true))
+        }
+        await waitUntil { context.viewState.agents.ownAgents.first?.shown.isRecording == true && context.viewState.agentActionsInFlight.isEmpty }
+        return lab
+    }
+
     private func translationAction(_ context: NativeCallScreenViewModel.Context) -> NativeCallTranslationAction? {
         NativeCallTranslationAction(stage: NativeCallOwnAssistantStage(context), viewState: context.viewState)
     }
@@ -1443,6 +1472,366 @@ extension NativeCallTranslationLabTests {
         #expect(context.assistantConfirmation == nil)
         await waitUntil(seconds: 8) { context.viewState.agents.ownAgents.first?.shown.isSummaryArmed != true }
         #expect(context.viewState.agents.ownAgents.first?.shown.isSummaryArmed != true)
+    }
+}
+
+// MARK: - Defect 10 (2026-11-25): a failed «Stop translation» stays on Translation
+
+extension NativeCallTranslationLabTests {
+    /// You tap «Stop translation» and the write fails. The reason shows on Translation (its button turns red, not Talk's),
+    /// and «Try again» there stops translation again: never the talk turned on for everyone while translation goes on.
+    @Test
+    func aFailedStopTranslationShowsOnTranslationAndTryAgainStopsIt() async {
+        let lab = makeLab(.onePerson)
+        let context = lab.viewModel.context
+        func own() -> NativeCallAgentPresentation.Agent? {
+            context.viewState.agents.ownAgents.first
+        }
+        await waitUntil { context.viewState.translation.isButtonVisible }
+        context.send(viewAction: .showAgentCenter)
+        // Started from its button, so the last job write on record is Translation turned on.
+        context.send(viewAction: .toggleAssistantJob(.translation))
+        await waitUntil(seconds: 8) { own()?.shown.isTranslating == true }
+        await waitUntil { context.viewState.agentActionsInFlight.isEmpty }
+        guard let sessionID = own()?.control?.sessionID else {
+            Issue.record("Your assistant isn't translating")
+            return
+        }
+        let writesBefore = lab.backend.writeLog.count
+
+        lab.backend.nextFailure = .network
+        context.send(viewAction: .disableAgentTranslation(sessionID: sessionID))
+        await waitUntil { context.viewState.agentCenter.lastError != nil }
+        await waitUntil { context.viewState.agentActionsInFlight.isEmpty }
+
+        #expect(context.viewState.agents.panel.lastErrorScope == .session(sessionID, .translation))
+        let refused = refusedJob(context)
+        #expect(refused == .translation, "the sheet shows the reason and «Try again» on Translation, not on Talk")
+        #expect(own()?.isTranslationOn == true, "nothing was stopped yet")
+
+        context.send(viewAction: .retryAssistantJob(refused ?? .translation))
+        await waitUntil(seconds: 8) { own()?.isTranslationOn == false && context.viewState.agentActionsInFlight.isEmpty }
+
+        #expect(Array(lab.backend.writeLog.dropFirst(writesBefore)) == ["translation off"], "«Try again» repeats the stop, and only it")
+        #expect(!lab.backend.writeLog.contains("conversation on"))
+        #expect(own()?.isTranslationOn == false)
+        #expect(own()?.shown.isConversationActive != true)
+    }
+
+    /// The private call: «Try again» after a failed «Stop translation» stops the interpreter; it never switches to the
+    /// talk (L11's «Разговор» path), which would turn the talk on.
+    @Test
+    func inThePrivateCallTryAgainAfterAFailedStopNeverSwitchesToTalk() async {
+        let lab = makeLab(.privateCall)
+        let context = lab.viewModel.context
+        func own() -> NativeCallAgentPresentation.Agent? {
+            context.viewState.agents.ownAgents.first
+        }
+        await waitUntil { context.viewState.agentCenter.isAvailable && own()?.shown.isConversationActive == true }
+        context.send(viewAction: .setNeighbourLanguage("fr"))
+        await waitUntil(seconds: 8) {
+            own()?.shown.languages == ["uk", "fr"] && own()?.control?.translation.isSyncing == false && context.viewState.switchingAssistantJob == nil
+        }
+        await waitUntil { context.viewState.agentActionsInFlight.isEmpty }
+        guard let sessionID = own()?.control?.sessionID else {
+            Issue.record("Your assistant isn't interpreting")
+            return
+        }
+        #expect(lab.backend.writeLog == ["conversation off", "translation pocket uk fr"])
+
+        lab.backend.nextFailure = .network
+        context.send(viewAction: .disableAgentTranslation(sessionID: sessionID))
+        await waitUntil { context.viewState.agentCenter.lastError != nil }
+        await waitUntil { context.viewState.agentActionsInFlight.isEmpty }
+
+        #expect(context.viewState.agents.panel.lastErrorScope == .session(sessionID, .translation))
+        let refused = refusedJob(context)
+        #expect(refused == .translation, "on Translation, not on Talk")
+
+        context.send(viewAction: .retryAssistantJob(refused ?? .translation))
+        await waitUntil(seconds: 8) { own()?.isTranslationOn == false && context.viewState.switchingAssistantJob == nil }
+        // Long enough for a wrongly started switch to write the talk on once the runtime leaves the interpreter.
+        try? await Task.sleep(for: .seconds(2))
+
+        #expect(lab.backend.writeLog == ["conversation off", "translation pocket uk fr", "translation off"])
+        #expect(own()?.isTranslationOn == false)
+        #expect(own()?.shown.isConversationActive != true)
+    }
+
+    /// The trap (guard): in the private call «Разговор» while interpreting first stops the interpreter; when that stop
+    /// fails, the reason belongs to Talk, the button tapped, and its «Try again» runs the switch again.
+    @Test
+    func aFailedSwitchToTalkStillShowsOnTalkAndItsTryAgainSwitches() async {
+        let lab = makeLab(.privateCall)
+        let context = lab.viewModel.context
+        func own() -> NativeCallAgentPresentation.Agent? {
+            context.viewState.agents.ownAgents.first
+        }
+        await waitUntil { context.viewState.agentCenter.isAvailable && own()?.shown.isConversationActive == true }
+        context.send(viewAction: .setNeighbourLanguage("fr"))
+        await waitUntil(seconds: 8) {
+            own()?.shown.languages == ["uk", "fr"] && own()?.control?.translation.isSyncing == false && context.viewState.switchingAssistantJob == nil
+        }
+        await waitUntil { context.viewState.agentActionsInFlight.isEmpty }
+        guard let sessionID = own()?.control?.sessionID else {
+            Issue.record("Your assistant isn't interpreting")
+            return
+        }
+
+        lab.backend.nextFailure = .network
+        context.send(viewAction: .toggleAssistantJob(.conversation))
+        await waitUntil { context.viewState.agentCenter.lastError != nil && context.viewState.switchingAssistantJob == nil }
+
+        #expect(context.viewState.agents.panel.lastErrorScope == .session(sessionID, .mainJob))
+        #expect(refusedJob(context) == .conversation, "the switch's failure is Talk's")
+        #expect(lab.backend.writeLog == ["conversation off", "translation pocket uk fr"])
+        #expect(own()?.shown.isConversationActive != true)
+
+        context.send(viewAction: .retryAssistantJob(.conversation))
+        await waitUntil(seconds: 15) { own()?.shown.isConversationActive == true && context.viewState.switchingAssistantJob == nil }
+
+        #expect(lab.backend.writeLog == ["conversation off", "translation pocket uk fr", "translation off", "conversation on"])
+        #expect(own()?.shown.isConversationActive == true)
+    }
+
+    /// The race (review): a slow «Stop translation» is still out when you pick another language in «Я говорю». The
+    /// language move is dropped behind the stop, so it is not the write on record: the stop then fails, and «Try again»
+    /// stops translation — it doesn't follow the language and keep translating.
+    @Test
+    func aLanguageMoveDroppedBehindAFailingStopLeavesTryAgainAStop() async {
+        let lab = await makeLabTranslating()
+        let context = lab.viewModel.context
+        func own() -> NativeCallAgentPresentation.Agent? {
+            context.viewState.agents.ownAgents.first
+        }
+        guard let sessionID = own()?.control?.sessionID else {
+            Issue.record("Your assistant isn't translating")
+            return
+        }
+        let writesBefore = lab.backend.writeLog.count
+        lab.backend.latency = .short
+        lab.backend.latencyOverride = .milliseconds(500)
+
+        lab.backend.nextFailure = .network
+        context.send(viewAction: .disableAgentTranslation(sessionID: sessionID))
+        #expect(context.viewState.agentActionsInFlight.contains(.session(sessionID, .translation)))
+        context.send(viewAction: .setMyLanguage("de"))
+        await waitUntil { context.viewState.agentCenter.lastError != nil }
+        await waitUntil { context.viewState.agentActionsInFlight.isEmpty }
+
+        #expect(context.viewState.myLanguage == "de")
+        #expect(lab.backend.writeLog.count == writesBefore, "the stop failed and the language move was dropped behind it")
+        #expect(refusedJob(context) == .translation)
+        #expect(own()?.isTranslationOn == true)
+
+        context.send(viewAction: .retryAssistantJob(.translation))
+        await waitUntil(seconds: 8) { own()?.isTranslationOn == false && context.viewState.agentActionsInFlight.isEmpty }
+
+        #expect(Array(lab.backend.writeLog.dropFirst(writesBefore)) == ["translation off"], "«Try again» stops, it never moves the language")
+        #expect(own()?.isTranslationOn == false)
+        NativeCallAssistantsLiveLab.myLanguageStore.clearChoice()
+    }
+
+    /// review, 2026-11-30: the latest tap wins. Off, sent while On is still out, isn't dropped: it is the last write and
+    /// what the button shows.
+    @Test
+    func aSwitchTappedAgainWhileItsWriteIsOutEndsOnTheLatestTap() async {
+        let lab = await makeLabTranslating()
+        let context = lab.viewModel.context
+        guard let sessionID = context.viewState.agents.ownAgents.first?.control?.sessionID else {
+            Issue.record("Your assistant isn't in the call")
+            return
+        }
+        let writesBefore = lab.backend.writeLog.count
+        lab.backend.latency = .short
+        lab.backend.latencyOverride = .milliseconds(500)
+
+        context.send(viewAction: .setAgentSwitch(sessionID: sessionID, control: .recording, enabled: true))
+        #expect(context.viewState.agentActionsInFlight.contains(.session(sessionID, .recording)))
+        context.send(viewAction: .setAgentSwitch(sessionID: sessionID, control: .recording, enabled: false))
+        await waitUntil(seconds: 5) { context.viewState.agentActionsInFlight.isEmpty }
+
+        #expect(lab.backend.writeLog.dropFirst(writesBefore).last == "recording off")
+        #expect(context.viewState.agents.ownAgents.first?.shown.isRecording == false)
+        #expect(context.viewState.agentCenter.lastError == nil)
+    }
+
+    /// review round 2: a second tap for the state already being written is dropped without freeing the button: «Stop
+    /// recording» tapped twice keeps its progress until the one write ends.
+    @Test
+    func aSecondStopTapKeepsTheProgressUntilTheWriteEnds() async {
+        let lab = await makeLabRecording()
+        let context = lab.viewModel.context
+        guard let sessionID = context.viewState.agents.ownAgents.first?.control?.sessionID else {
+            Issue.record("Your assistant isn't in the call")
+            return
+        }
+        let writesBefore = lab.backend.writeLog.count
+        lab.backend.latency = .short
+        lab.backend.latencyOverride = .milliseconds(600)
+
+        context.send(viewAction: .setAgentSwitch(sessionID: sessionID, control: .recording, enabled: false))
+        context.send(viewAction: .setAgentSwitch(sessionID: sessionID, control: .recording, enabled: false))
+        try? await Task.sleep(for: .milliseconds(200))
+        #expect(context.viewState.agentActionsInFlight.contains(.session(sessionID, .recording)), "the write is still out")
+        await waitUntil(seconds: 5) { context.viewState.agentActionsInFlight.isEmpty }
+
+        #expect(Array(lab.backend.writeLog.dropFirst(writesBefore)) == ["recording off"])
+        #expect(context.viewState.agents.ownAgents.first?.shown.isRecording == false)
+    }
+
+    /// Off, then On, then On again: the third tap is the second's state, so the button stays busy until On is written,
+    /// and On is what's sent last and what shows.
+    @Test
+    func offThenOnThenOnEndsOnOnWithOneOnWrite() async {
+        let lab = await makeLabRecording()
+        let context = lab.viewModel.context
+        guard let sessionID = context.viewState.agents.ownAgents.first?.control?.sessionID else {
+            Issue.record("Your assistant isn't in the call")
+            return
+        }
+        let writesBefore = lab.backend.writeLog.count
+        lab.backend.latency = .short
+        lab.backend.latencyOverride = .milliseconds(600)
+
+        context.send(viewAction: .setAgentSwitch(sessionID: sessionID, control: .recording, enabled: false))
+        context.send(viewAction: .setAgentSwitch(sessionID: sessionID, control: .recording, enabled: true))
+        context.send(viewAction: .setAgentSwitch(sessionID: sessionID, control: .recording, enabled: true))
+        try? await Task.sleep(for: .milliseconds(200))
+        #expect(context.viewState.agentActionsInFlight.contains(.session(sessionID, .recording)), "On is still out")
+        await waitUntil(seconds: 5) { context.viewState.agentActionsInFlight.isEmpty }
+
+        let writes = Array(lab.backend.writeLog.dropFirst(writesBefore))
+        #expect(writes.last == "recording on")
+        #expect(writes.filter { $0 == "recording on" }.count == 1)
+        #expect(context.viewState.agents.ownAgents.first?.shown.isRecording == true)
+        #expect(context.viewState.agentCenter.lastError == nil)
+    }
+
+    /// The same race with Notes (review): a Notes write taken while the stop is out has its own record, so once the stop
+    /// fails «Try again» still stops translation — it doesn't follow the language dropped behind the stop.
+    @Test
+    func aNotesWriteDuringAFailingStopLeavesTryAgainAStop() async {
+        let lab = await makeLabTranslating()
+        let context = lab.viewModel.context
+        func own() -> NativeCallAgentPresentation.Agent? {
+            context.viewState.agents.ownAgents.first
+        }
+        guard let sessionID = own()?.control?.sessionID else {
+            Issue.record("Your assistant isn't translating")
+            return
+        }
+        let writesBefore = lab.backend.writeLog.count
+        lab.backend.latency = .short
+        lab.backend.latencyOverride = .milliseconds(500)
+
+        lab.backend.nextFailure = .network
+        context.send(viewAction: .disableAgentTranslation(sessionID: sessionID))
+        context.send(viewAction: .setMyLanguage("de"))
+        // Each write reads the backend's latency when it reaches it: the stop takes half a second, Notes three.
+        try? await Task.sleep(for: .milliseconds(100))
+        lab.backend.latencyOverride = .seconds(3)
+        context.send(viewAction: .toggleAssistantJob(.summary))
+        try? await Task.sleep(for: .milliseconds(100))
+        lab.backend.latencyOverride = .milliseconds(500)
+        #expect(context.viewState.agentActionsInFlight.contains(.session(sessionID, .summary)))
+        await waitUntil { context.viewState.agentCenter.lastError != nil }
+        await waitUntil { !context.viewState.agentActionsInFlight.contains(.session(sessionID, .translation)) }
+
+        #expect(context.viewState.agentActionsInFlight.contains(.session(sessionID, .summary)), "the Notes write is still out")
+        #expect(context.viewState.myLanguage == "de")
+        #expect(refusedJob(context) == .translation)
+        #expect(own()?.isTranslationOn == true)
+
+        context.send(viewAction: .retryAssistantJob(.translation))
+        await waitUntil(seconds: 8) { own()?.isTranslationOn == false && context.viewState.agentActionsInFlight.isEmpty }
+
+        let writes = Array(lab.backend.writeLog.dropFirst(writesBefore))
+        #expect(writes.contains("translation off"), "«Try again» stops")
+        #expect(!writes.contains { $0.hasPrefix("translation ") && $0 != "translation off" }, "it never moves the language")
+        #expect(own()?.isTranslationOn == false)
+        NativeCallAssistantsLiveLab.myLanguageStore.clearChoice()
+    }
+
+    /// A stop that went through is not the write on record once translation starts again: a later language move that
+    /// fails is retried as that move, never as a stop.
+    @Test
+    func afterAStopAndARestartTryAgainOnAFailedLanguageMoveMovesIt() async {
+        let lab = await makeLabTranslating()
+        let context = lab.viewModel.context
+        func own() -> NativeCallAgentPresentation.Agent? {
+            context.viewState.agents.ownAgents.first
+        }
+        guard let sessionID = own()?.control?.sessionID else {
+            Issue.record("Your assistant isn't translating")
+            return
+        }
+        context.send(viewAction: .disableAgentTranslation(sessionID: sessionID))
+        await waitUntil(seconds: 8) { own()?.isTranslationOn == false && context.viewState.agentActionsInFlight.isEmpty }
+        context.send(viewAction: .produceTranslation)
+        await waitUntil(seconds: 8) { own()?.isTranslationOn == true && context.viewState.translation.ownLanguage == "uk" }
+        await waitUntil { context.viewState.agentActionsInFlight.isEmpty }
+        let writesBefore = lab.backend.writeLog.count
+
+        lab.backend.nextFailure = .network
+        context.send(viewAction: .setMyLanguage("de"))
+        await waitUntil { context.viewState.agentCenter.lastError != nil }
+        await waitUntil { context.viewState.agentActionsInFlight.isEmpty }
+        #expect(refusedJob(context) == .translation)
+        #expect(lab.backend.writeLog.count == writesBefore)
+
+        context.send(viewAction: .retryAssistantJob(.translation))
+        await waitUntil(seconds: 8) { context.viewState.translation.ownLanguage == "de" && context.viewState.agentActionsInFlight.isEmpty }
+
+        #expect(Array(lab.backend.writeLog.dropFirst(writesBefore)) == ["translation for_language de"], "«Try again» moves the language")
+        #expect(own()?.isTranslationOn == true)
+        NativeCallAssistantsLiveLab.myLanguageStore.clearChoice()
+    }
+
+    /// The capsule's «Отменить» (D9) is a stop too: refused, it shows on Translation, and «Try again» stops again.
+    @Test
+    func aFailedCapsuleCancelShowsOnTranslationAndTryAgainStops() async {
+        NativeCallAssistantsLiveLab.myLanguageStore.clearChoice()
+        let backend = NativeCallAssistantsLabBackend(cast: .onePerson, role: .moderator, latency: .none,
+                                                     tool: NativeCallTranslationTool(isEnabled: true, language: "uk", translatesIfNobodyDoes: true),
+                                                     joinDuration: .milliseconds(10))
+        let lab = NativeCallAssistantsLiveLab(backend: backend)
+        let context = lab.viewModel.context
+        func own() -> NativeCallAgentPresentation.Agent? {
+            context.viewState.agents.ownAgents.first
+        }
+        await waitUntil(seconds: 5) {
+            context.viewState.capsule.current?.action == .cancelTool && own()?.control != nil && own()?.isTranslationOn == true
+        }
+        guard let sessionID = own()?.control?.sessionID, context.viewState.capsule.current?.action == .cancelTool else {
+            Issue.record("The chat's tool didn't switch translation on with «Отменить»")
+            return
+        }
+        let writesBefore = backend.writeLog.count
+
+        backend.nextFailure = .network
+        context.send(viewAction: .runCapsuleAction)
+        await waitUntil { context.viewState.agentCenter.lastError != nil }
+        await waitUntil { context.viewState.agentActionsInFlight.isEmpty }
+
+        #expect(context.viewState.agents.panel.lastErrorScope == .session(sessionID, .translation))
+        #expect(refusedJob(context) == .translation)
+        #expect(own()?.isTranslationOn == true)
+
+        context.send(viewAction: .retryAssistantJob(.translation))
+        await waitUntil(seconds: 8) { own()?.isTranslationOn == false && context.viewState.agentActionsInFlight.isEmpty }
+
+        #expect(Array(backend.writeLog.dropFirst(writesBefore)) == ["translation off"])
+        #expect(own()?.shown.isConversationActive != true)
+        NativeCallAssistantsLiveLab.myLanguageStore.clearChoice()
+    }
+
+    /// The job whose row carries the sheet's error: the rule `NativeCallAssistantGroups.refusal(_:)` shows the reason,
+    /// the red button and «Try again» by.
+    private func refusedJob(_ context: NativeCallScreenViewModel.Context) -> NativeCallAssistantJob? {
+        let panel = context.viewState.agents.panel
+        guard panel.lastError != nil, let control = context.viewState.agents.ownAgents.first?.control else { return nil }
+        return NativeCallAssistantJob.allCases.first { panel.lastErrorScope == .session(control.sessionID, $0.row) }
     }
 }
 

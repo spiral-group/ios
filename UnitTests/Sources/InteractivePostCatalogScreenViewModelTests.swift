@@ -11,6 +11,7 @@
 
 import Combine
 import Foundation
+import MatrixRustSDK
 @testable import Spiral
 import SwiftUI
 import Testing
@@ -38,7 +39,7 @@ struct InteractivePostCatalogScreenViewModelTests {
                      "Вы: Интерактивный пост для «Група»"] {
             #expect(InteractivePostCatalogScreenViewModel.madeForRoomName(inRootText: root) == "Група", "\(root)")
         }
-        #expect(InteractivePostCatalogScreenViewModel.requestBodyTemplates.count >= 3,
+        #expect(InteractivePostCatalogScreenViewModel.requestBodyFormats.count >= 3,
                 "en, uk and ru each ship the request body")
     }
 
@@ -84,28 +85,28 @@ struct InteractivePostCatalogScreenViewModelTests {
         return base
     }
 
-    private func template(asks: [String: String]? = nil) -> SpiralAppTemplate {
-        SpiralAppTemplate(id: "dice", title: "Кубик", titles: nil, description: "Кидок d6", descriptions: nil,
-                          aspect: "1:1", source: "dice/app.jsx", manifest: "dice/manifest.json", row: nil,
-                          asks: asks, runtime: nil)
+    private func template(ask: String? = nil, facts: [SpiralCatalogFact] = []) -> SpiralCatalogItem {
+        SpiralCatalogItem(id: "dice", title: "Кубик", description: "Кидок d6", ask: ask, aspect: "1:1", runtime: "1",
+                          source: "dice/app.jsx", module: "dice/app.jsx", moduleSha256: nil, manifest: "dice/manifest.json",
+                          still: nil, facts: facts, isNew: false)
     }
 
     // MARK: - Shelves (question 373)
 
-    /// A room of two wants a game for two first; any other room, a way to
-    /// decide; the rest keep the catalogue's order.
+    /// The room's people order the shelves, as Rust orders them for that count; unknown people
+    /// keep the catalogue's order, and a search goes through the shelves in the same order.
     @Test(arguments: [(2, ["two", "record", "decide"]),
                       (3, ["decide", "record", "two"]),
-                      (1, ["decide", "record", "two"])])
-    func theFirstShelfFollowsTheRoom(people: Int, shelves: [String]) throws {
+                      (nil, ["record", "two", "decide"])] as [(Int?, [String])])
+    func theFirstShelfFollowsTheRoom(people: Int?, shelves: [String]) throws {
         let catalog = try Self.catalog(sections: ["record": ["a"], "two": ["b"], "decide": ["c"]], order: ["record", "two", "decide"])
-        #expect(InteractivePostCatalogScreenViewState.shelves(of: catalog, peopleInRoom: people).map(\.id) == shelves)
-    }
+        var state = Self.state(assistant: .available)
+        state.show(catalog, peopleInRoom: people)
 
-    @Test
-    func unknownPeopleKeepTheCataloguesOrder() throws {
-        let catalog = try Self.catalog(sections: ["record": ["a"], "two": ["b"]], order: ["record", "two"])
-        #expect(InteractivePostCatalogScreenViewState.shelves(of: catalog, peopleInRoom: nil).map(\.id) == ["record", "two"])
+        #expect(state.shelves.map(\.id) == shelves)
+        #expect(state.shelvesPeople == people.map { UInt32($0) })
+        state.bindings.searchQuery = " "
+        #expect(state.content == .shelves(state.shelves), "a blank search is no search")
     }
 
     /// The people counted first decide the order.
@@ -186,6 +187,21 @@ struct InteractivePostCatalogScreenViewModelTests {
         #expect(actions.posts == 1)
         #expect(world.state.page == InteractivePostCatalogPage(section: world.state.shelves[0], currentID: "b"))
         #expect(world.hosts.mounted == ["tpl-b"])
+    }
+
+    /// The running post is mounted with its template's title, the one the
+    /// catalogue shows, so a screen reader names the shell's page by it; the
+    /// next page's post carries its own.
+    @Test
+    func theRunningPostIsMountedWithItsTemplatesTitle() async throws {
+        let world = try await World.open(titles: ["a": "Кубик", "b": "Колесо"])
+        try await world.waitUntil { world.state.artifacts["b"] != nil }
+        try await world.openPage("a")
+        try await world.swipe(to: "b")
+
+        #expect(world.state.template("a")?.title == "Кубик")
+        #expect(world.hosts.mounted == ["tpl-a", "tpl-b"])
+        #expect(world.hosts.mountedTitles == ["Кубик", "Колесо"])
     }
 
     /// A swipe hands the one post to the next page, and the last one keeps a picture of itself.
@@ -522,6 +538,11 @@ struct InteractivePostCatalogScreenViewModelTests {
 
         #expect(attempts() == DraftPreview.retries + 1)
         #expect(world.state.runningTemplateID == nil)
+        // Every start, the retries included, names the post by its template's title.
+        #expect(world.hosts.mountedTitles == world.hosts.mounted.map { appID in
+            world.state.template(String(appID.dropFirst("tpl-".count)))?.title
+        })
+        #expect(!world.hosts.mountedTitles.contains(nil))
 
         try await world.swipe(to: "c")
         #expect(world.hosts.mostAtOnce == 1, "the next post still runs, alone")
@@ -563,7 +584,7 @@ struct InteractivePostCatalogScreenViewModelTests {
                       (.settingUp, .agentSettingUp),
                       (.unknown, .agentUnknown)])
     func aTemplateThatAsksGoesToTheAgent(assistant: InteractivePostCatalogAssistant, action: InteractivePostCatalogChoiceAction) {
-        let asks = template(asks: ["uk": "Яке питання?"])
+        let asks = template(ask: "Яке питання?")
 
         #expect(Self.state(assistant: assistant).choiceAction(for: asks) == action)
     }
@@ -642,27 +663,27 @@ struct InteractivePostCatalogScreenViewModelTests {
     /// Typing filters by a template's title, its line and its section's name,
     /// whatever the case and accents, each template once.
     @Test(arguments: [("WHEEL", ["wheel"]), ("names", ["wheel"]), ("for two", ["chess", "wheel"]), ("cafe", ["dice"]), ("  dice ", ["dice"])])
-    func searchFiltersAsItIsTyped(query: String, found: [String]) {
-        var state = Self.searchState()
+    func searchFiltersAsItIsTyped(query: String, found: [String]) throws {
+        var state = try Self.searchState()
         state.bindings.searchQuery = query
 
-        #expect(state.content == .grid(found.compactMap { state.catalog?.template($0) }))
+        #expect(state.content == .grid(found.compactMap { state.template($0) }))
     }
 
     /// A chosen section narrows a search to itself.
     @Test
-    func aSearchStaysInTheChosenSection() {
-        var state = Self.searchState()
+    func aSearchStaysInTheChosenSection() throws {
+        var state = try Self.searchState()
         state.bindings.searchQuery = "e"
         state.bindings.sectionID = "two"
 
-        #expect(state.content == .grid(["chess", "wheel"].compactMap { state.catalog?.template($0) }))
+        #expect(state.content == .grid(["chess", "wheel"].compactMap { state.template($0) }))
     }
 
     /// Nothing found offers the agent the very words typed.
     @Test
-    func aSearchThatFindsNothingOffersTheAgent() {
-        var state = Self.searchState()
+    func aSearchThatFindsNothingOffersTheAgent() throws {
+        var state = try Self.searchState()
         state.bindings.searchQuery = " karaoke "
         #expect(state.content == .noResults(query: "karaoke"))
 
@@ -696,7 +717,7 @@ struct InteractivePostCatalogScreenViewModelTests {
     func aThreadOpenerThatDidntSendIsTold() async {
         let dm = JoinedRoomProxyMock(.init(id: "!dm"))
         var sent = [String]()
-        dm.sendSpiralRawEventReturningEventIDTypeContentClosure = { _, content in
+        dm.sendSpiralRawEventReturningEventIDTypeContentTransactionIDClosure = { _, content, _ in
             sent.append(content)
             return content == "words" ? .failure(.eventNotFound) : .success("$e\(sent.count)")
         }
@@ -717,13 +738,13 @@ struct InteractivePostCatalogScreenViewModelTests {
 
     /// A chip shows its section as a grid; «All» brings the shelves back.
     @Test
-    func aSectionChipShowsItsSection() {
-        let viewModel = InteractivePostCatalogScreenViewModel(previewState: Self.searchState())
+    func aSectionChipShowsItsSection() throws {
+        let viewModel = try InteractivePostCatalogScreenViewModel(previewState: Self.searchState())
         let context = viewModel.context
         #expect(context.viewState.content == .shelves(context.viewState.shelves))
 
         context.send(viewAction: .selectSection("decide"))
-        #expect(context.viewState.content == .grid(["dice", "wheel"].compactMap { context.viewState.catalog?.template($0) }))
+        #expect(context.viewState.content == .grid(["dice", "wheel"].compactMap { context.viewState.template($0) }))
 
         context.send(viewAction: .selectSection(nil))
         #expect(context.viewState.content == .shelves(context.viewState.shelves))
@@ -882,18 +903,19 @@ struct InteractivePostCatalogScreenViewModelTests {
         let loaded = deferFulfillment(viewModel.context.observe(\.viewState.artifacts)) { $0["dice"] != nil }
         try await loaded.fulfill()
 
-        #expect(viewModel.context.viewState.catalog?.items.count == 1)
+        #expect(viewModel.context.viewState.catalog?.items().count == 1)
         #expect(viewModel.context.viewState.artifacts["dice"]?.manifest.appID == "tpl-dice")
     }
 
     // MARK: - Question 412: the «New» slider and a post's facts
 
+    /// Rust says what is new (`newItems`, `isNew`); the slider shows it over the shelves only.
     @Test
-    func theNewSliderShowsEveryNewTemplateOverTheShelvesInTheCataloguesOrder() {
-        var state = Self.searchState(newIDs: ["gone", "chess", "dice"])
-        #expect(state.newCardTemplates.map(\.id) == ["chess", "dice"], "the catalogue's order, past an id it doesn't hold")
-        #expect(state.isNew("chess") && state.isNew("dice"))
-        #expect(!state.isNew("wheel"))
+    func theNewSliderShowsWhatIsNewOverTheShelvesOnly() throws {
+        var state = try Self.searchState(newIDs: ["chess", "dice"])
+        #expect(state.newCardTemplates.map(\.id) == ["chess", "dice"])
+        #expect(state.template("chess")?.isNew == true && state.template("dice")?.isNew == true)
+        #expect(state.template("wheel")?.isNew == false)
 
         state.bindings.sectionID = "decide"
         #expect(state.newCardTemplates.isEmpty, "a chosen section shows what was asked for")
@@ -902,59 +924,62 @@ struct InteractivePostCatalogScreenViewModelTests {
         #expect(state.newCardTemplates.isEmpty, "so does a search")
         state.bindings.searchQuery = "  "
         #expect(state.newCardTemplates.map(\.id) == ["chess", "dice"], "a blank search is no search")
-
-        state.shelves = state.shelves.filter { $0.id == "decide" }
-        #expect(state.newCardTemplates.map(\.id) == ["dice"], "only what a shelf holds, as a page swipes through its shelf")
     }
 
+    /// A query Rust folds to nothing (a lone combining accent) is no search: the shelves show, and «New» with them.
+    /// The content and the slider read one answer, Rust's.
     @Test
-    func aCatalogueWithNothingNewHasNoNewSlider() {
-        let state = Self.searchState()
-        #expect(state.newCardTemplates.isEmpty)
-        #expect(!state.isNew("dice"))
-    }
-
-    /// Players first, then the traits in the catalogue's order, three at most.
-    @Test
-    func aPostShowsPlayersThenItsTraitsThreeAtMost() {
-        func template(players: SpiralAppTemplate.Players?, traits: [SpiralAppTemplate.Trait]) -> SpiralAppTemplate {
-            SpiralAppTemplate(id: "rps", title: "rps", titles: nil, description: "", descriptions: nil, aspect: "1:1",
-                              source: "rps.jsx", manifest: "rps.json", row: nil, asks: nil, runtime: nil, players: players, traits: traits)
+    func aQueryThatFoldsToNothingKeepsTheShelvesAndTheNewSliderTogether() throws {
+        var state = try Self.searchState(newIDs: ["chess", "dice"])
+        state.bindings.searchQuery = "\u{0301}"
+        #expect(state.catalog?.search(query: state.bindings.searchQuery, people: state.shelvesPeople, sectionId: nil) == nil,
+                "Rust reads it as no search")
+        guard case .shelves = state.content else {
+            Issue.record("the shelves show, not \(state.content)")
+            return
         }
-        let rps = InteractivePostCatalogFact.facts(of: template(players: .two, traits: [.sealed, .score]))
+        #expect(state.newCardTemplates.map(\.id) == ["chess", "dice"])
+    }
+
+    @Test
+    func aCatalogueWithNothingNewHasNoNewSlider() throws {
+        let state = try Self.searchState()
+        #expect(state.newCardTemplates.isEmpty)
+        #expect(state.template("dice")?.isNew == false)
+    }
+
+    /// The facts Rust gives, as the page shows them: in Rust's order, with the ids, symbols and words the
+    /// page had before (`players` for who it is for, each trait's name for how it plays).
+    @Test
+    func aPostShowsTheFactsRustGives() {
+        let rps = InteractivePostCatalogFact.facts(of: template(facts: [.playersTwo, .sealedTwo, .score]))
         #expect(rps.map(\.id) == ["players", "sealed", "score"])
         #expect(rps.map(\.text) == [UntranslatedL10n.screenInteractiveCatalogFactPlayersTwo,
                                     UntranslatedL10n.screenInteractiveCatalogFactSealedTwo,
                                     UntranslatedL10n.screenInteractiveCatalogFactScore])
         #expect(rps.map(\.symbol.rawValue) == ["person.2", "eye.slash", "trophy"])
 
-        let group = InteractivePostCatalogFact.facts(of: template(players: .group, traits: [.sealed]))
+        let group = InteractivePostCatalogFact.facts(of: template(facts: [.playersGroup, .sealed]))
         #expect(group.map(\.text) == [UntranslatedL10n.screenInteractiveCatalogFactPlayersGroup, UntranslatedL10n.screenInteractiveCatalogFactSealed],
                 "hidden until everyone has chosen, not «both»")
 
-        let many = InteractivePostCatalogFact.facts(of: template(players: .solo, traits: [.score, .live, .names]))
-        #expect(many.map(\.id) == ["players", "score", "live"])
-
-        let noPlayers = InteractivePostCatalogFact.facts(of: template(players: nil, traits: [.score, .live, .names]))
-        #expect(noPlayers.map(\.id) == ["score", "live", "names"], "a catalogue without players still shows its traits")
-
-        #expect(InteractivePostCatalogFact.facts(of: template(players: nil, traits: [])).isEmpty, "a catalogue packed before them: no facts")
+        let every: [SpiralCatalogFact] = [.playersSolo, .playersTwo, .playersGroup, .sealed, .sealedTwo, .secret, .turns,
+                                          .live, .sameForAll, .score, .names, .agentFills, .shown, .together]
+        #expect(InteractivePostCatalogFact.facts(of: template(facts: every)).map(\.id)
+            == ["players", "players", "players", "sealed", "sealed", "secret", "turns", "live", "sameForAll", "score", "names",
+                "agentFills", "shown", "together"])
+        #expect(InteractivePostCatalogFact.facts(of: template(facts: [])).isEmpty, "a catalogue packed before them: no facts")
     }
 
-    /// Introduction C fans three posts with little text; a catalogue without one takes the next it holds.
+    /// Introduction C fans three posts with little text, as Rust picks them from the shelves.
     @Test
     func theIntroductionFansDotsTheWheelAndSeaBattle() throws {
         var state = Self.state(assistant: .available)
-        state.shelves = [.init(id: "decide", title: "Decide", titles: nil, items: ["who-wheel", "dice"]),
-                         .init(id: "two", title: "For two", titles: nil, items: ["dots", "sea-battle", "chess"])]
-        #expect(state.introductionTemplateIDs == ["dots", "who-wheel", "sea-battle"])
-
-        state.shelves = [.init(id: "decide", title: "Decide", titles: nil, items: ["who-wheel", "dice"]),
-                         .init(id: "two", title: "For two", titles: nil, items: ["chess"])]
-        #expect(state.introductionTemplateIDs == ["dice", "who-wheel", "chess"])
-
-        state.shelves = []
         #expect(state.introductionTemplateIDs.isEmpty, "before the catalogue arrives: no stills, the fan keeps its size")
+
+        let catalog = try Self.catalog(sections: ["decide": ["who-wheel", "dice"], "two": ["dots", "sea-battle", "chess"]], order: ["decide", "two"])
+        state.show(catalog, peopleInRoom: nil)
+        #expect(state.introductionTemplateIDs == ["dots", "who-wheel", "sea-battle"])
     }
 
     // MARK: - Helpers
@@ -966,32 +991,34 @@ struct InteractivePostCatalogScreenViewModelTests {
     }
 
     /// Two sections sharing one template, with words to search for.
-    private static func searchState(newIDs: [String] = []) -> InteractivePostCatalogScreenViewState {
-        func template(_ id: String, _ title: String, _ description: String) -> SpiralAppTemplate {
-            SpiralAppTemplate(id: id, title: title, titles: nil, description: description, descriptions: nil, aspect: "1:1",
-                              source: "\(id).jsx", manifest: "\(id).json", row: nil, asks: nil, runtime: nil)
-        }
-        let catalog = SpiralAppCatalog(runtime: "1",
-                                       sections: [.init(id: "decide", title: "Decide", titles: nil, items: ["dice", "wheel"]),
-                                                  .init(id: "two", title: "For two", titles: nil, items: ["chess", "wheel"])],
-                                       items: [template("dice", "Dice", "Who pays at the café"),
-                                               template("wheel", "Wheel", "Stops on one of the names"),
-                                               template("chess", "Chess", "The whole game")],
-                                       newIDs: newIDs)
+    private static func searchState(newIDs: [String] = []) throws -> InteractivePostCatalogScreenViewState {
+        let catalog = try index(sections: [("decide", "Decide", ["dice", "wheel"]), ("two", "For two", ["chess", "wheel"])],
+                                items: [("dice", "Dice", "Who pays at the café"),
+                                        ("wheel", "Wheel", "Stops on one of the names"),
+                                        ("chess", "Chess", "The whole game")],
+                                new: newIDs)
         var state = state(assistant: .available)
-        state.catalog = catalog
-        state.shelves = catalog.sections
+        state.show(catalog, peopleInRoom: nil)
         return state
     }
 
-    private static func catalog(sections: [String: [String]], order: [String]) throws -> SpiralAppCatalog {
-        let items = order.flatMap { sections[$0] ?? [] }.map {
-            SpiralAppTemplate(id: $0, title: $0, titles: nil, description: "", descriptions: nil, aspect: "1:1",
-                              source: "\($0).jsx", manifest: "\($0).json", row: nil, asks: nil, runtime: nil)
-        }
-        return SpiralAppCatalog(runtime: "1",
-                                sections: order.map { .init(id: $0, title: $0, titles: nil, items: sections[$0] ?? []) },
-                                items: items)
+    private static func catalog(sections: [String: [String]], order: [String], titles: [String: String] = [:]) throws -> SpiralCatalog {
+        var seen = Set<String>()
+        let ids = order.flatMap { sections[$0] ?? [] }.filter { seen.insert($0).inserted }
+        return try index(sections: order.map { ($0, $0, sections[$0] ?? []) }, items: ids.map { ($0, titles[$0] ?? $0, "") })
+    }
+
+    /// An `index.json` read through Rust, as the app reads the catalogue's.
+    private static func index(sections: [(id: String, title: String, items: [String])],
+                              items: [(id: String, title: String, description: String)],
+                              new: [String] = []) throws -> SpiralCatalog {
+        let index: [String: Any] = ["runtime": "1",
+                                    "sections": sections.map { ["id": $0.id, "title": $0.title, "items": $0.items] },
+                                    "items": items.map { ["id": $0.id, "title": $0.title, "description": $0.description, "aspect": "1:1",
+                                                          "source": "\($0.id).jsx", "manifest": "\($0.id).json"] },
+                                    "new": new]
+        let json = try String(decoding: JSONSerialization.data(withJSONObject: index), as: UTF8.self)
+        return try spiralCatalogParse(indexJson: json, languages: ["en"])
     }
 
     private static func artifact(_ id: String) -> SpiralAppArtifact? {
@@ -1022,8 +1049,9 @@ struct InteractivePostCatalogScreenViewModelTests {
         }
 
         /// The catalogue on screen. `shell` holds every host's shell back, as a cold one is.
-        static func open(holding heldID: String? = nil, until gate: Gate? = nil, shell: Gate? = nil) async throws -> World {
-            let catalog = try catalog(sections: ["first": ["a", "b", "c"], "second": ["c", "d", "e"]], order: ["first", "second"])
+        static func open(holding heldID: String? = nil, until gate: Gate? = nil, shell: Gate? = nil,
+                         titles: [String: String] = [:]) async throws -> World {
+            let catalog = try catalog(sections: ["first": ["a", "b", "c"], "second": ["c", "d", "e"]], order: ["first", "second"], titles: titles)
             let hosts = Hosts()
             hosts.shell = shell
             let viewModel = InteractivePostCatalogScreenViewModel(roomName: "Група", catalogURL: base, dms: [],
@@ -1151,7 +1179,7 @@ struct InteractivePostCatalogScreenViewModelTests {
             guard let pager = pagerScrollView, pager.bounds.width > 0, let section = state.page?.section else { return nil }
             guard let page = pageOnScreen else { return nil }
             let index = Int((page.convert(page.bounds, to: pager).minX / pager.bounds.width).rounded())
-            return section.items.indices.contains(index) ? section.items[index] : nil
+            return section.items.indices.contains(index) ? section.items[index].id : nil
         }
 
         /// The scroll view of the page that fills the screen.
@@ -1219,6 +1247,8 @@ struct InteractivePostCatalogScreenViewModelTests {
         private(set) var live = 0
         private(set) var mostAtOnce = 0
         private(set) var mounted: [String] = []
+        /// The title each mount carried, as the request sends it: nil for none.
+        private(set) var mountedTitles: [String?] = []
         /// Holds every shell back until opened.
         var shell: Gate?
         fileprivate var waitingForShell = 0
@@ -1233,10 +1263,11 @@ struct InteractivePostCatalogScreenViewModelTests {
             return FakeHost(hosts: self)
         }
 
-        fileprivate func didMount(_ appID: String) {
+        fileprivate func didMount(_ appID: String, title: String?) {
             live += 1
             mostAtOnce = max(mostAtOnce, live)
             mounted.append(appID)
+            mountedTitles.append(title)
         }
 
         fileprivate func didUnmount() {
@@ -1252,6 +1283,7 @@ struct InteractivePostCatalogScreenViewModelTests {
     private final class FakeHost: SpiralAppHostProtocol {
         let containerView = UIView(frame: .zero)
         var onContentProcessDied: (@MainActor () -> Void)?
+        var onActivation: (@MainActor () -> Void)?
         private let hosts: Hosts
         private var isMounted = false
 
@@ -1279,7 +1311,7 @@ struct InteractivePostCatalogScreenViewModelTests {
         func mount(_ mount: SpiralAppMount) async throws {
             let appID = mount.artifact.manifest.appID
             isMounted = true
-            hosts.didMount(appID)
+            hosts.didMount(appID, title: mount.cappedTitle)
             // The time a real mount takes, so that a second one would overlap.
             await Task.yield()
             switch hosts.breaking[appID] {

@@ -253,7 +253,7 @@ struct SpiralAssistantMemoryEraseTests {
         roomProxy.getMemberUserIDClosure = { _ in .success(member) }
         let userSession = UserSessionMock(.init())
         userSession.agentPlatformService = hasAssistant ? service : nil
-        userSession.agentsStore = hasAssistant ? AgentsStore(service: service) : nil
+        userSession.agentsStore = hasAssistant ? AgentsStore.standalone(service: service) : nil
         return RoomMemberDetailsScreenViewModel(userID: member.userID,
                                                 roomProxy: roomProxy,
                                                 userSession: userSession,
@@ -271,7 +271,7 @@ struct SpiralAssistantMemoryEraseTests {
         clientProxy.profileForReturnValue = .success(UserProfile(userID: userID, displayName: userID == RoomMemberProxyMock.mockAlice.userID ? "Alice" : "Me"))
         let userSession = UserSessionMock(.init(clientProxy: clientProxy))
         userSession.agentPlatformService = hasAssistant ? service : nil
-        userSession.agentsStore = hasAssistant ? AgentsStore(service: service) : nil
+        userSession.agentsStore = hasAssistant ? AgentsStore.standalone(service: service) : nil
         return UserProfileScreenViewModel(userID: userID,
                                           isPresentedModally: false,
                                           userSession: userSession,

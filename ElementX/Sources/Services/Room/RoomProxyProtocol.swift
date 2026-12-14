@@ -24,9 +24,41 @@ enum RoomProxyError: Error {
     /// because a verified user has unsigned devices or a changed identity —
     /// resolvable as a wedged send-queue item is.
     case verifiedUser(TimelineItemSendFailure.VerifiedUser)
+    /// AGENT-PLATFORM (1.0.4, SDK spiral.25): a post's write may have reached the server (`RawSendError::MaybeSent`):
+    /// not «not sent». It is answered as sent and sent again under the same transaction id.
+    case spiralMaybeSent
+    /// AGENT-PLATFORM (1.0.4, SDK spiral.28): encryption refused a raw send until this session is verified
+    /// (`RawSendError::CrossVerificationRequired`). Nothing to send anyway: the person verifies this session.
+    case spiralCrossVerificationRequired
 }
 
 /// An enum that describes the relationship between the current user and the room, and contains a reference to the specific implementation of the `RoomProxy`.
+/// AGENT-PLATFORM (1.0.4, SDK spiral.27): why `JoinedRoomProxyProtocol.spiralRawEvent` gave no event.
+enum SpiralRawEventError: Error, Equatable {
+    /// A definite answer: the server has no such event, or the ID is one the SDK refuses to parse.
+    case notFound
+    /// The read didn't get an answer (offline, a timeout, a server error): nothing is known about the event.
+    case unavailable
+
+    /// The SDK's error, typed where the SDK types it: the server's `M_NOT_FOUND` is `ClientError.MatrixApi`. An ID the
+    /// SDK refuses has no typed error: `From<IdParseError> for ClientError` flattens it into `Generic`, its `Debug` (the
+    /// variant's name, ruma's `IdParseError` for an event ID) as the details, matched whole.
+    init(_ error: Error) {
+        switch error as? ClientError {
+        case .MatrixApi(kind: .notFound, _, _, _):
+            self = .notFound
+        case .Generic(_, let details?) where Self.idParseErrors.contains(details):
+            self = .notFound
+        default:
+            self = .unavailable
+        }
+    }
+
+    /// What ruma's `EventId` parse can refuse an ID with.
+    private static let idParseErrors: Set<String> = ["Empty", "InvalidCharacters", "InvalidServerName", "MaximumLengthExceeded",
+                                                     "MissingColon", "MissingLeadingSigil"]
+}
+
 enum RoomProxyType {
     case joined(JoinedRoomProxyProtocol)
     case invited(InvitedRoomProxyProtocol)
@@ -119,14 +151,45 @@ protocol JoinedRoomProxyProtocol: RoomProxyProtocol {
     ///
     /// Interactive Post actions go out this way because routing them through
     /// the timeline would create a local echo for an event the timeline is
-    /// deliberately not allowed to show.
-    func sendSpiralRawEvent(type: String, content: String) async -> Result<Void, RoomProxyError>
-    /// `sendSpiralRawEvent`, returning the event id — for a caller that
-    /// starts a thread on what it sent.
+    /// deliberately not allowed to show. Returns the event id: a post's action
+    /// knows its own event by it when it comes back, and a published post
+    /// starts a thread on it.
     ///
-    /// Both fail with `.verifiedUser` when encryption refused a verified
-    /// user's devices or identity (§ 5.87); see `RawSendResolution`.
-    func sendSpiralRawEventReturningEventID(type: String, content: String) async -> Result<String, RoomProxyError>
+    /// Fails with `.verifiedUser` when encryption refused a verified user's
+    /// devices or identity (§ 5.87); see `RawSendResolution`.
+    ///
+    /// AGENT-PLATFORM (1.0.4): `transactionID` is the one every try of the event goes under, so a try whose answer
+    /// was lost is one event at the server; nil lets the SDK make one.
+    func sendSpiralRawEventReturningEventID(type: String, content: String, transactionID: String?) async -> Result<String, RoomProxyError>
+    /// AGENT-PLATFORM (1.0.4, SDK spiral.29): the `m.room.message` content of an edit replacing the post `eventID` in
+    /// this room with `post` and its upload `fileJSON`, built and checked in Rust (`Room.spiralPostEditContent`), to go
+    /// out through `sendSpiralRawEventReturningEventID`, whose refusals reach the person. Every failure is Rust's
+    /// `SpiralPostEditRefusal`; one the SDK gives untyped is `.ReadFailed`, never an answer about the post.
+    func spiralPostEditContent(post: InteractivePostContent, fileJSON: String, eventID: String) async -> Result<String, SpiralPostEditRefusal>
+    /// AGENT-PLATFORM (1.0.4, SDK spiral.25): a post's action (`com.spiral.app.action`), every try under
+    /// `transactionID`. A write's send (`spiral-write-`) is bounded at 29 s from `start`, the host's start on it
+    /// (`SpiralWriteStart`, the touches' clock; nil: the call's own start), and fails with `.spiralMaybeSent` when it may
+    /// have reached the server; a start already 29 s back sends nothing. Refusals as `sendSpiralRawEventReturningEventID`.
+    /// AGENT-PLATFORM (1.0.4, SDK spiral.26): `mayHaveSent` on every resend of a write an earlier send answered
+    /// `.spiralMaybeSent`: such a send never answers «not sent», only its event, an encryption refusal or
+    /// `.spiralMaybeSent` again. A send that no try could have got to the server answers «not sent» (`.sdkError`).
+    func sendSpiralPostAction(content: String, transactionID: String, start: SpiralWriteStart?, mayHaveSent: Bool) async -> Result<String, RoomProxyError>
+    /// AGENT-PLATFORM (1.0.4, spiral.21): the newest live-post marker of the generation thread `threadRoot`, read from
+    /// the server when the person taps the draft `draftEventID` (`Room.spiralPostLivePost`, ordered in Rust): the post
+    /// «Update the post» replaces, nil when the thread holds none. Every failure is a `SpiralThreadReadError`, never nil.
+    func spiralPostLivePost(threadRoot: String, draftEventID: String) async -> Result<SpiralLivePostMarker?, SpiralThreadReadError>
+    /// AGENT-PLATFORM (1.0.4, SDK spiral.27): the SDK's raw JSON of `eventID` in this room, decrypted when this device
+    /// could, from the event cache or else the server (`Room.spiralLoadOrFetchEventWithRelations`): what Rust's
+    /// `spiralPostOriginCheck` reads as a generation thread's root. Never an event assembled from a timeline item.
+    func spiralRawEvent(eventID: String) async -> Result<String, SpiralRawEventError>
+    /// Redact an event this user sent outside the timeline: a post's lost action (W9 `own_write`), with the reason
+    /// that hides it everywhere (`spiralLostWriteRedactionReason`, Q4).
+    func redactLostSpiralWrite(_ eventID: String, reason: String) async -> Result<Void, RoomProxyError>
+    /// AGENT-PLATFORM (1.0.4, lane CG): a membership item of the loaded timeline that the timeline redacted live, so
+    /// it has no original JSON left, as Rust reads it for the tools banner with the room's member state of `userID`.
+    /// Fails only when the room's store couldn't be read twice in a row (`.StoreUnavailable`): that is neither «no
+    /// membership» nor an answer, and the caller asks again on the timeline's next diff.
+    func spiralToolsRedactedMembership(eventID: String, userID: String, originServerTimestamp: Int64) async -> Result<SpiralToolsTimelineEvent, SpiralToolsRedactedMembershipError>
     /// AGENT-PLATFORM (§ 5.87): the answers to a refused raw send: share with these unsigned devices
     /// after all, or stop holding these users to their old identity. The
     /// queue's `…AndResend` without the resend.

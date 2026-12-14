@@ -11,6 +11,7 @@
 //
 
 import Compound
+import MatrixRustSDK
 import SpiralTokens
 import SwiftUI
 
@@ -34,7 +35,7 @@ enum InteractivePostCatalogCardMetrics {
 }
 
 struct InteractivePostCatalogTemplateCell: View {
-    let template: SpiralAppTemplate
+    let template: SpiralCatalogItem
     let side: CGFloat
     let still: UIImage?
     /// The catalogue names it new (question 412): a small badge on the still.
@@ -60,7 +61,7 @@ struct InteractivePostCatalogTemplateCell: View {
                 ZStack(alignment: .topLeading) {
                     text(title: String(repeating: "\n", count: titleLineLimit - 1), description: "\n")
                         .hidden()
-                    text(title: template.localizedTitle, description: template.localizedDescription)
+                    text(title: template.title, description: template.description)
                 }
                 .padding(.horizontal, 6)
             }
@@ -73,8 +74,8 @@ struct InteractivePostCatalogTemplateCell: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(isNew ? UntranslatedL10n.a11yInteractiveCatalogNew(template.localizedTitle) : template.localizedTitle)
-        .accessibilityHint(template.localizedDescription)
+        .accessibilityLabel(isNew ? UntranslatedL10n.a11yInteractiveCatalogNew(template.title) : template.title)
+        .accessibilityHint(template.description)
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier(A11yIdentifiers.interactivePostCatalogScreen.card(template.id))
     }
@@ -143,7 +144,7 @@ struct InteractivePostCatalogNewBadge: View {
 /// A card of the catalogue's «New» slider (question 412): a new template, its still,
 /// «NEW», its name and line, and «Try it», which opens its page.
 struct InteractivePostCatalogNewCard: View {
-    let template: SpiralAppTemplate
+    let template: SpiralCatalogItem
     let still: UIImage?
     /// A finger went down on the card, or lifted: the slider holds still under it.
     var pressChanged: (Bool) -> Void = { _ in }
@@ -164,11 +165,11 @@ struct InteractivePostCatalogNewCard: View {
                         .font(.compound.bodyXSSemibold)
                         .tracking(0.6)
                         .foregroundStyle(.compound.textActionAccent)
-                    Text(template.localizedTitle)
+                    Text(template.title)
                         .font(.compound.bodyLGSemibold)
                         .foregroundStyle(.compound.textPrimary)
                         .lineLimit(dynamicTypeSize.isAccessibilitySize ? 4 : 2)
-                    Text(template.localizedDescription)
+                    Text(template.description)
                         .font(.compound.bodySM)
                         .foregroundStyle(.compound.textSecondary)
                         .lineLimit(2)
@@ -193,8 +194,8 @@ struct InteractivePostCatalogNewCard: View {
         }
         .buttonStyle(InteractivePostCatalogPressReportingButtonStyle(pressChanged: pressChanged))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(UntranslatedL10n.a11yInteractiveCatalogNew(template.localizedTitle))
-        .accessibilityHint(template.localizedDescription)
+        .accessibilityLabel(UntranslatedL10n.a11yInteractiveCatalogNew(template.title))
+        .accessibilityHint(template.description)
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier(A11yIdentifiers.interactivePostCatalogScreen.newCard)
     }

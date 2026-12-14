@@ -417,7 +417,6 @@ struct NativeCallStateDerivationTests {
     @Test
     func liveKitAgentKindClassifiesAnIdleAgentWithoutADocument() {
         var idleAgent = inputs()
-        idleAgent.serviceMembers = []
         idleAgent.transportParticipants = [.init(identity: bobIdentity, isSpeaking: false, isAudioEnabled: true),
                                            .init(identity: agentIdentity,
                                                  isSpeaking: false,
@@ -886,7 +885,6 @@ struct NativeCallStateDerivationTests {
         var unhinted = NativeCallDerivationInputs()
         unhinted.ownIdentity = "@alice:matrix.org:DEVICE"
         unhinted.transportLocalIdentity = "@alice:matrix.org:DEVICE"
-        unhinted.serviceMembers = []
         unhinted.memberships = [.init(userID: "@assistant-alice:matrix.org", deviceID: "AGENT", identity: assistantIdentity)]
 
         let announced = NativeCallStateDerivation.derive(unhinted)
@@ -904,12 +902,10 @@ struct NativeCallStateDerivationTests {
     // MARK: - Anybody on the SFU, for the joined-call wait (review of L1a)
 
     private func onlyOnTheSFU(_ participants: [NativeCallTransportParticipant],
-                              memberships: [MatrixRTCParticipant] = [],
-                              serviceMembers: Set<String> = []) -> NativeCallDerivedState {
+                              memberships: [MatrixRTCParticipant] = []) -> NativeCallDerivedState {
         var inputs = NativeCallDerivationInputs()
         inputs.ownIdentity = "@alice:matrix.org:DEVICE"
         inputs.transportLocalIdentity = "@alice:matrix.org:DEVICE"
-        inputs.serviceMembers = serviceMembers
         inputs.memberships = memberships
         inputs.transportParticipants = participants
         return NativeCallStateDerivation.derive(inputs)
@@ -925,14 +921,43 @@ struct NativeCallStateDerivationTests {
         #expect(!state.hasHumanRemote)
     }
 
-    /// An agent the room's hints name is not a human on the SFU.
+    /// One of this server's agents is not a human on the SFU, with no hint saying so.
     @Test
-    func aHintedAgentIsNotAHumanOnTheTransport() {
-        let state = onlyOnTheSFU([.init(identity: agentIdentity, isSpeaking: false, isAudioEnabled: true)],
-                                 memberships: [.init(userID: "@agent:matrix.org", deviceID: "AGENT", identity: agentIdentity)],
-                                 serviceMembers: ["@agent:matrix.org"])
+    func aLocalAgentIsNotAHumanOnTheTransport() {
+        let companyAgentIdentity = "@agent-acme-1:matrix.org:AGENT"
+        let state = onlyOnTheSFU([.init(identity: companyAgentIdentity, isSpeaking: false, isAudioEnabled: true)],
+                                 memberships: [.init(userID: "@agent-acme-1:matrix.org", deviceID: "AGENT", identity: companyAgentIdentity)])
 
         #expect(!state.hasHumanOnTransport)
+    }
+
+    // MARK: - The room's hints can't make a person an agent (defect 4, adjacent)
+
+    // Adding an agent opens `io.element.functional_members` to default-level members too, so the hints are only as
+    // good as the room's power levels. The call doesn't read them: who is an agent is `isLocalAgent` on a
+    // membership or an SFU identity, so a person they name stays a person: in the roster, the presence rules
+    // and the hidden-as-agent decisions.
+
+    @Test
+    func aPersonTheRoomsHintsNameAsAnAgentIsStillAPerson() {
+        let state = onlyOnTheSFU([.init(identity: bobIdentity, isSpeaking: false, isAudioEnabled: true)],
+                                 memberships: [.init(userID: "@bob:matrix.org", deviceID: "BOB", identity: bobIdentity)])
+
+        #expect(state.participants.first { $0.userID == "@bob:matrix.org" }?.role == .human)
+        #expect(state.hasHumanRemote)
+        #expect(state.hasHumanOnTransport)
+        #expect(!state.hasAgentRemote)
+    }
+
+    @Test
+    func anotherServersAgentTheRoomsHintsNameIsStillAPerson() {
+        let strangerIdentity = "@assistant-mallory:elsewhere.org:DEVICE"
+        let state = onlyOnTheSFU([.init(identity: strangerIdentity, isSpeaking: false, isAudioEnabled: true)],
+                                 memberships: [.init(userID: "@assistant-mallory:elsewhere.org", deviceID: "DEVICE", identity: strangerIdentity)])
+
+        #expect(state.participants.first { $0.userID == "@assistant-mallory:elsewhere.org" }?.role == .human)
+        #expect(state.hasHumanRemote)
+        #expect(!state.hasAgentRemote)
     }
 
     /// Nor is a participant LiveKit marks as an agent, before any membership
@@ -977,8 +1002,7 @@ struct NativeCallStateDerivationTests {
         var announced = NativeCallDerivationInputs()
         announced.ownIdentity = "@alice:matrix.org:DEVICE"
         announced.transportLocalIdentity = "@alice:matrix.org:DEVICE"
-        announced.memberships = [.init(userID: "@agent:matrix.org", deviceID: "AGENT", identity: agentIdentity)]
-        announced.serviceMembers = ["@agent:matrix.org"]
+        announced.memberships = [.init(userID: "@agent-acme-1:matrix.org", deviceID: "AGENT", identity: "@agent-acme-1:matrix.org:AGENT")]
 
         let state = NativeCallStateDerivation.derive(announced)
 

@@ -65,6 +65,16 @@ struct JoinRoomScreenViewState: BindableState {
     /// AGENT-PLATFORM (1.0.3 A2): whether the invite is the person's own assistant asking for its chat.
     var assistantInvite = AssistantInvite.none
     
+    /// AGENT-PLATFORM (1.0.4, AD63): whether the inviter may be blocked by `SpiralBlockRule`; not an agent whose owner
+    /// isn't known.
+    var inviterMayBeBlocked = true
+    
+    /// «Decline and block» is offered for an inviter that may be blocked, and never while an assistant's invite is still
+    /// being told: its «someone else's» may be read again (review M1).
+    var offersBlockInviter: Bool {
+        inviterMayBeBlocked && assistantInvite == AssistantInvite.none
+    }
+    
     var bindings = JoinRoomScreenViewStateBindings()
     
     /// AGENT-PLATFORM (1.0.3 A2): the assistant's own screen before consent replaces Element's invite.

@@ -54,6 +54,7 @@ nonisolated extension EventTimelineItem {
                   localSendState: nil,
                   editSendState: nil,
                   redactionSendState: nil,
+                  redactionReason: nil,
                   localCreatedAt: nil,
                   readReceipts: configuration.readReceipts,
                   origin: nil,

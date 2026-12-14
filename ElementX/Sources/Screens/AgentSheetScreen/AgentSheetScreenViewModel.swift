@@ -10,6 +10,7 @@
 //
 
 import Combine
+import MatrixRustSDK
 import SwiftUI
 
 typealias AgentSheetScreenViewModelType = StateStoreViewModelV2<AgentSheetScreenViewState, AgentSheetScreenViewAction>
@@ -29,6 +30,11 @@ class AgentSheetScreenViewModel: AgentSheetScreenViewModelType, AgentSheetScreen
     private let clientProxy: any ClientProxyProtocol
     /// The own agents whose catalogue this screen shows.
     private var shownCatalogAgentIDs: Set<String> = []
+    /// AGENT-PLATFORM (1.0.4): the spaces are shown once an invited agent of this server is in the room: they say whose it is.
+    private var showsSpaces = false
+    /// AGENT-PLATFORM (1.0.4): pending agents whose «someone else's» was read once more, and those being read.
+    private var recheckedOwnership: Set<String> = []
+    private var recheckingOwnership: Set<String> = []
     
     private let actionsSubject: PassthroughSubject<AgentSheetScreenViewModelAction, Never> = .init()
     var actionsPublisher: AnyPublisher<AgentSheetScreenViewModelAction, Never> {
@@ -61,9 +67,20 @@ class AgentSheetScreenViewModel: AgentSheetScreenViewModelType, AgentSheetScreen
         // The room's tools carry no avatars or owners' names: the card has an own agent's, the room's member anyone's.
         roomProxy.membersPublisher
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.render() }
+            .sink { [weak self] members in
+                self?.showSpacesIfAnAgentIsPending(members) // AGENT-PLATFORM (1.0.4)
+                self?.render()
+            }
             .store(in: &cancellables)
         Task { await roomProxy.updateMembers() }
+        // AGENT-PLATFORM (1.0.4): a moderator's «Remove from chat» and «Add agent» follow the power levels.
+        roomProxy.infoPublisher
+            .map { [$0.powerLevels?.canOwnUserKick() ?? false, $0.powerLevels?.canOwnUserInvite() ?? false] }
+            .removeDuplicates()
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.render() }
+            .store(in: &cancellables)
         // Others' agents never come on this owner's stream: what is shown is read again as the sheet opens.
         if store.value(resource) != nil, !store.isStale(resource) {
             Task { await store.reread(resource) }
@@ -72,6 +89,9 @@ class AgentSheetScreenViewModel: AgentSheetScreenViewModelType, AgentSheetScreen
     
     isolated deinit {
         store.stopShowing(resource, by: self)
+        if showsSpaces {
+            store.stopShowing(.spaces, by: self) // AGENT-PLATFORM (1.0.4)
+        }
         for agentID in shownCatalogAgentIDs {
             store.stopShowing(catalogResource(agentID), by: self)
         }
@@ -97,11 +117,15 @@ class AgentSheetScreenViewModel: AgentSheetScreenViewModelType, AgentSheetScreen
             guard let agent = ownAgent(id: agentID) else { return }
             actionsSubject.send(.addToolOfKind(kind, summary(of: agent)))
         case .viewProfile(let agentID):
-            guard let agent = ownAgent(id: agentID) else { return }
-            actionsSubject.send(.viewProfile(userID: agent.matrixUserID))
+            // AGENT-PLATFORM (1.0.4): a pending own agent has no tools entry; its group knows its Matrix ID.
+            guard let group = ownGroups().first(where: { $0.id == agentID }) else { return }
+            actionsSubject.send(.viewProfile(userID: group.agent.matrixUserID))
         case .removeAgent(let agentID):
             confirmRemove(agentID: agentID)
+        case .removeAsModerator(let agentID):
+            confirmRemoveAsModerator(groupID: agentID)
         case .addAgent:
+            guard state.canAddAgent else { return }
             actionsSubject.send(.addAgent)
         case .done:
             actionsSubject.send(.dismiss)
@@ -115,42 +139,46 @@ class AgentSheetScreenViewModel: AgentSheetScreenViewModelType, AgentSheetScreen
     
     // MARK: - Tools
     
-    /// `isMine` decides what opens: only the person's own tool with an id reaches the form.
+    /// What opens is Rust's (`spiralToolTap`): `isMine` is the read's word, and only the person's own tool with an id
+    /// reaches the form.
     private func selectTool(id: String, agentID: String) {
         guard let agent = store.value(resource)?.roomTools?.agents.first(where: { $0.agentID == agentID }),
               let tool = agent.tools.first(where: { $0.id == id }) else { return }
-        guard agent.isMine, var detail = ActiveToolDetail(tool) else {
+        switch spiralToolTap(tool: tool.rustValue, isMine: agent.isMine, availableToolKinds: availableToolKinds(agentID: agentID)) {
+        case .editForm, .callTranslation:
+            guard let detail = ActiveToolDetail(tool) else { return }
+            actionsSubject.send(.editTool(detail, summary(of: agent)))
+        case .unavailableDialog:
+            // Editing would arm it again, which the server refuses: only off.
+            offerTurnOff(of: tool, agentID: agentID, id: .unavailable,
+                         title: UntranslatedL10n.screenAgentCapabilitiesUnavailable,
+                         message: UntranslatedL10n.screenAgentToolsListUnavailableMessage)
+        case .needsUpdateDialog:
+            // Turning it off removes the whole tool, knowingly.
+            offerTurnOff(of: tool, agentID: agentID, id: .needsUpdate,
+                         title: UntranslatedL10n.screenAgentToolsListNeedsUpdateTitle,
+                         message: UntranslatedL10n.screenAgentToolsListNeedsUpdateMessage)
+        case .notEditableHereDialog:
+            // The form can't say how it is set up, and no update helps: only off.
+            offerTurnOff(of: tool, agentID: agentID, id: .notEditableHere,
+                         title: UntranslatedL10n.screenAgentToolsListNotEditableTitle,
+                         message: UntranslatedL10n.screenAgentToolsListNotEditableMessage)
+        case .detail:
             actionsSubject.send(.viewTool(ToolDetail(tool: tool,
                                                      agent: agent,
                                                      agentAvatarURL: avatarURL(for: agent),
                                                      ownerName: ownerName(of: agent))))
-            return
         }
-        detail.canFire = canFire(kind: tool.toolKind, agentID: agentID)
-        guard detail.canFire else {
-            // Editing would arm it again, which the server refuses: only off.
-            offerTurnOff(of: detail, agentID: agentID, id: .unavailable,
-                         title: UntranslatedL10n.screenAgentCapabilitiesUnavailable,
-                         message: UntranslatedL10n.screenAgentToolsListUnavailableMessage)
-            return
-        }
-        guard detail.isEditable else {
-            // Turning it off removes the whole tool, knowingly.
-            offerTurnOff(of: detail, agentID: agentID, id: .needsUpdate,
-                         title: UntranslatedL10n.screenAgentToolsListNeedsUpdateTitle,
-                         message: UntranslatedL10n.screenAgentToolsListNeedsUpdateMessage)
-            return
-        }
-        actionsSubject.send(.editTool(detail, summary(of: agent)))
     }
     
-    private func offerTurnOff(of tool: ActiveToolDetail, agentID: String, id: AgentSheetScreenAlertType, title: String, message: String) {
+    private func offerTurnOff(of tool: RoomToolView, agentID: String, id: AgentSheetScreenAlertType, title: String, message: String) {
+        guard let toolID = tool.toolID else { return }
         state.bindings.alertInfo = AlertInfo(id: id,
                                              title: title,
                                              message: message,
                                              primaryButton: .init(title: L10n.actionCancel, role: .cancel, action: nil),
                                              secondaryButton: .init(title: UntranslatedL10n.screenArmToolTurnOff, role: .destructive) { [weak self] in
-                                                 Task { await self?.turnOff(toolID: tool.toolID, agentID: agentID) }
+                                                 Task { await self?.turnOff(toolID: toolID, agentID: agentID) }
                                              })
     }
     
@@ -161,14 +189,28 @@ class AgentSheetScreenViewModel: AgentSheetScreenViewModelType, AgentSheetScreen
             await store.reread(resource)
         case .failure(let error):
             MXLog.error("Failed to turn off tool \(toolID): \(error)")
-            state.bindings.alertInfo = AlertInfo(id: .turnOffFailed, title: L10n.commonError, message: error.roomToolMessage)
+            state.bindings.alertInfo = AlertInfo(id: .turnOffFailed, title: L10n.commonError, message: error.message)
+            // A tool already gone refuses its turn-off: the room read again drops its row.
+            await store.reread(resource)
         }
     }
     
     // MARK: - Removing an agent
     
     private func confirmRemove(agentID: String) {
-        guard state.removingAgentID == nil, let agent = ownAgent(id: agentID), canRemoveFromChat(agent) else { return }
+        guard state.removingAgentID == nil, let group = ownGroups().first(where: { $0.id == agentID }), group.canRemoveFromChat else { return }
+        // AGENT-PLATFORM (1.0.4): a pending own agent is asked about as its invite: it has no tools to stop.
+        if group.isPending {
+            let name = group.agent.displayName
+            state.bindings.alertInfo = AlertInfo(id: .confirmRemove,
+                                                 title: UntranslatedL10n.screenNativeCallAssistantsRemoveFromChatTitle(name),
+                                                 message: UntranslatedL10n.screenRoomAgentsCancelInviteMessage(name),
+                                                 primaryButton: .init(title: UntranslatedL10n.screenNativeCallAssistantsRemove, role: .destructive) { [weak self] in
+                                                     Task { await self?.remove(agentID: agentID) }
+                                                 },
+                                                 secondaryButton: .init(title: L10n.actionCancel, role: .cancel, action: nil))
+            return
+        }
         state.bindings.alertInfo = AlertInfo(id: .confirmRemove,
                                              title: UntranslatedL10n.screenAgentInRoomRemoveAlertTitle,
                                              message: UntranslatedL10n.screenAgentInRoomRemoveAlertMessage,
@@ -182,11 +224,45 @@ class AgentSheetScreenViewModel: AgentSheetScreenViewModelType, AgentSheetScreen
         state.removingAgentID = agentID
         defer { state.removingAgentID = nil }
         
+        // A pending agent leaving declines its invite: the platform acts only as the agent (ADR-0082).
         switch await agentPlatformService.leaveRoom(agentID: agentID, roomID: roomID) {
         case .success:
+            await roomProxy.updateMembers() // AGENT-PLATFORM (1.0.4): a declined invite leaves the members.
             await store.reread(resource)
         case .failure(let error):
             MXLog.error("Failed to remove agent \(agentID) from room \(roomID): \(error)")
+            state.bindings.alertInfo = AlertInfo(id: .removeFailed, title: UntranslatedL10n.screenAgentInRoomRemoveFailure)
+        }
+    }
+    
+    // MARK: - Removing someone else's agent
+    
+    /// AGENT-PLATFORM (1.0.4): with People no longer listing this server's agents, a moderator removes someone else's
+    /// here: a kick from their own client, which also takes back an invite not yet accepted.
+    private func confirmRemoveAsModerator(groupID: String) {
+        guard state.removingAgentID == nil, let group = othersGroups().first(where: { $0.id == groupID }), group.canRemoveAsModerator else { return }
+        let name = group.agent.displayName
+        // A pending agent never joined: it has no tools to stop.
+        let message = group.isPending ? UntranslatedL10n.screenRoomAgentsCancelInviteMessage(name) : UntranslatedL10n.screenRoomAgentsRemoveFromChatMessage(name)
+        state.bindings.alertInfo = AlertInfo(id: .confirmRemoveAsModerator,
+                                             title: UntranslatedL10n.screenNativeCallAssistantsRemoveFromChatTitle(name),
+                                             message: message,
+                                             primaryButton: .init(title: UntranslatedL10n.screenNativeCallAssistantsRemove, role: .destructive) { [weak self] in
+                                                 Task { await self?.removeAsModerator(groupID: groupID, matrixUserID: group.agent.matrixUserID) }
+                                             },
+                                             secondaryButton: .init(title: L10n.actionCancel, role: .cancel, action: nil))
+    }
+    
+    private func removeAsModerator(groupID: String, matrixUserID: String) async {
+        state.removingAgentID = groupID
+        defer { state.removingAgentID = nil }
+        
+        switch await roomProxy.removeFromRoom(matrixUserID) {
+        case .success:
+            await roomProxy.updateMembers()
+            await store.reread(resource)
+        case .failure(let error):
+            MXLog.error("Failed to remove someone else's agent from room \(roomID): \(error)")
             state.bindings.alertInfo = AlertInfo(id: .removeFailed, title: UntranslatedL10n.screenAgentInRoomRemoveFailure)
         }
     }
@@ -202,14 +278,17 @@ class AgentSheetScreenViewModel: AgentSheetScreenViewModelType, AgentSheetScreen
             listState = .failed
         case .loaded(let roomTools):
             showCatalogs(of: roomTools.agents.filter(\.isMine))
-            listState = .loaded(mine: roomTools.agents.filter(\.isMine).map(ownGroup),
-                                others: roomTools.agents.filter { !$0.isMine && !$0.tools.isEmpty }.map(otherGroup))
+            listState = .loaded(mine: ownGroups(roomTools), others: othersGroups(roomTools))
         }
         if state.listState != listState {
             state.listState = listState
         }
         if state.syncStatus != store.syncStatus {
             state.syncStatus = store.syncStatus
+        }
+        let canAddAgent = roomProxy.infoPublisher.value.powerLevels?.canOwnUserInvite() ?? false
+        if state.canAddAgent != canAddAgent {
+            state.canAddAgent = canAddAgent
         }
     }
     
@@ -225,14 +304,14 @@ class AgentSheetScreenViewModel: AgentSheetScreenViewModelType, AgentSheetScreen
     }
     
     private func ownGroup(_ agent: RoomToolAgentEntry) -> AgentSheetGroup {
+        let availableToolKinds = availableToolKinds(agentID: agent.agentID)
         let tools = agent.tools.map { tool -> AgentSheetTool in
-            guard let detail = ActiveToolDetail(tool) else { return otherTool(tool) }
-            let isUnavailable = !canFire(kind: tool.toolKind, agentID: agent.agentID)
+            let row = spiralOwnToolRow(tool: tool.rustValue, availableToolKinds: availableToolKinds)
             return AgentSheetTool(id: tool.id,
-                                  title: detail.title,
-                                  subtitle: isUnavailable ? UntranslatedL10n.screenAgentCapabilitiesUnavailableSubtitle : detail.subtitle,
+                                  title: row.title.title,
+                                  subtitle: AgentToolTrigger.line(row.subtitle),
                                   icon: ToolDisplayName.icon(forKind: tool.toolKind),
-                                  isUnavailable: isUnavailable)
+                                  isUnavailable: row.subtitle == .unavailable)
         }
         return AgentSheetGroup(agent: summary(of: agent),
                                tools: tools,
@@ -240,32 +319,122 @@ class AgentSheetScreenViewModel: AgentSheetScreenViewModelType, AgentSheetScreen
                                canRemoveFromChat: canRemoveFromChat(agent))
     }
     
+    // MARK: - Pending and others' agents (1.0.4)
+    
+    /// AGENT-PLATFORM (1.0.4): the person's own agents: the joined ones the platform lists, then those still invited.
+    private func ownGroups(_ roomTools: RoomToolsView? = nil) -> [AgentSheetGroup] {
+        guard let roomTools = roomTools ?? store.value(resource)?.roomTools else { return [] }
+        let pending = pendingAgents(listedBy: roomTools).compactMap { member -> AgentSheetGroup? in
+            guard case .own(let card) = ownership(of: member.userID) else { return nil }
+            return pendingOwnGroup(member, card: card)
+        }
+        return roomTools.agents.filter(\.isMine).map(ownGroup) + pending
+    }
+    
+    /// AGENT-PLATFORM (1.0.4): every other participant's agent, one without tools too, and this server's agents still
+    /// invited by someone else: «People» no longer lists them, so this is where a person sees, and a moderator removes,
+    /// who is in the chat. A joined agent is someone else's by the platform's read, made again as the sheet opens; a
+    /// pending one once the spaces say so, read once more first.
+    private func othersGroups(_ roomTools: RoomToolsView? = nil) -> [AgentSheetGroup] {
+        guard let roomTools = roomTools ?? store.value(resource)?.roomTools else { return [] }
+        let joined = roomTools.agents.filter { !$0.isMine }.map(otherGroup)
+        let pending = pendingAgents(listedBy: roomTools)
+            .filter { ownership(of: $0.userID) == .someoneElses }
+            .map(pendingOthersGroup)
+        return joined + pending
+    }
+    
     private func otherGroup(_ agent: RoomToolAgentEntry) -> AgentSheetGroup {
         AgentSheetGroup(agent: summary(of: agent),
                         ownerLine: ownerName(of: agent).map(UntranslatedL10n.screenChatToolsOtherAgentOwner),
-                        tools: agent.tools.map(otherTool))
+                        tools: agent.tools.map(otherTool),
+                        canRemoveAsModerator: canRemoveAsModerator(agent.matrixUserID))
+    }
+    
+    private func pendingOthersGroup(_ member: RoomMemberProxyProtocol) -> AgentSheetGroup {
+        AgentSheetGroup(agent: AgentSummary(agentID: member.userID,
+                                            matrixUserID: member.userID,
+                                            displayName: member.displayName ?? AgentSummary.displayName(fromMatrixUserID: member.userID),
+                                            isMine: false,
+                                            avatarURL: member.avatarURL),
+                        ownerLine: L10n.screenRoomMemberListPendingStatus,
+                        tools: [],
+                        canRemoveAsModerator: canRemoveAsModerator(member.userID),
+                        isPending: true)
+    }
+    
+    /// The person's own agent, invited and not joined: its own «Remove from chat» cancels the invite, never the moderator's.
+    private func pendingOwnGroup(_ member: RoomMemberProxyProtocol, card: AgentSpaceAgentCard) -> AgentSheetGroup {
+        AgentSheetGroup(agent: AgentSummary(agentID: card.agentID,
+                                            matrixUserID: member.userID,
+                                            displayName: card.displayName,
+                                            isMine: true,
+                                            avatarURL: card.avatarMXC.flatMap(URL.init(string:))),
+                        ownerLine: L10n.screenRoomMemberListPendingStatus,
+                        tools: [],
+                        canRemoveFromChat: AgentRoomLabel.ownerDMRoomID(agentMatrixUserID: member.userID, clientProxy: clientProxy) != roomID,
+                        isPending: true)
+    }
+    
+    private func pendingAgents(listedBy roomTools: RoomToolsView) -> [RoomMemberProxyProtocol] {
+        SpiralRoomPeople.pendingAgents(in: roomProxy.membersPublisher.value,
+                                       listed: Set(roomTools.agents.map(\.matrixUserID)),
+                                       ownUserID: roomProxy.ownUserID)
+    }
+    
+    /// Someone else's agent may be removed by whoever may kick here and stands above it, as the members screen's sheet
+    /// has it. Never the other side of a DM: that removes the chat's only counterpart. Unknown power levels offer nothing.
+    private func canRemoveAsModerator(_ matrixUserID: String) -> Bool {
+        let roomInfo = roomProxy.infoPublisher.value
+        guard roomInfo.powerLevels?.canOwnUserKick() == true, !(roomInfo.isDM && roomInfo.dmUserID == matrixUserID) else { return false }
+        let members = roomProxy.membersPublisher.value
+        guard let own = members.first(where: { $0.userID == roomProxy.ownUserID }),
+              let agent = members.first(where: { $0.userID == matrixUserID }) else { return false }
+        return agent.powerLevel < own.powerLevel
+    }
+    
+    /// Whose a pending agent is, by the spaces. The first «someone else's» is read once more: a cache from before the
+    /// person made the agent would otherwise hand their own agent to the moderator's path (`AssistantInvite`).
+    private func ownership(of matrixUserID: String) -> AgentOwnership {
+        let ownership = store.ownership(matrixUserID: matrixUserID)
+        guard ownership == .someoneElses, !recheckedOwnership.contains(matrixUserID) else { return ownership }
+        if recheckingOwnership.insert(matrixUserID).inserted {
+            Task { [weak self, store] in
+                await store.reread(.spaces)
+                guard let self else { return }
+                recheckingOwnership.remove(matrixUserID)
+                recheckedOwnership.insert(matrixUserID)
+                render()
+            }
+        }
+        return .unknown(isReading: true)
+    }
+    
+    private func showSpacesIfAnAgentIsPending(_ members: [RoomMemberProxyProtocol]) {
+        guard !showsSpaces, !SpiralRoomPeople.pendingAgents(in: members, ownUserID: roomProxy.ownUserID).isEmpty else { return }
+        showsSpaces = true
+        store.show(.spaces, by: self)
     }
     
     /// A tool as the safe slice has it.
     private func otherTool(_ tool: RoomToolView) -> AgentSheetTool {
-        AgentSheetTool(id: tool.id,
-                       title: ToolDisplayName.title(forKind: tool.toolKind, language: tool.targetLanguage),
-                       subtitle: AgentToolTrigger.when(firing: AgentToolFiring(rawValue: tool.triggerKind)),
-                       icon: ToolDisplayName.icon(forKind: tool.toolKind))
+        let row = spiralOthersToolRow(tool: tool.rustValue)
+        return AgentSheetTool(id: tool.id,
+                              title: row.title.title,
+                              subtitle: AgentToolTrigger.line(row.subtitle),
+                              icon: ToolDisplayName.icon(forKind: tool.toolKind))
     }
     
-    /// Two kinds lead: translation, the reason most people come, and a call's summary. The rest follow by order.
+    /// The catalogue's quick kinds lead (Rust's: translation, then a call's summary); the rest wait in "All tools".
     private func quickAdd(agentID: String) -> AgentSheetQuickAdd {
         switch store.readState(catalogResource(agentID), \.toolsCatalog) {
         case .loading:
-            return .loading
+            return store.isWaitingForTheAgentToJoin(catalogResource(agentID)) ? .joining : .loading
         case .failed:
             return .failed
         case .loaded(let catalog):
-            let offered = AgentToolKind.offered(availableToolKinds: catalog.availableToolKinds)
-            let leading = [AgentToolKind.translate, .callSummary].filter(offered.contains)
-            let kinds = Array((leading + offered.filter { !leading.contains($0) }).prefix(2))
-            return .kinds(kinds, hasMore: offered.count > kinds.count)
+            let offer = catalog.offer
+            return .kinds(offer.quick, hasMore: offer.hasMoreThanQuick)
         }
     }
     
@@ -275,10 +444,9 @@ class AgentSheetScreenViewModel: AgentSheetScreenViewModelType, AgentSheetScreen
         .toolsCatalog(agentID: agentID, roomID: roomID)
     }
     
-    /// A catalogue not read says nothing, so the row stays a working one; the server refuses what can't fire.
-    private func canFire(kind: String, agentID: String) -> Bool {
-        guard let catalog = store.value(catalogResource(agentID))?.toolsCatalog else { return true }
-        return catalog.availableToolKinds.contains(kind)
+    /// The kinds the agent's catalogue says fire here; `nil` while it isn't read, which never makes a row unavailable.
+    private func availableToolKinds(agentID: String) -> [String]? {
+        store.value(catalogResource(agentID))?.toolsCatalog?.availableToolKinds
     }
     
     private func ownAgent(id: String) -> RoomToolAgentEntry? {

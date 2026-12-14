@@ -8,6 +8,7 @@
 ## Strong Conventions
 
 PRs must follow rules. Prefer Xcode MCP tools over terminal commands.
+Before any task: walk `.gitmodules` recursive, read each submodule `CONTRIBUTING.md` if present. Cover all work — code, branches, commits, PRs. Clash this file? Submodule win.
 
 ### Code Style
 
@@ -20,8 +21,9 @@ PRs must follow rules. Prefer Xcode MCP tools over terminal commands.
 
 ### Comments
 
-- **Code speak for itself** — doc comments fine, but no comments restating what clear code already says.
-- **Do** comment when code hides trap, hard to follow, or choice needs justifying.
+- **Code speak for itself** — no comments restating what clear code already says.
+- Doc comment (`///`) must open with *what* — summary line describe what symbol is/does. Discussion may follow, only if useful to callers.
+- Rationale/implementation detail — trap, hard-to-follow code, choice needing justification → inline `//` comment at the spot, not doc.
 - Comments short — one line where possible. Exceed only when truly needed.
 
 ### PII & Logging
@@ -278,6 +280,7 @@ Services = where product-level opinions live (Rust SDK stays spec-faithful).
   - Need 2+ from it? Pass `userSession` down. Need 1? Pass that one direct.
   - Receiver may store only pieces it need (e.g. `clientProxy`, `userSettings`).
   - Never pass `userSession` plus value it already owns (e.g. `userSession` + `userSettings`).
+- Singletons (`static let shared`) last resort.
 
 ---
 
@@ -337,7 +340,11 @@ See `compound-ios/Sources/Compound/` for full component set.
 ## Testing
 
 Coverage target: **80%** (includes SDK, Compound, Rich Text Editor).
-Project migrating from XCTest to **Swift Testing** (see PR #5119).
+
+Tests use **Swift Testing**. XCUI targets (UITests, AccessibilityTests, IntegrationTests) stay XCTest.
+- `@Test` display name = sentence, says what test check, e.g. `@Test("The token is forgotten once the last account is removed") func removeLastAccount()`.
+- Function name = short title, like old XCTest name minus `test` (e.g. `initialState`, `removeLastAccount`, `unlockFailure`).
+- Touch test file? Update existing tests to match: add missing display names, rename functions to match.
 
 ### Test Types
 

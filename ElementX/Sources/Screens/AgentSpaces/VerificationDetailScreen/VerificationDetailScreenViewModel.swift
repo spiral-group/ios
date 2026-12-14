@@ -78,7 +78,14 @@ class VerificationDetailScreenViewModel: VerificationDetailScreenViewModelType, 
             }
             Task { await loadDetail() }
         case .refresh:
-            Task { await loadDetail() }
+            // Only the wait and a failed read are read again (pull down, Retry). Anywhere else a read would go
+            // through `.loading` and take the emojis or the outcome off the screen (1.0.4 low #23).
+            guard state.detailState.canReadAgain, !state.isRefreshing else { return }
+            state.isRefreshing = true
+            Task {
+                await loadDetail()
+                state.isRefreshing = false
+            }
         case .confirm:
             Task { await runConfirm() }
         case .reject:
@@ -91,10 +98,9 @@ class VerificationDetailScreenViewModel: VerificationDetailScreenViewModelType, 
     // MARK: - Private — actions
 
     private func loadDetail() async {
-        // Preserve emojis across refresh if we already have
-        // them — keeps the screen from flickering to a
-        // skeleton while the user pulls-to-refresh.
-        if !state.detailState.isTerminalForFetch {
+        // The wait is read again quietly: it already shows a spinner, and the pull's own spinner holds until
+        // the answer (1.0.4 low #23). Any other non-terminal state shows `.loading` while it reads.
+        if state.detailState != .waitingForEmojis, !state.detailState.isTerminalForFetch {
             state.detailState = .loading
         }
 
@@ -111,7 +117,8 @@ class VerificationDetailScreenViewModel: VerificationDetailScreenViewModelType, 
                 return
             }
             MXLog.error("VerificationDetailScreenViewModel: fetch failed: \(error)")
-            state.detailState = .failed(reason: error.description)
+            // The wire's own text («transport: …») is English and for the log, not the person (1.0.4 low #15).
+            state.detailState = .failed(reason: L10n.errorUnknown)
             state.bindings.alertInfo = AlertInfo(id: .fetchFailed,
                                                  title: L10n.commonError,
                                                  message: L10n.errorUnknown,
@@ -161,7 +168,7 @@ class VerificationDetailScreenViewModel: VerificationDetailScreenViewModelType, 
             state.detailState = .readyForReview(emojis: emojis)
             state.bindings.alertInfo = AlertInfo(id: .confirmFailed,
                                                  title: L10n.commonError,
-                                                 message: error.description)
+                                                 message: L10n.errorUnknown)
         }
     }
 
@@ -188,7 +195,7 @@ class VerificationDetailScreenViewModel: VerificationDetailScreenViewModelType, 
             state.detailState = .readyForReview(emojis: emojis)
             state.bindings.alertInfo = AlertInfo(id: .rejectFailed,
                                                  title: L10n.commonError,
-                                                 message: error.description)
+                                                 message: L10n.errorUnknown)
         }
     }
 
@@ -244,6 +251,16 @@ private extension VerificationDetailState {
     var isTerminalForFetch: Bool {
         switch self {
         case .awaitingRemoteDone, .rejected, .cancelled, .confirmed:
+            return true
+        default:
+            return false
+        }
+    }
+    
+    /// Whether `.refresh` reads the request again: while waiting for the emojis, or after a failed read.
+    var canReadAgain: Bool {
+        switch self {
+        case .waitingForEmojis, .failed:
             return true
         default:
             return false

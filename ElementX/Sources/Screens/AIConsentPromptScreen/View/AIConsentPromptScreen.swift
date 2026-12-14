@@ -45,6 +45,13 @@ struct AIConsentPromptScreen: View {
     
     private var header: some View {
         VStack(spacing: CompoundDesignTokens.space2X) {
+            // AGENT-PLATFORM (operator, 2026-12-03): over a tool's arm, which tool asks, above the question.
+            if let toolContext = context.viewState.toolContext {
+                Text(toolContext)
+                    .font(.compound.bodyMDSemibold)
+                    .foregroundStyle(.compound.textPrimary)
+            }
+            
             Text(UntranslatedL10n.screenAiConsentPromptTitle)
                 .font(.compound.headingXLBold)
                 .foregroundStyle(.compound.textPrimary)
@@ -103,8 +110,19 @@ struct AIConsentPromptScreen: View {
 
 // AGENT-PLATFORM (1.0.3 onboarding): opted in to Spiral's gates.
 struct AIConsentPromptScreen_Previews: PreviewProvider, TestablePreview, SpiralGatedPreview {
-    static let viewModel = AIConsentPromptScreenViewModel(store: AgentsStore(service: AgentPlatformServiceMock()),
+    static let viewModel = AIConsentPromptScreenViewModel(store: AgentsStore.standalone(service: AgentPlatformServiceMock()),
                                                           privacyURL: AppSettings.volatile().privacyURL)
+    
+    static var previews: some View {
+        AIConsentPromptScreen(context: viewModel.context)
+    }
+}
+
+// AGENT-PLATFORM (operator, 2026-12-03): the same sheet over a tool's arm, with the line naming the tool on top.
+struct AIConsentToolPromptScreen_Previews: PreviewProvider, TestablePreview, SpiralGatedPreview {
+    static let viewModel = AIConsentPromptScreenViewModel(store: AgentsStore.standalone(service: AgentPlatformServiceMock()),
+                                                          privacyURL: AppSettings.volatile().privacyURL,
+                                                          toolName: UntranslatedL10n.screenArmToolKindTranslate)
     
     static var previews: some View {
         AIConsentPromptScreen(context: viewModel.context)

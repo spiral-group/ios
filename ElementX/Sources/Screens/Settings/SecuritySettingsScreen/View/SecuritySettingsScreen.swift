@@ -44,24 +44,9 @@ struct SecuritySettingsScreen: View {
                     })
                     .accessibilityIdentifier(A11yIdentifiers.securitySettingsScreen.newPhrase)
             
-            // 1.0.3: shown only once the server has answered — never a placeholder.
-            switch context.viewState.signInMethods.appleRow {
-            case .linked:
-                ListRow(label: .default(title: UntranslatedL10n.screenSettingsAppleTitle,
-                                        icon: Self.appleIcon),
-                        details: .title(UntranslatedL10n.screenSettingsAppleConnected),
-                        kind: .label)
-                    .accessibilityIdentifier(A11yIdentifiers.securitySettingsScreen.apple)
-            case .add:
-                ListRow(label: .default(title: UntranslatedL10n.screenSettingsAppleAddTitle,
-                                        icon: Self.appleIcon),
-                        kind: .button {
-                            context.send(viewAction: .addApple)
-                        })
-                        .accessibilityIdentifier(A11yIdentifiers.securitySettingsScreen.apple)
-            case nil:
-                EmptyView()
-            }
+            // 1.0.3: shown only once the server has answered — never a placeholder. 1.0.4 (G7): Apple first, then Google.
+            providerRow(.apple)
+            providerRow(.google)
             
             // The account page opens in a web session, so the row shows where it leads.
             if let url = context.viewState.accountProfileURL {
@@ -85,14 +70,33 @@ struct SecuritySettingsScreen: View {
             Text(UntranslatedL10n.screenSecuritySignInSection)
                 .compoundListSectionHeader()
         } footer: {
-            Text(UntranslatedL10n.screenSecuritySignInFooter)
-                .compoundListSectionFooter()
+            // AGENT-PLATFORM (1.0.4, lane AS): both texts hold the footer's space, so its height holds when the answer arrives.
+            ZStack(alignment: .topLeading) {
+                Text(UntranslatedL10n.screenSecuritySignInFooter).hidden()
+                Text(UntranslatedL10n.screenSecuritySignInFooterNoPhrase).hidden()
+                Text(context.viewState.signInFooter)
+            }
+            .compoundListSectionFooter()
         }
     }
     
-    /// Compound has no Apple glyph; the SF Symbol drawn like its neighbours (decision 320).
-    private static var appleIcon: CompoundIcon {
-        CompoundIcon(systemName: "apple.logo", label: "Apple")
+    @ViewBuilder
+    private func providerRow(_ provider: SignInProvider) -> some View {
+        switch context.viewState.signInMethods.row(for: provider) {
+        case .linked:
+            ListRow(label: .default(title: provider.rowTitle, icon: provider.icon),
+                    details: .title(provider.connectedTitle),
+                    kind: .label)
+                .accessibilityIdentifier(provider.accessibilityIdentifier)
+        case .add:
+            ListRow(label: .default(title: provider.addTitle, icon: provider.icon),
+                    kind: .button {
+                        context.send(viewAction: .addProvider(provider))
+                    })
+                    .accessibilityIdentifier(provider.accessibilityIdentifier)
+        case nil:
+            EmptyView()
+        }
     }
     
     private var messagesSection: some View {
@@ -134,11 +138,17 @@ struct SecuritySettingsScreen: View {
 struct SecuritySettingsScreen_Previews: PreviewProvider, TestablePreview, SpiralGatedPreview {
     static let viewModel = makeViewModel(recoveryState: .enabled)
     static let recoveryDisabledViewModel = makeViewModel(recoveryState: .disabled)
-    // 1.0.3: an account made with Apple, and a phrase account the server can add Apple to.
+    // 1.0.3: an account made with Apple, and a phrase account the server can add Apple to; full answers from a server
+    // without Google (1.0.4 hardening: one without `google` is partial).
     static let appleAccountViewModel = makeViewModel(recoveryState: .enabled,
-                                                     signInMethods: .init(phrase: false, apple: true, appleAvailable: true))
+                                                     signInMethods: .init(phrase: false, apple: true, appleAvailable: true, google: false))
     static let phraseAccountViewModel = makeViewModel(recoveryState: .enabled,
-                                                      signInMethods: .init(phrase: true, apple: false, appleAvailable: true))
+                                                      signInMethods: .init(phrase: true, apple: false, appleAvailable: true, google: false))
+    // 1.0.4 (G7): Google beside Apple, added and to add.
+    static let googleViewModel = makeViewModel(recoveryState: .enabled,
+                                               signInMethods: .init(phrase: true, apple: false, appleAvailable: true, google: false, googleAvailable: true))
+    static let googleLinkedViewModel = makeViewModel(recoveryState: .enabled,
+                                                     signInMethods: .init(phrase: false, apple: true, appleAvailable: true, google: true, googleAvailable: true))
     
     static var previews: some View {
         ElementNavigationStack {
@@ -164,6 +174,18 @@ struct SecuritySettingsScreen_Previews: PreviewProvider, TestablePreview, Spiral
         }
         .snapshotPreferences(expect: phraseAccountViewModel.context.observe(\.viewState).map { $0.accountProfileURL != nil && $0.signInMethods.phrase != nil })
         .previewDisplayName("Add Sign in with Apple")
+        
+        ElementNavigationStack {
+            SecuritySettingsScreen(context: googleViewModel.context)
+        }
+        .snapshotPreferences(expect: googleViewModel.context.observe(\.viewState).map { $0.accountProfileURL != nil && $0.signInMethods.phrase != nil })
+        .previewDisplayName("Add Sign in with Google")
+        
+        ElementNavigationStack {
+            SecuritySettingsScreen(context: googleLinkedViewModel.context)
+        }
+        .snapshotPreferences(expect: googleLinkedViewModel.context.observe(\.viewState).map { $0.accountProfileURL != nil && $0.signInMethods.phrase != nil })
+        .previewDisplayName("Apple and Google connected")
     }
     
     static func makeViewModel(recoveryState: SecureBackupRecoveryState, signInMethods: SignInMethods? = nil) -> SecuritySettingsScreenViewModel {
@@ -175,5 +197,45 @@ struct SecuritySettingsScreen_Previews: PreviewProvider, TestablePreview, Spiral
             userSession.agentPlatformService = service
         }
         return SecuritySettingsScreenViewModel(userSession: userSession, appSettings: .volatile())
+    }
+}
+
+// AGENT-PLATFORM (1.0.4, G7): each provider's row.
+private extension SignInProvider {
+    var rowTitle: String {
+        switch self {
+        case .apple: UntranslatedL10n.screenSettingsAppleTitle
+        case .google: UntranslatedL10n.screenSettingsGoogleTitle
+        }
+    }
+    
+    var connectedTitle: String {
+        switch self {
+        case .apple: UntranslatedL10n.screenSettingsAppleConnected
+        case .google: UntranslatedL10n.screenSettingsGoogleConnected
+        }
+    }
+    
+    var addTitle: String {
+        switch self {
+        case .apple: UntranslatedL10n.screenSettingsAppleAddTitle
+        case .google: UntranslatedL10n.screenSettingsGoogleAddTitle
+        }
+    }
+    
+    /// Compound has no Apple glyph; the SF Symbol drawn like its neighbours (decision 320). Google's G only in its
+    /// standard colours (Google's branding rules), inset in its asset to the size of the symbols beside it.
+    var icon: CompoundIcon {
+        switch self {
+        case .apple: CompoundIcon(systemName: "apple.logo", label: "Apple")
+        case .google: CompoundIcon(customImage: Image(asset: Asset.Images.googleG))
+        }
+    }
+    
+    var accessibilityIdentifier: String {
+        switch self {
+        case .apple: A11yIdentifiers.securitySettingsScreen.apple
+        case .google: A11yIdentifiers.securitySettingsScreen.google
+        }
     }
 }

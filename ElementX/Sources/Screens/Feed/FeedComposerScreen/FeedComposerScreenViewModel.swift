@@ -7,6 +7,10 @@
 // post it already made instead of making a second one. Posting closes the
 // sheet: the store sends the post and shows it as sending, and a refusal stays
 // on it with Retry (decision 289); the messages for refusals live here.
+// The kept draft opens only when it is not on its way: a post still sending
+// keeps its draft to itself, and the composer opens blank beside it under a
+// key of its own. A failed one opens as an edit with its key, and the store
+// gives a changed text a new key (defects 2026-11-25 § 3, W12 § 12.3).
 //
 
 import Combine
@@ -26,8 +30,12 @@ class FeedComposerScreenViewModel: FeedComposerScreenViewModelType, FeedComposer
     static let dailyCapRetryThreshold = 3600
 
     private let feedService: FeedServiceProtocol
+    /// The session's store: whether the kept draft's post is on its way.
+    private let store: FeedStore
     private let draftSaveDelay: Duration
     private(set) var idempotencyKey: UUID
+    /// The failed post opened as an edit, as it was then: an edit given up puts it back.
+    private var editedPost: FeedPendingPost?
 
     private var draftSaveTask: Task<Void, Never>?
     /// Posted or closed through Cancel: the draft is settled and nothing may bring it back.
@@ -45,13 +53,16 @@ class FeedComposerScreenViewModel: FeedComposerScreenViewModelType, FeedComposer
     }
 
     init(feedService: FeedServiceProtocol,
+         store: FeedStore,
          clientProxy: ClientProxyProtocol,
          mediaProvider: MediaProviderProtocol,
          draftSaveDelay: Duration = .seconds(1)) {
         self.feedService = feedService
+        self.store = store
         self.draftSaveDelay = draftSaveDelay
-        let draft = feedService.draft()
+        let draft = feedService.draft().flatMap { store.isSending($0.idempotencyKey) ? nil : $0 }
         idempotencyKey = draft?.idempotencyKey ?? UUID()
+        editedPost = draft.flatMap { draft in store.pendingPosts.first { $0.key == draft.idempotencyKey } }
 
         var initialState = FeedComposerScreenViewState(ownProfile: clientProxy.userProfilePublisher.value)
         initialState.bindings.text = draft?.text ?? ""
@@ -125,6 +136,7 @@ class FeedComposerScreenViewModel: FeedComposerScreenViewModelType, FeedComposer
         let text = state.bindings.text
         draftSaveTask?.cancel()
         isFinished = true
+        leaveTakenKey()
         // Kept until the server has the post: if the app closes before the
         // answer, the restored draft replays this key instead of posting twice.
         feedService.saveDraft(FeedDraft(text: text, idempotencyKey: idempotencyKey))
@@ -239,14 +251,53 @@ class FeedComposerScreenViewModel: FeedComposerScreenViewModelType, FeedComposer
         }
     }
 
-    /// Blank text is no draft: one kept earlier must not come back.
+    /// Blank text is no draft: one kept earlier must not come back, and an edit of
+    /// a failed post cleared away puts the post back. A post on its way keeps its
+    /// key and its draft until its send ends: left alone.
     private func keepDraft() {
-        guard !isFinished else { return }
+        guard !isFinished, !store.isSending(idempotencyKey), !isKeptDraftOnItsWay else { return }
         if Self.isBlank(state.bindings.text) {
-            feedService.deleteDraft()
+            discardDraft()
         } else {
-            feedService.saveDraft(FeedDraft(text: state.bindings.text, idempotencyKey: idempotencyKey))
+            saveDraft()
         }
+    }
+
+    /// The text as the draft, and, when it can be posted, as the row of the failed
+    /// post it edits. Text too long to post is kept as typed and the row stays.
+    private func saveDraft() {
+        leaveTakenKey()
+        if FeedPostText.isPostable(state.bindings.text) {
+            idempotencyKey = store.revisePendingPost(idempotencyKey, text: state.bindings.text)
+        }
+        feedService.saveDraft(FeedDraft(text: state.bindings.text, idempotencyKey: idempotencyKey))
+    }
+
+    /// The edited failed post as it was, with its draft; otherwise no draft of this
+    /// composer's. One kept under another key is another post's (opened beside it
+    /// while it was sending, and failed since): its text is kept only there.
+    private func discardDraft() {
+        if let editedPost, store.restorePendingPost(editedPost, from: idempotencyKey) {
+            idempotencyKey = editedPost.key
+            feedService.saveDraft(FeedDraft(text: editedPost.text, idempotencyKey: editedPost.key))
+        } else if feedService.draft().map({ $0.idempotencyKey == idempotencyKey }) ?? true {
+            feedService.deleteDraft()
+        }
+    }
+
+    /// The post this composer edits went out meanwhile (its Retry): while it is on
+    /// its way, and once the server has it, the key is that post's, and this text
+    /// goes under a new one, never a key the server has spent.
+    private func leaveTakenKey() {
+        let isPublished = editedPost != nil && !store.pendingPosts.contains { $0.key == idempotencyKey }
+        guard store.isSending(idempotencyKey) || isPublished else { return }
+        idempotencyKey = UUID()
+        editedPost = nil
+    }
+
+    /// The kept draft is a post the store is sending, not this composer's.
+    private var isKeptDraftOnItsWay: Bool {
+        feedService.draft().map { store.isSending($0.idempotencyKey) } ?? false
     }
 
     func stop() {
@@ -256,8 +307,9 @@ class FeedComposerScreenViewModel: FeedComposerScreenViewModelType, FeedComposer
         isFinished = true
     }
 
+    /// Nothing the server would keep (defects 2026-11-25 # 31): blank by the same rule as the count.
     private static func isBlank(_ text: String) -> Bool {
-        text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        FeedPostText.length(of: text) == 0
     }
 
     // MARK: - Cancel
@@ -282,9 +334,9 @@ class FeedComposerScreenViewModel: FeedComposerScreenViewModelType, FeedComposer
         draftSaveTask?.cancel()
         isFinished = true
         if keepingDraft {
-            feedService.saveDraft(FeedDraft(text: state.bindings.text, idempotencyKey: idempotencyKey))
-        } else {
-            feedService.deleteDraft()
+            saveDraft()
+        } else if !store.isSending(idempotencyKey), !isKeptDraftOnItsWay {
+            discardDraft()
         }
         actionsSubject.send(.dismiss)
     }

@@ -24,15 +24,23 @@ struct InteractiveDraftRoomTimelineView: View {
     @Environment(\.timelineContext) private var context
     @Environment(\.timelineRowContext) private var rowContext // AGENT-PLATFORM (Brief 0083, question 359)
     let timelineItem: InteractiveDraftRoomTimelineItem
+    /// Off only where no web view can start: a preview or a snapshot of a draft that packs to its digest.
+    var runsPreview = true
 
     @StateObject private var preview = DraftPreview()
     /// Bumped when the full-screen viewer closes: the row's box adopts the
     /// container again. The viewer's box took it; the row's never left the
     /// window, so nothing else would ask (6.11 A1).
     @State private var reclaimCount = 0
+    /// The room whose people the running preview was given (`startPreview`), and whether the card is on screen: the
+    /// live post read after the card appeared may move it to another room (1.0.4, spiral.21).
+    @State private var previewRoomID: String?
+    @State private var isOnScreen = false
 
     var body: some View {
-        TimelineStyler(timelineItem: timelineItem) {
+        // Worked out once per draw: checking the digest packs the draft and hashes it, up to 2 MB.
+        let refusal = timelineItem.draft.publishRefusal
+        return TimelineStyler(timelineItem: timelineItem) {
             // A poll's layout: the content, then ONE primary action across
             // the bubble ("End poll"). The post is drawn by the very view
             // the room uses, so what the owner sees is what the room will
@@ -62,55 +70,98 @@ struct InteractiveDraftRoomTimelineView: View {
                     }
                 }
 
-                publishButton
+                publishButton(refusal: refusal)
                     .padding(.horizontal, 8)
-                    .padding(.bottom, rowContext.updatesLivePost ? 0 : 8)
+                    .padding(.bottom, rowContext.draftOffer.offersPublishAsNew ? 0 : 8)
                 
                 // A thread whose post is out there updates it; starting over
-                // is the second choice, and says so (§ 5.55).
-                if rowContext.updatesLivePost {
+                // is the second choice, and says so (§ 5.55). When the post
+                // couldn't be checked, it is the way on beside Retry (1.0.4,
+                // spiral.21): never «Send», which could post a second one.
+                // While Retry reads it stays, off, so the card keeps its height.
+                if rowContext.draftOffer.offersPublishAsNew {
                     Button(UntranslatedL10n.screenRoomInteractivePostPublishNew) {
                         context?.send(viewAction: .publishInteractiveDraftAsNew(itemID: timelineItem.id))
                     }
                     .font(.compound.bodyMDSemibold)
                     .foregroundColor(.compound.textActionPrimary)
-                    .disabled(timelineItem.draft.artifact == nil)
+                    .disabled(refusal != nil || rowContext.draftOffer.isChecking)
+                    .opacity(refusal != nil || rowContext.draftOffer.isChecking ? 0.5 : 1)
+                    .accessibilityValue(refusal ?? "")
                     .padding(.bottom, 8)
                 }
             }
         }
         // The version, as quiet text where reactions hang; a refused digest
-        // says so here, in red.
-        .environment(\.timelineItemAccessory, AnyView(versionLine))
-        .onAppear { startPreview() }
+        // or a post too large to open says so here, in red.
+        .environment(\.timelineItemAccessory, AnyView(versionLine(refusal: refusal)))
+        .onAppear {
+            isOnScreen = true
+            startPreview()
+            // AGENT-PLATFORM (1.0.4, spiral.21): the thread's first card reads its live post, before any tap.
+            context?.send(viewAction: .spiralDraftCardAppeared(itemID: timelineItem.id))
+        }
+        // The read's answer may move the publish, and so the preview's people, to the live post's room.
+        .onChange(of: rowContext.draftOffer) { restartPreviewIfItsRoomMoved() }
         // A preview that failed to come up is tried again — a bounded number
         // of times, not for ever (§ 5.80).
         .onChange(of: preview.failures) { _, failures in
             if failures <= DraftPreview.retries { startPreview() }
         }
-        .onDisappear { preview.stop() }
+        .onDisappear {
+            isOnScreen = false
+            preview.stop()
+        }
     }
 
     private func startPreview() {
+        guard runsPreview else { return }
         let draft = timelineItem.draft
         let resolver = context?.viewState.spiralMembersResolver
-        // The people of the room this draft will actually land in: the live
-        // post's, the catalogue's «here», or the one it was made for.
-        let landsIn = context?.viewState.spiralUpdatableLivePost?.roomID
-            ?? context?.viewState.spiralPublishRoom?.id
-            ?? draft.targetRoomID
+        // The people of the room this draft will actually land in, decided as
+        // the publish decides it (Rust's `spiralPostPublishDestination`): the
+        // live post's room when it updates one, else the room a new post goes
+        // into — a draft's own target only when a local agent sent it.
+        let landsIn = previewLandsIn
+        previewRoomID = landsIn
         preview.start(draft, viewerID: context?.viewState.ownUserID ?? "") {
             await resolver?(landsIn) ?? ["members": []]
         }
     }
 
+    private var previewLandsIn: String? {
+        context?.viewState.spiralDraftPreviewRoomID(draftTargetRoomID: timelineItem.draft.targetRoomID,
+                                                    draftSender: timelineItem.sender.id)
+    }
+
+    /// A running preview given another room's people than the publish now goes to starts again, on the same host.
+    private func restartPreviewIfItsRoomMoved() {
+        guard runsPreview, preview.instance != nil, previewLandsIn != previewRoomID else { return }
+        Task {
+            await preview.stopAndWait(keepingHost: true)
+            guard isOnScreen else {
+                preview.dropKeptHost()
+                return
+            }
+            startPreview()
+        }
+    }
+
     /// Send — the poll's "End poll": a capsule across the bubble. In a
-    /// thread whose post is live, it updates that post instead.
-    private var publishButton: some View {
+    /// thread whose post is live, it updates that post instead. `refusal`:
+    /// why it can't go — a digest this client can't reproduce, or a post past
+    /// what readers open (1.0.4: refused up front, not after the tap).
+    ///
+    /// AGENT-PLATFORM (1.0.4, spiral.21): «Send» first reads the thread's live
+    /// post from the server, and the capsule says it is checking meanwhile, at
+    /// the same size; a failed read turns it into Retry.
+    private func publishButton(refusal: String?) -> some View {
         Button {
-            context?.send(viewAction: .publishInteractiveDraft(itemID: timelineItem.id))
+            if let action = rowContext.draftOffer.primaryViewAction(itemID: timelineItem.id) {
+                context?.send(viewAction: action)
+            }
         } label: {
-            Label(publishTitle, icon: \.send)
+            publishLabel
                 .labelStyle(.titleAndIcon)
                 .lineLimit(1)
                 .font(.compound.bodyLGSemibold)
@@ -123,28 +174,58 @@ struct InteractiveDraftRoomTimelineView: View {
                         .foregroundColor(.compound.bgActionPrimaryRest)
                 }
         }
-        .disabled(timelineItem.draft.artifact == nil)
-        .opacity(timelineItem.draft.artifact == nil ? 0.5 : 1)
+        // Off, not hidden, when the post can't go: the card keeps its shape and the line under it says why.
+        .disabled(refusal != nil || rowContext.draftOffer.isChecking)
+        .opacity(refusal != nil ? 0.5 : 1)
         .accessibilityLabel(publishAccessibilityLabel)
+        // VoiceOver says why the dimmed button won't go, as the line under the bubble does.
+        .accessibilityValue(refusal ?? (rowContext.draftOffer == .couldNotCheck ? UntranslatedL10n.screenRoomInteractiveDraftLivePostUnknown : ""))
+    }
+
+    @ViewBuilder
+    private var publishLabel: some View {
+        switch rowContext.draftOffer {
+        case .checking, .rechecking:
+            Label {
+                Text(UntranslatedL10n.screenRoomInteractiveDraftChecking)
+            } icon: {
+                ProgressView()
+                    .tint(.compound.textOnSolidPrimary)
+            }
+        case .couldNotCheck:
+            Label(L10n.actionRetry, icon: \.restart)
+        case .send, .update:
+            Label(publishTitle, icon: \.send)
+        }
     }
 
     /// «Update the post» in a live post's thread, else «Send», as short as the catalogue's (question 412, A1): the
     /// chat it goes to is VoiceOver's to say.
     private var publishTitle: String {
-        rowContext.updatesLivePost ? UntranslatedL10n.screenRoomInteractivePostUpdate : L10n.actionSend
+        rowContext.draftOffer == .update ? UntranslatedL10n.screenRoomInteractivePostUpdate : L10n.actionSend
     }
 
     private var publishAccessibilityLabel: String {
-        guard !rowContext.updatesLivePost, let publishRoomName = rowContext.publishRoomName else { return publishTitle }
-        return UntranslatedL10n.a11yInteractivePostSendToChat(publishRoomName)
+        switch rowContext.draftOffer {
+        case .checking, .rechecking:
+            return UntranslatedL10n.screenRoomInteractiveDraftChecking
+        case .couldNotCheck:
+            return L10n.actionRetry
+        case .update:
+            return publishTitle
+        case .send:
+            guard let publishRoomName = rowContext.publishRoomName else { return publishTitle }
+            return UntranslatedL10n.a11yInteractivePostSendToChat(publishRoomName)
+        }
     }
 
-    private var versionLine: some View {
-        Text(timelineItem.draft.artifact == nil
-            ? UntranslatedL10n.screenRoomInteractiveDraftBadDigest
-            : UntranslatedL10n.screenRoomInteractiveDraftVersion(Int(timelineItem.draft.version)))
+    /// The version, or in red why the draft can't go, or that its thread's live post couldn't be checked.
+    private func versionLine(refusal: String?) -> some View {
+        let unchecked = rowContext.draftOffer == .couldNotCheck ? UntranslatedL10n.screenRoomInteractiveDraftLivePostUnknown : nil
+        let warning = refusal ?? unchecked
+        return Text(warning ?? UntranslatedL10n.screenRoomInteractiveDraftVersion(Int(timelineItem.draft.version)))
             .font(.compound.bodyXS)
-            .foregroundColor(timelineItem.draft.artifact == nil ? .compound.textCriticalPrimary : .compound.textSecondary)
+            .foregroundColor(warning != nil ? .compound.textCriticalPrimary : .compound.textSecondary)
             .chatBackgroundChip() // AGENT-PLATFORM (Brief 0083, question 359): 2.49:1 in red and 3.91:1 in grey on the picture without it
             .padding(.top, 6)
     }
@@ -186,12 +267,13 @@ final class DraftPreview: ObservableObject {
 
     func start(_ draft: SpiralAppDraft, viewerID: String, members: (() async -> [String: Any])? = nil) {
         guard let artifact = draft.artifact else { return }
-        start(artifact, viewerID: viewerID, members: members)
+        start(artifact, viewerID: viewerID, title: draft.title, members: members)
     }
 
-    /// The same preview over any verified artifact — the layout lab mounts
-    /// the gallery and clipboard source through here.
-    func start(_ artifact: SpiralAppArtifact, viewerID: String, members: (() async -> [String: Any])? = nil) {
+    /// The same preview over any verified artifact — the catalogue's running
+    /// post and the layout lab mount through here. `title` names the shell's
+    /// page for a screen reader; every caller says which, so none forgets it.
+    func start(_ artifact: SpiralAppArtifact, viewerID: String, title: String?, members: (() async -> [String: Any])? = nil) {
         guard instance == nil else { return }
 
         let session = SpiralAppPreviewSession(userID: viewerID,
@@ -210,7 +292,7 @@ final class DraftPreview: ObservableObject {
         }
 
         running = Task { [weak self] in
-            let started = await instance.start(artifact, instanceID: "draft-preview") == .started
+            let started = await instance.start(artifact, instanceID: "draft-preview", title: title) == .started
             // A process that died during the start has already failed this instance.
             guard !Task.isCancelled, self?.instance === instance else { return }
             if started {

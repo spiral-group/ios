@@ -343,8 +343,18 @@ class RoomSummaryProvider: RoomSummaryProviderProtocol {
                 }
             case .remote(let timestamp, let senderID, let isOwn, let profile, let content):
                 let sender = TimelineItemSender(senderID: senderID, senderProfile: profile)
-                attributedLastMessage = eventStringBuilder.buildAttributedString(for: content, sender: sender, isOutgoing: isOwn)
-                lastMessageDate = Date(timeIntervalSince1970: TimeInterval(timestamp / 1000))
+                // AGENT-PLATFORM (1.0.4, SDK spiral.14): an agent's `com.spiral.tools` change reads as its timeline row.
+                // AGENT-PLATFORM (1.0.4, Q1; spiral.21): a post's move reads as Rust's line for it, the mover named in every room.
+                let moveLine = await eventStringBuilder.buildLatestMoveAttributedString(for: content) {
+                    await room.spiralLatestMoveLine(language: SpiralAppMount.appLanguage)
+                }
+                // AGENT-PLATFORM (1.0.4, spiral.23/25): a tools row is drawn only for the latest event, matched by its time and sender.
+                let line = moveLine.map { LatestEventLine(text: $0, timestamp: timestamp) }
+                    ?? eventStringBuilder.buildLatestEventLine(for: content, sender: sender, isOutgoing: isOwn, timestamp: timestamp) {
+                        room.spiralLatestToolsRowWithEvent()
+                    }
+                attributedLastMessage = line.text
+                lastMessageDate = Date(timeIntervalSince1970: TimeInterval(line.timestamp / 1000))
             case .remoteInvite(let timestamp, let senderID, let profile):
                 lastMessageDate = Date(timeIntervalSince1970: TimeInterval(timestamp / 1000))
                 
@@ -391,6 +401,7 @@ class RoomSummaryProvider: RoomSummaryProviderProtocol {
                            avatarURL: roomInfo.avatarUrl.flatMap(URL.init(string:)),
                            heroes: roomInfo.heroes.map(UserProfile.init),
                            activeMembersCount: UInt(roomInfo.activeMembersCount),
+                           activeServiceMembersCount: UInt(roomInfo.activeServiceMembersCount), // AGENT-PLATFORM (1.0.4, lane AZ)
                            lastMessage: attributedLastMessage,
                            lastMessageDate: lastMessageDate,
                            lastMessageState: lastMessageState,

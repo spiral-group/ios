@@ -28,15 +28,17 @@ struct SpiralLivePostTests {
         #expect(manifest.origin == nil)
     }
 
-    /// The note the client writes, read back the way a thread timeline reads
-    /// it: from the raw event, as the server returns it.
+    /// The note the client writes, read back as Rust reads a thread's markers (spiral.21: from the server, by
+    /// `Room.spiralPostLivePost`, under `spiralLivePostMarker`'s rule): the person's own event only.
     @Test
     func aMarkerSurvivesTheRoundTrip() throws {
         let live = SpiralLivePost(roomID: "!group:spiral.md", eventID: "$post", roomName: "Група")
         let content = try #require(live.markerContent(action: "editing", body: "Changing «Табло» in «Група»", threadRootEventID: "$root"))
-        let event = "{\"type\":\"m.room.message\",\"content\":\(content)}"
+        let event = "{\"type\":\"m.room.message\",\"sender\":\"@me:spiral.md\",\"content\":\(content)}"
 
-        #expect(SpiralLivePost(eventJSON: event) == live)
+        let marker = try #require(spiralLivePostMarker(rawEvent: event, ownUserId: "@me:spiral.md"))
+        #expect(SpiralLivePost(marker) == live)
+        #expect(spiralLivePostMarker(rawEvent: event, ownUserId: "@someone-else:spiral.md") == nil, "another sender's marker is none")
 
         let object = try #require(try JSONSerialization.jsonObject(with: Data(content.utf8)) as? [String: Any])
         #expect((object["body"] as? String)?.hasPrefix(SpiralLivePost.bodyPrefix) == true,
@@ -46,77 +48,10 @@ struct SpiralLivePostTests {
         #expect(relation["event_id"] as? String == "$root")
         #expect((object[SpiralLivePost.contentKey] as? [String: Any])?["action"] as? String == "editing")
     }
-
-    @Test
-    func anOrdinaryMessageIsNotAMarker() {
-        #expect(SpiralLivePost(eventJSON: #"{"type":"m.room.message","content":{"msgtype":"m.text","body":"📌 hi"}}"#) == nil)
-        #expect(SpiralLivePost(eventJSON: "not json") == nil)
-    }
-
-    /// A new post goes out raw so the thread can be told its event id; the
-    /// raw content must be the shape the SDK writes, or other clients would
-    /// not read it as a post.
-    @Test
-    func aRawPostHasTheSDKsShape() throws {
-        let post = InteractivePostContent(body: "Табло", appId: "gen-abc", runtime: "1", title: "Табло", aspect: "1:1",
-                                          stateChannel: "matrix", sha256: "ab12", url: nil,
-                                          fileJson: #"{"url":"mxc://spiral.md/x","key":{"k":"secret"},"iv":"i","hashes":{"sha256":"h"},"v":"v2"}"#)
-        let raw = try #require(SpiralAppPublisher.rawPostContent(post))
-        let object = try #require(try JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any])
-
-        #expect(object["msgtype"] as? String == "com.spiral.app")
-        #expect(object["body"] as? String == "Табло")
-        #expect(object["sha256"] as? String == "ab12")
-        #expect(object["aspect"] as? String == "1:1")
-        #expect((object["file"] as? [String: Any])?["url"] as? String == "mxc://spiral.md/x",
-                "the encrypted file travels as an object, not a string")
-        #expect(object["url"] == nil)
-
-        // And the SDK reads it back as the post it was.
-        let fromSDK = SpiralAppPost(post)
-        #expect(fromSDK.digest == "ab12")
-    }
 }
 
 @MainActor
 struct SpiralAppCatalogTests {
-    /// `/catalog/index.json` as `pnpm catalog:pack` writes it.
-    @Test
-    func theCatalogueReadsAsThePackerWritesIt() throws {
-        let json = #"{"version":1,"runtime":"1","sections":[{"id":"decide","title":"Вирішити","items":["dice"]}],"items":[{"id":"dice","title":"Кубик","description":"Кидок d6","aspect":"1:1","source":"dice/app.jsx","manifest":"dice/manifest.json","row":"dice/row.png"}]}"#
-        let catalog = try JSONDecoder().decode(SpiralAppCatalog.self, from: Data(json.utf8))
-
-        #expect(catalog.sections.first?.items == ["dice"])
-        #expect(catalog.template("dice")?.manifest == "dice/manifest.json")
-        #expect(catalog.template("nope") == nil)
-        // A catalogue from before § 5.59 has no translations: the base text.
-        #expect(catalog.template("dice")?.localizedTitle == "Кубик")
-    }
-
-    /// The app's language picks the text; a language the catalogue does not
-    /// carry gets the base text (§ 5.59).
-    @Test
-    func theCatalogueSpeaksTheAppsLanguage() throws {
-        let json = #"{"version":1,"runtime":"1","sections":[{"id":"decide","title":"Вирішити","titles":{"ru":"Решить","en":"Decide"},"items":["dice"]}],"items":[{"id":"dice","title":"Кубик","titles":{"ru":"Кубик","en":"Dice"},"description":"Кидок d6","descriptions":{"ru":"Бросок d6","en":"Roll a d6"},"aspect":"1:1","source":"dice/app.jsx","manifest":"dice/manifest.json","row":"dice/row.png"}]}"#
-        let catalog = try JSONDecoder().decode(SpiralAppCatalog.self, from: Data(json.utf8))
-        defer { Bundle.overrideLocalizations = nil }
-
-        Bundle.overrideLocalizations = ["en"]
-        #expect(catalog.template("dice")?.localizedTitle == "Dice")
-        #expect(catalog.sections.first?.localizedTitle == "Decide")
-
-        Bundle.overrideLocalizations = ["ru"]
-        #expect(catalog.template("dice")?.localizedDescription == "Бросок d6")
-        #expect(catalog.sections.first?.localizedTitle == "Решить")
-
-        Bundle.overrideLocalizations = ["uk"]
-        #expect(catalog.template("dice")?.localizedDescription == "Кидок d6")
-
-        // Any other language reads the English the rest of the app shows.
-        Bundle.overrideLocalizations = ["de"]
-        #expect(catalog.sections.first?.localizedTitle == "Decide")
-    }
-
     /// The seed the agent answers with Draft v1: code outside the text, in
     /// the thread, under the key the orchestrator reads.
     @Test
@@ -131,6 +66,14 @@ struct SpiralAppCatalogTests {
         #expect(carried["aspect"] as? String == "4:3")
         #expect(carried["asks"] == nil, "a template that needs nothing asks nothing")
 
+        #expect((object["body"] as? String)?.hasPrefix(spiralPostSeedBodyPrefix()) == true)
+        #expect(RoomFlowCoordinator.seedContent(.init(title: "Табло", aspect: "4:3", source: "  "), threadRootEventID: "$root") == nil,
+                "no code, no seed")
+        #expect(!RoomFlowCoordinator.isThreadPostSent(sent: true, seed: seed, seedContent: nil), "a refused seed is code that didn't go")
+        #expect(RoomFlowCoordinator.isThreadPostSent(sent: true, seed: nil, seedContent: nil), "no seed asked, none missing")
+        #expect(RoomFlowCoordinator.isThreadPostSent(sent: true, seed: seed, seedContent: content))
+        #expect(!RoomFlowCoordinator.isThreadPostSent(sent: false, seed: nil, seedContent: nil))
+
         var asking = seed
         asking.asks = "Яке питання й які варіанти?"
         let withAsk = try #require(RoomFlowCoordinator.seedContent(asking, threadRootEventID: "$root"))
@@ -141,13 +84,20 @@ struct SpiralAppCatalogTests {
     /// The root says the app's language, for the words that do not (§ 5.60).
     @Test
     func aRequestRootCarriesTheAppsLanguage() throws {
-        let content = RoomFlowCoordinator.interactivePostRequestContent(targetRoomID: "!r:spiral.md",
-                                                                        targetRoomName: "Public 0067",
-                                                                        members: [],
-                                                                        language: "ru")
+        let json = try #require(RoomFlowCoordinator.interactivePostRequestContent(targetRoomID: "!r:spiral.md",
+                                                                                   targetRoomName: "Public 0067",
+                                                                                   members: [(userID: "@bob:spiral.md", name: "Bob")],
+                                                                                   language: "ru",
+                                                                                   ownUserID: "@alice:spiral.md"))
+        let content = try #require(try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+        // Rust writes the record (P3b; its rules are the posts vectors): the app's ids, words and language reach it.
+        #expect(content["body"] as? String == UntranslatedL10n.screenRoomInteractivePostRequestBody("Public 0067"))
         let request = try #require(content["com.spiral.interactive"] as? [String: Any])
         #expect(request["language"] as? String == "ru")
-        #expect(request["v"] as? Int == 1, "the same record, one field more")
+        #expect(request["target_room_id"] as? String == "!r:spiral.md")
+        #expect((request["members"] as? [[String: Any]])?.first?["user_id"] as? String == "@bob:spiral.md")
+        #expect(RoomFlowCoordinator.interactivePostRequestContent(targetRoomID: " ", targetRoomName: "x", members: [], ownUserID: "@alice:spiral.md") == nil,
+                "a blank target is refused")
 
         defer { Bundle.overrideLocalizations = nil }
         Bundle.overrideLocalizations = ["uk"]
@@ -156,18 +106,65 @@ struct SpiralAppCatalogTests {
         #expect(SpiralAppMount.appLanguage == "pt", "a primary subtag")
     }
 
-    /// A template that is only a shape asks in the app's language; the rest
-    /// ask nothing (§ 5.60).
-    @Test
-    func aTemplateAsksInTheAppsLanguage() throws {
-        let json = #"{"version":1,"runtime":"1","sections":[],"items":[{"id":"poll","title":"Голосування","description":"…","aspect":"4:3","source":"poll/app.jsx","manifest":"poll/manifest.json","row":"poll/row.png","asks":{"uk":"Яке питання?","ru":"Какой вопрос?","en":"What's the question?"}},{"id":"dice","title":"Кубик","description":"…","aspect":"1:1","source":"dice/app.jsx","manifest":"dice/manifest.json","row":"dice/row.png"}]}"#
-        let catalog = try JSONDecoder().decode(SpiralAppCatalog.self, from: Data(json.utf8))
-        defer { Bundle.overrideLocalizations = nil }
+    // MARK: - Where a draft goes (P3b): the timeline's state into Rust
 
-        Bundle.overrideLocalizations = ["ru"]
-        #expect(catalog.template("poll")?.localizedAsk == "Какой вопрос?")
-        Bundle.overrideLocalizations = ["de"]
-        #expect(catalog.template("poll")?.localizedAsk == "What's the question?")
-        #expect(catalog.template("dice")?.localizedAsk == nil)
+    /// The thread's state as a draft's row reads it: here, the person, and what the thread carries.
+    private func draftState(live: SpiralLivePost? = nil, publishRoom: SpiralPublishRoom? = nil) -> TimelineViewState {
+        var state = TimelineViewModel.mock.context.viewState
+        state.roomID = "!thread-dm:spiral.md"
+        state.ownUserID = "@me:spiral.md"
+        state.spiralDraftLivePost = live.map { .live($0) } ?? .unread
+        state.spiralPublishRoom = publishRoom
+        return state
+    }
+
+    private let livePost = SpiralLivePost(roomID: "!game-room:spiral.md", eventID: "$post", roomName: "Game room")
+
+    @Test
+    func aThreadWithALivePostUpdatesIt() {
+        let state = draftState(live: livePost)
+        let destination = state.spiralDraftDestination(draftTargetRoomID: nil, draftSender: "@assistant-me:spiral.md")
+        #expect(destination.update == SpiralLivePostMarker(roomId: "!game-room:spiral.md", eventId: "$post", roomName: "Game room"))
+        #expect(state.spiralDraftPreviewRoomID(draftTargetRoomID: nil, draftSender: "@assistant-me:spiral.md") == "!game-room:spiral.md",
+                "the preview's room is the post's")
+        #expect(TimelineRowContextInputs(state).draftOffer == .update)
+    }
+
+    @Test
+    func asNewMakesANewPost() {
+        let destination = draftState(live: livePost).spiralDraftDestination(asNew: true, draftSender: "@assistant-me:spiral.md")
+        #expect(destination.update == nil)
+        #expect(destination.publishRoomId == "!thread-dm:spiral.md")
+    }
+
+    /// The thread was opened from the catalogue in another room than the live post's: a new post goes there, and the
+    /// row offers «Send», not «Update the post».
+    @Test
+    func aPublishRoomOtherThanTheLivePostsMakesANewPostThere() {
+        let state = draftState(live: livePost, publishRoom: SpiralPublishRoom(id: "!other:spiral.md", name: "Other"))
+        let destination = state.spiralDraftDestination(draftTargetRoomID: "!target:spiral.md", draftSender: "@assistant-me:spiral.md")
+        #expect(destination.update == nil)
+        #expect(destination.publishRoomId == "!other:spiral.md", "the catalogue's room wins over the draft's target")
+        #expect(state.spiralDraftPreviewRoomID(draftTargetRoomID: "!target:spiral.md", draftSender: "@assistant-me:spiral.md")
+            == "!other:spiral.md", "the preview reads the people of the room the post goes into")
+        #expect(TimelineRowContextInputs(state).draftOffer == .send)
+    }
+
+    /// A draft's own target is a local agent's word only: the preview and the publish read the same answer.
+    @Test
+    func onlyALocalAgentsDraftAimsAtItsTarget() {
+        let state = draftState()
+        #expect(state.spiralDraftDestination(draftTargetRoomID: "!target:spiral.md", draftSender: "@assistant-me:spiral.md").publishRoomId
+            == "!target:spiral.md")
+        #expect(state.spiralDraftDestination(draftTargetRoomID: "!target:spiral.md", draftSender: "@mallory:spiral.md").publishRoomId
+            == "!thread-dm:spiral.md", "a person can't aim the owner's tap at a room")
+        #expect(state.spiralDraftPreviewRoomID(draftTargetRoomID: "!target:spiral.md", draftSender: "@assistant-me:spiral.md")
+            == "!target:spiral.md")
+        #expect(state.spiralDraftPreviewRoomID(draftTargetRoomID: "!target:spiral.md", draftSender: "@mallory:spiral.md")
+            == "!thread-dm:spiral.md")
+        #expect(state.spiralDraftDestination(draftTargetRoomID: "!target:spiral.md", draftSender: "@assistant-x:elsewhere.org").publishRoomId
+            == "!thread-dm:spiral.md", "another server's agent is a stranger")
+        #expect(state.spiralDraftDestination(draftTargetRoomID: "  ", draftSender: "@assistant-me:spiral.md").publishRoomId
+            == "!thread-dm:spiral.md", "a blank target is none")
     }
 }

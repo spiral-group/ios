@@ -7,6 +7,7 @@
 //
 
 import Compound
+import SpiralComponents // AGENT-PLATFORM (1.0.4): Text(identifier:)
 import SwiftUI
 
 struct UserProfileScreen: View {
@@ -98,7 +99,7 @@ struct UserProfileScreen: View {
         if profile.displayName != nil || context.viewState.userProfile == nil {
             Section {
                 SpiralProfileInfoRow(caption: L10n.commonUsername) {
-                    Text(profile.id)
+                    Text(identifier: profile.id) // AGENT-PLATFORM (1.0.4): iOS 27 hyphenated the ID at AX sizes.
                         .textSelection(.enabled)
                 }
             }
@@ -201,6 +202,11 @@ struct UserProfileScreen_Previews: PreviewProvider, TestablePreview, SpiralGated
     static let ownAgentViewModel = makeViewModel(userID: AgentProfileMock.assistant.matrixUserID, ownsAgents: true)
     static let othersAgentViewModel = makeViewModel(userID: AgentProfileMock.othersAgentID, ownsAgents: true)
     static let readingAgentViewModel = makeViewModel(userID: AgentProfileMock.assistant.matrixUserID, ownsAgents: true, spacesRead: .hangs)
+    // AGENT-PLATFORM (1.0.4 user status): a status the person set, under their name.
+    static let userWithStatusViewModel = makeViewModel(userID: RoomMemberProxyMock.mockAlice.userID,
+                                                       profile: .init(userID: RoomMemberProxyMock.mockAlice.userID,
+                                                                      displayName: "Alice",
+                                                                      status: .mock(text: "On holiday until Monday", emoji: "🌴")))
     // AGENT-PLATFORM (decision 87): one of the person's agents blocks them.
     static let previewAgentBlock = AgentContactBlock(agentID: "0199d0a1-7c2e-7b44-9a51-3f1e2d4c5b02",
                                                      agentMXID: "@aria:spiral.md",
@@ -244,11 +250,18 @@ struct UserProfileScreen_Previews: PreviewProvider, TestablePreview, SpiralGated
             .environment(\.spiralPreloaderDelay, .zero)
             .snapshotPreferences(expect: readingAgentViewModel.context.observe(\.viewState.userProfile).map { $0 != nil })
             .previewDisplayName("Agent Reading Ownership")
+        
+        ElementNavigationStack { UserProfileScreen(context: userWithStatusViewModel.context) }
+            .snapshotPreferences(expect: userWithStatusViewModel.context.observe(\.viewState).map { $0.isVerified != nil && $0.userProfile != nil })
+            .previewDisplayName("User With Status")
     }
     
     static func makeViewModel(userID: String, hasAssistant: Bool = false, ownsAgents: Bool = false, spacesRead: AgentProfileMock.SpacesRead = .answers,
-                              agentBlocks: [AgentContactBlock] = []) -> UserProfileScreenViewModel {
+                              agentBlocks: [AgentContactBlock] = [], profile: UserProfile? = nil) -> UserProfileScreenViewModel {
         let clientProxyMock = ClientProxyMock(.init())
+        if let profile {
+            clientProxyMock.profileForReturnValue = .success(profile)
+        }
         
         clientProxyMock.userIdentityForFallBackToServerClosure = { userID, _ in
             let identity = switch userID {

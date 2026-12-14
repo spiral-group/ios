@@ -62,25 +62,26 @@ protocol DeveloperOptionsProtocol: AnyObject {
     var fuzzyRoomListSearchEnabled: Bool { get set }
     var lowPriorityFilterEnabled: Bool { get set }
     var mentionsFilterEnabled: Bool { get set }
+    var prominentInvitesFilterEnabled: Bool { get set }
     
+    var viewSourceEnabled: Bool { get set }
     var linkPreviewsEnabled: Bool { get set }
-    
     var jumpToReadMarkerEnabled: Bool { get set }
+    var reactionCelebrationsEnabled: Bool { get set }
+    var imageDrawingEnabled: Bool { get set }
     
     var linkNewDeviceEnabled: Bool { get set }
     var qrCodeLoginEnabled: Bool { get set }
     
-    var viewSourceEnabled: Bool { get set } // AGENT-PLATFORM (decision 188): moved here from Advanced settings.
-    
     var globalSearchEnabled: Bool { get set }
     var spacesEnabled: Bool { get set } // AGENT-PLATFORM (decision 301)
     
-    var multiAccountEnabled: Bool { get set }
-    var multiAccountEnabledPublisher: AnyPublisher<Bool, Never> { get }
-    var hasSeenMultiAccountAnnouncement: Bool { get set }
+    // AGENT-PLATFORM (1.0.4, multi-account Q9): no multi-account toggle; multi-account is the only path.
     
     // AGENT-PLATFORM (Brief 0067): no `nativeCallEnabled` toggle — upstream's experimental
     // native calls (element-call-ios) are not linked; Spiral's calls are native MatrixRTC.
+    
+    var snowEnabled: Bool { get set }
 }
 
 extension AppSettings: DeveloperOptionsProtocol { }

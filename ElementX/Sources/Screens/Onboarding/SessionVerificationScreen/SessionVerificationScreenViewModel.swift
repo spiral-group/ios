@@ -16,6 +16,8 @@ class SessionVerificationScreenViewModel: SessionVerificationViewModelType, Sess
     private let flow: SessionVerificationScreenFlow
     
     private var stateMachine: SessionVerificationScreenStateMachine
+    /// AGENT-PLATFORM (1.0.4): which `cancelVerification()` is the latest, see there.
+    private var cancellationGeneration = 0
     
     private var actionsSubject: PassthroughSubject<SessionVerificationScreenViewModelAction, Never> = .init()
     
@@ -138,7 +140,9 @@ class SessionVerificationScreenViewModel: SessionVerificationViewModelType, Sess
                 acceptChallenge()
             case (.showingChallenge, .declineChallenge, .decliningChallenge):
                 declineChallenge()
-            case (_, .cancel, .cancelling):
+            case (_, .cancel, .cancelling),
+                 // AGENT-PLATFORM (1.0.4): a failure mid-flow cancels it (see the state machine).
+                 (_, .didFail, .cancelling):
                 cancelVerification()
             case (_, _, .verified):
                 actionsSubject.send(.finished)
@@ -187,8 +191,18 @@ class SessionVerificationScreenViewModel: SessionVerificationViewModelType, Sess
     }
     
     private func cancelVerification() {
+        // AGENT-PLATFORM (1.0.4): the SDK reports `cancelled` before its cancel is sent, so the person
+        // may already have tapped Retry when this returns. Only the latest cancel, while the screen
+        // is still cancelling, moves the state.
+        cancellationGeneration += 1
+        let generation = cancellationGeneration
         Task {
-            switch await sessionVerificationControllerProxy.cancelVerification() {
+            let result = await sessionVerificationControllerProxy.cancelVerification()
+            guard generation == cancellationGeneration, stateMachine.state == .cancelling else {
+                MXLog.info("Ignoring the result of a cancel that is no longer current.")
+                return
+            }
+            switch result {
             case .success:
                 stateMachine.processEvent(.didCancel)
             case .failure:

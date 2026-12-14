@@ -192,7 +192,7 @@ struct ModerationAndSafetySettingsScreen_Previews: PreviewProvider, TestablePrev
             }
         }
         let userSession = UserSessionMock(.init())
-        userSession.agentsStore = AgentsStore(service: service)
+        userSession.agentsStore = AgentsStore.standalone(service: service)
         return ModerationAndSafetySettingsScreenViewModel(userSession: userSession,
                                                           userIndicatorController: UserIndicatorControllerMock())
     }

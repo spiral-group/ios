@@ -40,6 +40,12 @@ struct DevE2EFixture: Decodable {
     /// scenario (G13, G14): a card decided once cannot be made again by the
     /// same person (decision 148).
     let visitors: [Person]
+    /// RL1's five people: four with a DM with the owner, one with none
+    /// (empty unless RL1 is selected).
+    let listers: [Person]
+    /// ID1's password accounts with no cross-signing identity, each signed
+    /// in once in the app (empty unless ID1 is selected).
+    let freshSignIns: [Person]
     let inviteCode: String
     /// A one-seat campaign of this run: S1 registers through it, G4 finds
     /// it used up.
@@ -92,7 +98,7 @@ class DevE2ETestCase: XCTestCase {
         guard fixture.env == "dev" else { throw DevE2EError.refused("the fixture is not for the dev stack") }
         guard fixture.simulatorUDID == udid else { throw DevE2EError.refused("the fixture was written for another simulator") }
         guard fixture.helperURL.host == "127.0.0.1" else { throw DevE2EError.refused("the helper is not on 127.0.0.1") }
-        for person in [fixture.owner, fixture.peer, fixture.registrant, fixture.newcomer] + fixture.visitors where !person.mxid.hasSuffix(":localhost") {
+        for person in [fixture.owner, fixture.peer, fixture.registrant, fixture.newcomer] + fixture.visitors + fixture.listers + fixture.freshSignIns where !person.mxid.hasSuffix(":localhost") {
             throw DevE2EError.refused("\(person.mxid) is not a dev account")
         }
 
@@ -206,8 +212,9 @@ class DevE2ETestCase: XCTestCase {
     /// failure ("Activation point invalid") for an element still sliding in
     /// off screen (an onboarding prompt right after sign-in, 2026-10-14).
     func canTap(_ element: XCUIElement) -> Bool {
-        guard element.exists else { return false }
-        let frame = element.frame
+        // The frame from a snapshot, which throws for an element gone since
+        // `exists` (`frame` records a failure instead: ID1a, 2026-11-29).
+        guard element.exists, let frame = try? element.snapshot().frame else { return false }
         guard !frame.isEmpty, app.frame.contains(CGPoint(x: frame.midX, y: frame.midY)) else { return false }
         return element.isHittable
     }

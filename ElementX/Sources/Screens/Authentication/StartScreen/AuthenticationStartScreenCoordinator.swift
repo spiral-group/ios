@@ -12,7 +12,7 @@ import SwiftUI
 struct AuthenticationStartScreenParameters {
     let authenticationService: AuthenticationServiceProtocol
     // AGENT-PLATFORM (Brief 0083 L1b): no provisioningParameters, Element's provisioning links are gone.
-    let isBugReportServiceEnabled: Bool
+    let isAddingAccount: Bool
     // AGENT-PLATFORM (Brief 0083 L1b): no appMediator or mediaProvider, only Element Classic's account used them.
     let appSettings: AppSettings
     let userIndicatorController: UserIndicatorControllerProtocol
@@ -25,6 +25,8 @@ enum AuthenticationStartScreenCoordinatorAction {
     
     case loginDirectlyWithOAuth(data: OAuthAuthorizationDataProxy, window: UIWindow)
     case loginDirectlyWithPassword(loginHint: String?)
+    
+    case cancelAddingAccount
     
     case reportProblem
     case developerOptions
@@ -41,12 +43,27 @@ final class AuthenticationStartScreenCoordinator: CoordinatorProtocol {
     
     init(parameters: AuthenticationStartScreenParameters) {
         viewModel = AuthenticationStartScreenViewModel(authenticationService: parameters.authenticationService,
-                                                       isBugReportServiceEnabled: parameters.isBugReportServiceEnabled,
+                                                       isAddingAccount: parameters.isAddingAccount,
                                                        appSettings: parameters.appSettings,
                                                        userIndicatorController: parameters.userIndicatorController) // AGENT-PLATFORM (Brief 0083 L1b)
     }
     
     // MARK: - Public
+    
+    /// AGENT-PLATFORM (1.0.4, multi-account iOS-5): Add account came back to an account already signed in.
+    func showAccountAlreadySignedIn(userID: String) {
+        viewModel.showAccountAlreadySignedIn(userID: userID)
+    }
+    
+    /// AGENT-PLATFORM (1.0.4): the alert shown, read by the tests.
+    var alertInfo: AlertInfo<AuthenticationStartScreenAlertType>? {
+        viewModel.context.alertInfo
+    }
+    
+    /// AGENT-PLATFORM (1.0.4, lane T): the screen's context, for the tests to press its buttons.
+    var context: AuthenticationStartScreenViewModelType.Context {
+        viewModel.context
+    }
     
     func start() {
         viewModel.actions
@@ -66,6 +83,9 @@ final class AuthenticationStartScreenCoordinator: CoordinatorProtocol {
                 case .loginDirectlyWithPassword(let loginHint):
                     actionsSubject.send(.loginDirectlyWithPassword(loginHint: loginHint))
                     
+                case .cancelAddingAccount:
+                    actionsSubject.send(.cancelAddingAccount)
+                    
                 case .reportProblem:
                     actionsSubject.send(.reportProblem)
                 case .developerOptions:
@@ -79,3 +99,6 @@ final class AuthenticationStartScreenCoordinator: CoordinatorProtocol {
         AnyView(AuthenticationStartScreen(context: viewModel.context))
     }
 }
+
+// AGENT-PLATFORM (1.0.4, multi-account iOS-5)
+extension AuthenticationStartScreenCoordinator: AccountAlreadySignedInPresenting { }

@@ -7,6 +7,7 @@
 //
 
 import Compound
+import SpiralComponents // AGENT-PLATFORM (1.0.4)
 import SpiralTokens // AGENT-PLATFORM (Brief 0083)
 import SwiftUI
 
@@ -151,11 +152,22 @@ struct TimelineItemBubbledStylerView<Content: View>: View {
         }
     }
     
+    /// AGENT-PLATFORM (1.0.4): an agent's name gives way in its owner's part, never in its role («Olena Kov… · assistant»).
+    @ViewBuilder
+    private var senderNameText: some View {
+        let name = timelineItem.sender.displayName ?? timelineItem.sender.id
+        if SpiralAppPostSession.isAgent(timelineItem.sender.id) {
+            SpiralAgentNameLine(name)
+        } else {
+            Text(name)
+        }
+    }
+
     // AGENT-PLATFORM (Brief 0083, question 357, reversing 331 (b)): the sender's name in their hue, in the bubble, and above
     // a picture or a post with no bubble.
     private var senderName: some View {
         HStack(alignment: .center, spacing: 4) {
-            Text(timelineItem.sender.displayName ?? timelineItem.sender.id)
+            senderNameText // AGENT-PLATFORM (1.0.4)
                 .font(isSenderNameInBubble ? .compound.bodySMSemibold : .compound.bodySM)
                 .foregroundStyle(SenderHue(userID: timelineItem.sender.id).color)
             
@@ -212,6 +224,13 @@ struct TimelineItemBubbledStylerView<Content: View>: View {
                 }
             }
             .alignmentGuide(.bubbleBottom) { $0[.bottom] }
+            
+            // AGENT-PLATFORM (1.0.4, lane AU): an agent's translation Tool skipped this message.
+            if rowContext.isNotTranslated {
+                TimelineItemNotTranslatedLabel()
+                    .padding(.horizontal, 6)
+                    .accessibilityHidden(isMessageSelectionActive)
+            }
             
             if let accessory {
                 accessory

@@ -20,4 +20,8 @@ protocol RoomScreenViewModelProtocol {
     /// reflects an arm / edit / disable done from the agent-tools sheet (Brief 0036 F2).
     func refreshAgentToolsBanner()
     func displayMediaPreview(_ mediaPreviewViewModel: TimelineMediaPreviewViewModel)
+    /// AGENT-PLATFORM (1.0.4, SDK spiral.28): a post's move was refused: the banner, replacing the one up.
+    func showSpiralMovesPaused(_ paused: SpiralMovesPaused)
+    /// AGENT-PLATFORM (1.0.4, SDK spiral.28): its review is over, however it ended: the banner goes.
+    func hideSpiralMovesPaused()
 }

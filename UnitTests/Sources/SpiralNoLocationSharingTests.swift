@@ -62,7 +62,7 @@ struct SpiralNoLocationSharingTests {
 
     @Test
     func locationSharingIsOff() {
-        #expect(!AppSettings.bundledMapTilerConfiguration.isEnabled)
+        #expect(!AppSettings.volatile().bundledMapTilerConfiguration.isEnabled)
     }
 
     @Test

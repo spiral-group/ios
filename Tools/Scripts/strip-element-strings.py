@@ -53,8 +53,6 @@ STRIPPED = {
     "screen_notification_settings_sound_element_fade",
     # Replaced by screen_room_timeline_legacy_call_spiral.
     "screen_room_timeline_legacy_call",
-    # No call site.
-    "screen_server_confirmation_message_login_element_dot_io",
 }
 KEPT = {
     # Settings > About: what Spiral is built on (AGPL attribution).

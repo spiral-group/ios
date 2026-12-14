@@ -9,6 +9,8 @@ struct CallTranslationToolScreenCoordinatorParameters {
     let agentID: String
     let agentDisplayName: String
     let agentPlatformService: AgentPlatformServiceProtocol
+    /// The person's AI consent, asked for before the tool is armed (operator, 2026-12-03).
+    let agentsStore: AgentsStore
 }
 
 final class CallTranslationToolScreenCoordinator: CoordinatorProtocol {
@@ -18,7 +20,12 @@ final class CallTranslationToolScreenCoordinator: CoordinatorProtocol {
         viewModel = CallTranslationToolScreenViewModel(service: CallTranslationToolService(roomID: parameters.roomID,
                                                                                            agentID: parameters.agentID,
                                                                                            service: parameters.agentPlatformService),
+                                                       agentsStore: parameters.agentsStore,
                                                        agentDisplayName: parameters.agentDisplayName)
+    }
+
+    func stop() {
+        viewModel.stop()
     }
 
     func toPresentable() -> AnyView {

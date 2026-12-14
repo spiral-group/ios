@@ -25,6 +25,7 @@ enum UITestsScreenIdentifier: String {
     case encryptionSettings
     case encryptionSettingsOutOfSync
     case encryptionReset
+    case encryptionResetNoOptions
     case linkNewDevice
     case linkNewDeviceWithAppLockPIN
     case roomLayoutBottom
@@ -43,6 +44,7 @@ enum UITestsScreenIdentifier: String {
     case roomWithDisclosedPolls
     case roomWithOutgoingPolls
     case roomWithUndisclosedPolls
+    // AGENT-PLATFORM (Brief 0067): no rootFlow screens, their UI test drives Element's account picker and Element Call.
     case serverSelection
     case spiralTabBarBadge // AGENT-PLATFORM (coverage walk F3)
     case feedPostCard // AGENT-PLATFORM: feed (Brief 0082): a tap on a card's text opens the post.
@@ -55,6 +57,11 @@ enum UITestsScreenIdentifier: String {
     case userSessionScreen
     case userSessionScreenReply
     case userSessionSpacesFlow
+    // AGENT-PLATFORM (1.0.4, multi-account iOS-5): the tabs with multi-account on, and Add account arriving
+    // back at an account already signed in.
+    case userSessionTwoAccounts
+    case userSessionThreeAccounts
+    case addAccountAlreadySignedIn
     case autoUpdatingTimeline
 }
 

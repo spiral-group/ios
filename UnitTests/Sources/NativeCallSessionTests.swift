@@ -1662,3 +1662,62 @@ struct NativeCallVideoQualityLadderTests {
         #expect(LiveKitCallTransport.preferredVideoQuality(subscribedVideoCount: 2, isStaged: false) == .low)
     }
 }
+
+// MARK: - What the call's log carries (1.0.4 low defect #32, W8 § 18.6)
+
+extension NativeCallSessionTests {
+    /// A media key arrives for a participant: the log at info and above may count keys and say their index, but never
+    /// name whose key it is. A participant's identity is their MXID and device, and our own is ours.
+    @Test
+    func aMediaKeyIsLoggedWithoutWhoseItIs() async throws {
+        let peerName = "carol-\(UUID().uuidString)"
+        let ownName = "alice-\(UUID().uuidString)"
+        let peer = "@\(peerName):matrix.org:CAROLDEVICE"
+        let own = "@\(ownName):matrix.org:ALICEDEVICE"
+        let updates = PassthroughSubject<MatrixRTCSessionUpdate, Never>()
+        let rtcSession = makeRTCSession()
+        rtcSession.underlyingOwnIdentity = own
+        rtcSession.underlyingUpdates = updates.eraseToAnyPublisher()
+        let transport = makeTransport()
+        let session = NativeCallSession(rtcSession: rtcSession,
+                                        isRoomEncrypted: true,
+                                        notifyRoom: false,
+                                        configuration: .init(media: .audio, scope: .group),
+                                        transport: transport)
+
+        let log = try await LogCapture.text {
+            updates.send(.encryptionKeyReceived(.init(participantIdentity: peer, index: 3, key: Data(repeating: 1, count: 32))))
+            updates.send(.ownEncryptionKeyChanged(.init(participantIdentity: own, index: 1, key: Data(repeating: 2, count: 32))))
+        }
+
+        #expect(transport.setEncryptionKeyIndexIdentityCallsCount == 2, "both keys were applied")
+        #expect(!log.contains(peerName), "a participant's MXID never reaches the log at info")
+        #expect(!log.contains("CAROLDEVICE"), "nor their device")
+        #expect(!log.contains(ownName), "nor ours")
+        #expect(!log.contains("ALICEDEVICE"))
+        withExtendedLifetime(session) { }
+    }
+
+    /// The SFU subscribes us to someone's track: the log may count subscriptions, never name whose track it is.
+    @Test
+    func aSubscribedTrackIsLoggedWithoutWhoseItIs() async throws {
+        let peerName = "carol-\(UUID().uuidString)"
+        let peer = "@\(peerName):matrix.org:CAROLDEVICE"
+        let events = PassthroughSubject<NativeCallTransportEvent, Never>()
+        let transport = makeTransport()
+        transport.underlyingEvents = events.eraseToAnyPublisher()
+        let session = NativeCallSession(rtcSession: makeRTCSession(),
+                                        isRoomEncrypted: true,
+                                        notifyRoom: false,
+                                        configuration: .init(media: .audio, scope: .group),
+                                        transport: transport)
+
+        let log = try await LogCapture.text {
+            events.send(.didSubscribeToTrack(identity: peer))
+        }
+
+        #expect(!log.contains(peerName), "a participant's MXID never reaches the log at info")
+        #expect(!log.contains("CAROLDEVICE"), "nor their device")
+        withExtendedLifetime(session) { }
+    }
+}

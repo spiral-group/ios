@@ -131,6 +131,22 @@ struct JoinedRoomProxyRoomInfoTests {
     
     // MARK: - Helpers
     
+    /// AGENT-PLATFORM (1.0.4, spiral.21): a draft thread's live-post read. An error the SDK doesn't name is
+    /// «unavailable», never «no post», which would let «Send» make a second post.
+    @Test
+    func aLivePostReadFailingUnexpectedlyIsUnavailable() async throws {
+        let room = makeRoom()
+        let proxy = try await makeProxy(room: room)
+
+        room.spiralPostLivePostThreadRootDraftEventIdThrowableError = MockError.unused
+        let unexpected = await proxy.spiralPostLivePost(threadRoot: "$root", draftEventID: "$draft")
+        #expect(unexpected == .failure(.Unavailable(msg: "")))
+
+        room.spiralPostLivePostThreadRootDraftEventIdThrowableError = SpiralThreadReadError.Undecryptable
+        let named = await proxy.spiralPostLivePost(threadRoot: "$root", draftEventID: "$draft")
+        #expect(named == .failure(.Undecryptable))
+    }
+
     private func makeRoom() -> RoomSDKMock {
         let room = RoomSDKMock()
         room.idReturnValue = "!room:spiral.md"
@@ -140,6 +156,7 @@ struct JoinedRoomProxyRoomInfoTests {
         room.subscribeToRoomInfoUpdatesListenerReturnValue = TaskHandleSDKMock()
         room.membersNoSyncThrowableError = MockError.unused
         room.membersThrowableError = MockError.unused
+        room.membersFetchingGlobalProfilesThrowableError = MockError.unused // upstream 26.11 reads members through it
         room.encryptionStateReturnValue = .notEncrypted
         return room
     }
@@ -149,7 +166,8 @@ struct JoinedRoomProxyRoomInfoTests {
         let attributedStringBuilder = AttributedStringBuilder(mentionBuilder: MentionBuilder())
         let eventStringBuilder = RoomEventStringBuilder(stateEventStringBuilder: stateEventStringBuilder,
                                                         messageEventStringBuilder: RoomMessageEventStringBuilder(attributedStringBuilder: attributedStringBuilder,
-                                                                                                                 style: .senderPrefixed),
+                                                                                                                 style: .senderPrefixed,
+                                                                                                                 ownUserID: "@me:spiral.md"),
                                                         shouldPrefixSenderName: true)
         return try await JoinedRoomProxy(roomListService: RoomListServiceSDKMock(),
                                          room: room,

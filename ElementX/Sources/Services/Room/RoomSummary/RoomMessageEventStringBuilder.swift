@@ -24,6 +24,8 @@ nonisolated struct RoomMessageEventStringBuilder {
     
     let attributedStringBuilder: AttributedStringBuilderProtocol
     let style: Style
+    /// AGENT-PLATFORM (1.0.4, AD66): the session's user, so a notice reads as one only from this server's agents.
+    let ownUserID: String
     /// AGENT-PLATFORM: a catalogue template's title in the reader's language, as the post's card
     /// shows it (`SpiralAppTemplateTitles`); nil keeps the stored title. The NSE keeps no catalogue.
     var templateTitle: @Sendable (_ appID: String) -> String? = { _ in nil }
@@ -81,9 +83,10 @@ nonisolated struct RoomMessageEventStringBuilder {
         case .interactiveDraft(let content):
             message = buildMessage(for: style, caption: content.title, type: UntranslatedL10n.commonInteractiveDraft)
         // AGENT-PLATFORM (Brief 0073): a notice previews in the reader's language —
-        // an agent's only, as in the timeline; anyone else's is its plain body.
+        // this server's agent's only, as in the timeline (1.0.4, AD66); anyone
+        // else's is its plain body.
         case .other(let msgtype, let body, let data):
-            let notice = SpiralAgentID.isAgent(senderID) ? SpiralNotice(msgtype: msgtype, data: data) : nil
+            let notice = SpiralAgentID.isLocalAgent(senderID, ownUserID: ownUserID) ? SpiralNotice(msgtype: msgtype, data: data) : nil
             message = AttributedString(notice?.plainText ?? body)
         }
         

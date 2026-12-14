@@ -247,6 +247,12 @@ nonisolated extension SDKListener: SpiralEventListener where T == [SpiralObserve
     }
 }
 
+nonisolated extension SDKListener: RoomStateEventsListener where T == [RoomStateEvent] {
+    func onUpdate(events: [RoomStateEvent]) {
+        onUpdateClosure(events)
+    }
+}
+
 nonisolated extension SDKListener: TypingNotificationsListener where T == [String] {
     func call(typingUserIds: [String]) {
         onUpdateClosure(typingUserIds)

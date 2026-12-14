@@ -18,18 +18,41 @@ struct IdentityConfirmationScreenViewModelTests {
         viewModel.context
     }
     
+    // AGENT-PLATFORM (decision 314): Spiral asks before signing out, in its own copy, where upstream 26.11 signs out
+    // at once.
     @Test
     mutating func logoutShowsConfirmation() async throws {
         setupViewModel()
         
         #expect(context.alertInfo == nil)
         
+        let deferredFailure = deferFailure(viewModel.actionsPublisher, timeout: .milliseconds(300)) { $0 == .logoutWithoutConfirmation }
         context.send(viewAction: .logout)
+        try await deferredFailure.fulfill()
         
         let alertInfo = try #require(context.alertInfo)
+        #expect(alertInfo.id == .logout)
+        #expect(alertInfo.title == UntranslatedL10n.screenIdentityConfirmationSignOutTitleSpiral)
+        #expect(alertInfo.message == UntranslatedL10n.screenIdentityConfirmationSignOutContentSpiral)
+        #expect(alertInfo.primaryButton.title == UntranslatedL10n.screenIdentityConfirmationSignOutSubmitSpiral)
+        #expect(alertInfo.primaryButton.role == .destructive)
         
-        let deferred = deferFulfillment(viewModel.actionsPublisher) { $0 == .logoutConfirmed }
+        let deferred = deferFulfillment(viewModel.actionsPublisher) { $0 == .logoutWithoutConfirmation }
         alertInfo.primaryButton.action?()
+        try await deferred.fulfill()
+    }
+    
+    @Test
+    mutating func isUnverifiedListensToSecurityState() async throws {
+        setupViewModel(verificationState: .unknown)
+        #expect(!context.viewState.isUnverified)
+        
+        let deferredFailure = deferFailure(context.observe(\.viewState.isUnverified), timeout: .milliseconds(300)) { $0 }
+        securityStateSubject.send(.init(verificationState: .verified, recoveryState: .unknown))
+        try await deferredFailure.fulfill()
+        
+        let deferred = deferFulfillment(context.observe(\.viewState.isUnverified)) { $0 }
+        securityStateSubject.send(.init(verificationState: .unverified, recoveryState: .disabled))
         try await deferred.fulfill()
     }
     
@@ -91,16 +114,44 @@ struct IdentityConfirmationScreenViewModelTests {
     mutating func availableActionsWhileSecurityStateIsPending() async throws {
         setupViewModel(hasDevicesToVerifyAgainst: true)
         
-        let deferred = deferFailure(context.observe(\.viewState.availableActions), timeout: .seconds(1)) { $0 != nil }
+        let deferred = deferFailure(context.observe(\.viewState.availableActions), timeout: .milliseconds(300)) { $0 != nil }
         try await deferred.fulfill()
         
         #expect(context.viewState.availableActions == nil)
     }
     
+    // MARK: - Reset
+    
+    @Test
+    mutating func resetWithoutOptions() async throws {
+        setupViewModel(hasDevicesToVerifyAgainst: false)
+        
+        let loaded = deferFulfillment(context.observe(\.viewState.availableActions)) { $0 != nil }
+        securityStateSubject.send(.init(verificationState: .unverified, recoveryState: .disabled))
+        try await loaded.fulfill()
+        
+        let deferred = deferFulfillment(viewModel.actionsPublisher) { $0 == .reset(hasConfirmationOptions: false) }
+        context.send(viewAction: .reset)
+        try await deferred.fulfill()
+    }
+    
+    @Test
+    mutating func resetWithOptions() async throws {
+        setupViewModel(hasDevicesToVerifyAgainst: true)
+        
+        let loaded = deferFulfillment(context.observe(\.viewState.availableActions)) { $0 != nil }
+        securityStateSubject.send(.init(verificationState: .unverified, recoveryState: .enabled))
+        try await loaded.fulfill()
+        
+        let deferred = deferFulfillment(viewModel.actionsPublisher) { $0 == .reset(hasConfirmationOptions: true) }
+        context.send(viewAction: .reset)
+        try await deferred.fulfill()
+    }
+    
     // MARK: - Private
     
-    mutating func setupViewModel(hasDevicesToVerifyAgainst: Bool = true) {
-        let initialState = SessionSecurityState(verificationState: .unverified, recoveryState: .unknown)
+    mutating func setupViewModel(verificationState: SessionVerificationState = .unverified, hasDevicesToVerifyAgainst: Bool = true) {
+        let initialState = SessionSecurityState(verificationState: verificationState, recoveryState: .unknown)
         securityStateSubject = CurrentValueSubject<SessionSecurityState, Never>(initialState)
         
         let clientProxy = ClientProxyMock(.init())
@@ -108,7 +159,6 @@ struct IdentityConfirmationScreenViewModelTests {
         let userSession = UserSessionMock(.init(clientProxy: clientProxy))
         userSession.sessionSecurityStatePublisher = securityStateSubject.asCurrentValuePublisher()
         
-        viewModel = IdentityConfirmationScreenViewModel(userSession: userSession,
-                                                        userSettings: .mock())
+        viewModel = IdentityConfirmationScreenViewModel(userSession: userSession, userSettings: .mock())
     }
 }

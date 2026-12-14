@@ -4,6 +4,9 @@ settings:
     PRODUCTION_APP_NAME: Spiral
     APP_GROUP_IDENTIFIER: group.com.veruslogistics.messenger
     BASE_BUNDLE_IDENTIFIER: com.veruslogistics.messenger
+    # AGENT-PLATFORM (Brief 0086): the App Clip's bundle ID, the one place it is spelled. Apple's default App Clip
+    # link names it (`appclip.apple.com/id?p=…`), so the app and the Clip read it from Info.plist.
+    APP_CLIP_BUNDLE_IDENTIFIER: $(BASE_BUNDLE_IDENTIFIER).Clip
     ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: "colors/accent-color"
     # AGENT-PLATFORM: Spiral development team (upstream: 7J4U792NQT).
     DEVELOPMENT_TEAM: RULCBQRTHV

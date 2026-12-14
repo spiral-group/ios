@@ -2880,8 +2880,9 @@ paths:
         future slice.
 
         Defaults `state=all`, `limit=25`. Cursor pagination via
-        `(created_at, id)` keyset; `next_cursor` is `Some` only when
-        the page filled exactly `limit` rows.
+        `(created_at, id)` keyset; `next_cursor` is `Some` only when more
+        rows follow. Rows the owner is not shown (the platform's
+        `tools_state_repair`) are left out, and the page is filled past them.
       operationId: list_agent_activity
       parameters:
       - name: id
@@ -3464,6 +3465,96 @@ paths:
                 $ref: '#/components/schemas/ProblemDetails'
       security:
       - bearer_auth: []
+  /api/v1/agents/{id}/owner-dm/invite:
+    post:
+      tags:
+      - agents
+      summary: |-
+        Give the person the agent acts for (its owner, a company agent's space
+        owner) back their DM with it: the one who declined
+        its invite or left it is invited again, a room that cannot be repaired
+        is replaced by a new owner DM. The owner is only invited, never joined
+        (ADR-0017); the app opens `room_id` once `membership` is `join`, or
+        shows the invite to accept.
+      operationId: owner_dm_invite_handler
+      parameters:
+      - name: id
+        in: path
+        description: Agent id (UUIDv7)
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: 'The owner DM to open: `join` when the owner is in it, `invite` when an invite is waiting (sent again, or a new room)'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnerDmInvite'
+        '400':
+          description: 'Request could not be read (`/errors/validation-failed`): a path parameter does not parse'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Missing or invalid bearer token
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: The agent is in someone else's space, or the caller is not the person the agent acts for (its owner, a company agent's space owner; another owner of the space is refused)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Agent not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: '`/errors/agent-paused`: the agent is paused, resume it first; `/errors/conflict`: the agent is archived. Nothing changed'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '429':
+          description: '`/errors/too-many-requests`: a new owner DM was minted less than a minute ago; nothing changed, retry after `Retry-After` seconds'
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                format: int64
+                minimum: 0
+              description: Seconds to wait
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          description: 'Internal server error (`/errors/internal`): something the request depends on failed; the `detail` says no more'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '502':
+          description: '`/errors/homeserver-refused`: the homeserver refused the repair; nothing changed, a retry will not help'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: '`/errors/service-unavailable`: the homeserver could not be reached; nothing changed, retry'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      security:
+      - bearer_auth: []
   /api/v1/agents/{id}/read-model:
     get:
       tags:
@@ -3632,7 +3723,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '409':
-          description: '`/errors/tool-cap-reached`: the agent already has 5 active tools in the room; `/errors/tool-duplicate`: an identical tool is already active; `/errors/tool-replaced-gone`: `replaces_tool_id` is no longer an active tool of this agent in the room (turned off meanwhile, unknown, or another agent''s) — reload the room''s tools. Nothing is changed'
+          description: '`/errors/tool-cap-reached`: the agent already has 5 active tools in the room; `/errors/tool-duplicate`: an identical tool is already active; `/errors/tool-replaced-gone`: `replaces_tool_id` is no longer an active tool of this agent in the room (turned off meanwhile, unknown, or another agent''s) — reload the room''s tools; `/errors/ai-consent-required`: the tool''s kind needs the caller''s AI consent (`needs_ai_consent` in the catalog; every kind today) and they have not given it — ask for it (`PUT /api/v1/me/ai-consent`) and arm again, an edit included (the tool it replaces stays as it was). Nothing is changed'
           content:
             application/problem+json:
               schema:
@@ -3651,6 +3742,12 @@ paths:
                 $ref: '#/components/schemas/ProblemDetails'
         '500':
           description: 'Internal server error (`/errors/internal`): something the request depends on failed; the `detail` says no more'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: '`/errors/service-unavailable`: the room''s kind is not known yet — the agent has not joined the room (it joins a moment after the invite) or its member count could not be read; nothing was armed, retry after `Retry-After` (5 s); also when the caller''s AI consent could not be read'
           content:
             application/problem+json:
               schema:
@@ -3708,6 +3805,12 @@ paths:
                 $ref: '#/components/schemas/ProblemDetails'
         '500':
           description: 'Internal server error (`/errors/internal`): something the request depends on failed; the `detail` says no more'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: '`/errors/service-unavailable`: the room''s kind is not known yet — the agent has not joined the room (it joins a moment after the invite) or its member count could not be read; nothing is offered on a guess, retry after `Retry-After` (5 s)'
           content:
             application/problem+json:
               schema:
@@ -6393,8 +6496,11 @@ paths:
         gdpr_tenant_purge`).
 
         Authorisation: the caller's bearer-token MXID is matched
-        against `tenants.owner_matrix_user_id`. Idempotent — a second
-        call returns 404 because the tenant is already gone.
+        against `tenants.owner_matrix_user_id`. A caller with no tenant (who
+        deletes their account before the assistant's provisioning or a first
+        request made one) is erased all the same — MAS first, then every row
+        keyed by their MXID, and a receipt — and gets 200. Idempotent: a second
+        call erases again and writes no second receipt.
       operationId: delete_me
       responses:
         '200':
@@ -6405,12 +6511,6 @@ paths:
                 $ref: '#/components/schemas/DeleteMeResponse'
         '401':
           description: Missing or invalid bearer token
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/ProblemDetails'
-        '404':
-          description: No account exists for this caller (idempotent re-call)
           content:
             application/problem+json:
               schema:
@@ -6658,6 +6758,41 @@ paths:
                 $ref: '#/components/schemas/ProblemDetails'
         '500':
           description: Export pipeline failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      security:
+      - bearer_auth: []
+  /api/v1/me/google-link:
+    post:
+      tags:
+      - me
+      summary: |-
+        A one-time link to attach a Google account to the caller's account.
+        Issuing a new link retires the previous unused one.
+      operationId: create_google_link
+      responses:
+        '200':
+          description: A one-time add-Google link
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GoogleLinkResponse'
+        '401':
+          description: Missing or invalid bearer token
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: No account for this caller yet
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          description: 'Internal server error (`/errors/internal`): something the request depends on failed; the `detail` says no more'
           content:
             application/problem+json:
               schema:
@@ -7075,8 +7210,15 @@ paths:
       summary: |-
         Register (or refresh) the caller's device in the Spiral push
         registry — the fan-out set for orchestrator→sygnal owner
-        notifications (no Matrix carrier event; see ADR-0057). iOS calls
-        this right next to its Synapse pusher registration.
+        notifications (no Matrix carrier event; see ADR-0057). The app calls
+        this right next to its Synapse pusher registration. As with Matrix
+        pushers, registering a push key takes it from anyone who held it unless
+        the body says `append`, which keeps their rows: then each account on the
+        phone gets its own pushes with its own `cs`. A stranger who learns a key
+        and appends it can only send their own account's pushes to that phone,
+        whose app drops a `cs` it does not know (the 1.0.4 iPhone); they can
+        never reuse the owner's secret, nor change, read or remove the owner's
+        row.
       operationId: register_push_device
       requestBody:
         content:
@@ -7088,7 +7230,64 @@ paths:
         '204':
           description: Device registered / refreshed
         '400':
-          description: Empty pushkey or app_id
+          description: Empty or too long a pushkey, an app_id this server does not know, an Android pushkey that Firebase cannot have made, or an empty or too long client_secret (`/errors/validation-failed`); `append` without a client_secret (`/errors/push-append-requires-client-secret`) or with one shorter than 32 characters (`/errors/push-append-secret-too-short`)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Missing or invalid bearer token
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: 'With `append`, nothing changed: `/errors/push-key-owners-cap-reached`, the push key already has 10 other owners; `/errors/push-client-secret-taken`, another owner of the key holds this client_secret; `/errors/push-append-taker-mismatch`, `taker_client_secret` is missing or is not the client_secret of the account that last registered the key without `append` (or none did). Do not retry: register the round again, the first account without `append` (which takes the key), then the phone''s other accounts with it'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '415':
+          description: 'Request body is not `Content-Type: application/json` (`/errors/unsupported-media-type`)'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: '`/errors/invalid-request-body`: the body is JSON but does not fit the schema; `detail` names the field and what was expected'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          description: 'Internal server error (`/errors/internal`): something the request depends on failed; the `detail` says no more'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      security:
+      - bearer_auth: []
+  /api/v1/me/push-devices/remove:
+    post:
+      tags:
+      - notifications
+      summary: |-
+        Unregister the caller's device from the Spiral push registry, as an app
+        removes its Matrix pusher when the person signs out. The key travels in
+        the body, never in a URL that access logs keep. Idempotent: a key that is
+        not registered, or that someone else has registered since, is also a 204.
+      operationId: remove_push_device
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RemovePushDeviceRequest'
+        required: true
+      responses:
+        '204':
+          description: The caller has no such device registered any more
+        '400':
+          description: Empty or too long a pushkey
           content:
             application/problem+json:
               schema:
@@ -7804,7 +8003,7 @@ paths:
           type: string
       - name: control
         in: path
-        description: Control kind tag (translation)
+        description: 'Control kind tag: translation, recording, summary or conversation'
         required: true
         schema:
           type: string
@@ -7816,7 +8015,7 @@ paths:
         required: true
       responses:
         '200':
-          description: Override written + applied to the live call
+          description: 'Written and applied to the live call. `inherit` is the same write as `DELETE` and the call follows the room''s Tools. `recording`, `summary` and `conversation`: the override is removed (the control reads `inherit` at revision 0 again). `translation`: the override is written as `inherit` at the next revision and stays in `overrides`'
           content:
             application/json:
               schema:
@@ -7846,13 +8045,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '409':
-          description: '`/errors/recording-covered` (extensions `recording_agent`, `recording_owner`): turning `recording` on while another assistant records the call — one recording per call; nothing changed. `/errors/conflict`: revision conflict (re-read and retry). No translation write conflicts on coverage (ADR-0094): the response''s `controls.effective` says what was claimed, `standby: true` when nothing was free'
+          description: '`/errors/recording-covered` (extensions `recording_agent`, `recording_owner`): turning `recording` on, or `inherit` back to a Tool that records, while another assistant records the call — one recording per call; nothing changed. `/errors/conflict`: revision conflict (re-read and retry). `/errors/agent-not-in-room`: an `enabled` write while the session''s agent is no longer in the call''s room (kicked, left or banned); nothing written, a retry never helps — `disabled`, `inherit` and `DELETE` still go through. No translation write conflicts on coverage (ADR-0094): the response''s `controls.effective` says what was claimed, `standby: true` when nothing was free'
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '410':
-          description: Session already ended
+          description: 'Session already ended (or ending). Checked first: an ended session answers 410 whatever the agent''s room membership'
           content:
             application/problem+json:
               schema:
@@ -7864,19 +8063,19 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '422':
-          description: '`/errors/translation-intent-unavailable` (extension `room_kind`): the form is not allowed in this room; `/errors/translation-paused` (extensions `reason`, `pause_until`): turning translation on while it is paused, the AI limit is reached, or `call_cap` stopped it; `/errors/validation-failed`: not exactly one of `for_language` / `pocket`, a code outside the catalog, a removed field; otherwise a gate refusal. `/errors/invalid-request-body`: the body is JSON but does not fit the schema; `detail` names the field and what was expected'
+          description: '`/errors/translation-intent-unavailable` (extension `room_kind`): the form is not allowed in this room; `/errors/translation-paused` (extensions `reason`, `pause_until`): turning translation on while it is paused, the AI limit is reached, or `call_cap` stopped it; `/errors/validation-failed`: not exactly one of `for_language` / `pocket`, a code outside the catalog, a removed field; otherwise a gate refusal (`/errors/unprocessable-entity`; for translation, "the room kind is unknown" when the call''s room could not be read strictly for an `enabled` write, or an `inherit` with a `live_translate` Tool armed; for a `recording` / `summary` `inherit`, "room-tool read failed" or "the room could not be read" when the executor''s read fails after the route''s succeeded — nothing removed). `/errors/invalid-request-body`: the body is JSON but does not fit the schema; `detail` names the field and what was expected'
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '500':
-          description: 'Internal server error (`/errors/internal`): something the request depends on failed; the `detail` says no more'
+          description: '`/errors/internal`: the route''s read of the call''s room returned an error other than "not in the room"; nothing changed. The production read fails open to a group room, so it reports none'
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '503':
-          description: '`/errors/service-unavailable` with `Retry-After: 5`: an enabling translation write could not read the call''s participants; nothing was written. Never on a disabling write'
+          description: '`/errors/service-unavailable` with `Retry-After: 5`, nothing written: an enabling translation write that could not read the call''s participants (retry)'
           headers:
             Retry-After:
               schema:
@@ -7903,13 +8102,13 @@ paths:
           type: string
       - name: control
         in: path
-        description: Control kind tag (translation)
+        description: 'Control kind tag: translation, recording, summary or conversation'
         required: true
         schema:
           type: string
       responses:
         '200':
-          description: Override removed (back to inherit)
+          description: 'Back to inherit: `recording`, `summary` and `conversation` remove the override (revision 0 again); `translation` writes it as `inherit` at the next revision'
           content:
             application/json:
               schema:
@@ -7951,13 +8150,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '422':
-          description: Rejected by the gate (a kind that cannot be cleared mid-call, or the live call refused the change)
+          description: Rejected by the gate (a kind that cannot be cleared mid-call, the live call refused the change, or — for `recording` / `summary` — the executor could not read the room's Tools after the route's read succeeded); nothing removed
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '500':
-          description: 'Internal server error (`/errors/internal`): something the request depends on failed; the `detail` says no more'
+          description: '`/errors/internal`: the route''s read of the call''s room returned an error other than "not in the room"; nothing changed. The production read fails open to a group room, so it reports none'
           content:
             application/problem+json:
               schema:
@@ -10072,7 +10271,16 @@ components:
           type: string
           description: |-
             Stable `&'static str` reason identifier (e.g.
-            `first_contact_with_unknown_visitor`).
+            `first_contact_with_unknown_visitor`). `owner_bypass` is the owner's
+            own action. `tool_member_unavailable` is a `tool.disable` the
+            platform made, not the owner: a tool turned off because a person on
+            its sender or speaker list is no longer available. A client should
+            explain it, e.g. «Turned off: a person on its list is no longer
+            available», and must not read it as the owner's. The platform's republish of a room's tools state left
+            stale while the agent was not joined (`tools_state_repair`) turns
+            nothing off and never appears here, nor in the hub's `activity`; it
+            is in the admin read only. A client meeting a reason it does not
+            know shows the row without one.
         reasoning_summary:
           type: string
           description: |-
@@ -10247,6 +10455,8 @@ components:
       - room_count
       - active_tool_count
       - paused
+      - owner_dm_reachable
+      - owner_dm_room_id
       properties:
         active_tool_count:
           type: integer
@@ -10278,6 +10488,31 @@ components:
         organization_id:
           type: string
           format: uuid
+        owner_dm_reachable:
+          type: boolean
+          description: |-
+            1.0.4 — whether the agent can write to the person it acts for in
+            their owner DM. `false` when they left it, declined its invite, or
+            were kicked or banned: the agent posts nothing there (notes, notices,
+            call summaries) and the app shows a banner whose Message button is
+            `POST /agents/{id}/owner-dm/invite`. Approvals still open and push.
+            `true` with no owner DM yet, and always `true` to any reader but
+            that person (another owner of the space). A flip is an
+            `agent.updated` on `/api/v1/sync`.
+        owner_dm_room_id:
+          type:
+          - string
+          - 'null'
+          description: |-
+            1.0.4 — the owner DM's Matrix room id, so Message on the agent's
+            page opens that room itself while `owner_dm_reachable` is `true`
+            (never another DM with the agent). Only the person the agent acts
+            for (its owner; a company agent's space owner) reads it; `null` to
+            anyone else and while the agent has no owner DM yet. After a repair
+            (`POST /agents/{id}/owner-dm/invite`) it names the new room. Always
+            present, `null` or a string (`required`, nullable). A change of it is
+            an `agent.updated` on `/api/v1/sync` (migration 0144).
+          example: '!abc123:agent-x.pp.ua'
         owner_user_id:
           type:
           - string
@@ -10608,13 +10843,25 @@ components:
       description: Where the app sends the person to add Sign in with Apple.
       required:
       - url
+      - return_nonce
       properties:
+        return_nonce:
+          type: string
+          description: |-
+            The `nonce` the return link carries. Keep it for this flow and act
+            on a return only when its `nonce` equals it; ignore any other.
+            Single use. The nonce is
+            base64url without padding (43 characters) of SHA-256 over the UTF-8
+            bytes of `spiral-return-nonce:v1:` followed by the `ticket` query
+            value of `url`. It shows where a return came from, not that its
+            `result` is true: on `changed` / `linked` re-read the account.
         url:
           type: string
           description: |-
             The identity page that attaches an Apple ID — open it in the in-app
             web session; it ends at `spiral://apple-linked?result=…`
-            (`linked`, `cancelled` or `taken`). Single use, 15 minutes.
+            (`linked`, `cancelled` or `taken`) with `&nonce=`. Single use, 15
+            minutes.
     ApprovalListResponse:
       type: object
       description: |-
@@ -10686,6 +10933,21 @@ components:
           description: |-
             MXID of the actor who decided this approval (set once
             `state` leaves `pending`).
+        delivery:
+          type:
+          - string
+          - 'null'
+          description: |-
+            What became of an approved (or edited) card's message, decided by
+            the server's clock: `sending` (decided, no event yet, the send may
+            still be running), `sent` (its event is recorded), `not_sent` (the
+            send failed, or no event came within five minutes of the decision).
+            Each change is an `approval.changed` on `/sync`. Left out for a card
+            that sends no message (pending, rejected, expired, a block request).
+            A plain string: a value the app does not know is not a decode error.
+            The card's state is this field only; the decide response's own
+            `delivery.kind` is what that one decide did, an unrelated value
+            (its `not_sent` means a rejection).
         draft_body:
           type: string
           description: |-
@@ -10733,54 +10995,72 @@ components:
           format: date-time
     ApprovalStateResponse:
       oneOf:
-      - type: object
-        required:
-        - status
-        properties:
-          status:
-            type: string
-            enum:
-            - pending
-      - type: object
-        required:
-        - status
-        properties:
-          status:
-            type: string
-            enum:
-            - approved
-      - type: object
-        required:
-        - status
-        properties:
-          status:
-            type: string
-            enum:
-            - rejected
-      - type: object
-        required:
-        - new_body
-        - status
-        properties:
-          new_body:
-            type: string
-          status:
-            type: string
-            enum:
-            - edited
-      - type: object
-        required:
-        - status
-        properties:
-          status:
-            type: string
-            enum:
-            - expired
+      - $ref: '#/components/schemas/ApprovalStateResponsePending'
+      - $ref: '#/components/schemas/ApprovalStateResponseApproved'
+      - $ref: '#/components/schemas/ApprovalStateResponseRejected'
+      - $ref: '#/components/schemas/ApprovalStateResponseEdited'
+      - $ref: '#/components/schemas/ApprovalStateResponseExpired'
       description: |-
         Client-facing state shape. Mirrors [`ApprovalState`] but uses a
         stable, lowercase string tag on the wire (`status`) matching the DB
         enum column values. `edited` carries the new body; everything else
         is status-only.
+      discriminator:
+        propertyName: status
+        mapping:
+          approved: '#/components/schemas/ApprovalStateResponseApproved'
+          edited: '#/components/schemas/ApprovalStateResponseEdited'
+          expired: '#/components/schemas/ApprovalStateResponseExpired'
+          pending: '#/components/schemas/ApprovalStateResponsePending'
+          rejected: '#/components/schemas/ApprovalStateResponseRejected'
+    ApprovalStateResponseApproved:
+      type: object
+      required:
+      - status
+      properties:
+        status:
+          type: string
+          enum:
+          - approved
+    ApprovalStateResponseEdited:
+      type: object
+      required:
+      - new_body
+      - status
+      properties:
+        new_body:
+          type: string
+        status:
+          type: string
+          enum:
+          - edited
+    ApprovalStateResponseExpired:
+      type: object
+      required:
+      - status
+      properties:
+        status:
+          type: string
+          enum:
+          - expired
+    ApprovalStateResponsePending:
+      type: object
+      required:
+      - status
+      properties:
+        status:
+          type: string
+          enum:
+          - pending
+    ApprovalStateResponseRejected:
+      type: object
+      required:
+      - status
+      properties:
+        status:
+          type: string
+          enum:
+          - rejected
     ArmToolRequest:
       type: object
       description: '`POST /tools` request — the typed WHAT + WHEN.'
@@ -11012,6 +11292,25 @@ components:
           type: string
         display_name:
           type: string
+    CatalogToolKind:
+      type: object
+      description: One tool kind in the catalog.
+      required:
+      - kind
+      - needs_ai_consent
+      properties:
+        kind:
+          type: string
+          description: |-
+            The kind's tag (`translate` / `call_recording` / …). A plain string:
+            a client skips a kind it does not know.
+          example: translate
+        needs_ai_consent:
+          type: boolean
+          description: |-
+            Whether arming it needs the caller's AI consent: anything it does
+            feeds an AI step, or it can only run through one that needs the
+            consent (`ToolKind::needs_ai_consent`). `true` for every kind today.
     CompanyListResponse:
       type: object
       required:
@@ -11446,36 +11745,48 @@ components:
           description: Optional slug override (`^[a-z][a-z0-9-]*$`, ≤32).
     DecideRequest:
       oneOf:
-      - type: object
-        required:
-        - action
-        properties:
-          action:
-            type: string
-            enum:
-            - approve
-      - type: object
-        required:
-        - action
-        properties:
-          action:
-            type: string
-            enum:
-            - reject
-      - type: object
-        required:
-        - new_body
-        - action
-        properties:
-          action:
-            type: string
-            enum:
-            - edit
-          new_body:
-            type: string
+      - $ref: '#/components/schemas/DecideRequestApprove'
+      - $ref: '#/components/schemas/DecideRequestReject'
+      - $ref: '#/components/schemas/DecideRequestEdit'
       description: |-
         Decide payload. `action` is one of `"approve"`, `"reject"`, `"edit"`.
         `new_body` is required when `action == "edit"` and ignored otherwise.
+      discriminator:
+        propertyName: action
+        mapping:
+          approve: '#/components/schemas/DecideRequestApprove'
+          edit: '#/components/schemas/DecideRequestEdit'
+          reject: '#/components/schemas/DecideRequestReject'
+    DecideRequestApprove:
+      type: object
+      required:
+      - action
+      properties:
+        action:
+          type: string
+          enum:
+          - approve
+    DecideRequestEdit:
+      type: object
+      required:
+      - new_body
+      - action
+      properties:
+        action:
+          type: string
+          enum:
+          - edit
+        new_body:
+          type: string
+    DecideRequestReject:
+      type: object
+      required:
+      - action
+      properties:
+        action:
+          type: string
+          enum:
+          - reject
     DecideResponse:
       type: object
       description: |-
@@ -11487,8 +11798,17 @@ components:
       properties:
         approval:
           $ref: '#/components/schemas/ApprovalResponse'
+          description: |-
+            The card's post-image. What the card shows of its message is
+            `approval.delivery` (`sending` / `sent` / `not_sent`), as on every
+            other read.
         delivery:
           $ref: '#/components/schemas/DeliveryResponse'
+          description: |-
+            What this decide did, once: `kind` is `sent`, `send_failed`,
+            `not_sent` (a rejection: nothing to send), `applied` or `deferred`.
+            Unrelated to `approval.delivery`, whose `not_sent` is a failed send;
+            a card reads `approval.delivery` only.
     DeleteMeResponse:
       type: object
       description: |-
@@ -11541,78 +11861,98 @@ components:
           example: purged
     DeliveryResponse:
       oneOf:
-      - type: object
-        description: The approval was rejected — no message was sent.
-        required:
-        - kind
-        properties:
-          kind:
-            type: string
-            enum:
-            - not_sent
-      - type: object
-        description: The agent's message landed in the target room.
-        required:
-        - event_id
-        - kind
-        properties:
-          event_id:
-            type: string
-          kind:
-            type: string
-            enum:
-            - sent
-      - type: object
-        description: |-
-          The decision was recorded but the final send failed. Callers
-          with a UI should surface this prominently; the user may want to
-          re-run the decide later or fix the underlying issue.
-        required:
-        - reason
-        - kind
-        properties:
-          kind:
-            type: string
-            enum:
-            - send_failed
-          reason:
-            type: string
-      - type: object
-        description: |-
-          The decision was recorded, but the standard delivery path was
-          skipped because the approval carried a specialised-delivery
-          context (e.g. cold-outreach). The caller (REST handler) drove
-          the specialised delivery after receiving this from the domain
-          service; the final on-the-wire response replaces this variant
-          with the specialised path's Sent / SendFailed outcome before
-          serialisation. A `deferred` response that reaches the client
-          would indicate the specialised-dispatch glue failed to fire,
-          which is a server-side bug.
+      - $ref: '#/components/schemas/DeliveryResponseNotSent'
+      - $ref: '#/components/schemas/DeliveryResponseSent'
+      - $ref: '#/components/schemas/DeliveryResponseSendFailed'
+      - $ref: '#/components/schemas/DeliveryResponseDeferred'
+      - $ref: '#/components/schemas/DeliveryResponseApplied'
+      discriminator:
+        propertyName: kind
+        mapping:
+          applied: '#/components/schemas/DeliveryResponseApplied'
+          deferred: '#/components/schemas/DeliveryResponseDeferred'
+          not_sent: '#/components/schemas/DeliveryResponseNotSent'
+          send_failed: '#/components/schemas/DeliveryResponseSendFailed'
+          sent: '#/components/schemas/DeliveryResponseSent'
+    DeliveryResponseApplied:
+      type: object
+      description: |-
+        The approved action was carried out and sends no message: a block
+        request (`context_snapshot.kind = "block_sender"`, decision 38) —
+        the contact is blocked.
+      required:
+      - kind
+      properties:
+        kind:
+          type: string
+          enum:
+          - applied
+    DeliveryResponseDeferred:
+      type: object
+      description: |-
+        The decision was recorded, but the standard delivery path was
+        skipped because the approval carried a specialised-delivery
+        context (e.g. cold-outreach). The caller (REST handler) drove
+        the specialised delivery after receiving this from the domain
+        service; the final on-the-wire response replaces this variant
+        with the specialised path's Sent / SendFailed outcome before
+        serialisation. A `deferred` response that reaches the client
+        would indicate the specialised-dispatch glue failed to fire,
+        which is a server-side bug.
 
-          The inner field is serialised as `deferred_kind` because the
-          outer envelope already uses `kind` as the tag.
-        required:
-        - deferred_kind
-        - kind
-        properties:
-          deferred_kind:
-            type: string
-          kind:
-            type: string
-            enum:
-            - deferred
-      - type: object
-        description: |-
-          The approved action was carried out and sends no message: a block
-          request (`context_snapshot.kind = "block_sender"`, decision 38) —
-          the contact is blocked.
-        required:
-        - kind
-        properties:
-          kind:
-            type: string
-            enum:
-            - applied
+        The inner field is serialised as `deferred_kind` because the
+        outer envelope already uses `kind` as the tag.
+      required:
+      - deferred_kind
+      - kind
+      properties:
+        deferred_kind:
+          type: string
+        kind:
+          type: string
+          enum:
+          - deferred
+    DeliveryResponseNotSent:
+      type: object
+      description: |-
+        The approval was rejected — nothing to send. Not the card's
+        `approval.delivery = "not_sent"`, which is a failed send.
+      required:
+      - kind
+      properties:
+        kind:
+          type: string
+          enum:
+          - not_sent
+    DeliveryResponseSendFailed:
+      type: object
+      description: |-
+        The decision was recorded but the final send failed. Callers
+        with a UI should surface this prominently; the user may want to
+        re-run the decide later or fix the underlying issue.
+      required:
+      - reason
+      - kind
+      properties:
+        kind:
+          type: string
+          enum:
+          - send_failed
+        reason:
+          type: string
+    DeliveryResponseSent:
+      type: object
+      description: The agent's message landed in the target room.
+      required:
+      - event_id
+      - kind
+      properties:
+        event_id:
+          type: string
+        kind:
+          type: string
+          enum:
+          - sent
     EditAgentRequest:
       type: object
       description: |-
@@ -11798,42 +12138,54 @@ components:
           description: Single emoji character (e.g. `🐶`).
     EnqueueItemOutcome:
       oneOf:
-      - type: object
-        description: Successfully queued.
-        required:
-        - id
-        - status
-        properties:
-          id:
-            type: string
-            format: uuid
-          status:
-            type: string
-            enum:
-            - queued
-      - type: object
-        description: |-
-          Target already has an unfinished row for this agent
-          (queued or pending_approval).
-        required:
-        - status
-        properties:
-          status:
-            type: string
-            enum:
-            - duplicate
-      - type: object
-        description: MXID failed shape validation.
-        required:
-        - reason
-        - status
-        properties:
-          reason:
-            type: string
-          status:
-            type: string
-            enum:
-            - invalid
+      - $ref: '#/components/schemas/EnqueueItemOutcomeQueued'
+      - $ref: '#/components/schemas/EnqueueItemOutcomeDuplicate'
+      - $ref: '#/components/schemas/EnqueueItemOutcomeInvalid'
+      discriminator:
+        propertyName: status
+        mapping:
+          duplicate: '#/components/schemas/EnqueueItemOutcomeDuplicate'
+          invalid: '#/components/schemas/EnqueueItemOutcomeInvalid'
+          queued: '#/components/schemas/EnqueueItemOutcomeQueued'
+    EnqueueItemOutcomeDuplicate:
+      type: object
+      description: |-
+        Target already has an unfinished row for this agent
+        (queued or pending_approval).
+      required:
+      - status
+      properties:
+        status:
+          type: string
+          enum:
+          - duplicate
+    EnqueueItemOutcomeInvalid:
+      type: object
+      description: MXID failed shape validation.
+      required:
+      - reason
+      - status
+      properties:
+        reason:
+          type: string
+        status:
+          type: string
+          enum:
+          - invalid
+    EnqueueItemOutcomeQueued:
+      type: object
+      description: Successfully queued.
+      required:
+      - id
+      - status
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum:
+          - queued
     EnqueueRequest:
       type: object
       required:
@@ -12789,6 +13141,31 @@ components:
           type:
           - string
           - 'null'
+    GoogleLinkResponse:
+      type: object
+      description: Where the app sends the person to add Sign in with Google.
+      required:
+      - url
+      - return_nonce
+      properties:
+        return_nonce:
+          type: string
+          description: |-
+            The `nonce` the return link carries. Keep it for this flow and act
+            on a return only when its `nonce` equals it; ignore any other.
+            Single use. The nonce is
+            base64url without padding (43 characters) of SHA-256 over the UTF-8
+            bytes of `spiral-return-nonce:v1:` followed by the `ticket` query
+            value of `url`. It shows where a return came from, not that its
+            `result` is true: on `changed` / `linked` re-read the account.
+        url:
+          type: string
+          description: |-
+            The identity page that attaches a Google account — open it in the
+            in-app browser (a Custom Tab or `ASWebAuthenticationSession`, never a
+            WebView: Google refuses those); it ends at
+            `spiral://google-linked?result=…` (`linked`, `cancelled` or `taken`)
+            with `&nonce=`. Single use, 15 minutes.
     IgnoredUsersBody:
       type: object
       description: The caller's whole messenger ignore list (`m.ignored_user_list`).
@@ -12879,8 +13256,9 @@ components:
         room:
           type: string
           description: |-
-            Either a room id (`!abc:server`) or an alias
-            (`#lobby:server`). Passed straight through to Synapse.
+            Either a room id (`!abc:server`, or room version 12's
+            `!31hneApxJ_1o-63DmFrpeqnkFfWppnzWso1JvH3ogLM` with no server) or an
+            alias (`#lobby:server`). Passed straight through to Synapse.
           example: '!Abc:agent-x.pp.ua'
     JoinRoomResponse:
       type: object
@@ -12976,7 +13354,9 @@ components:
       properties:
         room:
           type: string
-          description: Room id the agent should leave (`!abc:server`).
+          description: |-
+            Room id the agent should leave (`!abc:server`, or room version 12's
+            `!31hneApxJ_1o-63DmFrpeqnkFfWppnzWso1JvH3ogLM` with no server).
           example: '!Abc:agent-x.pp.ua'
     LeaveRoomResponse:
       type: object
@@ -13068,7 +13448,8 @@ components:
           description: |-
             Chronological feed of terminal agent actions (executed /
             failed / declined / cancelled / denied / ignored), newest
-            first. Same entry shape as `GET /agents/{id}/activity`.
+            first. Same entry shape as `GET /agents/{id}/activity`, and
+            like it without the platform's `tools_state_repair` rows.
         last_seen_at:
           type:
           - string
@@ -13083,7 +13464,7 @@ components:
           type:
           - string
           - 'null'
-          description: Present iff the activity page filled exactly `limit` rows.
+          description: Present iff more activity rows follow this page.
         unseen_count:
           type: integer
           format: int64
@@ -13138,6 +13519,28 @@ components:
         updated_at:
           type: string
           format: date-time
+    OwnerDmInvite:
+      type: object
+      description: The owner DM the app opens next.
+      required:
+      - room_id
+      - membership
+      properties:
+        membership:
+          $ref: '#/components/schemas/OwnerDmMembership'
+          description: |-
+            The owner's membership there now: `join` (open the room) or
+            `invite` (accept the invite first).
+        room_id:
+          type: string
+          description: The owner DM's Matrix room id.
+          example: '!Abc:spiral.md'
+    OwnerDmMembership:
+      type: string
+      description: The owner's membership in the owner DM after the repair.
+      enum:
+      - join
+      - invite
     PatchAgentSpaceRequest:
       type: object
       description: |-
@@ -13208,10 +13611,22 @@ components:
       required:
       - url
       - expires_at
+      - return_nonce
       properties:
         expires_at:
           type: string
           format: date-time
+        return_nonce:
+          type: string
+          description: |-
+            The `nonce` the page's return link to the app carries
+            (`spiral://phrase-changed?result=…&nonce=…`). Keep it for this flow
+            and act on a return only when its `nonce` equals it; ignore any
+            other. Single use. The nonce is
+            base64url without padding (43 characters) of SHA-256 over the UTF-8
+            bytes of `spiral-return-nonce:v1:` followed by the `ticket` query
+            value of `url`. It shows where a return came from, not that its
+            `result` is true: on `changed` / `linked` re-read the account.
         url:
           type: string
           description: |-
@@ -13464,7 +13879,9 @@ components:
         agents_deactivated:
           type: integer
           format: int32
-          description: Brief 0078 — agents whose Matrix users were deactivated.
+          description: |-
+            Brief 0078 — agents whose Matrix users were deactivated and
+            GDPR-erased (the operator, 2026-11-26).
           minimum: 0
         ai_consent_decisions:
           type: integer
@@ -13641,12 +14058,59 @@ components:
       properties:
         app_id:
           type: string
-          description: Sygnal app id (`com.veruslogistics.messenger.ios.prod|dev`).
+          description: |-
+            Sygnal app id: `com.veruslogistics.messenger.ios.prod|dev` or
+            `md.spiral.messenger.android`.
+        append:
+          type: boolean
+          description: |-
+            The Matrix pusher's `append`: `true` keeps the key for the other
+            accounts that registered it (several accounts on one iPhone, each
+            with its own `client_secret`); absent or `false` takes it from them.
+            With `true`, `client_secret` is required (`400
+            /errors/push-append-requires-client-secret`), at least 32 characters
+            (`400 /errors/push-append-secret-too-short`), and must not be one
+            another owner of the key holds (`409 /errors/push-client-secret-taken`);
+            `taker_client_secret` must be the key's taker's secret (`409
+            /errors/push-append-taker-mismatch`); a key with 10 other owners
+            refuses one more (`409 /errors/push-key-owners-cap-reached`). The app
+            answers any of the 409s by registering its accounts again, the first
+            without `append`.
+        client_secret:
+          type:
+          - string
+          - 'null'
+          description: |-
+            The app's own opaque secret for this account (at most 255
+            characters), sent back as `cs` in its pushes so that it knows which
+            account one is for. Registering without it clears it.
         pushkey:
           type: string
           description: |-
-            APNs device token, same encoding the client hands Synapse's
-            `setPusher` (base64).
+            The device's push key, as the app hands it to Synapse's `setPusher`
+            (an APNs token in base64; on Android what Firebase registered: an
+            installation id, or a registration token).
+        taker_client_secret:
+          type:
+          - string
+          - 'null'
+          description: |-
+            With `append: true`, required: the `client_secret` of the key's
+            taker, the account that last registered this push key without
+            `append` (on the phone, the round's first account). Only the phone's
+            own accounts hold it, so a stranger who learned the key cannot append
+            to it. Missing, wrong, a key with no taker, or a taker whose own
+            secret is under 32 characters: `409 /errors/push-append-taker-mismatch`,
+            nothing changed. At most 255 characters. Ignored without `append`.
+    RemovePushDeviceRequest:
+      type: object
+      description: Body for `POST /api/v1/me/push-devices/remove`.
+      required:
+      - pushkey
+      properties:
+        pushkey:
+          type: string
+          description: The push key the device registered.
     RoomToolAgentEntry:
       type: object
       description: |-
@@ -13896,8 +14360,10 @@ components:
         room_id:
           type: string
           description: |-
-            The Matrix room the app will send the message to (`!…:server`). It
-            is checked, never stored.
+            The Matrix room the app will send the message to: `!` + an opaque
+            part, optionally `:server` (room version 12 ids,
+            `!31hneApxJ_1o-63DmFrpeqnkFfWppnzWso1JvH3ogLM`, have none), no
+            whitespace, at most 255 bytes. It is checked, never stored.
           example: '!PGBmctdJNFwoAOHtvM:spiral.md'
     SignInMethodsResponse:
       type: object
@@ -13906,6 +14372,8 @@ components:
       - phrase
       - apple
       - apple_available
+      - google
+      - google_available
       properties:
         apple:
           type: boolean
@@ -13915,6 +14383,14 @@ components:
           description: |-
             Sign in with Apple is configured on this server: the app may offer
             «Add Sign in with Apple» (`POST /me/apple-link`).
+        google:
+          type: boolean
+          description: The account has a Google account attached.
+        google_available:
+          type: boolean
+          description: |-
+            Sign in with Google is configured on this server: the app may offer
+            «Add Sign in with Google» (`POST /me/google-link`).
         phrase:
           type: boolean
           description: The account has an active sign-in phrase.
@@ -14041,6 +14517,7 @@ components:
       - text_translation_languages
       - voice_translation_languages
       - available_tool_kinds
+      - tool_kinds
       properties:
         agent_id:
           type: string
@@ -14070,6 +14547,17 @@ components:
             Languages selectable for the `translate` (text) Tool — the backend's
             curated text-provider set (ADR-0062). A client renders its Translate
             language picker from this list, not from a device-local list.
+        tool_kinds:
+          type: array
+          items:
+            $ref: '#/components/schemas/CatalogToolKind'
+          description: |-
+            Every tool kind, in catalog order — not only those available here —
+            with whether arming it needs the caller's AI consent
+            (`needs_ai_consent`; operator, 2026-12-03: «Питати перед
+            увімкненням»). The same rule the arm is decided on: a kind that needs
+            it is refused with `409 /errors/ai-consent-required` until the caller
+            has given it (`PUT /api/v1/me/ai-consent`), so the app asks first.
         trigger_schema:
           type: object
           description: JSON Schema for the `trigger` field (the `TriggerKind` `oneOf`).

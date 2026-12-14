@@ -53,6 +53,11 @@ final nonisolated class AppSettings: @unchecked Sendable {
         store.reset()
     }
     
+    /// AGENT-PLATFORM (1.0.4): at launch, drops what signed-out accounts' resets left (`AccountSettings.isReset`).
+    func removeResetMarks(keepingSignedIn userIDs: [String]) {
+        AccountSettings.removeResetMarks(in: store, keeping: Set(userIDs))
+    }
+    
     // MARK: - Hooks
     
     // swiftlint:disable:next function_parameter_count
@@ -74,7 +79,7 @@ final nonisolated class AppSettings: @unchecked Sendable {
                   historySharingDetailsURL: URL, // AGENT-PLATFORM (Brief 0083 L1b): no accountProvisioningHost
                   bugReportApplicationID: String,
                   analyticsTermsURL: URL?,
-                  mapTilerConfiguration: MapTilerConfiguration) {
+                  bundledMapTilerConfiguration: MapTilerConfiguration) {
         self.accountProviders = accountProviders
         self.allowOtherAccountProviders = allowOtherAccountProviders
         self.hideBrandChrome = hideBrandChrome
@@ -93,7 +98,7 @@ final nonisolated class AppSettings: @unchecked Sendable {
         self.historySharingDetailsURL = historySharingDetailsURL
         self.bugReportApplicationID = bugReportApplicationID
         self.analyticsTermsURL = analyticsTermsURL
-        self.mapTilerConfiguration = RemotePreference(mapTilerConfiguration)
+        self.bundledMapTilerConfiguration = bundledMapTilerConfiguration
     }
     
     // MARK: - Application
@@ -124,13 +129,18 @@ final nonisolated class AppSettings: @unchecked Sendable {
     @UserPreference
     var pendingInvite: PendingInvite?
     
-    /// Defaults to `true` so new users never see it. Developer options arms it for now, an upgrade migration will at launch.
+    /// Defaults to `true` so new users never see it.
+    /// AGENT-PLATFORM (1.0.4, multi-account Q7, Q9): Spiral never shows the announcement, and no developer option arms it.
     @UserPreference(defaultValue: true)
     var hasSeenMultiAccountAnnouncement: Bool
     
     /// AGENT-PLATFORM (question 412): the posts catalogue's introduction shows once, on first opening.
     @UserPreference(key: "spiralHasSeenInteractivePostIntroduction", defaultValue: false)
     var hasSeenInteractivePostIntroduction: Bool
+    
+    /// Whether Settings lists the other accounts, rather than only showing their avatars.
+    @UserPreference(defaultValue: true)
+    var hasExpandedAccountPicker: Bool
     
     /// The initial set of account providers shown to the user in the authentication flow.
     ///
@@ -316,11 +326,7 @@ final nonisolated class AppSettings: @unchecked Sendable {
     }
     
     @UserPreference(defaultValue: false)
-    var hideQuietNotificationAlerts: Bool
-    
-    /// Tag describing which set of device specific rules a pusher executes.
-    @UserPreference
-    var pusherProfileTag: String?
+    var hasRunNotificationPermissionsOnboarding: Bool
     
     /// The device's last boot time as recorded by the NSE.
     @UserPreference
@@ -340,22 +346,10 @@ final nonisolated class AppSettings: @unchecked Sendable {
     
     // MARK: - Bug report
     
-    let bugReportRageshakeURL: RemotePreference<RageshakeConfiguration> = .init(Secrets.rageshakeURL.map { .url(URL(string: $0)!) } ?? .disabled) // swiftlint:disable:this force_unwrapping
+    let bundledBugReportRageshakeConfiguration: RageshakeConfiguration = Secrets.rageshakeURL.map { .url(URL(string: $0)!) } ?? .disabled // swiftlint:disable:this force_unwrapping
     // AGENT-PLATFORM (Brief 0078): no Sentry DSNs — Spiral links no crash reporter.
     /// The name allocated by the bug report server
     private(set) var bugReportApplicationID = "element-x-ios"
-    
-    // MARK: - Content scanner
-    
-    /// The base URL of the content scanner server used to scan media before it is downloaded.
-    /// `nil` when content scanning is disabled.
-    let contentScannerURL: RemotePreference<URL?> = .init(nil)
-    
-    // MARK: - Encryption
-    
-    /// Whether the server forbids the use of E2EE: new rooms are created unencrypted and
-    /// enabling encryption on existing rooms is not offered.
-    let forceDisableE2EE: RemotePreference<Bool> = .init(false)
     
     // MARK: - Analytics
     
@@ -371,16 +365,12 @@ final nonisolated class AppSettings: @unchecked Sendable {
     }
     
     /// Whether the user has opted in to send analytics.
+    ///
+    /// **Note:** Opt-in is app-wide, not per-session.
     @UserPreference(defaultValue: AnalyticsConsentState.unknown)
     var analyticsConsentState: AnalyticsConsentState
     
     // AGENT-PLATFORM (Brief 0083 L1b): no hasSignedInBefore, it only stopped Element Classic's import prompt.
-    
-    @UserPreference(defaultValue: false)
-    var hasRunNotificationPermissionsOnboarding: Bool
-    
-    @UserPreference(defaultValue: false)
-    var hasRequestedLocationAlwaysLocationAuthorization: Bool
     
     @UserPreference(defaultValue: [FrequentlyUsedEmoji]())
     var frequentlyUsedSystemEmojis: [FrequentlyUsedEmoji]
@@ -392,6 +382,9 @@ final nonisolated class AppSettings: @unchecked Sendable {
     
     @UserPreference(defaultValue: false)
     var liveLocationDisclaimerDisplayed: Bool
+    
+    @UserPreference(defaultValue: false)
+    var hasRequestedLocationAlwaysLocationAuthorization: Bool
     
     // MARK: - Room Screen
     
@@ -420,17 +413,16 @@ final nonisolated class AppSettings: @unchecked Sendable {
     // key. Use the public streets-v2 / streets-v2-dark presets that every
     // MapTiler account can serve so location sharing renders maps under our
     // own MapTiler key. Replace with custom Spiral-branded styles later.
-    static let bundledMapTilerConfiguration = MapTilerConfiguration(baseURL: "https://api.maptiler.com/maps",
-                                                                    apiKey: Secrets.mapLibreAPIKey,
-                                                                    lightStyleID: "streets-v2",
-                                                                    darkStyleID: "streets-v2-dark")
-    
-    /// The MapTiler configuration used to build map URLs, which defaults to the bundled one.
-    private(set) var mapTilerConfiguration = RemotePreference(AppSettings.bundledMapTilerConfiguration)
+    private(set) var bundledMapTilerConfiguration = MapTilerConfiguration(baseURL: "https://api.maptiler.com/maps",
+                                                                          apiKey: Secrets.mapLibreAPIKey,
+                                                                          lightStyleID: "streets-v2",
+                                                                          darkStyleID: "streets-v2-dark")
     
     // MARK: - Feature Flags
     
-    /// Others
+    @UserPreference(defaultValue: AppBuildType.current != .release)
+    var developerOptionsEnabled: Bool
+    
     @UserPreference(defaultValue: false)
     var fuzzyRoomListSearchEnabled: Bool
     
@@ -439,6 +431,10 @@ final nonisolated class AppSettings: @unchecked Sendable {
     
     @UserPreference(defaultValue: false)
     var mentionsFilterEnabled: Bool
+    
+    /// Puts the invites filter first while there are invites and hides it when there are none.
+    @UserPreference(defaultValue: false)
+    var prominentInvitesFilterEnabled: Bool
     
     /// Configuration to enable only signed device isolation mode for  crypto. In this mode only devices signed by their owner will be considered in e2ee rooms.
     @UserPreference(defaultValue: false)
@@ -471,8 +467,15 @@ final nonisolated class AppSettings: @unchecked Sendable {
     @UserPreference(defaultValue: false)
     var linkPreviewsEnabled: Bool
     
+    /// Adds a pencil next to crop in the media upload preview, to draw on pictures before sending them.
+    @UserPreference(defaultValue: false)
+    var imageDrawingEnabled: Bool
+    
     @UserPreference(defaultValue: false)
     var jumpToReadMarkerEnabled: Bool
+    
+    @UserPreference(defaultValue: AppBuildType.current != .release)
+    var reactionCelebrationsEnabled: Bool
     
     @UserPreference(defaultValue: false)
     var linkNewDeviceEnabled: Bool
@@ -480,26 +483,28 @@ final nonisolated class AppSettings: @unchecked Sendable {
     @UserPreference(key: "clientPausingAndResumingEnabledV2", defaultValue: false, volatile: true)
     var clientPausingAndResumingEnabled: Bool
     
-    @UserPreference(defaultValue: AppBuildType.current != .release)
-    var developerOptionsEnabled: Bool
+    @UserPreference(defaultValue: false)
+    var hideQuietNotificationAlerts: Bool
     
     /// Runs calls through the native matrix-rust-rtc stack instead of the Element Call web view.
     @UserPreference(defaultValue: false)
     var nativeCallEnabled: Bool
     
-    @UserPreference(defaultValue: false)
-    var multiAccountEnabled: Bool
+    // AGENT-PLATFORM (1.0.4, multi-account Q9): upstream's multi-account flag is gone; multi-account is the only path.
     
-    /// Lets the add account flow start once `multiAccountEnabled` shows its entry points. Not a user preference, so testers
-    /// can't add a second account while signing out of one isn't safe yet. Only set it to `true` locally, for development.
-    let addAccountFlowEnabled = false
+    /// Lets it snow on top of the whole app.
+    @UserPreference(defaultValue: false)
+    var snowEnabled: Bool
     
     init(store: UserDefaultsProtocol) {
         self.store = store
     }
     
     func userSettings(for userID: String) -> UserSettings {
-        UserSettings(appSettings: self, accountSettings: .init(userID: userID, store: store))
+        UserSettings(appSettings: self, accountSettings: .init(userID: userID,
+                                                               store: store,
+                                                               bundledMapTilerConfiguration: bundledMapTilerConfiguration,
+                                                               bundledBugReportRageshakeConfiguration: bundledBugReportRageshakeConfiguration))
     }
     
     static func volatile() -> AppSettings {

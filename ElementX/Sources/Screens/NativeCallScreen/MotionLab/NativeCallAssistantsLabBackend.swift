@@ -111,7 +111,7 @@ final class NativeCallAssistantsLabBackend {
         case weeklyLimit
         case translationPaused
         case callsPaused
-        /// 503 on the next enabling write: the app retries once, after `Retry-After`.
+        /// 503 on the next enabling write, as the service answers once its retries are spent.
         case serviceUnavailable
         case consentOwner
         case consentRoom
@@ -127,7 +127,7 @@ final class NativeCallAssistantsLabBackend {
             case .weeklyLimit: "Weekly limit"
             case .translationPaused: "call_translation paused"
             case .callsPaused: "calls paused"
-            case .serviceUnavailable: "503, retried once"
+            case .serviceUnavailable: "503, retries spent"
             case .consentOwner: "No AI consent (you)"
             case .consentRoom: "No AI consent (room)"
             case .network: "Network error"
@@ -794,7 +794,8 @@ final class NativeCallAssistantsLabBackend {
                                        activeToolCount: tool?.translatesIfNobodyDoes == true ? 1 : 0,
                                        configVersionNumber: 1,
                                        persona: nil,
-                                       paused: isPaused))
+                                       paused: isPaused,
+                                       ownerDMReachable: true))
     }
 
     /// A moderator removes someone else's assistant from the chat: a Matrix kick from this person's own client.
@@ -873,8 +874,9 @@ final class NativeCallAssistantsLabBackend {
         return URLError(.networkConnectionLost)
     }
 
-    /// What refuses an enabling write before anything changes (A.2): a paused category (422), or one 503 the app
-    /// retries; the pocket interpreter outside the owner's own chat and `for_language` inside it are refused quietly.
+    /// What refuses an enabling write before anything changes (A.2): a paused category (422), or a 503 the service's
+    /// retries didn't get past; the pocket interpreter outside the owner's own chat and `for_language` inside it are
+    /// refused quietly.
     private func refuseEnabling(_ params: VoiceTranslationParams) -> VoiceControlsError? {
         if nextFailure == .serviceUnavailable {
             nextFailure = .none

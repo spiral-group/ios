@@ -1,11 +1,3 @@
-"soft_logout_clear_data_dialog_content" = "この端末に現在保存されているすべてのデータを消去しますか？\n再度サインインすると、アカウントのデータとメッセージにアクセスできます。";
-"soft_logout_clear_data_dialog_title" = "データを消去";
-"soft_logout_clear_data_notice" = "警告：あなたの個人データ（暗号化キーを含む）は、まだこの端末に保存されています。\n\nこの端末の使用を終える場合や、別のアカウントにサインインしたい場合は消去してください。";
-"soft_logout_clear_data_submit" = "すべてのデータを消去";
-"soft_logout_clear_data_title" = "個人データを消去";
-"soft_logout_signin_e2e_warning_notice" = "この端末にのみ保存されている暗号化キーを復元するには、サインインしてください。すべての端末で安全なメッセージを読むには、このキーが必要です。";
-"soft_logout_signin_notice" = "ホームサーバー（%1$s）の管理者により、アカウント %2$s（%3$s）からサインアウトされました。";
-"soft_logout_signin_title" = "サインイン";
 "screen_home_tab_agents" = "エージェント";
 "screen_agent_spaces_title" = "エージェント";
 "screen_agent_spaces_kind_personal" = "個人";
@@ -17,6 +9,7 @@
 "screen_agent_detail_error_title" = "このエージェントを読み込めませんでした";
 /* AGENT-PLATFORM (1.0.2 critic polish): Spiral's “Couldn't load …” for each failed read, the recovery key's unknown state, the catalogue's setting-up and update actions, and a room's name in quotes. Localazy: change %1$@ -> %1$s */
 "screen_add_tool_load_failed" = "ツールを読み込めませんでした";
+"screen_add_tool_agent_joining" = "アシスタントがこのチャットに参加しています…";
 "screen_agent_sheet_load_failed" = "このチャットのエージェントを読み込めませんでした";
 "screen_agent_activity_load_failed" = "アクティビティを読み込めませんでした";
 "screen_notifications_hub_load_failed" = "通知を読み込めませんでした";
@@ -30,7 +23,6 @@
 "screen_interactive_catalog_room_name_quoted" = "「%1$@」";
 "screen_agent_detail_no_rooms" = "まだどのチャットにも参加していません。「チャットに追加」をタップして追加してください。";
 "screen_agent_detail_no_tools" = "ツールなし";
-"screen_agent_detail_verification_banner" = "%1$d 件の検証リクエストがあなたを待っています";
 "screen_agent_in_room_section_title" = "ツール";
 "screen_agent_in_room_remove" = "エージェントをチャットから削除";
 "screen_agent_in_room_remove_alert_title" = "エージェントを削除しますか？";
@@ -104,7 +96,17 @@
 "screen_approval_detail_action_edit" = "下書きを編集";
 "screen_approval_detail_action_save" = "保存して送信";
 "screen_approval_detail_send_failed_title" = "メッセージを配信できませんでした";
-"screen_approval_detail_send_failed_subtitle" = "あなたの決定は記録されましたが、メッセージはルームに届きませんでした。再試行するか、閉じればオーケストレーターが自動的に再試行します。";
+"screen_approval_detail_send_failed_message" = "メッセージは送信されませんでした。チャットでもう一度書くことができます。";
+"screen_approval_detail_send_failed_message_not_in_chat" = "メッセージは送信されませんでした。";
+"screen_approval_detail_closed_approved" = "これを承認しました。";
+"screen_approval_detail_closed_edited" = "あなたの編集を加えて承認しました。";
+"screen_approval_detail_closed_rejected" = "これを拒否しました。";
+"screen_approval_detail_closed_not_blocked" = "この人をブロックしないことにしました。";
+"screen_approval_detail_closed_expired" = "このリクエストは終了しました。何も送信されていません。";
+"screen_approval_detail_closed_approved_not_sent" = "これを承認しましたが、メッセージは送信されませんでした。";
+"screen_approval_detail_closed_edited_not_sent" = "あなたの編集を加えて承認しましたが、メッセージは送信されませんでした。";
+"screen_approval_detail_closed_expired_block" = "このリクエストは終了しました。誰もブロックされていません。";
+"screen_approval_detail_sent_section_title" = "送信済みメッセージ";
 "action_approval_approve" = "承認";
 "action_approval_reject" = "拒否";
 "notification_approval_action_failed_title" = "決定を配信できませんでした";
@@ -278,7 +280,7 @@
 "screen_identity_confirmation_cannot_confirm_spiral" = "端末も回復鍵もありませんか？";
 "screen_identity_confirmation_sign_out_spiral" = "サインアウト";
 "screen_identity_confirmation_sign_out_title_spiral" = "サインアウトしますか？";
-"screen_identity_confirmation_sign_out_content_spiral" = "この端末は Spiral からサインアウトします。サインインフレーズで再度サインインできます。";
+"screen_identity_confirmation_sign_out_content_spiral" = "この端末は Spiral からサインアウトします。この端末でアカウントを使うには、再度サインインが必要です。";
 "screen_identity_confirmation_sign_out_submit_spiral" = "サインアウト";
 "screen_recovery_key_confirm_title_spiral" = "メッセージを開く";
 "screen_recovery_key_confirm_description_spiral" = "回復鍵を入力してください。画面を誰にも見られないようにしてください。";
@@ -290,13 +292,10 @@
 "screen_recovery_key_confirm_success_spiral" = "メッセージを開きました";
 "screen_recovery_key_setup_title_spiral" = "回復鍵を作成";
 "screen_recovery_key_setup_description_spiral" = "新しい端末でメッセージ履歴を開くための鍵です。なくした場合は、設定で新しい鍵を作成できます。";
-"screen_recovery_key_setup_generate_key_spiral" = "回復鍵を作成";
 "screen_recovery_key_setup_generate_key_description_spiral" = "誰にも教えないでください。";
 "screen_recovery_key_change_title_spiral" = "新しい回復鍵を作成しますか？";
 "screen_recovery_key_change_description_spiral" = "今の鍵をなくした場合に行ってください。新しい鍵を作成すると、古い鍵は使えなくなります。";
-"screen_recovery_key_change_generate_key_spiral" = "新しい鍵を作成";
 "screen_recovery_key_change_generate_key_description_spiral" = "誰にも教えないでください。";
-"screen_recovery_key_generating_key_spiral" = "作成中…";
 "screen_recovery_key_save_title_spiral" = "鍵を安全な場所に保管";
 "screen_recovery_key_save_description_spiral" = "パスワードマネージャーや暗号化されたメモに保存するか、書き留めて安全な場所に保管してください。";
 "screen_recovery_key_save_key_description_spiral" = "続ける前に、コピーまたは保存してください。";
@@ -304,8 +303,6 @@
 "screen_recovery_key_copied_to_clipboard_spiral" = "回復鍵をコピーしました";
 "screen_recovery_key_setup_confirmation_title_spiral" = "鍵を保存しましたか？";
 "screen_recovery_key_setup_confirmation_description_spiral" = "この手順の後は、この鍵を再び表示できません。";
-"screen_recovery_key_setup_success_spiral" = "回復鍵を作成しました";
-"screen_recovery_key_change_success_spiral" = "新しい回復鍵を作成しました";
 "screen_encryption_reset_title_spiral" = "暗号化をリセット";
 "screen_encryption_reset_footer_spiral" = "他の端末で確認できず、回復鍵もない場合にのみリセットしてください。";
 "screen_encryption_reset_bullet_1_spiral" = "アカウント、連絡先、設定、チャットの一覧は残ります。";
@@ -349,7 +346,7 @@
 "confirm_recovery_key_banner_secondary_button_title_spiral" = "鍵をなくしましたか？";
 /* AGENT-PLATFORM (Brief 0083): Settings' sign-out alert, in the identity screen's words, and the profile, call and filter labels that fell back to English. */
 "screen_signout_confirmation_dialog_title_spiral" = "サインアウトしますか？";
-"screen_signout_confirmation_dialog_content_spiral" = "この端末は Spiral からサインアウトします。サインインフレーズで再度サインインできます。";
+"screen_signout_confirmation_dialog_content_spiral" = "この端末は Spiral からサインアウトします。この端末でアカウントを使うには、再度サインインが必要です。";
 "screen_signout_confirmation_dialog_submit_spiral" = "サインアウト";
 "screen_profile_action_call" = "通話";
 "screen_profile_action_more" = "その他";
@@ -418,6 +415,11 @@
 "spiral_app_open_full_screen" = "全画面で開く";
 "a11y_spiral_app_post" = "インタラクティブ、%1$@";
 "spiral_app_needs_update" = "開くにはアプリをアップデートしてください";
+/* AGENT-PLATFORM (1.0.4, lane AY; operator, 2026-12-05): a live post that fails. failed_to_start: its code didn't load or come up, with Retry; try_again_later: a temporary failure; tap_to_open: Android's waiting card only, unused on iOS. */
+"screen_post_failed_to_start" = "この投稿を開始できませんでした";
+"screen_post_tap_to_open" = "タップして開く";
+"screen_post_try_again_later" = "現在この投稿を開けませんでした。もう一度お試しください";
+"screen_interactive_post_move_not_counted" = "ほかの人が先に動いたため、あなたの手はカウントされませんでした。";
 "screen_interactive_catalog_all_count" = "すべて %1$d";
 "screen_interactive_catalog_error_title" = "カタログを読み込めませんでした";
 "screen_interactive_catalog_error_hint" = "接続を確認して、もう一度お試しください。";
@@ -608,6 +610,7 @@
 "screen_native_call_assistants_new_translation_others" = "あなたのアシスタントが%1$@の発言を翻訳します。ほかの人はすでに無料で翻訳されています。";
 "screen_native_call_assistants_start_translation" = "翻訳を開始";
 "screen_native_call_assistants_start_translation_detail" = "あなたの上限を使います。この言語を選んだ人は無料で聞けます。";
+"screen_native_call_assistants_start_translation_alone" = "誰かが参加すると翻訳を開始できます。";
 "screen_native_call_assistants_listen_language" = "%1$@で聞く";
 "screen_native_call_assistants_listen_free_by" = "無料：%1$@のアシスタントがすでに翻訳しています。";
 "screen_native_call_assistants_listen_free" = "無料：別のアシスタントがすでに翻訳しています。";
@@ -755,6 +758,9 @@
 "screen_feed_author_block_message" = "お互いの投稿が表示されなくなり、相手はあなたにメッセージを送れなくなります。フィードだけでなく、Spiral全体でブロックされます。ブロックは設定で解除できます。";
 "screen_feed_author_block_failed" = "ブロックできませんでした。もう一度お試しください。";
 "screen_feed_author_chat_failed" = "チャットを開けませんでした。もう一度お試しください。";
+"screen_feed_author_chat_agent_paused" = "エージェントは一時停止中です。チャットするには再開してください。";
+"screen_feed_author_chat_rate_limited" = "試行回数が多すぎます。1分待ってからもう一度お試しください。";
+"screen_feed_author_chat_setup_failed" = "エージェントとのチャットを設定できませんでした。support@spiral.md までご連絡ください。";
 "screen_feed_author_no_posts" = "まだ投稿はありません";
 "screen_feed_author_not_available" = "このアカウントの投稿は利用できません。";
 "screen_feed_author_posts_load_failed" = "投稿を読み込めませんでした";
@@ -1024,6 +1030,8 @@
 "screen_your_data_export_failed" = "データをエクスポートできませんでした。もう一度お試しください。";
 "screen_native_call_tile_incoming" = "着信";
 "screen_room_interactive_post_publish_new" = "新規として公開";
+"screen_room_interactive_draft_checking" = "確認中…";
+"screen_room_interactive_draft_live_post_unknown" = "確認できませんでした";
 "screen_approval_detail_not_found_message" = "リクエストは終了しており、何も送信されていません。";
 "screen_room_interactive_draft_by_agent" = "あなたのエージェントが生成";
 "screen_your_data_call_ongoing" = "進行中";
@@ -1042,7 +1050,6 @@
 "notification_interactive_post_result" = "ゲーム終了";
 "screen_agent_tools_list_needs_update_title" = "このツールを編集するにはアプリをアップデートしてください";
 "screen_agent_activity_action_summarised_chat" = "チャットを要約しました";
-"notification_spiral_app_post" = "インタラクティブ：%1$@";
 "notification_interactive_post_mention" = "あなたがメンションされました";
 "screen_approval_detail_target_blocked_title" = "送信されませんでした。この人をブロックしています";
 "screen_agent_detail_add_to_chat_empty_title" = "追加できるチャットがありません";
@@ -1068,6 +1075,8 @@
 "screen_room_interactive_post_pick_agent_title" = "誰に作ってもらいますか？";
 "screen_agent_settings_visitor_ask_first_description" = "新しい人はあなたが同意するまで待ちます";
 "screen_ai_consent_prompt_failed" = "選択を保存できませんでした。接続を確認して、もう一度お試しください。";
+/* AGENT-PLATFORM (operator, 2026-12-03): the consent sheet over a room tool's arm, the line on top; %1$@ is the tool's name. English until translated. Localazy: change %1$@ -> %1$s */
+"screen_ai_consent_prompt_tool_context" = "ツール「%1$@」はAIで動作します。オンにするには、AIを許可してください。";
 "screen_legal_information_source_request_spiral" = "ソースコードを請求";
 "screen_notifications_hub_visitor_missed_call" = "不在着信";
 "screen_native_call_status_on_hold_detail" = "電話の着信でこの通話が中断されました。電話を切ると再開します。";
@@ -1096,6 +1105,7 @@
 "a11y_native_call_disable_speaker" = "スピーカーをオフにする";
 "a11y_native_call_end" = "通話を終了";
 "screen_agent_activity_action_published_post" = "投稿を公開しました";
+"screen_agent_activity_action_record_call" = "通話の録音";
 "screen_arm_tool_turn_off_confirm_message" = "このチャットで、エージェントは全員に対してこれを行わなくなります。いつでも再度オンにできます。";
 "spiral_app_card_line_by" = "%1$@から";
 "state_event_spiral_tool_language_changed_by_you" = "あなたが翻訳を変更しました：%1$@ → %2$@";
@@ -1103,6 +1113,13 @@
 "screen_room_thread_list_load_failed" = "スレッドを読み込めませんでした";
 "screen_agent_activity_action_unblocked_someone" = "誰かのブロックを解除しました";
 "screen_room_interactive_post_no_origin" = "この投稿は、スレッドから変更できるようになる前に作成されました。";
+"screen_room_interactive_post_change_too_large" = "この投稿は大きすぎるため、アシスタントに送信できません。";
+"screen_room_interactive_post_update_too_large" = "この更新は大きすぎるため、送信できません。";
+"screen_room_interactive_post_update_deleted" = "この投稿は削除されたため、更新できません。";
+"screen_room_interactive_post_update_not_possible" = "この投稿は更新できません。";
+"screen_room_interactive_post_publish_too_large" = "この投稿は大きすぎるため、公開できません。";
+"screen_room_spiral_post_moves_paused" = "セキュリティの変更により、このチャットでのあなたの操作は一時停止しています。";
+"screen_room_spiral_post_moves_paused_review" = "確認";
 "screen_native_call_tile_cancelled" = "キャンセルされた通話";
 "screen_agent_detail_add_to_chat_failure" = "エージェントをこのチャットに追加できませんでした";
 "screen_agent_activity_reason_already_asked_owner" = "すでにあなたに確認済み";
@@ -1115,6 +1132,7 @@
 "notice_summary_moved_body" = "通話のルームに投稿できなかったので、こちらに送ります。";
 "spiral_app_viewer_subtitle" = "インタラクティブ投稿";
 "screen_native_call_agent_center_error_gone" = "そのエージェントセッションはすでに終了しています。";
+"screen_native_call_agent_center_error_agent_left" = "アシスタントはこのチャットから退出しました。";
 "a11y_native_call_agent_block_airing" = "%1$@、%2$@に翻訳中";
 "state_event_spiral_tool_on_by_you" = "あなたが%1$@をオンにしました";
 "screen_native_call_agent_block_recording" = "録音";
@@ -1122,6 +1140,11 @@
 "screen_agent_detail_pause" = "一時停止";
 "screen_security_messages_section" = "メッセージ";
 "screen_agent_activity_reason_relationship_unavailable" = "連絡先を確認できませんでした";
+"screen_agent_activity_reason_recording_covered" = "別のアシスタントが通話を録音しています";
+"screen_agent_activity_reason_e2ee_state_unknown" = "チャットの暗号化を確認できませんでした";
+"screen_agent_activity_reason_owner_dm_unreachable" = "アシスタントとのチャットにいませんでした";
+"screen_agent_activity_reason_agent_not_joined" = "アシスタントがまだチャットに参加していませんでした";
+"screen_agent_activity_reason_tool_member_unavailable" = "リストにいる人が利用できなくなりました";
 "screen_ai_consent_prompt_allow" = "許可";
 "screen_arm_tool_turn_off_confirm_title" = "このツールをオフにしますか？";
 "screen_agent_activity_action_replied_in_chat" = "チャットで返信しました";
@@ -1146,6 +1169,7 @@
 "notice_referral_joined_hint" = "プロフィールを開きます";
 "screen_agent_blocked_load_failure" = "ブロック中の人を読み込めませんでした";
 "screen_room_interactive_draft_published_into" = "%1$@に公開しました";
+"screen_room_interactive_draft_updated_into" = "%1$@で更新しました";
 "state_event_spiral_tool_off_by_system" = "%2$@のために%1$@がオフになりました";
 "a11y_native_call_swap_to_held_call" = "%@さんとの通話に切り替え";
 "screen_native_call_audio_route_iphone" = "iPhone";
@@ -1220,6 +1244,8 @@
 "screen_agent_settings_visitor_off_description" = "あなたにメッセージを渡したことを一度だけ伝えます。内容は「通知」で確認できます";
 "action_add_agent_to_chat" = "チャットに追加";
 "screen_deactivate_account_spiral_failed" = "アカウントを削除できませんでした。1分後にもう一度お試しください。";
+"screen_deactivate_account_spiral_confirmation" = "アカウント %1$@ を削除しますか？この操作は元に戻せません。";
+"screen_deactivate_account_spiral_account_header" = "削除されるアカウント";
 "screen_agent_activity_action_changed_call_mode" = "通話への参加方法を変更しました";
 "a11y_native_call_unmute_microphone" = "マイクのミュートを解除";
 "screen_media_viewer_position" = "%1$d / %2$d";
@@ -1232,6 +1258,9 @@
 "screen_approval_detail_block_explainer" = "ブロックすると、エージェントはあらゆる場所でこの人のメッセージを無視します。相手には通知されません。";
 "screen_start_invited" = "Spiralに招待されました";
 "screen_agent_tools_list_unavailable_message" = "このツールは、このチャットではこのエージェントで動作しません。オフにすることはできます。";
+"screen_agent_tools_list_not_editable_subtitle" = "ここでは変更できません";
+"screen_agent_tools_list_not_editable_title" = "このツールはここでは変更できません";
+"screen_agent_tools_list_not_editable_message" = "この画面では表示できない設定になっています。オフにすることはできます。";
 "screen_agent_in_room_tool_unavailable_message" = "設定はチャット内から確認できます。「チャット」からチャットを開き、そこでツールを変更してください。";
 "screen_agent_settings_visitor_ask_first" = "私に確認";
 "screen_room_interactive_post_marker_published" = "「%1$@」に公開しました";
@@ -1290,7 +1319,7 @@
 "screen_agent_activity_action_left_call" = "通話から退出しました";
 "screen_your_data_memory_description" = "アシスタントが誰かについて知っていることを消去するには、その人のプロフィールを開いてください。";
 "screen_room_interactive_generating_failed" = "作成できませんでした";
-"screen_settings_new_phrase_message" = "サインインフレーズをなくした場合に使います。新しい12個の単語を選ぶと、古いフレーズは使えなくなります。サインインキー（パスキー）は取り消されます。この端末ではサインインしたままで、メッセージには影響しません。";
+"screen_settings_new_phrase_message" = "サインインフレーズをなくした場合に使います。新しい12個の単語を選ぶと、古いフレーズは使えなくなります。サインインキー（パスキー）は取り消され、GoogleまたはAppleでのサインインは接続が解除されます。ここで再び追加できます。この端末ではサインインしたままで、メッセージには影響しません。";
 "screen_security_this_device_section" = "この端末";
 "screen_room_interactive_draft_version" = "下書き v%1$d";
 "screen_agent_activity_action_remembered" = "連絡先について記憶しました";
@@ -1325,9 +1354,10 @@
 "screen_agent_spaces_assistant_pending" = "あなたのアシスタントはまだ設定中です";
 "screen_room_member_details_erase_assistant_memory_alert_title" = "アシスタントが%1$@さんについて知っていることを消去しますか？";
 "screen_settings_new_phrase_failed" = "フレーズの変更を開始できませんでした。もう一度お試しください。";
+"screen_settings_new_phrase_unconfirmed" = "変更を確認できませんでした。新しいフレーズを保存した場合は、それでサインインしてください。";
 /* AGENT-PLATFORM (1.0.3): sign-in methods — the first phrase for an account made with Apple, Sign in with Apple for a phrase account. */
 "screen_settings_add_phrase_title" = "サインインフレーズを追加";
-"screen_settings_add_phrase_message" = "12個の単語を選びます。Appleでサインインに加えて、どの端末でもアカウントを開けます。この端末ではサインインしたままで、メッセージには影響しません。";
+"screen_settings_add_phrase_message" = "12個の単語を選びます。ほかのサインイン方法に加えて、どの端末でもアカウントを開けます。この端末ではサインインしたままで、メッセージには影響しません。";
 "screen_settings_add_phrase_auth_reason" = "サインインフレーズを追加するには本人確認が必要です";
 "screen_settings_add_phrase_done" = "サインインフレーズを追加しました";
 "screen_settings_add_phrase_failed" = "フレーズの追加を開始できませんでした。もう一度お試しください。";
@@ -1337,8 +1367,16 @@
 "screen_settings_apple_add_title" = "Appleでサインインを追加";
 "screen_settings_apple_auth_reason" = "Appleでサインインを追加するには本人確認が必要です";
 "screen_settings_apple_linked" = "Appleでサインインを追加しました";
-"screen_settings_apple_taken" = "このApple IDはすでに別のSpiralアカウントで使われています";
+"screen_settings_apple_taken" = "このApple IDはすでに別のSpiralアカウントにリンクされています。";
 "screen_settings_apple_failed" = "Appleでサインインの追加を開始できませんでした。もう一度お試しください。";
+/* AGENT-PLATFORM (1.0.4, G7): Sign in with Google for an account, shaped like the Apple keys. */
+"screen_settings_google_title" = "Googleでサインイン";
+"screen_settings_google_connected" = "接続済み";
+"screen_settings_google_add_title" = "Googleでサインインを追加";
+"screen_settings_google_auth_reason" = "Googleでサインインを追加するには本人確認が必要です";
+"screen_settings_google_linked" = "Googleでサインインを追加しました";
+"screen_settings_google_taken" = "このGoogleアカウントはすでに別のSpiralアカウントにリンクされています。";
+"screen_settings_google_failed" = "Googleでサインインの追加を開始できませんでした。もう一度お試しください。";
 "screen_deactivate_account_spiral_description" = "アカウントの削除は%1$@です。次のことが行われます：";
 "screen_agent_activity_action_set_reminder" = "リマインダーを設定しました";
 "screen_agent_activity_action_cancelled_reminder" = "リマインダーを取り消しました";
@@ -1355,18 +1393,35 @@
 "screen_native_call_agent_block_not_delivered" = "未配信";
 "screen_native_call_participant_reconnecting" = "再接続中…";
 "notification_approval_action_agent_paused_body" = "何も送信されていません。一時停止をオフにしてから、もう一度承認してください。";
+"notification_approval_action_unconfirmed_title" = "決定が届いていない可能性があります";
+"notification_approval_action_unconfirmed_body" = "リクエストを開いて確認してください。";
+"notification_approval_action_send_failed_title" = "承認されましたが、メッセージは送信されませんでした。";
+"notification_approval_action_not_sent_title" = "決定は送信されませんでした";
+"notification_approval_action_not_sent_signed_out_body" = "これが届いたアカウントからサインアウトしています。そのアカウントにサインインしてから、リクエストを開いてください。";
+"notification_approval_action_not_sent_no_account_body" = "Spiralでリクエストを開いて決定してください。";
+"screen_account_route_end_call_to_switch" = "アカウントを切り替えるには通話を終了してください。";
+"screen_call_back_sign_in_to_account" = "折り返すには、そのアカウントにサインインしてください。";
+"screen_call_back_open_chat" = "折り返すには、チャットを開いてください。";
+"screen_account_route_not_opened" = "表示するには、そのアカウントに切り替えてください。";
+"screen_account_route_still_loading" = "そのアカウントはまだ読み込み中です。少し待ってからもう一度お試しください。";
+"screen_account_switcher_title" = "アカウント";
+"screen_add_account_already_signed_in" = "すでに%1$@としてサインインしています。追加する別のアカウントを選んでください。";
 "screen_invite_people_share_message" = "Spiralで一緒に話しましょう — %1$@";
+"screen_invite_people_share_message_with_clip" = "Spiralで一緒に話しましょう — %1$@\niPhoneの場合：%2$@";
 "screen_native_call_status_everyone_left" = "全員が退出しました";
 "screen_approval_detail_block_action_block" = "ブロック";
 "screen_agent_activity_action_answered_call" = "通話に応答しました";
 "screen_agent_activity_action_said_reply_not_sent" = "返信が送信されなかったことを伝えました";
 "notice_ai_consent_needed_title" = "返信にはAIが必要です";
+"notice_ai_consent_needed_allowed_title" = "AIはオンです";
 "screen_advanced_settings_ai_consent_title" = "サードパーティのAI";
 "screen_native_call_camera_denied_settings" = "設定を開く";
 "notification_approval_action_agent_paused_title" = "エージェントは一時停止中です";
 "screen_room_thread_list_empty_title" = "スレッドはまだありません";
 "screen_agent_edit_persona_empty" = "必須です。保存するには入力してください。";
 "screen_native_call_failure_join" = "通話に参加できませんでした。";
+"screen_native_call_failure_join_connection" = "通話を開始できませんでした。接続を確認してください。";
+"screen_native_call_failure_joining_connection" = "通話に参加できませんでした。接続を確認してください。";
 "screen_native_call_control_sound" = "音";
 "screen_native_call_status_reconnecting" = "再接続中…";
 "notice_phrase_changed_body" = "古いフレーズではサインインできなくなりました。";
@@ -1375,6 +1430,7 @@
 "screen_settings_new_phrase_passcode_required" = "先に端末のパスコードを設定してください — フレーズの変更を保護します";
 "screen_deactivate_account_spiral_handle_prompt" = "この電話にはパスコードがないため、アカウントを削除するにはユーザー名（%1$@）を入力してください。";
 "screen_security_sign_in_footer" = "サインインフレーズを使うと、新しい端末でアカウントを開けます。「端末とセッション」では、ブラウザでアカウントページを開きます。";
+"screen_security_sign_in_footer_no_phrase" = "サインイン方法を使うと、新しい端末でアカウントを開けます。「端末とセッション」では、ブラウザでアカウントページを開きます。";
 "screen_agent_settings_visitor_reply" = "すぐに返信";
 "screen_agent_activity_action_formatted_reply" = "書式付きの返信を送りました";
 "common_terms_of_use_spiral" = "利用規約";
@@ -1442,9 +1498,12 @@
 "screen_arm_tool_error_agent_does_not_join_calls" = "このエージェントは通話に参加しないため、通話ツールは使えません。";
 "screen_room_interactive_generating_hint" = "通常1分以内";
 "notice_phrase_changed_on_device" = "「%1$@」で変更されました。";
-/* AGENT-PLATFORM (1.0.3): the owner-DM card when Sign in with Apple is added. It names no device (security review); a new phrase disconnects Apple. */
+/* AGENT-PLATFORM (1.0.3): the owner-DM card when Sign in with Apple is added. It names no device (security review); changing the phrase disconnects Apple, adding a first one doesn't (1.0.4). */
 "notice_apple_linked_title" = "Appleでサインインを追加しました";
-"notice_apple_linked_body" = "心当たりがない場合は、サインインフレーズを変更してください。Appleとの接続が解除されます。";
+"notice_apple_linked_body" = "心当たりがない場合は、「セキュリティ」を開いて新しいサインインフレーズを設定してください（フレーズがない場合は、追加してから変更してください）。Appleとの接続が解除されます。";
+/* AGENT-PLATFORM (1.0.4, G7): the owner-DM card when Sign in with Google is added. It names no device; changing the phrase disconnects Google, adding a first one doesn't. */
+"notice_google_linked_title" = "Googleでサインインを追加しました";
+"notice_google_linked_body" = "心当たりがない場合は、「セキュリティ」を開いて新しいサインインフレーズを設定してください（フレーズがない場合は、追加してから変更してください）。Googleとの接続が解除されます。";
 "screen_ai_consent_prompt_openai" = "OpenAI：アシスタントが読むメッセージ、アシスタントとの通話でのあなたの音声、アシスタントが文字起こしする録音。";
 "screen_agent_activity_action_used_tool" = "メッセージにツールを使用しました";
 "screen_approval_detail_escalation_first_contact" = "初めて誰かがあなたのエージェントにメッセージを送ったため、返信する前にあなたに確認します。";
@@ -1458,6 +1517,8 @@
 "screen_agent_room_tool_audience_anyone" = "全員";
 "screen_native_call_video_paused" = "ビデオ一時停止中";
 "screen_room_interactive_post_updated" = "投稿を更新しました";
+"screen_room_interactive_post_too_large" = "この投稿は2 MBを超えているため、誰も開けません。公開されませんでした。";
+"screen_room_interactive_post_too_large_to_send" = "この投稿は2 MBを超えているため、送信できません。";
 "screen_native_call_camera_failed_message" = "カメラを起動できなかったため、音声のみで通話を続けます。少ししてからもう一度カメラボタンを押してください。";
 "screen_media_viewer_open" = "開く";
 "screen_agent_room_tool_audience_except_named" = "%1$@以外の全員";
@@ -1485,6 +1546,7 @@
 "screen_room_details_agents" = "エージェント";
 "state_event_spiral_tool_off_by_you" = "あなたが%1$@をオフにしました";
 "screen_agent_detail_control_section" = "コントロール";
+"screen_agent_detail_owner_dm_unreachable" = "%1$@ とのチャットを退出したため、アシスタントからあなたに連絡できません。「メッセージ」をタップするとチャットに戻れます。";
 "screen_agent_activity_reason_escalation_rule_match" = "事前に確認するルールがあります";
 "screen_room_member_details_erase_assistant_memory_alert_message" = "アシスタントは%1$@さんについて保持している情報（メモ、アウトリーチ、承認、通話の文字起こし内のその人の発言）を完全に削除し、ルームツールからも外します。その人とのチャットは残ります。この操作は元に戻せません。";
 "screen_notifications_hub_visitors_section" = "人から";
@@ -1548,3 +1610,9 @@
 "screen_invites_assistant_decline_warning_spiral" = "これがあなた自身のアシスタントの場合、辞退するとそのチャットは元に戻せません。";
 "a11y_roomlist_remove_filter" = "フィルターを解除: %1$@";
 "a11y_settings_share_profile" = "自分のプロフィールを共有";
+"screen_room_agents_cancel_invite_message" = "%1$@への招待を取り消します。持ち主は再度招待できます。";
+"screen_room_agents_remove_from_chat_message" = "%1$@をこのチャットから削除します。このチャットでのツールは停止します。持ち主は再度追加できます。";
+"screen_room_timeline_not_translated" = "翻訳されていません";
+"crypto_identity_change_pin_violation_got_it_spiral" = "わかりました";
+"screen_room_interactive_post_accept_invite_first" = "アシスタントからの招待を承諾してから、もう一度投稿を作成してください。";
+"screen_room_header_connecting" = "接続中…";

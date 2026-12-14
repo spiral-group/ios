@@ -411,7 +411,7 @@ struct AgentUsageScreen_Previews: PreviewProvider, TestablePreview, SpiralGatedP
     static func makeViewModel(_ result: Result<AgentUsage, AgentPlatformError>) -> AgentUsageScreenViewModel {
         let service = AgentPlatformServiceMock()
         service.fetchAgentUsageAgentIDReturnValue = result
-        return AgentUsageScreenViewModel(agentID: "agent-1", store: AgentsStore(service: service))
+        return AgentUsageScreenViewModel(agentID: "agent-1", store: AgentsStore.standalone(service: service))
     }
 
     static func makeLoadingViewModel() -> AgentUsageScreenViewModel {
@@ -421,6 +421,6 @@ struct AgentUsageScreen_Previews: PreviewProvider, TestablePreview, SpiralGatedP
             try? await Task.sleep(for: .seconds(24 * 3600))
             return .failure(.serverError(status: 0))
         }
-        return AgentUsageScreenViewModel(agentID: "agent-1", store: AgentsStore(service: service))
+        return AgentUsageScreenViewModel(agentID: "agent-1", store: AgentsStore.standalone(service: service))
     }
 }

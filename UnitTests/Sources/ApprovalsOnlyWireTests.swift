@@ -184,6 +184,51 @@ struct ApprovalsOnlyWireTests {
         #expect(detail.escalation == .blockSender)
     }
 
+    // MARK: - What became of the message (`approval.delivery`, 1.0.4)
+
+    /// The platform says what became of an approved card's message, by its own clock: each value the app knows maps to
+    /// itself, and one newer than this build is kept as it came, not a decode error (decision 96).
+    @Test(arguments: [("sent", ApprovalMessageDelivery.sent),
+                      ("sending", .sending),
+                      ("not_sent", .notSent),
+                      ("delivered_by_owl", .unknown("delivered_by_owl"))])
+    func anApprovalSaysWhatBecameOfItsMessage(wire: String, expected: ApprovalMessageDelivery) async throws {
+        stub(Data(Self.approvedJSON(delivery: #""\#(wire)""#).utf8))
+
+        let detail = try await service.fetchApproval(id: Self.approvalID).get()
+
+        #expect(detail.state == .approved)
+        #expect(detail.messageDelivery == expected)
+    }
+
+    /// A card that sends no message (pending, rejected, expired, a block request) carries no delivery: left out, or
+    /// null, it is nothing.
+    @Test(arguments: [nil, "null"])
+    func anApprovalWithoutADeliverySaysNothingOfIt(wire: String?) async throws {
+        stub(Data(Self.approvedJSON(delivery: wire).utf8))
+
+        let detail = try await service.fetchApproval(id: Self.approvalID).get()
+
+        #expect(detail.messageDelivery == nil)
+    }
+
+    /// The decide's `delivery.kind` is what that one decide did, unrelated to the card's `approval.delivery`: each is
+    /// read as itself, and a rejection's `not_sent` kind is not a failed send on the card.
+    @Test
+    func aDecideReadsTheCardsDeliveryApartFromItsOwn() async throws {
+        stub(Data(#"{ "approval": \#(Self.approvedJSON(delivery: #""not_sent""#)), "delivery": { "kind": "send_failed", "reason": "homeserver unreachable" } }"#.utf8))
+        let failed = try await service.decideApproval(id: Self.approvalID, decision: .approve).get()
+        #expect(failed.delivery == .sendFailed(reason: "homeserver unreachable"))
+        #expect(failed.approval.messageDelivery == .notSent)
+
+        let rejected = Self.firstContactApprovalJSON
+            .replacingOccurrences(of: #""state": { "status": "pending" }"#, with: #""state": { "status": "rejected" }"#)
+        stub(Data(#"{ "approval": \#(rejected), "delivery": { "kind": "not_sent" } }"#.utf8))
+        let reject = try await service.decideApproval(id: Self.approvalID, decision: .reject).get()
+        #expect(reject.delivery == .notSent)
+        #expect(reject.approval.messageDelivery == nil, "A rejection sends nothing: the card says nothing of a send")
+    }
+
     // MARK: - Deciding a block request (decision 38)
 
     /// `applied` is the fifth `DeliveryResponse` member, again without a
@@ -349,6 +394,14 @@ struct ApprovalsOnlyWireTests {
       "updated_at": "2026-10-10T09:00:00.123456Z"
     }
     """#
+
+    /// The first contact, approved, with `delivery` as the platform serialises it (raw JSON), or without the key.
+    static func approvedJSON(delivery: String?) -> String {
+        let approved = firstContactApprovalJSON
+            .replacingOccurrences(of: #""state": { "status": "pending" }"#, with: #""state": { "status": "approved" }, "decided_at": "2026-10-10T09:05:00Z", "decided_by": "@alice:spiral.md""#)
+        guard let delivery else { return approved }
+        return approved.replacingOccurrences(of: #""escalation_reason":"#, with: #""delivery": \#(delivery), "escalation_reason":"#)
+    }
 
     /// A block request as the platform opens it (`domain/services/block_request.rs`):
     /// the agent's reason is also the draft, the room is where the contact wrote.

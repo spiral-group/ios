@@ -64,6 +64,17 @@ class FeedPostScreenViewModel: FeedPostScreenViewModelType, FeedPostScreenViewMo
     var commentsContent: CommentsContent = .loading
     var commentItemCache: [String: FeedCommentItem] = [:]
     var commentsGeneration: UInt64 = 0
+    /// Moves only when a read from the start replaces the comments (or they go
+    /// off): "Show more comments" on its way is dropped then, never by a read
+    /// again that fails (defects 2026-11-25 § 11: its spinner stayed for good).
+    var commentsListGeneration: UInt64 = 0
+    /// The pages read towards the focused comment, the first included (defects 2026-11-25 # 17): a search that a read
+    /// again or the screen closing stopped goes on within the same `maxPagesToAFocusedComment`.
+    var focusedCommentPagesRead = 0
+    /// The read on to the focused comment, while it runs; cancelled when the screen closes.
+    var focusedCommentSearch: Task<Void, Never>?
+    /// From `disappeared` to `appeared` again: nothing starts the search meanwhile.
+    var isFocusedCommentSearchPaused = false
     /// The comment the rules sheet holds back: sent again with its key once they are accepted.
     var commentAwaitingRules: UUID?
     /// From the sheet's presentation until its `onDismiss`, which runs after it has closed.
@@ -139,6 +150,7 @@ class FeedPostScreenViewModel: FeedPostScreenViewModelType, FeedPostScreenViewMo
 
     /// A screen dropped without `disappeared` is no longer shown.
     isolated deinit {
+        focusedCommentSearch?.cancel()
         store.stopShowing(postID: storeID, by: self)
         store.stopShowing(.comments(postID: storeID), by: self)
     }
@@ -148,8 +160,11 @@ class FeedPostScreenViewModel: FeedPostScreenViewModelType, FeedPostScreenViewMo
         case .appeared:
             isShown = true
             showInStore()
+            isFocusedCommentSearchPaused = false
+            continueFocusedCommentSearch()
         case .disappeared:
             isShown = false
+            stopFocusedCommentSearch()
             store.stopShowing(postID: storeID, by: self)
             store.stopShowing(commentsListID, by: self)
         case .retry:
@@ -308,6 +323,7 @@ class FeedPostScreenViewModel: FeedPostScreenViewModelType, FeedPostScreenViewMo
         guard post.state == .visible else { return }
         if !post.commentsEnabled, !post.viewer.isAuthor {
             commentsGeneration += 1
+            commentsListGeneration += 1
             setCommentsContent(.off)
             state.replyingTo = nil
         } else if post.commentsEnabled, commentsContent == .off {

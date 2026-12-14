@@ -25,6 +25,10 @@ class FeedNoticesScreenViewModel: FeedNoticesScreenViewModelType, FeedNoticesScr
     private let language: String?
     /// Bumped by every first page, so an older page's answer is dropped.
     private var loadGeneration: UInt64 = 0
+    /// Moves only when a first page replaces the list: a next page on its way is
+    /// dropped then, never by a read again that fails (defects 2026-11-25 § 11:
+    /// its spinner stayed for good).
+    private var listGeneration: UInt64 = 0
     /// Notices being marked read: one request each, whatever scrolls by.
     private var markingRead: Set<String> = []
 
@@ -99,6 +103,7 @@ class FeedNoticesScreenViewModel: FeedNoticesScreenViewModelType, FeedNoticesScr
 
         switch result {
         case .success(let page):
+            listGeneration += 1
             state.listState = .loaded(page.items.map(FeedNoticeItem.init), loadMore: Self.loadMore(after: page))
             recordList(nextCursor: page.nextCursor)
             return true
@@ -123,11 +128,11 @@ class FeedNoticesScreenViewModel: FeedNoticesScreenViewModelType, FeedNoticesScr
     }
 
     private func loadNextPage(after items: [FeedNoticeItem], cursor: String, isManual: Bool) async {
-        let generation = loadGeneration
+        let generation = listGeneration
         state.listState = .loaded(items, loadMore: .loading)
         let read = { [feedService, language] in await feedService.notices(cursor: cursor, limit: Self.pageSize, language: language) }
         let result = isManual ? await read() : await FeedReadWindow.retryingOnce(read)
-        guard generation == loadGeneration, case .loaded(let current, _) = state.listState else { return }
+        guard generation == listGeneration, case .loaded(let current, _) = state.listState else { return }
 
         switch result {
         case .success(let page):
@@ -136,7 +141,14 @@ class FeedNoticesScreenViewModel: FeedNoticesScreenViewModelType, FeedNoticesScr
             state.listState = .loaded(current + added, loadMore: Self.loadMore(after: page))
             recordList(nextCursor: page.nextCursor)
         case .failure(.invalidCursor):
-            await loadFirstPage()
+            let firstPage = loadGeneration + 1
+            // Nobody asked for a refresh: a failure says nothing, the bottom row says it.
+            let replaced = await loadFirstPage(isReadAgain: true)
+            // This page's spinner must not stay with nothing on its way (defects § 11).
+            if !replaced, generation == listGeneration, case .loaded(let shown, .loading) = state.listState {
+                let superseded = loadGeneration != firstPage
+                state.listState = .loaded(shown, loadMore: FeedScreenViewModel.afterFirstPageNotReplaced(cursor: cursor, superseded: superseded))
+            }
         case .failure(let error):
             MXLog.error("Failed to read more feed notices: \(error)")
             state.listState = .loaded(current, loadMore: .failed(cursor: cursor))

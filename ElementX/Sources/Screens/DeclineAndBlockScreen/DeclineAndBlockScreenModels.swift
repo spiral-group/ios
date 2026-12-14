@@ -14,12 +14,15 @@ enum DeclineAndBlockScreenViewModelAction: Equatable {
 
 struct DeclineAndBlockScreenViewState: BindableState {
     var bindings = DeclineAndBlockScreenViewStateBindings()
+    /// AGENT-PLATFORM (1.0.4, AD63): whether blocking the inviter is offered; not an agent whose owner isn't known.
+    var offersBlock = true
     
     var isDeclineDisabled: Bool {
         if bindings.shouldReport {
             return bindings.reportReason.isEmpty
         }
-        return !bindings.shouldBlockUser && !bindings.shouldReport
+        // AGENT-PLATFORM (1.0.4): with no block offered, plain Decline stays possible.
+        return offersBlock && !bindings.shouldBlockUser && !bindings.shouldReport
     }
 }
 

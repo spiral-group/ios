@@ -19,7 +19,7 @@ struct OutreachQueueListScreenViewModelTests {
         service.listOutreachQueueAgentIDStatusLimitReturnValue = .success([Self.entry(id: "row-1", status: .queued)])
 
         let viewModel = OutreachQueueListScreenViewModel(agentID: "agent-1",
-                                                         store: AgentsStore(service: service))
+                                                         store: AgentsStore.standalone(service: service))
 
         let deferred = deferFulfillment(viewModel.context.observe(\.viewState.listState)) {
             if case .loaded = $0 { return true }
@@ -36,7 +36,7 @@ struct OutreachQueueListScreenViewModelTests {
         service.listOutreachQueueAgentIDStatusLimitReturnValue = .success([])
 
         let viewModel = OutreachQueueListScreenViewModel(agentID: "agent-1",
-                                                         store: AgentsStore(service: service))
+                                                         store: AgentsStore.standalone(service: service))
 
         let deferred = deferFulfillment(viewModel.context.observe(\.viewState.listState)) {
             if case .loaded = $0 { return true }
@@ -53,7 +53,7 @@ struct OutreachQueueListScreenViewModelTests {
         service.listOutreachQueueAgentIDStatusLimitReturnValue = .failure(.conflict(detail: "not Outreach"))
 
         let viewModel = OutreachQueueListScreenViewModel(agentID: "agent-1",
-                                                         store: AgentsStore(service: service))
+                                                         store: AgentsStore.standalone(service: service))
 
         let deferred = deferFulfillment(viewModel.context.observe(\.viewState.listState)) {
             if case .unavailable = $0 { return true }
@@ -68,7 +68,7 @@ struct OutreachQueueListScreenViewModelTests {
         service.listOutreachQueueAgentIDStatusLimitReturnValue = .failure(.notFound)
 
         let viewModel = OutreachQueueListScreenViewModel(agentID: "agent-1",
-                                                         store: AgentsStore(service: service))
+                                                         store: AgentsStore.standalone(service: service))
 
         let deferred = deferFulfillment(viewModel.context.observe(\.viewState.listState)) {
             if case .unavailable = $0 { return true }
@@ -83,7 +83,7 @@ struct OutreachQueueListScreenViewModelTests {
         service.listOutreachQueueAgentIDStatusLimitReturnValue = .failure(.serverError(status: 500))
 
         let viewModel = OutreachQueueListScreenViewModel(agentID: "agent-1",
-                                                         store: AgentsStore(service: service))
+                                                         store: AgentsStore.standalone(service: service))
 
         let deferred = deferFulfillment(viewModel.context.observe(\.viewState.listState)) {
             if case .failed = $0 { return true }
@@ -98,7 +98,7 @@ struct OutreachQueueListScreenViewModelTests {
     func theStreamsChangeReadsTheQueueAgainWithoutBlankingIt() async throws {
         let service = AgentPlatformServiceMock()
         service.listOutreachQueueAgentIDStatusLimitReturnValue = .success([])
-        let store = AgentsStore(service: service)
+        let store = try await AgentsStore.streamed(service: service)
         let viewModel = OutreachQueueListScreenViewModel(agentID: "agent-1", store: store)
         await store.settle()
 
@@ -109,7 +109,7 @@ struct OutreachQueueListScreenViewModelTests {
             states.append(state)
             return state == .loaded([added])
         }
-        store.apply([.agentOutreach(agentID: "agent-1")])
+        try await store.apply([.agentOutreach(agentID: "agent-1")])
         try await reloaded.fulfill()
 
         #expect(service.listOutreachQueueAgentIDStatusLimitCallsCount == 2)
@@ -121,12 +121,12 @@ struct OutreachQueueListScreenViewModelTests {
         let service = AgentPlatformServiceMock()
         let shown = Self.entry(id: "row-1", status: .queued)
         service.listOutreachQueueAgentIDStatusLimitReturnValue = .success([shown])
-        let store = AgentsStore(service: service)
+        let store = try await AgentsStore.streamed(service: service)
         let viewModel = OutreachQueueListScreenViewModel(agentID: "agent-1", store: store)
         await store.settle()
 
         service.listOutreachQueueAgentIDStatusLimitReturnValue = .failure(.serverError(status: 500))
-        store.apply([.agentOutreach(agentID: "agent-1")])
+        try await store.apply([.agentOutreach(agentID: "agent-1")])
         await store.settle()
 
         #expect(service.listOutreachQueueAgentIDStatusLimitCallsCount == 2)
@@ -141,7 +141,7 @@ struct OutreachQueueListScreenViewModelTests {
         service.listOutreachQueueAgentIDStatusLimitReturnValue = .success([])
 
         let viewModel = OutreachQueueListScreenViewModel(agentID: "agent-1",
-                                                         store: AgentsStore(service: service))
+                                                         store: AgentsStore.standalone(service: service))
 
         let deferred = deferFulfillment(viewModel.context.observe(\.viewState.listState)) {
             if case .loaded(let items) = $0 { return items.isEmpty }
@@ -160,7 +160,7 @@ struct OutreachQueueListScreenViewModelTests {
         service.listOutreachQueueAgentIDStatusLimitReturnValue = .success([])
 
         let viewModel = OutreachQueueListScreenViewModel(agentID: "agent-1",
-                                                         store: AgentsStore(service: service),
+                                                         store: AgentsStore.standalone(service: service),
                                                          initialFilter: .sent)
 
         let deferred = deferFulfillment(viewModel.context.observe(\.viewState.statusFilter)) { $0 == nil }
@@ -177,7 +177,7 @@ struct OutreachQueueListScreenViewModelTests {
         let service = AgentPlatformServiceMock()
         service.listOutreachQueueAgentIDStatusLimitReturnValue = .success([])
         let viewModel = OutreachQueueListScreenViewModel(agentID: "agent-1",
-                                                         store: AgentsStore(service: service))
+                                                         store: AgentsStore.standalone(service: service))
 
         let deferred = deferFulfillment(viewModel.actionsPublisher) { action in
             if case .openAddTargets = action { return true }
@@ -192,7 +192,7 @@ struct OutreachQueueListScreenViewModelTests {
         let service = AgentPlatformServiceMock()
         service.listOutreachQueueAgentIDStatusLimitReturnValue = .success([])
         let viewModel = OutreachQueueListScreenViewModel(agentID: "agent-1",
-                                                         store: AgentsStore(service: service))
+                                                         store: AgentsStore.standalone(service: service))
 
         let deferred = deferFulfillment(viewModel.actionsPublisher) { action in
             if case .dismissed = action { return true }

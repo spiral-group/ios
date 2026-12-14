@@ -29,6 +29,7 @@ struct PlaceholderScreen: View {
     
     var body: some View {
         AuthenticationStartLogo(hideBrandChrome: hideBrandChrome, isOnGradient: !hideGradientBackground)
+            .launchLogoLandingSpot() // AGENT-PLATFORM (1.0.4 cold start): a signed-in launch's cover, or iPad's detail.
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background {
                 if !hideGradientBackground {

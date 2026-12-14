@@ -1,11 +1,3 @@
-"soft_logout_clear_data_dialog_content" = "წავშალო ამ მოწყობილობაზე ამჟამად შენახული ყველა მონაცემი?\nხელახლა შედით თქვენს ანგარიშსა და შეტყობინებებზე წვდომისთვის.";
-"soft_logout_clear_data_dialog_title" = "მონაცემების წაშლა";
-"soft_logout_clear_data_notice" = "გაფრთხილება: თქვენი პირადი მონაცემები (დაშიფვრის გასაღებების ჩათვლით) კვლავ ინახება ამ მოწყობილობაზე.\n\nწაშალეთ ისინი, თუ დაასრულეთ ამ მოწყობილობის გამოყენება ან გსურთ სხვა ანგარიშში შესვლა.";
-"soft_logout_clear_data_submit" = "ყველა მონაცემის წაშლა";
-"soft_logout_clear_data_title" = "პირადი მონაცემების წაშლა";
-"soft_logout_signin_e2e_warning_notice" = "შედით, რათა აღადგინოთ დაშიფვრის გასაღებები, რომლებიც მხოლოდ ამ მოწყობილობაზეა შენახული. ისინი გჭირდებათ ყველა თქვენი დაცული შეტყობინების წასაკითხად ნებისმიერ მოწყობილობაზე.";
-"soft_logout_signin_notice" = "თქვენი სახლის სერვერის (%1$s) ადმინისტრატორმა გამოგიყვანათ თქვენი ანგარიშიდან %2$s (%3$s).";
-"soft_logout_signin_title" = "შესვლა";
 "screen_home_tab_agents" = "აგენტები";
 "screen_agent_spaces_title" = "აგენტები";
 "screen_agent_spaces_kind_personal" = "პირადი";
@@ -17,6 +9,7 @@
 "screen_agent_detail_error_title" = "ვერ ჩაიტვირთა ეს აგენტი";
 /* AGENT-PLATFORM (1.0.2 critic polish): Spiral's “Couldn't load …” for each failed read, the recovery key's unknown state, the catalogue's setting-up and update actions, and a room's name in quotes. Localazy: change %1$@ -> %1$s */
 "screen_add_tool_load_failed" = "ხელსაწყოები ვერ ჩაიტვირთა";
+"screen_add_tool_agent_joining" = "ასისტენტი უერთდება ამ ჩატს…";
 "screen_agent_sheet_load_failed" = "ამ ჩატის აგენტები ვერ ჩაიტვირთა";
 "screen_agent_activity_load_failed" = "აქტივობა ვერ ჩაიტვირთა";
 "screen_notifications_hub_load_failed" = "თქვენი შეტყობინებები ვერ ჩაიტვირთა";
@@ -30,7 +23,6 @@
 "screen_interactive_catalog_room_name_quoted" = "„%1$@“";
 "screen_agent_detail_no_rooms" = "ჯერ არცერთ ჩატში არ არის. შეეხეთ „ჩატში დამატებას“, რომ რომელიმეში დაამატოთ.";
 "screen_agent_detail_no_tools" = "ხელსაწყოები არ არის";
-"screen_agent_detail_verification_banner" = "%1$d ვერიფიკაციის მოთხოვნა გელოდებათ";
 "screen_agent_in_room_section_title" = "ხელსაწყოები";
 "screen_agent_in_room_remove" = "აგენტის ჩატიდან წაშლა";
 "screen_agent_in_room_remove_alert_title" = "წავშალოთ აგენტი?";
@@ -104,7 +96,17 @@
 "screen_approval_detail_action_edit" = "მონახაზის რედაქტირება";
 "screen_approval_detail_action_save" = "შენახვა და გაგზავნა";
 "screen_approval_detail_send_failed_title" = "შეტყობინება ვერ მიწოდდა";
-"screen_approval_detail_send_failed_subtitle" = "თქვენი გადაწყვეტილება ჩაიწერა, მაგრამ შეტყობინება ვერ მიაღწია ოთახს. შეგიძლიათ ხელახლა სცადოთ, ან დახუროთ და ორკესტრატორი ავტომატურად ცდის ხელახლა.";
+"screen_approval_detail_send_failed_message" = "შეტყობინება არ გაიგზავნა. შეგიძლიათ ხელახლა დაწეროთ ჩატში.";
+"screen_approval_detail_send_failed_message_not_in_chat" = "შეტყობინება არ გაიგზავნა.";
+"screen_approval_detail_closed_approved" = "თქვენ ეს დაამტკიცეთ.";
+"screen_approval_detail_closed_edited" = "თქვენ ეს თქვენი ცვლილებებით დაამტკიცეთ.";
+"screen_approval_detail_closed_rejected" = "თქვენ ეს უარყავით.";
+"screen_approval_detail_closed_not_blocked" = "თქვენ გადაწყვიტეთ, არ დაბლოკოთ ეს ადამიანი.";
+"screen_approval_detail_closed_expired" = "ეს მოთხოვნა დაიხურა. არაფერი გაგზავნილა.";
+"screen_approval_detail_closed_approved_not_sent" = "თქვენ ეს დაამტკიცეთ, მაგრამ შეტყობინება არ გაიგზავნა.";
+"screen_approval_detail_closed_edited_not_sent" = "თქვენ ეს თქვენი ცვლილებებით დაამტკიცეთ, მაგრამ შეტყობინება არ გაიგზავნა.";
+"screen_approval_detail_closed_expired_block" = "ეს მოთხოვნა დაიხურა. არავინ დაბლოკილა.";
+"screen_approval_detail_sent_section_title" = "შეტყობინება გაიგზავნა";
 "action_approval_approve" = "დამტკიცება";
 "action_approval_reject" = "უარყოფა";
 "notification_approval_action_failed_title" = "გადაწყვეტილება ვერ მიწოდდა";
@@ -278,7 +280,7 @@
 "screen_identity_confirmation_cannot_confirm_spiral" = "არ გაქვთ მოწყობილობა ან აღდგენის გასაღები?";
 "screen_identity_confirmation_sign_out_spiral" = "გამოსვლა";
 "screen_identity_confirmation_sign_out_title_spiral" = "გამოხვალთ?";
-"screen_identity_confirmation_sign_out_content_spiral" = "ეს მოწყობილობა გამოვა Spiral-იდან. ხელახლა შესვლა შეგიძლიათ შესვლის ფრაზით.";
+"screen_identity_confirmation_sign_out_content_spiral" = "ეს მოწყობილობა გამოვა Spiral-იდან. ანგარიშის აქ გამოსაყენებლად ხელახლა შესვლა დაგჭირდებათ.";
 "screen_identity_confirmation_sign_out_submit_spiral" = "გამოსვლა";
 "screen_recovery_key_confirm_title_spiral" = "გახსენით თქვენი შეტყობინებები";
 "screen_recovery_key_confirm_description_spiral" = "შეიყვანეთ აღდგენის გასაღები. დარწმუნდით, რომ თქვენს ეკრანს ვერავინ ხედავს.";
@@ -290,13 +292,10 @@
 "screen_recovery_key_confirm_success_spiral" = "შეტყობინებები გაიხსნა";
 "screen_recovery_key_setup_title_spiral" = "შექმენით აღდგენის გასაღები";
 "screen_recovery_key_setup_description_spiral" = "ის ახალ მოწყობილობაზე ხსნის თქვენი შეტყობინებების ისტორიას. თუ დაკარგავთ, ახლის შექმნა პარამეტრებში შეგიძლიათ.";
-"screen_recovery_key_setup_generate_key_spiral" = "აღდგენის გასაღების შექმნა";
 "screen_recovery_key_setup_generate_key_description_spiral" = "არავის გაუზიაროთ.";
 "screen_recovery_key_change_title_spiral" = "შეიქმნას ახალი აღდგენის გასაღები?";
 "screen_recovery_key_change_description_spiral" = "ეს გააკეთეთ, თუ მიმდინარე გასაღები დაკარგეთ. ახლის შექმნისთანავე ძველი გასაღები აღარ იმუშავებს.";
-"screen_recovery_key_change_generate_key_spiral" = "ახალი გასაღების შექმნა";
 "screen_recovery_key_change_generate_key_description_spiral" = "არავის გაუზიაროთ.";
-"screen_recovery_key_generating_key_spiral" = "იქმნება…";
 "screen_recovery_key_save_title_spiral" = "შეინახეთ გასაღები უსაფრთხო ადგილას";
 "screen_recovery_key_save_description_spiral" = "შეინახეთ ის პაროლების მენეჯერში ან დაშიფრულ ჩანაწერში, ან ჩაიწერეთ და უსაფრთხო ადგილას შეინახეთ.";
 "screen_recovery_key_save_key_description_spiral" = "გაგრძელებამდე დააკოპირეთ ან შეინახეთ.";
@@ -304,8 +303,6 @@
 "screen_recovery_key_copied_to_clipboard_spiral" = "აღდგენის გასაღები დაკოპირდა";
 "screen_recovery_key_setup_confirmation_title_spiral" = "შეინახეთ გასაღები?";
 "screen_recovery_key_setup_confirmation_description_spiral" = "ამ ნაბიჯის შემდეგ ამ გასაღებს ვეღარ ნახავთ.";
-"screen_recovery_key_setup_success_spiral" = "აღდგენის გასაღები შეიქმნა";
-"screen_recovery_key_change_success_spiral" = "შეიქმნა ახალი აღდგენის გასაღები";
 "screen_encryption_reset_title_spiral" = "დაშიფვრის განულება";
 "screen_encryption_reset_footer_spiral" = "გაანულეთ მხოლოდ მაშინ, თუ სხვა მოწყობილობაზე დადასტურება არ შეგიძლიათ და აღდგენის გასაღები არ გაქვთ.";
 "screen_encryption_reset_bullet_1_spiral" = "თქვენი ანგარიში, კონტაქტები, პარამეტრები და ჩატების სია შენარჩუნდება.";
@@ -349,7 +346,7 @@
 "confirm_recovery_key_banner_secondary_button_title_spiral" = "დაკარგეთ გასაღები?";
 /* AGENT-PLATFORM (Brief 0083): Settings' sign-out alert, in the identity screen's words, and the profile, call and filter labels that fell back to English. */
 "screen_signout_confirmation_dialog_title_spiral" = "გამოხვალთ?";
-"screen_signout_confirmation_dialog_content_spiral" = "ეს მოწყობილობა გამოვა Spiral-იდან. ხელახლა შესვლა შეგიძლიათ შესვლის ფრაზით.";
+"screen_signout_confirmation_dialog_content_spiral" = "ეს მოწყობილობა გამოვა Spiral-იდან. ანგარიშის აქ გამოსაყენებლად ხელახლა შესვლა დაგჭირდებათ.";
 "screen_signout_confirmation_dialog_submit_spiral" = "გამოსვლა";
 "screen_profile_action_call" = "ზარი";
 "screen_profile_action_more" = "მეტი";
@@ -418,6 +415,11 @@
 "spiral_app_open_full_screen" = "სრულ ეკრანზე გახსნა";
 "a11y_spiral_app_post" = "ინტერაქტიული, %1$@";
 "spiral_app_needs_update" = "გასახსნელად განაახლეთ აპი";
+/* AGENT-PLATFORM (1.0.4, lane AY; operator, 2026-12-05): a live post that fails. failed_to_start: its code didn't load or come up, with Retry; try_again_later: a temporary failure; tap_to_open: Android's waiting card only, unused on iOS. */
+"screen_post_failed_to_start" = "ამ პოსტის გაშვება ვერ მოხერხდა";
+"screen_post_tap_to_open" = "შეეხეთ გასახსნელად";
+"screen_post_try_again_later" = "პოსტის გახსნა ახლა ვერ მოხერხდა. სცადეთ თავიდან";
+"screen_interactive_post_move_not_counted" = "ვიღაცამ თქვენზე ადრე გააკეთა სვლა, ამიტომ თქვენი სვლა არ ჩაითვალა.";
 "screen_interactive_catalog_all_count" = "ყველა (%1$d)";
 "screen_interactive_catalog_error_title" = "კატალოგი ვერ ჩაიტვირთა";
 "screen_interactive_catalog_error_hint" = "შეამოწმეთ კავშირი და სცადეთ ხელახლა.";
@@ -608,6 +610,7 @@
 "screen_native_call_assistants_new_translation_others" = "თქვენი ასისტენტი თარგმნის: %1$@. დანარჩენებს უკვე უფასოდ თარგმნიან.";
 "screen_native_call_assistants_start_translation" = "თარგმანის დაწყება";
 "screen_native_call_assistants_start_translation_detail" = "ხარჯავს თქვენს ლიმიტს. ვინც ამ ენას აირჩევს, უფასოდ უსმენს.";
+"screen_native_call_assistants_start_translation_alone" = "თარგმანის დაწყებას შეძლებთ, როცა ვინმე ჩაერთვება.";
 "screen_native_call_assistants_listen_language" = "მოსმენა: %1$@";
 "screen_native_call_assistants_listen_free_by" = "უფასოდ: %1$@-ის ასისტენტი უკვე თარგმნის.";
 "screen_native_call_assistants_listen_free" = "უფასოდ: სხვა ასისტენტი უკვე თარგმნის.";
@@ -755,6 +758,9 @@
 "screen_feed_author_block_message" = "ვეღარ დაინახავთ ერთმანეთის პოსტებს და ის ვეღარ მოგწერთ. ეს მას Spiral-ში ყველგან ბლოკავს და არა მხოლოდ ლენტაში. განბლოკვა შეგიძლიათ პარამეტრებში.";
 "screen_feed_author_block_failed" = "დაბლოკვა ვერ მოხერხდა. სცადეთ ხელახლა.";
 "screen_feed_author_chat_failed" = "ჩატი ვერ გაიხსნა. სცადეთ ხელახლა.";
+"screen_feed_author_chat_agent_paused" = "თქვენი აგენტი დაპაუზებულია. გააგრძელეთ, რომ მასთან ისაუბროთ.";
+"screen_feed_author_chat_rate_limited" = "ძალიან ბევრი მცდელობა. დაელოდეთ ერთ წუთს და სცადეთ ხელახლა.";
+"screen_feed_author_chat_setup_failed" = "თქვენს აგენტთან ჩატის მომზადება ვერ მოხერხდა. მიწერეთ support@spiral.md-ს.";
 "screen_feed_author_no_posts" = "პოსტები ჯერ არ არის";
 "screen_feed_author_not_available" = "ამ ანგარიშის პოსტები მიუწვდომელია.";
 "screen_feed_author_posts_load_failed" = "პოსტები ვერ ჩაიტვირთა";
@@ -1024,6 +1030,8 @@
 "screen_your_data_export_failed" = "თქვენი მონაცემების ექსპორტი ვერ მოხერხდა. სცადეთ ხელახლა.";
 "screen_native_call_tile_incoming" = "შემომავალი ზარი";
 "screen_room_interactive_post_publish_new" = "ახლად გამოქვეყნება";
+"screen_room_interactive_draft_checking" = "მოწმდება…";
+"screen_room_interactive_draft_live_post_unknown" = "შემოწმება ვერ მოხერხდა";
 "screen_approval_detail_not_found_message" = "მოთხოვნა დაიხურა და არაფერი გაიგზავნა.";
 "screen_room_interactive_draft_by_agent" = "შექმნილია თქვენი აგენტის მიერ";
 "screen_your_data_call_ongoing" = "მიმდინარე";
@@ -1042,7 +1050,6 @@
 "notification_interactive_post_result" = "თამაში დასრულდა";
 "screen_agent_tools_list_needs_update_title" = "ამ ხელსაწყოს შესაცვლელად განაახლეთ აპი";
 "screen_agent_activity_action_summarised_chat" = "შეაჯამა ჩატი";
-"notification_spiral_app_post" = "ინტერაქტივი: %1$@";
 "notification_interactive_post_mention" = "თქვენ მოგიხსენიეს";
 "screen_approval_detail_target_blocked_title" = "არ გაიგზავნა — თქვენ ეს ადამიანი დაბლოკეთ";
 "screen_agent_detail_add_to_chat_empty_title" = "დასამატებელი ჩატები არ არის";
@@ -1068,6 +1075,8 @@
 "screen_room_interactive_post_pick_agent_title" = "ვინ შექმნას?";
 "screen_agent_settings_visitor_ask_first_description" = "ახალი ადამიანი ელოდება თქვენს თანხმობას";
 "screen_ai_consent_prompt_failed" = "თქვენი არჩევანი ვერ შეინახა. შეამოწმეთ კავშირი და სცადეთ ხელახლა.";
+/* AGENT-PLATFORM (operator, 2026-12-03): the consent sheet over a room tool's arm, the line on top; %1$@ is the tool's name. English until translated. Localazy: change %1$@ -> %1$s */
+"screen_ai_consent_prompt_tool_context" = "ხელსაწყო „%1$@“ AI-ით მუშაობს. მის ჩასართავად დართეთ ნება AI-ს.";
 "screen_legal_information_source_request_spiral" = "საწყისი კოდის მოთხოვნა";
 "screen_notifications_hub_visitor_missed_call" = "გამოტოვებული ზარი";
 "screen_native_call_status_on_hold_detail" = "სატელეფონო ზარმა ეს ზარი შეაწყვეტინა. ის გაგრძელდება, როცა გათიშავთ.";
@@ -1096,6 +1105,7 @@
 "a11y_native_call_disable_speaker" = "დინამიკის გამორთვა";
 "a11y_native_call_end" = "ზარის დასრულება";
 "screen_agent_activity_action_published_post" = "გამოაქვეყნა პოსტი";
+"screen_agent_activity_action_record_call" = "ზარის ჩაწერა";
 "screen_arm_tool_turn_off_confirm_message" = "აგენტი ამ ჩატში ამას აღარავისთვის გააკეთებს. ნებისმიერ დროს შეგიძლიათ ხელახლა ჩართოთ.";
 "spiral_app_card_line_by" = "ავტორი: %1$@";
 "state_event_spiral_tool_language_changed_by_you" = "თქვენ შეცვალეთ „თარგმნა“: %1$@ → %2$@";
@@ -1103,6 +1113,13 @@
 "screen_room_thread_list_load_failed" = "თემები ვერ ჩაიტვირთა";
 "screen_agent_activity_action_unblocked_someone" = "განბლოკა ვინმე";
 "screen_room_interactive_post_no_origin" = "ეს პოსტი შეიქმნა მანამ, სანამ მისი თემიდან შეცვლა შესაძლებელი გახდებოდა.";
+"screen_room_interactive_post_change_too_large" = "ეს პოსტი ძალიან დიდია თქვენი ასისტენტისთვის გასაგზავნად.";
+"screen_room_interactive_post_update_too_large" = "ეს განახლება ძალიან დიდია გასაგზავნად.";
+"screen_room_interactive_post_update_deleted" = "ეს პოსტი წაშლილია, ამიტომ მისი განახლება შეუძლებელია.";
+"screen_room_interactive_post_update_not_possible" = "ამ პოსტის განახლება შეუძლებელია.";
+"screen_room_interactive_post_publish_too_large" = "ეს პოსტი ძალიან დიდია გამოსაქვეყნებლად.";
+"screen_room_spiral_post_moves_paused" = "თქვენი სვლები ამ ჩატში შეჩერებულია უსაფრთხოების ცვლილების გამო.";
+"screen_room_spiral_post_moves_paused_review" = "გადახედვა";
 "screen_native_call_tile_cancelled" = "გაუქმებული ზარი";
 "screen_agent_detail_add_to_chat_failure" = "აგენტი ვერ დაემატა ამ ჩატს";
 "screen_agent_activity_reason_already_asked_owner" = "უკვე გკითხათ";
@@ -1115,6 +1132,7 @@
 "notice_summary_moved_body" = "ზარის ოთახში ვერ გამოვაქვეყნე, ამიტომ აქ არის.";
 "spiral_app_viewer_subtitle" = "ინტერაქტიული პოსტი";
 "screen_native_call_agent_center_error_gone" = "აგენტის ეს სესია უკვე დასრულდა.";
+"screen_native_call_agent_center_error_agent_left" = "ასისტენტმა დატოვა ეს ჩატი.";
 "a11y_native_call_agent_block_airing" = "%1$@, თარგმნის: %2$@";
 "state_event_spiral_tool_on_by_you" = "თქვენ ჩართეთ %1$@";
 "screen_native_call_agent_block_recording" = "ჩაწერა";
@@ -1122,6 +1140,11 @@
 "screen_agent_detail_pause" = "პაუზა";
 "screen_security_messages_section" = "შეტყობინებები";
 "screen_agent_activity_reason_relationship_unavailable" = "კონტაქტის შემოწმება ვერ მოხერხდა";
+"screen_agent_activity_reason_recording_covered" = "ზარს უკვე სხვა ასისტენტი იწერს";
+"screen_agent_activity_reason_e2ee_state_unknown" = "ჩატის დაშიფვრის შემოწმება ვერ მოხერხდა";
+"screen_agent_activity_reason_owner_dm_unreachable" = "თქვენ არ იყავით ჩატში თქვენს ასისტენტთან";
+"screen_agent_activity_reason_agent_not_joined" = "ასისტენტი ჯერ არ იყო შემოსული ჩატში";
+"screen_agent_activity_reason_tool_member_unavailable" = "მისი სიიდან ერთი ადამიანი აღარ არის ხელმისაწვდომი";
 "screen_ai_consent_prompt_allow" = "ნების დართვა";
 "screen_arm_tool_turn_off_confirm_title" = "გამოვრთოთ ეს ხელსაწყო?";
 "screen_agent_activity_action_replied_in_chat" = "უპასუხა ჩატში";
@@ -1146,6 +1169,7 @@
 "notice_referral_joined_hint" = "ხსნის მის პროფილს";
 "screen_agent_blocked_load_failure" = "დაბლოკილთა სია ვერ ჩაიტვირთა";
 "screen_room_interactive_draft_published_into" = "გამოქვეყნდა: %1$@";
+"screen_room_interactive_draft_updated_into" = "განახლდა: %1$@";
 "state_event_spiral_tool_off_by_system" = "%1$@ გამოირთო %2$@-ისთვის";
 "a11y_native_call_swap_to_held_call" = "გადართვა ზარზე %@-თან";
 "screen_native_call_audio_route_iphone" = "iPhone";
@@ -1220,6 +1244,8 @@
 "screen_agent_settings_visitor_off_description" = "ერთხელ ეუბნება, რომ შეტყობინება თქვენ გადმოგცათ, თქვენ კი მას „შეტყობინებებში“ ხედავთ";
 "action_add_agent_to_chat" = "ჩატში დამატება";
 "screen_deactivate_account_spiral_failed" = "ანგარიში ვერ წაიშალა. სცადეთ ერთ წუთში.";
+"screen_deactivate_account_spiral_confirmation" = "წაიშალოს ანგარიში %1$@? ამის გაუქმება შეუძლებელია.";
+"screen_deactivate_account_spiral_account_header" = "წაიშლება";
 "screen_agent_activity_action_changed_call_mode" = "შეცვალა, როგორ მონაწილეობს ზარში";
 "a11y_native_call_unmute_microphone" = "მიკროფონის ჩართვა";
 "screen_media_viewer_position" = "%1$d %2$d-დან";
@@ -1232,6 +1258,9 @@
 "screen_approval_detail_block_explainer" = "თუ მას დაბლოკავთ, თქვენი აგენტი მის შეტყობინებებს ყველგან უგულებელყოფს. მას ამის შესახებ არ ეცნობება.";
 "screen_start_invited" = "თქვენ მოგიწვიეს Spiral-ში";
 "screen_agent_tools_list_unavailable_message" = "ეს ხელსაწყო ამ აგენტისთვის ამ ჩატში არ მუშაობს. შეგიძლიათ გამორთოთ.";
+"screen_agent_tools_list_not_editable_subtitle" = "აქ ვერ შეიცვლება";
+"screen_agent_tools_list_not_editable_title" = "ამ ხელსაწყოს აქ ვერ შეცვლით";
+"screen_agent_tools_list_not_editable_message" = "ის ისეა დაყენებული, რომ ეს ეკრანი ვერ აჩვენებს. შეგიძლიათ გამორთოთ.";
 "screen_agent_in_room_tool_unavailable_message" = "მისი პარამეტრების წაკითხვა მხოლოდ ჩატიდანაა შესაძლებელი. გახსენით ჩატი „ჩატების“ ჩანართიდან და იქ შეცვალეთ ხელსაწყო.";
 "screen_agent_settings_visitor_ask_first" = "მკითხოს";
 "screen_room_interactive_post_marker_published" = "გამოქვეყნდა „%1$@“-ში";
@@ -1290,7 +1319,7 @@
 "screen_agent_activity_action_left_call" = "დატოვა ზარი";
 "screen_your_data_memory_description" = "იმის წასაშლელად, რაც თქვენმა ასისტენტებმა ვინმეზე იციან, გახსენით მისი პროფილი.";
 "screen_room_interactive_generating_failed" = "შექმნა ვერ მოხერხდა";
-"screen_settings_new_phrase_message" = "გამოიყენეთ ეს, თუ შესვლის ფრაზა დაკარგეთ. აირჩევთ 12 ახალ სიტყვას და ძველი ფრაზა აღარ იმუშავებს. შესვლის გასაღებები (passkeys) გაუქმდება. ამ მოწყობილობაზე სისტემაში დარჩებით და თქვენს შეტყობინებებზე ეს არ იმოქმედებს.";
+"screen_settings_new_phrase_message" = "გამოიყენეთ ეს, თუ შესვლის ფრაზა დაკარგეთ. აირჩევთ 12 ახალ სიტყვას და ძველი ფრაზა აღარ იმუშავებს. შესვლის გასაღებები (passkeys) გაუქმდება, ხოლო Google-ით ან Apple-ით შესვლა გაითიშება — მისი ხელახლა დამატება აქვე შეგიძლიათ. ამ მოწყობილობაზე სისტემაში დარჩებით და თქვენს შეტყობინებებზე ეს არ იმოქმედებს.";
 "screen_security_this_device_section" = "ეს მოწყობილობა";
 "screen_room_interactive_draft_version" = "მონახაზი v%1$d";
 "screen_agent_activity_action_remembered" = "დაიმახსოვრა რაღაც კონტაქტის შესახებ";
@@ -1325,9 +1354,10 @@
 "screen_agent_spaces_assistant_pending" = "თქვენი ასისტენტი ჯერ კიდევ მზადდება";
 "screen_room_member_details_erase_assistant_memory_alert_title" = "წავშალოთ, რაც თქვენმა ასისტენტებმა %1$@-ზე იციან?";
 "screen_settings_new_phrase_failed" = "ფრაზის შეცვლის დაწყება ვერ მოხერხდა. სცადეთ ხელახლა.";
+"screen_settings_new_phrase_unconfirmed" = "ცვლილების დადასტურება ვერ მოხერხდა. თუ ახალი ფრაზა შეინახეთ, შესასვლელად ის გამოიყენეთ.";
 /* AGENT-PLATFORM (1.0.3): sign-in methods — the first phrase for an account made with Apple, Sign in with Apple for a phrase account. */
 "screen_settings_add_phrase_title" = "შესვლის ფრაზის დამატება";
-"screen_settings_add_phrase_message" = "აირჩევთ 12 სიტყვას. ისინი თქვენს ანგარიშს ნებისმიერ მოწყობილობაზე ხსნის, Apple-ით შესვლასთან ერთად. ამ მოწყობილობაზე სისტემაში დარჩებით და თქვენს შეტყობინებებზე ეს არ იმოქმედებს.";
+"screen_settings_add_phrase_message" = "აირჩევთ 12 სიტყვას. ისინი თქვენს ანგარიშს ნებისმიერ მოწყობილობაზე ხსნის, შესვლის სხვა გზებთან ერთად. ამ მოწყობილობაზე სისტემაში დარჩებით და თქვენს შეტყობინებებზე ეს არ იმოქმედებს.";
 "screen_settings_add_phrase_auth_reason" = "დაადასტურეთ, რომ ეს თქვენ ხართ, შესვლის ფრაზის დასამატებლად";
 "screen_settings_add_phrase_done" = "შესვლის ფრაზა დაემატა";
 "screen_settings_add_phrase_failed" = "ფრაზის დამატების დაწყება ვერ მოხერხდა. სცადეთ ხელახლა.";
@@ -1337,8 +1367,16 @@
 "screen_settings_apple_add_title" = "Apple-ით შესვლის დამატება";
 "screen_settings_apple_auth_reason" = "დაადასტურეთ, რომ ეს თქვენ ხართ, Apple-ით შესვლის დასამატებლად";
 "screen_settings_apple_linked" = "Apple-ით შესვლა დაემატა";
-"screen_settings_apple_taken" = "ეს Apple ID უკვე გამოიყენება Spiral-ის სხვა ანგარიშში";
+"screen_settings_apple_taken" = "ეს Apple ID უკვე დაკავშირებულია Spiral-ის სხვა ანგარიშთან.";
 "screen_settings_apple_failed" = "Apple-ით შესვლის დამატების დაწყება ვერ მოხერხდა. სცადეთ ხელახლა.";
+/* AGENT-PLATFORM (1.0.4, G7): Sign in with Google for an account, shaped like the Apple keys. */
+"screen_settings_google_title" = "Google-ით შესვლა";
+"screen_settings_google_connected" = "დაკავშირებულია";
+"screen_settings_google_add_title" = "Google-ით შესვლის დამატება";
+"screen_settings_google_auth_reason" = "დაადასტურეთ, რომ ეს თქვენ ხართ, Google-ით შესვლის დასამატებლად";
+"screen_settings_google_linked" = "Google-ით შესვლა დაემატა";
+"screen_settings_google_taken" = "ეს Google ანგარიში უკვე დაკავშირებულია Spiral-ის სხვა ანგარიშთან.";
+"screen_settings_google_failed" = "Google-ით შესვლის დამატების დაწყება ვერ მოხერხდა. სცადეთ ხელახლა.";
 "screen_deactivate_account_spiral_description" = "თქვენი ანგარიშის წაშლა %1$@ ქმედებაა. ის:";
 "screen_agent_activity_action_set_reminder" = "დააყენა შეხსენება";
 "screen_agent_activity_action_cancelled_reminder" = "გააუქმა შეხსენება";
@@ -1355,18 +1393,36 @@
 "screen_native_call_agent_block_not_delivered" = "არ მიწოდებულა";
 "screen_native_call_participant_reconnecting" = "ხელახლა დაკავშირება…";
 "notification_approval_action_agent_paused_body" = "არაფერი გაიგზავნა. გამორთეთ პაუზა და ხელახლა დაამტკიცეთ.";
+"notification_approval_action_unconfirmed_title" = "თქვენი გადაწყვეტილება შეიძლება არ მისულა";
+"notification_approval_action_unconfirmed_body" = "გახსენით მოთხოვნა შესამოწმებლად.";
+"notification_approval_action_send_failed_title" = "დამტკიცდა, მაგრამ შეტყობინება არ გაიგზავნა.";
+"notification_approval_action_not_sent_title" = "თქვენი გადაწყვეტილება არ გაიგზავნა";
+"notification_approval_action_not_sent_signed_out_body" = "თქვენ გამოხვედით ანგარიშიდან, რომელზეც ეს მოვიდა. შედით მასში, შემდეგ გახსენით მოთხოვნა.";
+"notification_approval_action_not_sent_no_account_body" = "გახსენით მოთხოვნა Spiral-ში გადასაწყვეტად.";
+"screen_account_route_end_call_to_switch" = "ანგარიშის გადასართავად დაასრულეთ ზარი.";
+"screen_call_back_sign_in_to_account" = "გადასარეკად შედით იმ ანგარიშში.";
+"screen_call_back_open_chat" = "გადასარეკად გახსენით ჩატი.";
+"screen_account_route_not_opened" = "სანახავად გადადით იმ ანგარიშზე.";
+"screen_account_route_still_loading" = "ის ანგარიში ჯერ კიდევ იტვირთება. ცადეთ ცოტა ხანში.";
+"screen_account_switcher_title" = "ანგარიშები";
+"screen_add_account_already_signed_in" = "თქვენ უკვე შესული ხართ როგორც %1$@. დასამატებლად აირჩიეთ სხვა ანგარიში.";
+"common_add_another_account" = "ანგარიშის დამატება";
 "screen_invite_people_share_message" = "შემომიერთდით Spiral-ში — %1$@";
+"screen_invite_people_share_message_with_clip" = "შემომიერთდით Spiral-ში — %1$@\niPhone-ზე: %2$@";
 "screen_native_call_status_everyone_left" = "ყველა გავიდა";
 "screen_approval_detail_block_action_block" = "დაბლოკვა";
 "screen_agent_activity_action_answered_call" = "უპასუხა ზარს";
 "screen_agent_activity_action_said_reply_not_sent" = "თქვა, რომ პასუხი არ გაიგზავნა";
 "notice_ai_consent_needed_title" = "პასუხებს AI სჭირდება";
+"notice_ai_consent_needed_allowed_title" = "AI ჩართულია";
 "screen_advanced_settings_ai_consent_title" = "მესამე მხარის AI";
 "screen_native_call_camera_denied_settings" = "პარამეტრების გახსნა";
 "notification_approval_action_agent_paused_title" = "აგენტი შეჩერებულია";
 "screen_room_thread_list_empty_title" = "თემები ჯერ არ არის";
 "screen_agent_edit_persona_empty" = "სავალდებულოა. შესანახად შეავსეთ.";
 "screen_native_call_failure_join" = "ზარში შესვლა ვერ მოხერხდა.";
+"screen_native_call_failure_join_connection" = "ზარის დაწყება ვერ მოხერხდა — შეამოწმეთ კავშირი.";
+"screen_native_call_failure_joining_connection" = "ზარში შესვლა ვერ მოხერხდა — შეამოწმეთ კავშირი.";
 "screen_native_call_control_sound" = "ხმა";
 "screen_native_call_status_reconnecting" = "ხელახლა დაკავშირება…";
 "notice_phrase_changed_body" = "ძველი ფრაზით შესვლა აღარ შეიძლება.";
@@ -1375,6 +1431,7 @@
 "screen_settings_new_phrase_passcode_required" = "ჯერ დააყენეთ მოწყობილობის კოდი — ის იცავს ფრაზის შეცვლას";
 "screen_deactivate_account_spiral_handle_prompt" = "ამ ტელეფონს კოდი არ აქვს, ამიტომ ანგარიშის წასაშლელად აკრიფეთ თქვენი მომხმარებლის სახელი, %1$@.";
 "screen_security_sign_in_footer" = "შესვლის ფრაზა ახალ მოწყობილობაზე ხსნის თქვენს ანგარიშს. „მოწყობილობები და სესიები“ ბრაუზერში ხსნის თქვენი ანგარიშის გვერდს.";
+"screen_security_sign_in_footer_no_phrase" = "შესვლის თქვენი გზები ახალ მოწყობილობაზე ხსნის თქვენს ანგარიშს. „მოწყობილობები და სესიები“ ბრაუზერში ხსნის თქვენი ანგარიშის გვერდს.";
 "screen_agent_settings_visitor_reply" = "მაშინვე უპასუხოს";
 "screen_agent_activity_action_formatted_reply" = "გაგზავნა ფორმატირებული პასუხი";
 "common_terms_of_use_spiral" = "გამოყენების პირობები";
@@ -1442,9 +1499,12 @@
 "screen_arm_tool_error_agent_does_not_join_calls" = "ეს აგენტი ზარებში არ ერთვება, ამიტომ ზარის ხელსაწყოები მისთვის მიუწვდომელია.";
 "screen_room_interactive_generating_hint" = "ჩვეულებრივ, წუთზე ნაკლები";
 "notice_phrase_changed_on_device" = "შეიცვალა „%1$@“-ზე.";
-/* AGENT-PLATFORM (1.0.3): the owner-DM card when Sign in with Apple is added. It names no device (security review); a new phrase disconnects Apple. */
+/* AGENT-PLATFORM (1.0.3): the owner-DM card when Sign in with Apple is added. It names no device (security review); changing the phrase disconnects Apple, adding a first one doesn't (1.0.4). */
 "notice_apple_linked_title" = "Apple-ით შესვლა დაემატა";
-"notice_apple_linked_body" = "თუ ეს თქვენ არ იყავით, შეცვალეთ შესვლის ფრაზა: ეს Apple-ს გათიშავს.";
+"notice_apple_linked_body" = "თუ ეს თქვენ არ იყავით, გახსენით „უსაფრთხოება“ და დააყენეთ ახალი შესვლის ფრაზა (თუ ფრაზა არ გაქვთ, დაამატეთ, შემდეგ კი შეცვალეთ): ეს Apple-ს გათიშავს.";
+/* AGENT-PLATFORM (1.0.4, G7): the owner-DM card when Sign in with Google is added. It names no device; changing the phrase disconnects Google, adding a first one doesn't. */
+"notice_google_linked_title" = "Google-ით შესვლა დაემატა";
+"notice_google_linked_body" = "თუ ეს თქვენ არ იყავით, გახსენით „უსაფრთხოება“ და დააყენეთ ახალი შესვლის ფრაზა (თუ ფრაზა არ გაქვთ, დაამატეთ, შემდეგ კი შეცვალეთ): ეს Google-ს გათიშავს.";
 "screen_ai_consent_prompt_openai" = "OpenAI: შეტყობინებები, რომლებსაც ასისტენტები კითხულობენ, თქვენი ხმა მათთან ზარებში და ჩანაწერები, რომლებსაც ისინი ტრანსკრიბირებენ.";
 "screen_agent_activity_action_used_tool" = "გამოიყენა ხელსაწყო შეტყობინებაზე";
 "screen_approval_detail_escalation_first_contact" = "ვიღაცამ თქვენს აგენტს პირველად მისწერა, ამიტომ ის პასუხამდე გეკითხებათ.";
@@ -1458,6 +1518,8 @@
 "screen_agent_room_tool_audience_anyone" = "ყველასთვის";
 "screen_native_call_video_paused" = "ვიდეო შეჩერებულია";
 "screen_room_interactive_post_updated" = "პოსტი განახლდა";
+"screen_room_interactive_post_too_large" = "ეს პოსტი 2 MB-ზე დიდია, ამიტომ ვერავინ გახსნიდა. ის არ გამოქვეყნდა.";
+"screen_room_interactive_post_too_large_to_send" = "ეს პოსტი 2 MB-ზე დიდია, ამიტომ მისი გაგზავნა შეუძლებელია.";
 "screen_native_call_camera_failed_message" = "კამერა ვერ ჩაირთო, ამიტომ ზარი აუდიოთი გრძელდება. ცოტა ხანში კვლავ სცადეთ კამერის ღილაკი.";
 "screen_media_viewer_open" = "გახსნა";
 "screen_agent_room_tool_audience_except_named" = "ყველასთვის, %1$@-ის გარდა";
@@ -1485,6 +1547,7 @@
 "screen_room_details_agents" = "აგენტები";
 "state_event_spiral_tool_off_by_you" = "თქვენ გამორთეთ %1$@";
 "screen_agent_detail_control_section" = "მართვა";
+"screen_agent_detail_owner_dm_unreachable" = "თქვენ დატოვეთ ჩატი %1$@-თან, ამიტომ ის ვერ დაგიკავშირდებათ. შეეხეთ „Message“, რომ ჩატში დაბრუნდეთ.";
 "screen_agent_activity_reason_escalation_rule_match" = "წესის მიხედვით ჯერ თქვენ უნდა გკითხოთ";
 "screen_room_member_details_erase_assistant_memory_alert_message" = "თქვენი ასისტენტები სამუდამოდ წაშლიან ყველაფერს, რაც %1$@-ზე აქვთ — შენიშვნებს, დაკავშირებას, დამტკიცებებს და მის რეპლიკებს თქვენი ზარების ტრანსკრიპტებში — და ამოიღებენ მას თქვენი ოთახის ხელსაწყოებიდან. თქვენი ჩატები მასთან რჩება. ამის გაუქმება შეუძლებელია.";
 "screen_notifications_hub_visitors_section" = "ადამიანებისგან";
@@ -1548,3 +1611,9 @@
 "screen_invites_assistant_decline_warning_spiral" = "თუ ეს თქვენი საკუთარი ასისტენტია, უარის შემდეგ მისი ჩატის აღდგენა შეუძლებელი იქნება.";
 "a11y_roomlist_remove_filter" = "ფილტრის მოხსნა: %1$@";
 "a11y_settings_share_profile" = "ჩემი პროფილის გაზიარება";
+"screen_room_agents_cancel_invite_message" = "%1$@-ის მოწვევა გაუქმდება. მფლობელს შეუძლია ხელახლა მოიწვიოს.";
+"screen_room_agents_remove_from_chat_message" = "%1$@ ამოიშლება ამ ჩატიდან. მისი ხელსაწყოები ამ ჩატში შეჩერდება. მფლობელს შეუძლია ხელახლა დაამატოს.";
+"screen_room_timeline_not_translated" = "არ ითარგმნა";
+"crypto_identity_change_pin_violation_got_it_spiral" = "გასაგებია";
+"screen_room_interactive_post_accept_invite_first" = "მიიღეთ ასისტენტის მოწვევა, შემდეგ კვლავ შექმენით პოსტი.";
+"screen_room_header_connecting" = "დაკავშირება…";

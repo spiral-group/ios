@@ -216,7 +216,8 @@ struct LoginScreenViewModelTests {
                                         encryptionKeyProvider: EncryptionKeyProvider(), // AGENT-PLATFORM (Brief 0083 L1b): no Classic app manager
                                         clientFactory: clientFactory,
                                         appSettings: appSettings,
-                                        appHooks: AppHooks())
+                                        appHooks: AppHooks(),
+                                        targetContext: .mock)
         
         guard case .success = await service
             .configure(for: serverNameOrBaseURL, flow: .login) else {

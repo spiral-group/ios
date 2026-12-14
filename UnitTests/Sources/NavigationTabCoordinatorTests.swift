@@ -22,7 +22,7 @@ struct NavigationTabCoordinatorTests {
         navigationTabCoordinator = NavigationTabCoordinator()
     }
     
-    @Test
+    @Test("Setting tabs replaces the previous ones")
     mutating func tabs() {
         #expect(navigationTabCoordinator.tabCoordinators.isEmpty)
         
@@ -82,7 +82,7 @@ struct NavigationTabCoordinatorTests {
         #expect(details.badgeAccessibilityValue == "3 waiting")
     }
     
-    @Test
+    @Test("A sheet shows above the tabs and can be removed")
     mutating func singleSheet() {
         let tabCoordinator = SomeTestCoordinator()
         navigationTabCoordinator.setTabs([.init(coordinator: tabCoordinator, details: .init(tag: .tab, title: "Tab", icon: \.help, selectedIcon: \.helpSolid))])
@@ -99,7 +99,7 @@ struct NavigationTabCoordinatorTests {
         #expect(navigationTabCoordinator.sheetCoordinator == nil)
     }
     
-    @Test
+    @Test("A new sheet replaces the previous one")
     mutating func multipleSheets() {
         let tabCoordinator = SomeTestCoordinator()
         navigationTabCoordinator.setTabs([.init(coordinator: tabCoordinator, details: .init(tag: .tab, title: "Tab", icon: \.help, selectedIcon: \.helpSolid))])
@@ -117,7 +117,7 @@ struct NavigationTabCoordinatorTests {
         assertCoordinatorsEqual(someOtherSheetCoordinator, navigationTabCoordinator.sheetCoordinator)
     }
     
-    @Test
+    @Test("A full screen cover shows above the tabs and can be removed")
     mutating func fullScreenCover() {
         let tabCoordinator = SomeTestCoordinator()
         navigationTabCoordinator.setTabs([.init(coordinator: tabCoordinator, details: .init(tag: .tab, title: "Tab", icon: \.help, selectedIcon: \.helpSolid))])
@@ -182,7 +182,7 @@ struct NavigationTabCoordinatorTests {
     
     // MARK: - Dismissal Callbacks
     
-    @Test
+    @Test("Replacing the tabs runs their dismissal callbacks")
     mutating func tabDismissalCallbacks() async {
         let chatsCoordinator = SomeTestCoordinator()
         let spacesCoordinator = SomeTestCoordinator()
@@ -198,7 +198,7 @@ struct NavigationTabCoordinatorTests {
         }
     }
     
-    @Test
+    @Test("Removing the sheet runs its dismissal callback")
     mutating func sheetDismissalCallback() async {
         let coordinator = SomeTestCoordinator()
         await confirmation("Wait for callback") { confirm in
@@ -210,7 +210,7 @@ struct NavigationTabCoordinatorTests {
         }
     }
     
-    @Test
+    @Test("Removing the full screen cover runs its dismissal callback")
     mutating func fullScreenCoverDismissalCallback() async {
         let coordinator = SomeTestCoordinator()
         await confirmation("Wait for callback") { confirm in
@@ -222,32 +222,23 @@ struct NavigationTabCoordinatorTests {
         }
     }
     
-    @Test
-    mutating func overlayDismissalCallback() async {
-        let overlayCoordinator = SomeTestCoordinator()
-        
-        await confirmation("Wait for callback") { confirm in
-            navigationTabCoordinator.setOverlayCoordinator(overlayCoordinator) {
-                confirm()
-            }
-            
-            navigationTabCoordinator.setOverlayCoordinator(nil)
-        }
-    }
+    // MARK: - Stopping
     
-    @Test
-    mutating func overlayDismissalCallbackWhenChangingMode() async {
-        let overlayCoordinator = SomeTestCoordinator()
+    @Test("Stopping tears down the tabs and everything presented over them")
+    mutating func stop() {
+        let tabCoordinator = StopTrackingCoordinator()
+        let sheetCoordinator = StopTrackingCoordinator()
+        let fullScreenCoverCoordinator = StopTrackingCoordinator()
         
-        await waitForConfirmation("Callback should not be called when just changing mode",
-                                  expectedCount: 0,
-                                  timeout: .seconds(1)) { confirmation in
-            navigationTabCoordinator.setOverlayCoordinator(overlayCoordinator) {
-                confirmation()
-            }
-            
-            navigationTabCoordinator.setOverlayPresentationMode(.minimized)
-        }
+        navigationTabCoordinator.setTabs([.init(coordinator: tabCoordinator, details: .init(tag: .tab, title: "Tab", icon: \.help, selectedIcon: \.helpSolid))])
+        navigationTabCoordinator.setSheetCoordinator(sheetCoordinator)
+        navigationTabCoordinator.setFullScreenCoverCoordinator(fullScreenCoverCoordinator)
+        
+        navigationTabCoordinator.stop()
+        
+        #expect(tabCoordinator.didStop)
+        #expect(sheetCoordinator.didStop)
+        #expect(fullScreenCoverCoordinator.didStop)
     }
     
     // MARK: - Private
@@ -277,6 +268,108 @@ struct NavigationTabCoordinatorTests {
         for (index, coordinator) in lhs.enumerated() {
             assertCoordinatorsEqual(coordinator, rhs[index])
         }
+    }
+}
+
+// MARK: - 1.0.4 (defect #30's remainder): whether a tab's screens are in front of the person
+
+/// AGENT-PLATFORM (1.0.4, defect #30's remainder): a chat in a tab that isn't selected, or under the call screen, isn't
+/// watched. `isShowingTab(_:)` says whether a tab's screens are what the person sees, and is observable, so the chat's
+/// observer hears each change.
+@MainActor
+struct NavigationTabShowingTests {
+    enum TestTab { case chats, feed }
+    private let tabs = NavigationTabCoordinator<TestTab>()
+
+    init() {
+        tabs.setTabs([.init(coordinator: SomeTestCoordinator(), details: .init(tag: .chats, title: "Chats", icon: \.chat, selectedIcon: \.chatSolid)),
+                      .init(coordinator: SomeTestCoordinator(), details: .init(tag: .feed, title: "Feed", icon: \.help, selectedIcon: \.helpSolid))])
+    }
+
+    @Test
+    func onlyTheSelectedTabIsShowing() {
+        #expect(tabs.isShowingTab(.chats), "the first tab is selected")
+        #expect(!tabs.isShowingTab(.feed))
+
+        tabs.selectedTab = .feed
+        #expect(!tabs.isShowingTab(.chats))
+        #expect(tabs.isShowingTab(.feed))
+    }
+
+    @Test
+    func aFullScreenCallHidesEveryTabAndItsBarHidesNone() {
+        tabs.setOverlayCoordinator(SomeTestCoordinator())
+        #expect(!tabs.isShowingTab(.chats), "the call screen is over the tabs")
+        #expect(!tabs.isShowingTab(.feed))
+
+        tabs.setOverlayPresentationMode(.minimized)
+        #expect(tabs.isShowingTab(.chats), "a minimised call is a bar above the chat")
+
+        tabs.setOverlayPresentationMode(.fullScreen)
+        #expect(!tabs.isShowingTab(.chats))
+
+        tabs.setOverlayCoordinator(nil)
+        #expect(tabs.isShowingTab(.chats))
+    }
+
+    /// The tab coordinator's own sheet and cover (the in-app ring, the invite welcome, session verification) are over
+    /// every tab, as the call screen is.
+    @Test
+    func theTabsOwnSheetAndCoverHideEveryTab() {
+        tabs.setSheetCoordinator(SomeTestCoordinator())
+        #expect(!tabs.isShowingTab(.chats), "a sheet over the tabs")
+        tabs.setSheetCoordinator(nil)
+        #expect(tabs.isShowingTab(.chats))
+
+        tabs.setFullScreenCoverCoordinator(SomeTestCoordinator())
+        #expect(!tabs.isShowingTab(.chats), "a cover over the tabs, as the in-app ring is")
+        tabs.setOverlayCoordinator(SomeTestCoordinator(), presentationMode: .minimized)
+        #expect(!tabs.isShowingTab(.chats), "a minimised call doesn't uncover what the cover hides")
+        tabs.setFullScreenCoverCoordinator(nil)
+        #expect(tabs.isShowingTab(.chats))
+    }
+
+    @Test
+    func theTabsOwnSheetAndCoverComingAndGoingAreObservable() {
+        #expect(changes(of: .chats) { tabs.setSheetCoordinator(SomeTestCoordinator()) })
+        #expect(changes(of: .chats) { tabs.setSheetCoordinator(nil) })
+        #expect(changes(of: .chats) { tabs.setFullScreenCoverCoordinator(SomeTestCoordinator()) })
+        #expect(changes(of: .chats) { tabs.setFullScreenCoverCoordinator(nil) })
+    }
+
+    @Test
+    func aCallStartedMinimisedHidesNothing() {
+        tabs.setOverlayCoordinator(SomeTestCoordinator(), presentationMode: .minimized)
+
+        #expect(tabs.isShowingTab(.chats))
+    }
+
+    @Test
+    func choosingAnotherTabIsObservable() {
+        #expect(changes(of: .chats) { tabs.selectedTab = .feed })
+        #expect(changes(of: .chats) { tabs.selectedTab = .chats })
+    }
+
+    @Test
+    func theCallComingFullScreenGoingToItsBarAndEndingAreObservable() {
+        tabs.setOverlayCoordinator(SomeTestCoordinator(), presentationMode: .minimized)
+
+        #expect(changes(of: .chats) { tabs.setOverlayPresentationMode(.fullScreen) }, "coming full screen")
+        #expect(changes(of: .chats) { tabs.setOverlayPresentationMode(.minimized) }, "going to its bar")
+        tabs.setOverlayPresentationMode(.fullScreen)
+        #expect(changes(of: .chats) { tabs.setOverlayCoordinator(nil) }, "ending")
+    }
+
+    /// Whether `change` invalidates a reading of `isShowingTab(tag)`.
+    private func changes(of tag: TestTab, by change: () -> Void) -> Bool {
+        let didChange = Mutex(false)
+        withObservationTracking {
+            _ = tabs.isShowingTab(tag)
+        } onChange: {
+            didChange.withLock { $0 = true }
+        }
+        change()
+        return didChange.withLock { $0 }
     }
 }
 
@@ -502,3 +595,150 @@ struct SpiralTabAvatarUpdateTests {
 private class SomeTestCoordinator: CoordinatorProtocol {
     let id = UUID()
 }
+
+private class StopTrackingCoordinator: CoordinatorProtocol {
+    private(set) var didStop = false
+    
+    func stop() {
+        didStop = true
+    }
+}
+
+/// AGENT-PLATFORM (1.0.4): what a full-screen cover leaves on screen, hosted in a window. After «Add account» onboarding
+/// asked for its cover while the sign-in's web page was still going away and finished a moment later, with nothing to ask;
+/// SwiftUI still presented the cover once its presenter was free, and its logo stayed over the chats.
+@MainActor
+@Suite(.serialized)
+struct NavigationTabCoordinatorPresentationTests {
+    enum TestTab { case chats }
+    
+    @Test("A cover taken back while its presenter is busy doesn't stay on screen", arguments: [50, 250])
+    func coverTakenBackWhilePresenterIsBusy(milliseconds: Int) async throws {
+        let screen = try await showSignInWebPageGoingAway()
+        defer { screen.window.isHidden = true }
+        var presentationCalls = 0
+        
+        // swiftlint:disable:next trailing_closure - a trailing closure would be taken as the dismissal callback
+        screen.tabs.setFullScreenCoverCoordinator(CoverTestCoordinator(), animated: false, presentationCallback: { presentationCalls += 1 })
+        try await Task.sleep(for: .milliseconds(milliseconds))
+        screen.tabs.setFullScreenCoverCoordinator(nil) // Onboarding had nothing to ask.
+        screen.root.setCoverCoordinator(nil)
+        
+        try await settle(screen)
+        #expect(screen.host.presentedViewController == nil, "A cover stayed on screen: \(String(describing: screen.host.presentedViewController))")
+        #expect(screen.tabs.fullScreenCoverCoordinator == nil)
+        #expect(screen.root.coverCoordinator == nil)
+        #expect(presentationCalls == 1)
+    }
+    
+    @Test("A cover replaced while its presenter is busy shows the replacement", arguments: [50, 250])
+    func coverReplacedWhilePresenterIsBusy(milliseconds: Int) async throws {
+        let screen = try await showSignInWebPageGoingAway()
+        defer { screen.window.isHidden = true }
+        var firstCalls = 0
+        var secondCalls = 0
+        
+        // swiftlint:disable:next trailing_closure - a trailing closure would be taken as the dismissal callback
+        screen.tabs.setFullScreenCoverCoordinator(CoverTestCoordinator(), animated: false, presentationCallback: { firstCalls += 1 })
+        try await Task.sleep(for: .milliseconds(milliseconds))
+        let second = CoverTestCoordinator() // An incoming call's screen, say.
+        // swiftlint:disable:next trailing_closure - a trailing closure would be taken as the dismissal callback
+        screen.tabs.setFullScreenCoverCoordinator(second, animated: false, presentationCallback: { secondCalls += 1 })
+        
+        try await settle(screen)
+        #expect(screen.tabs.fullScreenCoverCoordinator === second)
+        #expect(screen.host.presentedViewController != nil, "The replacement isn't on screen")
+        #expect(firstCalls == 1)
+        #expect(secondCalls == 1)
+        
+        screen.tabs.setFullScreenCoverCoordinator(nil)
+        try await waitUntil { screen.host.presentedViewController == nil }
+    }
+    
+    @Test("A cover after one that was taken down presents and calls back once")
+    func coverAfterATakenDownOne() async throws {
+        let screen = try await showSignInWebPageGoingAway()
+        defer { screen.window.isHidden = true }
+        screen.tabs.setFullScreenCoverCoordinator(CoverTestCoordinator(), animated: false)
+        try await Task.sleep(for: .milliseconds(50))
+        screen.tabs.setFullScreenCoverCoordinator(nil)
+        try await settle(screen)
+        try #require(screen.host.presentedViewController == nil)
+        var presentationCalls = 0
+        
+        // swiftlint:disable:next trailing_closure - a trailing closure would be taken as the dismissal callback
+        screen.tabs.setFullScreenCoverCoordinator(CoverTestCoordinator(), animated: false, presentationCallback: { presentationCalls += 1 })
+        try await waitUntil { screen.host.presentedViewController != nil && presentationCalls == 1 }
+        try await Task.sleep(for: .milliseconds(300)) // Nothing more comes.
+        #expect(screen.host.presentedViewController != nil)
+        #expect(presentationCalls == 1)
+        
+        screen.tabs.setFullScreenCoverCoordinator(nil)
+        try await waitUntil { screen.host.presentedViewController == nil }
+    }
+    
+    @Test("A cover calls back once it is on screen, and goes when removed")
+    func coverOnScreen() async throws {
+        let screen = try await showSignInWebPageGoingAway(animated: false)
+        defer { screen.window.isHidden = true }
+        try await waitUntil { screen.webPage.presentingViewController == nil }
+        var presentationCalls = 0
+        
+        // swiftlint:disable:next trailing_closure - a trailing closure would be taken as the dismissal callback
+        screen.tabs.setFullScreenCoverCoordinator(CoverTestCoordinator(), animated: false, presentationCallback: { presentationCalls += 1 })
+        try await waitUntil { screen.host.presentedViewController != nil && presentationCalls == 1 }
+        #expect(screen.tabs.fullScreenCoverCoordinator != nil)
+        
+        screen.tabs.setFullScreenCoverCoordinator(nil)
+        try await waitUntil { screen.host.presentedViewController == nil }
+        #expect(presentationCalls == 1)
+    }
+    
+    // MARK: - Helpers
+    
+    private struct Screen {
+        let root: NavigationRootCoordinator
+        let tabs: NavigationTabCoordinator<TestTab>
+        let host: UIViewController
+        let webPage: UIViewController
+        let window: UIWindow
+    }
+    
+    /// The sign-in's web page going away as the session starts: the tabs become the root under the sign-in's logo.
+    private func showSignInWebPageGoingAway(animated: Bool = true) async throws -> Screen {
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let root = NavigationRootCoordinator()
+        root.setRootCoordinator(CoverTestCoordinator())
+        let window = UIWindow(windowScene: scene)
+        let host = UIHostingController(rootView: root.toPresentable())
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        
+        let webPage = UIViewController()
+        host.present(webPage, animated: true)
+        try await waitUntil { webPage.viewIfLoaded?.window != nil && !webPage.isBeingPresented }
+        
+        host.dismiss(animated: animated)
+        root.setCoverCoordinator(CoverTestCoordinator())
+        let tabs = NavigationTabCoordinator<TestTab>()
+        tabs.setTabs([.init(coordinator: CoverTestCoordinator(), details: .init(tag: .chats, title: "Chats", icon: \.chat, selectedIcon: \.chatSolid))])
+        root.setRootCoordinator(tabs)
+        return Screen(root: root, tabs: tabs, host: host, webPage: webPage, window: window)
+    }
+    
+    /// Once the web page is gone, SwiftUI presents what it held back within a few frames.
+    private func settle(_ screen: Screen) async throws {
+        try await waitUntil { screen.webPage.presentingViewController == nil }
+        try await Task.sleep(for: .milliseconds(500))
+    }
+    
+    private func waitUntil(_ condition: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(3)
+        while !condition(), ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(condition())
+    }
+}
+
+private class CoverTestCoordinator: CoordinatorProtocol { }

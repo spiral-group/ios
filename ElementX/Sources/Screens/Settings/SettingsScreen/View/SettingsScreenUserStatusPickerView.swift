@@ -31,7 +31,9 @@ struct SettingsScreenUserStatusPickerView: View {
             ListRow(label: .plain(title: "✍️  \(L10n.screenSettingsUserStatusCustom)"),
                     kind: .button { action(.customStatus) })
         }
-        .compoundList(.plain)
+        // AGENT-PLATFORM (1.0.4 user status): Spiral's grouped list, an inset group with separators in both themes, as
+        // Settings behind the sheet draws its own. Upstream's plain list was a square grey block without separators in dark.
+        .spiralGroupedList()
     }
     
     @ToolbarContentBuilder

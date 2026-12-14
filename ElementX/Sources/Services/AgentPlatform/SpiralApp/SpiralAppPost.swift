@@ -11,7 +11,7 @@
 // Read from `debugInfo.originalJSON` rather than typed FFI content, because
 // the SDK models a custom message-like event as nothing but its type string
 // (`MsgLikeKind.other(eventType:)`). That escape hatch is the documented one
-// — ADR-0058, and the same route `SpiralToolsStateReader` uses.
+// — ADR-0058, and the same route the tools timeline (`SpiralToolsTimeline`) uses.
 //
 
 import Foundation
@@ -98,8 +98,10 @@ nonisolated struct SpiralAppPost: Equatable {
     /// § 5.75). A post says the level its imports need, so a build that
     /// predates them shows the card rather than failing to link. `1.2` brought
     /// the motion helpers (`animate`, `spring`, `EASE`, `burst`, `crossings`
-    /// in `@spiral/play`) and `useLayoutEffect` (question 412).
-    static let supportedRuntimes: Set = ["1", "1.1", "1.2"]
+    /// in `@spiral/play`) and `useLayoutEffect` (question 412). `1.3` brought
+    /// the kit's own `Picker`, drawn where a native `<select>` popup opened
+    /// (lane AB, 1.0.4).
+    static let supportedRuntimes: Set = ["1", "1.1", "1.2", "1.3"]
 
     /// Whether this build can run the post at all.
     var isRuntimeSupported: Bool {
@@ -135,23 +137,6 @@ nonisolated struct SpiralAppPost: Equatable {
     static let narrowestAspectRatio: CGFloat = 0.5
     /// Wider than tall, to a point. Past this a row is a strip.
     static let widestAspectRatio: CGFloat = 4
-
-    /// Whether this raw event is an Interactive Post.
-    ///
-    /// The ONE place raw JSON is still read, and only because the event-cache
-    /// observer hands out events as text — it sits below the typed layer on
-    /// purpose, so that actions can be seen at all. Anything with typed content
-    /// uses `init(_:)` instead.
-    static func isPost(rawEventJSON: String) -> Bool {
-        guard let data = rawEventJSON.data(using: .utf8),
-              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              root["type"] as? String == "m.room.message",
-              let content = root["content"] as? [String: Any] else {
-            return false
-        }
-
-        return content["msgtype"] as? String == msgtype
-    }
 
     /// Adopt what the SDK already read.
     ///

@@ -16,19 +16,34 @@ class ReportContentScreenViewModel: ReportContentScreenViewModelType, ReportCont
     private let senderID: String
     private let roomProxy: JoinedRoomProxyProtocol
     private let clientProxy: ClientProxyProtocol
+    // AGENT-PLATFORM (1.0.4, AD63): whose agent the sender is, when an agent sent it.
+    private let agentsStore: AgentsStore?
+    private var senderCardObservation: AgentCardObservation?
     private let actionsSubject: PassthroughSubject<ReportContentScreenViewModelAction, Never> = .init()
     
     var actions: AnyPublisher<ReportContentScreenViewModelAction, Never> {
         actionsSubject.eraseToAnyPublisher()
     }
     
-    init(eventID: String, senderID: String, roomProxy: JoinedRoomProxyProtocol, clientProxy: ClientProxyProtocol) {
+    init(eventID: String, senderID: String, roomProxy: JoinedRoomProxyProtocol, clientProxy: ClientProxyProtocol,
+         agentsStore: AgentsStore? = nil) {
         self.eventID = eventID
         self.senderID = senderID
         self.roomProxy = roomProxy
         self.clientProxy = clientProxy
+        self.agentsStore = agentsStore
         
         super.init(initialViewState: ReportContentScreenViewState(bindings: ReportContentScreenViewStateBindings(reasonText: "", ignoreUser: false)))
+        
+        // AGENT-PLATFORM (1.0.4, AD63): an agent whose owner isn't known may be the person's own: no «Block user».
+        senderCardObservation = AgentCardObservation(userID: senderID, store: agentsStore) { [weak self] ownership in
+            guard let self else { return }
+            let offersBlock = SpiralBlockRule.offersBlock(userID: senderID, ownership: ownership, isBlocked: false)
+            state.offersBlock = offersBlock
+            if !offersBlock {
+                state.bindings.ignoreUser = false
+            }
+        }
     }
     
     // MARK: - Public
@@ -53,8 +68,9 @@ class ReportContentScreenViewModel: ReportContentScreenViewModelType, ReportCont
             return
         }
         
-        // Ignore the sender if the user wants to.
-        if state.bindings.ignoreUser, case let .failure(error) = await clientProxy.ignoreUser(senderID) {
+        // Ignore the sender if the user wants to, and may (AGENT-PLATFORM 1.0.4: checked again).
+        if state.bindings.ignoreUser, agentsStore?.offersBlock(userID: senderID, isBlocked: false) ?? true,
+           case let .failure(error) = await clientProxy.ignoreUser(senderID) {
             MXLog.error("Ignore user failed: \(error)")
             actionsSubject.send(.submitFailed(message: error.localizedDescription))
             return

@@ -147,6 +147,85 @@ struct ClipInviteHandOffTests {
         #expect(ClipInviteLink.webURL(token: "Qz8Hf72Kd91", host: "staging.spiral.md") == staging)
     }
 
+    // MARK: - Apple's default App Clip link
+
+    @Test("The app names the same App Clip as its build settings")
+    func theAppReadsTheClipsBundleIdentifierFromItsInfoPlist() {
+        #expect(ClipInviteLink.clipBundleIdentifier == "com.veruslogistics.messenger.Clip")
+    }
+
+    @Test("A prod build reads the token of our Clip's default link", arguments: [
+        "https://appclip.apple.com/id?p=com.veruslogistics.messenger.Clip&invite=Qz8Hf72Kd91",
+        "https://AppClip.Apple.com/id?invite=Qz8Hf72Kd91&p=com.veruslogistics.messenger.Clip",
+        "https://appclip%2Eapple.com/id?p=com.veruslogistics.messenger.Clip&invite=Qz8Hf72Kd91",
+        "https://appclip.apple.com/%69d?p=com.veruslogistics.messenger.Clip&invite=Qz8Hf72Kd91",
+        "https://appclip.apple.com/id?p=com.veruslogistics.messenger.Clip&l=en&r=x&invite=Qz8Hf72Kd91"
+    ])
+    func readsTheTokenOfOurDefaultLink(_ link: String) throws {
+        let url = try #require(URL(string: link))
+        #expect(ClipInviteLink.invocationToken(from: url, acceptsDefaultLink: true) == "Qz8Hf72Kd91")
+        #expect(SpiralInviteLink.parse(url, environment: .production)?.token == "Qz8Hf72Kd91", "the app reads it as the Clip does")
+    }
+
+    @Test("A Staging or dev-stack build takes our Clip's default link as no invitation, and still reads /join/")
+    func aNonProdBuildRefusesTheDefaultLink() throws {
+        let url = try #require(URL(string: "https://appclip.apple.com/id?p=com.veruslogistics.messenger.Clip&invite=Qz8Hf72Kd91"))
+        #expect(ClipInviteLink.invocationToken(from: url, acceptsDefaultLink: false) == nil)
+        #expect(SpiralInviteLink.parse(url, environment: .staging) == nil)
+        #expect(SpiralInviteLink.parse(url, environment: .localDev) == nil)
+
+        let join = try #require(URL(string: "https://spiral.md/join/Qz8Hf72Kd91"))
+        #expect(ClipInviteLink.invocationToken(from: join, acceptsDefaultLink: false) == "Qz8Hf72Kd91")
+    }
+
+    @Test("A default link that isn't our Clip's, or carries no valid token, is no invitation", arguments: [
+        "https://appclip.apple.com/id?p=com.example.Clip&invite=Qz8Hf72Kd91",
+        "https://appclip.apple.com/id?p=com.veruslogistics.messenger&invite=Qz8Hf72Kd91",
+        "https://appclip.apple.com/id?p=COM.VERUSLOGISTICS.MESSENGER.CLIP&invite=Qz8Hf72Kd91",
+        "https://appclip.apple.com/id?invite=Qz8Hf72Kd91",
+        "https://appclip.apple.com/id?p=com.veruslogistics.messenger.Clip",
+        "https://appclip.apple.com/id?p=com.veruslogistics.messenger.Clip#invite=Qz8Hf72Kd91",
+        "https://appclip.apple.com/id?p=com.veruslogistics.messenger.Clip&invite=",
+        "https://appclip.apple.com/id?p=com.veruslogistics.messenger.Clip&invite=abc",
+        "https://appclip.apple.com/id?p=com.veruslogistics.messenger.Clip&invite=has%20space",
+        "https://appclip.apple.com/id?p=com.veruslogistics.messenger.Clip&invite=Qz8Hf72Kd91&invite=TESTFLIGHT",
+        "https://appclip.apple.com/id?p=com.veruslogistics.messenger.Clip&invite=Qz8Hf72Kd91&%69nvite=TESTFLIGHT",
+        "https://appclip.apple.com/id?p=com.veruslogistics.messenger.Clip&p=com.example.Clip&invite=Qz8Hf72Kd91",
+        "https://appclip.apple.com/other?p=com.veruslogistics.messenger.Clip&invite=Qz8Hf72Kd91",
+        "https://appclip.apple.com/id/?p=com.veruslogistics.messenger.Clip&invite=Qz8Hf72Kd91",
+        "https://appclip.apple.com/ID?p=com.veruslogistics.messenger.Clip&invite=Qz8Hf72Kd91",
+        "https://appclip.apple.com./id?p=com.veruslogistics.messenger.Clip&invite=Qz8Hf72Kd91",
+        "https://appclip.apple.com.evil.example/id?p=com.veruslogistics.messenger.Clip&invite=Qz8Hf72Kd91",
+        "https://evil-appclip.apple.com/id?p=com.veruslogistics.messenger.Clip&invite=Qz8Hf72Kd91",
+        "https://\u{0430}ppclip.apple.com/id?p=com.veruslogistics.messenger.Clip&invite=Qz8Hf72Kd91",
+        "https://appclip.apple.com@evil.example/id?p=com.veruslogistics.messenger.Clip&invite=Qz8Hf72Kd91",
+        "https://user@appclip.apple.com/id?p=com.veruslogistics.messenger.Clip&invite=Qz8Hf72Kd91",
+        "https://appclip.apple.com:443/id?p=com.veruslogistics.messenger.Clip&invite=Qz8Hf72Kd91",
+        "https://appclip.apple.com:8443/id?p=com.veruslogistics.messenger.Clip&invite=Qz8Hf72Kd91",
+        "http://appclip.apple.com/id?p=com.veruslogistics.messenger.Clip&invite=Qz8Hf72Kd91",
+        "https://spiral.md/id?p=com.veruslogistics.messenger.Clip&invite=Qz8Hf72Kd91"
+    ])
+    func refusesEveryOtherDefaultLink(_ link: String) throws {
+        let url = try #require(URL(string: link))
+        #expect(ClipInviteLink.invocationToken(from: url, acceptsDefaultLink: true) == nil)
+        #expect(SpiralInviteLink.parse(url, environment: .production) == nil, "the app reads it as the Clip does")
+    }
+
+    @Test("Without its bundle ID in Info.plist, nothing matches")
+    func noClipBundleIdentifierMatchesNothing() throws {
+        let url = try #require(URL(string: "https://appclip.apple.com/id?p=&invite=Qz8Hf72Kd91"))
+        #expect(ClipInviteLink.invocationToken(from: url, acceptsDefaultLink: true, clipBundleIdentifier: "") == nil)
+        #expect(ClipInviteLink.defaultLinkURL(token: "Qz8Hf72Kd91", clipBundleIdentifier: "") == nil)
+    }
+
+    @Test("The default link it builds reads back as the same token")
+    func buildsTheDefaultLink() throws {
+        let url = try #require(ClipInviteLink.defaultLinkURL(token: "Qz8Hf72Kd91"))
+        #expect(url.absoluteString == "https://appclip.apple.com/id?p=com.veruslogistics.messenger.Clip&invite=Qz8Hf72Kd91")
+        #expect(ClipInviteLink.defaultLinkToken(from: url) == "Qz8Hf72Kd91")
+        #expect(ClipInviteLink.defaultLinkURL(token: "abc") == nil)
+    }
+
     @Test
     func buildsBothURLForms() {
         #expect(ClipInviteLink.webURL(token: "Qz8Hf72Kd91")?.absoluteString == "https://spiral.md/join/Qz8Hf72Kd91")

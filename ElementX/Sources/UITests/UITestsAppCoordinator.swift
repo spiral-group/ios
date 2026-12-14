@@ -152,6 +152,7 @@ class MockScreen: Identifiable {
             navigationStackCoordinator.setRootCoordinator(coordinator)
             return navigationStackCoordinator
         case .authenticationFlow, .singleProviderAuthenticationFlow, .multipleProvidersAuthenticationFlow: // AGENT-PLATFORM (Brief 0083 L1b): no provisioned flow
+            let navigationStackCoordinator = NavigationStackCoordinator()
             let appSettings: AppSettings! = appSettings
             
             // AGENT-PLATFORM: the fork's production default is a single closed
@@ -181,8 +182,8 @@ class MockScreen: Identifiable {
             overrideAccountProviders(accountProviders, allowOtherAccountProviders: allowOtherAccountProviders)
             
             let flowCoordinator = AuthenticationFlowCoordinator(authenticationService: AuthenticationService.mock,
+                                                                navigationStackCoordinator: navigationStackCoordinator,
                                                                 bugReportService: BugReportServiceMock(.init()),
-                                                                navigationRootCoordinator: navigationRootCoordinator,
                                                                 appMediator: AppMediatorMock(.init()),
                                                                 appSettings: appSettings,
                                                                 appHooks: AppHooks(),
@@ -190,7 +191,7 @@ class MockScreen: Identifiable {
             flowCoordinator.start()
             retainedState.append(flowCoordinator)
             
-            return nil
+            return navigationStackCoordinator
         case .appLockFlow, .appLockFlowDisabled:
             // The tested coordinator is setup below in the alternate window.
             // Here we just return a blank screen to snapshot as the unlocked app.
@@ -282,8 +283,9 @@ class MockScreen: Identifiable {
             let navigationStackCoordinator = NavigationStackCoordinator()
             let clientProxy = ClientProxyMock(.init(userID: "@mock:client.com", roomSummaryProvider: RoomSummaryProviderMock(.init(state: .loaded(.mockRooms)))))
             let userSession = UserSessionMock(.init(clientProxy: clientProxy))
-            let coordinator = BugReportScreenCoordinator(parameters: .init(bugReportService: BugReportServiceMock(.init()),
-                                                                           userSession: userSession,
+            let coordinator = BugReportScreenCoordinator(parameters: .init(flow: .userSession(userSession),
+                                                                           bugReportService: BugReportServiceMock(.init()),
+                                                                           bugReportHook: DefaultBugReportHook(),
                                                                            userIndicatorController: nil,
                                                                            screenshot: nil,
                                                                            isModallyPresented: true))
@@ -583,9 +585,18 @@ class MockScreen: Identifiable {
                                                                             flow: .deviceInitiator,
                                                                             userSession: UserSessionMock(.init()))
             return SessionVerificationScreenCoordinator(parameters: parameters)
-        case .userSessionScreen, .userSessionScreenReply, .userSessionSpacesFlow:
+        case .userSessionScreen, .userSessionScreenReply, .userSessionSpacesFlow,
+             .userSessionTwoAccounts, .userSessionThreeAccounts: // AGENT-PLATFORM (1.0.4, multi-account iOS-5)
             let userID = "@mock:client.com"
             let userSettings = appSettings.userSettings(for: userID)
+            // AGENT-PLATFORM (1.0.4, multi-account iOS-5): the other accounts' stand-ins. Multi-account is the only path
+            // (Q9), one account too.
+            let otherAccounts: [UserSessionDetails] = switch id {
+            case .userSessionTwoAccounts: [Self.mockAccount("@alice.studio:client.com", "Alice — Studio", unreadCount: 3)]
+            case .userSessionThreeAccounts: [Self.mockAccount("@alice.studio:client.com", "Alice — Studio", unreadCount: 3),
+                                             Self.mockAccount("@bob:client.com", "Bob")]
+            default: []
+            }
             userSettings.account.hasRunIdentityConfirmationOnboarding = true
             userSettings.app.hasRunNotificationPermissionsOnboarding = true
             userSettings.app.analyticsConsentState = .optedOut
@@ -600,6 +611,7 @@ class MockScreen: Identifiable {
             
             let clientProxy = ClientProxyMock(.init(userID: userID,
                                                     deviceID: "MOCKCLIENT",
+                                                    displayName: otherAccounts.isEmpty ? "User display name" : "Alice Liddell", // AGENT-PLATFORM (1.0.4)
                                                     roomSummaryProvider: RoomSummaryProviderMock(.init(state: .loaded(roomSummaries))),
                                                     spaceServiceConfiguration: .init(topLevelSpaces: .mockSpaceList.filter(\.isSpace) + .mockSingleRoom),
                                                     roomPreviews: [SpaceServiceRoom].mockSpaceList.map { RoomPreviewProxyMock(spaceServiceRoom: $0) },
@@ -626,7 +638,7 @@ class MockScreen: Identifiable {
                                                              appLockService: AppLockService(keychainController: KeychainControllerMock(),
                                                                                             appSettings: appSettings),
                                                              flowParameters: CommonFlowParameters(userSession: userSession,
-                                                                                                  availableSessionsPublisher: .init([.init(userSession: userSession)]),
+                                                                                                  availableSessionsPublisher: .init([.init(userSession: userSession)] + otherAccounts), // AGENT-PLATFORM (1.0.4)
                                                                                                   bugReportService: BugReportServiceMock(.init()),
                                                                                                   callKitService: CallKitServiceMock(.init()),
                                                                                                   timelineControllerFactory: timelineControllerFactory,
@@ -635,13 +647,31 @@ class MockScreen: Identifiable {
                                                                                                   appMediator: appMediator,
                                                                                                   analytics: analytics,
                                                                                                   userIndicatorController: UserIndicatorControllerMock(),
-                                                                                                  stateMachineFactory: StateMachineFactory()))
+                                                                                                  stateMachineFactory: StateMachineFactory(),
+                                                                                                  signOutDeletedAccount: { _ in })) // AGENT-PLATFORM (1.0.4 R1)
             
             flowCoordinator.start()
             
             retainedState.append(flowCoordinator)
             
             return nil
+        case .addAccountAlreadySignedIn: // AGENT-PLATFORM (1.0.4, multi-account iOS-5)
+            let navigationStackCoordinator = NavigationStackCoordinator()
+            let coordinator = AuthenticationStartScreenCoordinator(parameters: .init(authenticationService: AuthenticationService.mock,
+                                                                                     isAddingAccount: true,
+                                                                                     appSettings: appSettings,
+                                                                                     userIndicatorController: userIndicatorController))
+            // AGENT-PLATFORM (1.0.4, lane T): the back button's cancel leaves the start screen, as the root's return does.
+            coordinator.actions
+                .sink { action in
+                    guard case .cancelAddingAccount = action else { return }
+                    navigationStackCoordinator.setRootCoordinator(BlankFormCoordinator())
+                }
+                .store(in: &cancellables)
+            coordinator.start()
+            navigationStackCoordinator.setRootCoordinator(coordinator)
+            coordinator.showAccountAlreadySignedIn(userID: "@alice:client.com")
+            return navigationStackCoordinator
         case .spiralTabBarBadge: // AGENT-PLATFORM (coverage walk F3): a tab with a badge, read by its accessibility value.
             let chats = NavigationTabCoordinator<Int>.TabDetails(tag: 0, title: "Chats", symbol: SpiralTabSymbol.chats,
                                                                  accessibilityIdentifier: A11yIdentifiers.homeTabs.chats)
@@ -704,7 +734,8 @@ class MockScreen: Identifiable {
                                                                                                   appMediator: AppMediatorMock(.init()),
                                                                                                   analytics: analytics,
                                                                                                   userIndicatorController: userIndicatorController,
-                                                                                                  stateMachineFactory: StateMachineFactory()))
+                                                                                                  stateMachineFactory: StateMachineFactory(),
+                                                                                                  signOutDeletedAccount: { _ in })) // AGENT-PLATFORM (1.0.4 R1)
             retainedState.append(flowCoordinator)
             flowCoordinator.start()
             return navigationStackCoordinator
@@ -721,8 +752,7 @@ class MockScreen: Identifiable {
             return navigationStackCoordinator
         case .startChatFlow:
             let clientProxy = ClientProxyMock(.init(userID: "@mock:client.com"))
-            clientProxy.createRoomNameTopicAccessTypeIsSpaceUserIDsAvatarURLAliasLocalPartReturnValue =
-                .success("!new-room:client.com")
+            clientProxy.createRoomReturnValue = .success("!new-room:client.com")
             clientProxy.roomForIdentifierClosure = { roomID in .joined(JoinedRoomProxyMock(.init(id: roomID, members: []))) }
             let userSession = UserSessionMock(.init(clientProxy: clientProxy))
             
@@ -743,7 +773,8 @@ class MockScreen: Identifiable {
                                                                                                 appMediator: AppMediatorMock(.init()),
                                                                                                 analytics: analytics,
                                                                                                 userIndicatorController: UserIndicatorControllerMock(),
-                                                                                                stateMachineFactory: StateMachineFactory()))
+                                                                                                stateMachineFactory: StateMachineFactory(),
+                                                                                                signOutDeletedAccount: { _ in })) // AGENT-PLATFORM (1.0.4 R1)
             flowCoordinator.actionsPublisher
                 .sink { [weak self] action in
                     guard let self else { return }
@@ -786,7 +817,7 @@ class MockScreen: Identifiable {
             coordinator.start()
             
             return navigationStackCoordinator
-        case .encryptionReset:
+        case .encryptionReset, .encryptionResetNoOptions:
             let recoveryState: SecureBackupRecoveryState = id == .encryptionSettings ? .enabled : .incomplete
             let clientProxy = ClientProxyMock(.init(userID: "@mock:client.com", recoveryState: recoveryState))
             let userSession = UserSessionMock(.init(clientProxy: clientProxy))
@@ -799,7 +830,8 @@ class MockScreen: Identifiable {
                                                                                appMediator: AppMediatorMock(.init()),
                                                                                userIndicatorController: userIndicatorController,
                                                                                navigationStackCoordinator: navigationStackCoordinator,
-                                                                               windowManger: windowManager))
+                                                                               windowManger: windowManager,
+                                                                               mode: id == .encryptionResetNoOptions ? .noOptionsWithEncryptedRooms : .hasConfirmationOptions))
             
             retainedState.append(coordinator)
             coordinator.start()
@@ -840,7 +872,8 @@ class MockScreen: Identifiable {
                                                                                                     appMediator: AppMediatorMock(.init()),
                                                                                                     analytics: analytics,
                                                                                                     userIndicatorController: UserIndicatorControllerMock(),
-                                                                                                    stateMachineFactory: StateMachineFactory()))
+                                                                                                    stateMachineFactory: StateMachineFactory(),
+                                                                                                    signOutDeletedAccount: { _ in })) // AGENT-PLATFORM (1.0.4 R1)
             flowCoordinator.actionsPublisher
                 .sink { [weak self] action in
                     guard let self else { return }
@@ -895,7 +928,8 @@ class MockScreen: Identifiable {
                                                                                                appMediator: AppMediatorMock(.init()),
                                                                                                analytics: analytics,
                                                                                                userIndicatorController: UserIndicatorControllerMock(),
-                                                                                               stateMachineFactory: StateMachineFactory()))
+                                                                                               stateMachineFactory: StateMachineFactory(),
+                                                                                               signOutDeletedAccount: { _ in })) // AGENT-PLATFORM (1.0.4 R1)
             
             flowCoordinator.start()
             
@@ -906,6 +940,13 @@ class MockScreen: Identifiable {
     }()
     
     // MARK: - Private
+    
+    /// AGENT-PLATFORM (1.0.4, multi-account iOS-5): another signed-in account, as the switcher lists it.
+    private static func mockAccount(_ userID: String, _ displayName: String, unreadCount: Int = 0) -> UserSessionDetails {
+        UserSessionDetails(userProfile: UserProfile(userID: userID, displayName: displayName),
+                           unreadCount: unreadCount,
+                           mediaProvider: MediaProviderMock(.init()))
+    }
     
     /// AGENT-PLATFORM: swaps the fork's closed provider default for the shape a fixture tests.
     private func overrideAccountProviders(_ accountProviders: [AccountProvider], allowOtherAccountProviders: Bool) {
@@ -927,7 +968,7 @@ class MockScreen: Identifiable {
                              historySharingDetailsURL: appSettings.historySharingDetailsURL, // AGENT-PLATFORM (Brief 0083 L1b): no accountProvisioningHost
                              bugReportApplicationID: appSettings.bugReportApplicationID,
                              analyticsTermsURL: appSettings.analyticsTermsURL,
-                             mapTilerConfiguration: AppSettings.bundledMapTilerConfiguration)
+                             bundledMapTilerConfiguration: appSettings.bundledMapTilerConfiguration)
     }
     
     private func makeSignallingTimelineController(itemProvider: SignallingTimelineItemProviderMock,

@@ -15,6 +15,9 @@ import Foundation
 extension FeedPostScreenViewModel {
     /// A page may come back empty with a cursor; reading on is right, but not without end.
     static let maxEmptyCommentPagesInARow = 10
+    /// The pages read, the first included, to reach the comment an Activity entry or a push opened the post at
+    /// (defects 2026-11-25 # 17): one deleted since is not looked for without end.
+    static let maxPagesToAFocusedComment = 10
     /// A `429` waiting longer than this is the daily cap, which ends at midnight UTC.
     static let dailyCapRetryThreshold = FeedComposerScreenViewModel.dailyCapRetryThreshold
 
@@ -70,9 +73,9 @@ extension FeedPostScreenViewModel {
         let result = await readComments(from: nil, after: [], isManual: isManual)
         guard generation == commentsGeneration else { return }
         if case .failure(let error) = result, error.isRateLimited {
-            // Over the read window: what was on screen stays.
+            // Over the read window: what is on screen now stays, a page that landed meanwhile included.
             if case .loaded = previous {
-                setCommentsContent(previous)
+                // What is shown stays.
             } else {
                 setCommentsContent(.failed)
             }
@@ -81,25 +84,81 @@ extension FeedPostScreenViewModel {
             }
             return
         }
+        if case .success = result {
+            // The comments are replaced; a failure takes the list off the screen itself.
+            commentsListGeneration += 1
+        }
         apply(result)
+        if case .success = result {
+            focusedCommentPagesRead = max(focusedCommentPagesRead, 1)
+            continueFocusedCommentSearch()
+        }
+    }
+
+    // MARK: - The focused comment (defects 2026-11-25 # 17)
+
+    /// The screen scrolls only to a comment it has read, and a page holds 20: the post opened at a comment further down
+    /// (an Activity entry's, a push's) reads on to it, as "Show more comments" would, up to `maxPagesToAFocusedComment`
+    /// pages in all. Started after the first page, a read again and the screen showing again; a search on its way is
+    /// left to go on.
+    func continueFocusedCommentSearch() {
+        guard focusedCommentSearch == nil, !isFocusedCommentSearchPaused, needsFocusedCommentSearch else { return }
+        focusedCommentSearch = Task { [weak self] in
+            await self?.readOnToFocusedComment()
+            // A search cancelled when the screen closed was already let go; one started since is not this one.
+            if !Task.isCancelled {
+                self?.focusedCommentSearch = nil
+            }
+        }
+    }
+
+    /// The screen closed: no further page is read for it. A page on its way still lands, so what was read stays.
+    func stopFocusedCommentSearch() {
+        isFocusedCommentSearchPaused = true
+        focusedCommentSearch?.cancel()
+        focusedCommentSearch = nil
+    }
+
+    private var needsFocusedCommentSearch: Bool {
+        guard let focused = state.focusedCommentID, focusedCommentPagesRead < Self.maxPagesToAFocusedComment else { return false }
+        return !store.comments(in: commentsListID).contains { $0.id == focused }
+    }
+
+    /// A page that fails leaves what was read, with the row to read on from there.
+    private func readOnToFocusedComment() async {
+        while !Task.isCancelled, needsFocusedCommentSearch {
+            guard case .loaded(.idle(let cursor)) = commentsContent else { return }
+            let shown = store.comments(in: commentsListID)
+            let generation = commentsListGeneration
+            setCommentsContent(.loaded(.loading))
+            focusedCommentPagesRead += 1
+            let result = await readComments(from: cursor, after: shown, isManual: false)
+            // A read from the start replaced the list on the way: this page is dropped, and the search goes on from
+            // the list as it is now (the comments going off end it).
+            guard generation == commentsListGeneration else { continue }
+            guard case .loaded = commentsContent else { return }
+            apply(result)
+        }
     }
 
     func loadMoreComments() {
         guard case .loaded(let loadMore) = commentsContent else { return }
         switch loadMore {
         case .idle(let cursor), .failed(let cursor):
-            let generation = commentsGeneration
+            let generation = commentsListGeneration
             // The failed row is a tap; the sentinel scrolling in is not.
             let isManual = loadMore == .failed(cursor: cursor)
             let shown = store.comments(in: commentsListID)
             setCommentsContent(.loaded(.loading))
             Task {
                 let result = await readComments(from: cursor, after: shown, isManual: isManual)
-                guard generation == commentsGeneration else { return }
+                guard generation == commentsListGeneration, case .loaded = commentsContent else { return }
                 apply(result)
                 if isManual, case .success(let page) = result, page.isOverTheWindow {
                     FeedReadWindow.showSlowDown(userIndicatorController)
                 }
+                // The row scrolled in before the search for the focused comment began, which then had to wait.
+                continueFocusedCommentSearch()
             }
         case .loading, .exhausted:
             return
@@ -137,9 +196,22 @@ extension FeedPostScreenViewModel {
                 break
             }
         }
+        commentsListGeneration += 1
         store.upsert(comments)
-        store.setList(commentsListID, FeedStoreList(ids: Self.sortedIDs(comments), nextCursor: cursor))
+        var ids = Self.sortedIDs(comments)
+        if cursor != nil, let current = store.list(commentsListID) {
+            // "Show more comments" landed while this read: past what was read again the
+            // list was not read, so those comments and the cursor after them stay (defects § 11).
+            let readUpTo = ids.last ?? ""
+            let beyond = current.ids.filter { $0 > readUpTo }
+            if !beyond.isEmpty {
+                ids += beyond
+                cursor = current.nextCursor
+            }
+        }
+        store.setList(commentsListID, FeedStoreList(ids: ids, nextCursor: cursor))
         setCommentsContent(.loaded(cursor.map { .idle(cursor: $0) } ?? .exhausted))
+        continueFocusedCommentSearch()
         return true
     }
 
@@ -150,9 +222,16 @@ extension FeedPostScreenViewModel {
     /// read fails, or `maxEmptyCommentPagesInARow` pages came back with nothing.
     /// - Parameter isManual: a tap; a read nobody asked for waits out the read window once.
     private func readComments(from cursor: String?, after shown: [FeedComment], isManual: Bool) async -> Result<CommentsRead, FeedError> {
+        let showMoreCursor = cursor
         var comments = shown
         var cursor = cursor
-        for _ in 0..<Self.maxEmptyCommentPagesInARow {
+        /// An old cursor sent this read back to the first page.
+        var isStartingOver = false
+        for pass in 0..<Self.maxEmptyCommentPagesInARow {
+            // The search for a focused comment, cancelled with its screen, reads no further empty page.
+            if pass > 0, Task.isCancelled, !isStartingOver, cursor != nil {
+                break
+            }
             let read = { [feedService, postID = state.postID, cursor] in
                 await feedService.comments(postID: postID, cursor: cursor, limit: Self.commentsPageSize)
             }
@@ -169,14 +248,23 @@ extension FeedPostScreenViewModel {
                 // An old cursor: the spec says to start from the first page.
                 cursor = nil
                 comments = []
+                isStartingOver = true
             case .failure(let error):
+                // "Show more comments" whose old cursor started from the first page, and a read
+                // since failed (the first page, or one after empty ones): the comments shown stay,
+                // only the row says it (the feed's own 404 still means the comments are not there).
+                if isStartingOver, let showMoreCursor, error != .notFound {
+                    MXLog.error("Failed to read the comments of feed post \(state.postID) again after an old cursor: \(error)")
+                    return .success((shown, .failed(cursor: showMoreCursor), error.isRateLimited))
+                }
                 guard let cursor else { return .failure(error) }
                 MXLog.error("Failed to read more comments of feed post \(state.postID): \(error)")
                 return .success((comments, .failed(cursor: cursor), error.isRateLimited))
             }
         }
-        // "Show more comments" reads on from here when tapped.
-        return .success((comments, cursor.map { .idle(cursor: $0) } ?? .exhausted, false))
+        // "Show more comments" reads on from here when tapped. One that started over found only
+        // empty pages so far: the comments shown stay (defects § 11).
+        return .success((isStartingOver && showMoreCursor != nil ? shown : comments, cursor.map { .idle(cursor: $0) } ?? .exhausted, false))
     }
 
     private func apply(_ result: Result<CommentsRead, FeedError>) {

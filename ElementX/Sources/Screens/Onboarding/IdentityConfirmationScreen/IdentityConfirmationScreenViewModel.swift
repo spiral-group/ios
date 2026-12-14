@@ -19,10 +19,12 @@ class IdentityConfirmationScreenViewModel: IdentityConfirmationScreenViewModelTy
         actionsSubject.eraseToAnyPublisher()
     }
     
-    init(userSession: UserSessionProtocol, userSettings: UserSettings) {
+    init(userSession: UserSessionProtocol, userSettings: UserSettings, canSignOut: Bool = true) { // AGENT-PLATFORM (spiral.28): `canSignOut`
         self.userSession = userSession
         
-        super.init(initialViewState: IdentityConfirmationScreenViewState(learnMoreURL: userSettings.app.deviceVerificationURL))
+        super.init(initialViewState: IdentityConfirmationScreenViewState(isUnverified: userSession.sessionSecurityStatePublisher.value.verificationState == .unverified,
+                                                                         learnMoreURL: userSettings.app.deviceVerificationURL,
+                                                                         canSignOut: canSignOut)) // AGENT-PLATFORM (spiral.28)
         
         Task { [weak self] in
             for await state in userSession.sessionSecurityStatePublisher.values {
@@ -45,9 +47,11 @@ class IdentityConfirmationScreenViewModel: IdentityConfirmationScreenViewModelTy
         case .skip:
             actionsSubject.send(.skip)
         case .reset:
-            actionsSubject.send(.reset)
+            actionsSubject.send(.reset(hasConfirmationOptions: state.availableActions?.isEmpty == false))
         case .logout:
             confirmLogout()
+        case .close: // AGENT-PLATFORM (1.0.4, SDK spiral.28)
+            actionsSubject.send(.close)
         }
     }
     
@@ -56,6 +60,7 @@ class IdentityConfirmationScreenViewModel: IdentityConfirmationScreenViewModelTy
     private func updateWithSessionSecurityState(_ sessionSecurityState: SessionSecurityState) async {
         // AGENT-PLATFORM (1.0.3): no modal «Loading…» while the state is unknown. It blocked the window, so a person
         // signed in offline couldn't reach Sign out; until the actions are set the screen shows its own placeholders.
+        state.isUnverified = sessionSecurityState.verificationState == .unverified
         
         guard sessionSecurityState.verificationState == .unverified else {
             return
@@ -81,17 +86,16 @@ class IdentityConfirmationScreenViewModel: IdentityConfirmationScreenViewModelTy
         state.availableActions = availableActions
     }
     
+    // AGENT-PLATFORM (Brief 0083, decision 314): upstream 26.11 signs out without asking, as nothing is lost before the
+    // identity is confirmed; Spiral keeps asking first, in its sign-out copy (decision 187). The alert is shown within
+    // this flow, as letting the user session flow show it would dismiss the onboarding modal. Once confirmed, the flows
+    // above sign out without asking again.
     private func confirmLogout() {
-        // We need to show the confirmation within this flow as letting the UserSession flow do it results in the
-        // onboarding flow's modal being dismissed (by SwiftUI, not us). However we don't need any of the additional
-        // checks made in the UserSession flow as the user's account isn't verified so there's no much they can do unless
-        // they complete verification.
-        // AGENT-PLATFORM (Brief 0083, decision 314): Spiral's sign-out copy, as in Settings (decision 187).
         state.bindings.alertInfo = .init(id: .logout,
                                          title: UntranslatedL10n.screenIdentityConfirmationSignOutTitleSpiral,
                                          message: UntranslatedL10n.screenIdentityConfirmationSignOutContentSpiral,
                                          primaryButton: .init(title: UntranslatedL10n.screenIdentityConfirmationSignOutSubmitSpiral, role: .destructive) { [weak self] in
-                                             self?.actionsSubject.send(.logoutConfirmed)
+                                             self?.actionsSubject.send(.logoutWithoutConfirmation)
                                          })
     }
 }

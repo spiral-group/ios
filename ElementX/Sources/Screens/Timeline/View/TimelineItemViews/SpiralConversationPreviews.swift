@@ -31,6 +31,9 @@ enum SpiralConversation {
                                                                contentScannerService: ContentScannerServiceMock(.init(scanResult: false)))
     private static let rowsViewModels = Room.makeViewModels(name: "Weekend trip", items: rowsItems, typingMembers: ["Jacob"])
     private static let longRunViewModels = Room.makeViewModels(name: "Weekend trip", items: longRunItems)
+    // AGENT-PLATFORM (1.0.4, lane AU)
+    private static let notTranslatedViewModels = Room.makeViewModels(name: "Weekend trip", items: notTranslatedItems,
+                                                                     notTranslatedEventIDs: ["$tent", "$boots"])
     
     @ViewBuilder
     static var screens: some View {
@@ -59,6 +62,8 @@ enum SpiralConversation {
             .previewDisplayName("11 Blocked files")
         Room.room(longRunViewModels)
             .previewDisplayName("12 A long run")
+        Room.room(notTranslatedViewModels)
+            .previewDisplayName("13 Not translated")
     }
     
     // MARK: - The chat
@@ -200,6 +205,19 @@ enum SpiralConversation {
                  .active(activeMembers: [Room.helena.id, Room.marcus.id], isJoined: false, callStartTimestamp: Room.time(minute: 30))),
             call("live", from: Room.jacob, minute: 33, isDM: false, isVoiceCall: false,
                  .active(activeMembers: [Room.jacob.id, Room.helena.id, Room.marcus.id], isJoined: false, callStartTimestamp: Room.time(minute: 33)))
+        ]
+    }
+    
+    // AGENT-PLATFORM (1.0.4, lane AU): the room's translation Tool answers one message and skipped two, one of them the own.
+    private static var notTranslatedItems: [RoomTimelineItemProtocol] {
+        let translator = TimelineItemSender(id: "@agent-translator-1:spiral.md", displayName: "Translator")
+        return [
+            Room.text("hora", "¿A qué hora salimos el sábado?", from: Room.helena, minute: 2),
+            Room.text("translation", "What time do we leave on Saturday?", from: translator, minute: 2,
+                      properties: .init(replyDetails: quote(Room.helena, "¿A qué hora salimos el sábado?"))),
+            Room.text("tent", "Я візьму намет", from: Room.jacob, minute: 4),
+            Room.text("eight", "At eight, by the gate", from: Room.me, minute: 5),
+            Room.text("boots", "And bring boots, it rained all week", from: Room.me, minute: 5)
         ]
     }
     

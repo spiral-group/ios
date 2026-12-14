@@ -13,6 +13,7 @@
 //
 
 import Compound
+import MatrixRustSDK
 import SFSafeSymbols
 import SpiralComponents
 import SpiralTokens
@@ -298,7 +299,7 @@ private struct InteractivePostCatalogChips: View {
         InteractivePostCatalogWrappingLayout(spacing: 8) {
             chip(UntranslatedL10n.screenInteractiveCatalogAllSections, sectionID: nil)
             ForEach(context.viewState.shelves) { section in
-                chip(section.localizedTitle, sectionID: section.id)
+                chip(section.title, sectionID: section.id)
             }
         }
     }
@@ -403,7 +404,7 @@ struct SpiralWrappingChip<Content: View>: View {
 
 private struct InteractivePostCatalogShelf: View {
     let context: InteractivePostCatalogScreenViewModel.Context
-    let section: SpiralAppCatalog.Section
+    let section: SpiralCatalogSection
     let side: CGFloat
     let showAll: () -> Void
 
@@ -416,7 +417,7 @@ private struct InteractivePostCatalogShelf: View {
                 LazyHStack(alignment: .top, spacing: InteractivePostCatalogCardMetrics.spacing) {
                     ForEach(context.viewState.templates(of: section)) { template in
                         InteractivePostCatalogTemplateCell(template: template, side: side, still: context.viewState.catalogueStills[template.id],
-                                                          isNew: context.viewState.isNew(template.id)) {
+                                                          isNew: template.isNew) {
                             context.send(viewAction: .openPost(templateID: template.id))
                         }
                     }
@@ -436,7 +437,7 @@ private struct InteractivePostCatalogShelf: View {
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
             : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
         return layout {
-            InteractivePostCatalogTitle(text: section.localizedTitle)
+            InteractivePostCatalogTitle(text: section.title)
                 .font(.compound.headingMDBold)
                 .foregroundStyle(.compound.textPrimary)
                 .accessibilityAddTraits(.isHeader)
@@ -464,7 +465,7 @@ private struct InteractivePostCatalogShelf: View {
             }
             .buttonStyle(.plain)
             .fixedSize() // The section's name gives way, by shrinking and then wrapping, never the link.
-            .accessibilityLabel(UntranslatedL10n.a11yInteractiveCatalogAll(section.items.count, section.localizedTitle))
+            .accessibilityLabel(UntranslatedL10n.a11yInteractiveCatalogAll(section.items.count, section.title))
         }
         .padding(.horizontal, InteractivePostCatalogCardMetrics.screenMargin)
     }
@@ -473,7 +474,7 @@ private struct InteractivePostCatalogShelf: View {
 /// One section, or what a search found, two to a row.
 private struct InteractivePostCatalogGrid: View {
     let context: InteractivePostCatalogScreenViewModel.Context
-    let templates: [SpiralAppTemplate]
+    let templates: [SpiralCatalogItem]
     let side: CGFloat
 
     var body: some View {
@@ -481,7 +482,7 @@ private struct InteractivePostCatalogGrid: View {
         LazyVGrid(columns: columns, spacing: 20) {
             ForEach(templates) { template in
                 InteractivePostCatalogTemplateCell(template: template, side: side, still: context.viewState.catalogueStills[template.id],
-                                                          isNew: context.viewState.isNew(template.id)) {
+                                                          isNew: template.isNew) {
                     context.send(viewAction: .openPost(templateID: template.id))
                 }
             }
@@ -584,18 +585,27 @@ private struct InteractivePostCatalogLoading: View {
 
 /// A small catalogue in the shape of the real one. A preview runs no web view.
 enum InteractivePostCatalogPreviewFixture {
-    static let catalog = SpiralAppCatalog(runtime: "1",
-                                          sections: [.init(id: "decide", title: "Decide", titles: nil, items: ["wheel", "dice", "invite", "list", "poll"]),
-                                                     .init(id: "two", title: "For two", titles: nil, items: ["chess", "sea-battle", "tic-tac-toe"])],
-                                          items: [template("wheel", "Who's-it wheel", "Stops on one for everyone", traits: [.names, .sameForAll]),
-                                                  template("dice", "Dice", "Everyone rolls, the last one shows", traits: [.sameForAll, .shown]),
-                                                  template("invite", "Event invite", "Who's coming, who isn't, and the date", ask: "When and where are you meeting?"),
-                                                  template("list", "Shared list", "Shopping or chores together"),
-                                                  template("poll", "Poll", "One question, shares and names", ask: "What's the question?"),
-                                                  template("chess", "Chess", "Full rules, a log of moves", players: .two, traits: [.turns]),
-                                                  template("sea-battle", "Sea battle", "Fleets stay hidden", players: .two, traits: [.secret, .turns]),
-                                                  template("tic-tac-toe", "Tic-tac-toe", "Three in a row", players: .two, traits: [.turns])],
-                                          newIDs: ["sea-battle", "dice"])
+    /// The catalogue's `index.json`, read through Rust as the app reads the real one.
+    static func index(newIDs: [String]) -> String {
+        let sections = #"[{"id":"decide","title":"Decide","items":["wheel","dice","invite","list","poll"]},"#
+            + #"{"id":"two","title":"For two","items":["chess","sea-battle","tic-tac-toe"]}]"#
+        let items = [template("wheel", "Who's-it wheel", "Stops on one for everyone", traits: ["names", "sameForAll"]),
+                     template("dice", "Dice", "Everyone rolls, the last one shows", traits: ["sameForAll", "shown"]),
+                     template("invite", "Event invite", "Who's coming, who isn't, and the date", ask: "When and where are you meeting?"),
+                     template("list", "Shared list", "Shopping or chores together"),
+                     template("poll", "Poll", "One question, shares and names", ask: "What's the question?"),
+                     template("chess", "Chess", "Full rules, a log of moves", players: "2", traits: ["turns"]),
+                     template("sea-battle", "Sea battle", "Fleets stay hidden", players: "2", traits: ["secret", "turns"]),
+                     template("tic-tac-toe", "Tic-tac-toe", "Three in a row", players: "2", traits: ["turns"])]
+        let new = newIDs.map { #""\#($0)""# }.joined(separator: ",")
+        return #"{"runtime":"1","sections":\#(sections),"items":[\#(items.joined(separator: ","))],"new":[\#(new)]}"#
+    }
+
+    static func catalog(newIDs: [String] = ["sea-battle", "dice"]) -> SpiralCatalog {
+        // A preview's own text: it always reads.
+        // swiftlint:disable:next force_try
+        try! spiralCatalogParse(indexJson: index(newIDs: newIDs), languages: ["en"])
+    }
 
     /// Four new posts, for the «New» slider with its dots.
     static let severalNewIDs = ["sea-battle", "dice", "poll", "chess"]
@@ -616,7 +626,8 @@ enum InteractivePostCatalogPreviewFixture {
                           page: String? = nil,
                           threads: [InteractivePostThreadItem] = [],
                           threadsLoad: InteractivePostCatalogLoad = .loaded,
-                          newIDs: [String]? = nil) -> InteractivePostCatalogScreenViewModel {
+                          newIDs: [String]? = nil,
+                          pageTooLarge: Bool = false) -> InteractivePostCatalogScreenViewModel {
         var state = InteractivePostCatalogScreenViewState(roomName: roomName,
                                                           catalogURL: "https://spiral.md/catalog/",
                                                           ownUserID: "@alice:spiral.md",
@@ -625,11 +636,10 @@ enum InteractivePostCatalogPreviewFixture {
         state.hasSeenIntroduction = hasSeenIntroduction
         state.catalogLoad = catalogLoad
         if catalogLoad == .loaded {
-            let catalog = newIDs.map { SpiralAppCatalog(runtime: catalog.runtime, sections: catalog.sections, items: catalog.items, newIDs: $0) } ?? catalog
-            state.catalog = catalog
-            state.shelves = InteractivePostCatalogScreenViewState.shelves(of: catalog, peopleInRoom: peopleInRoom)
-            state.catalogueStills = Dictionary(uniqueKeysWithValues: catalog.items.map { ($0.id, still) })
-            state.artifacts = page.flatMap(artifact).map { [page ?? "": $0] } ?? [:]
+            let catalog = newIDs.map { Self.catalog(newIDs: $0) } ?? Self.catalog()
+            state.show(catalog, peopleInRoom: peopleInRoom)
+            state.catalogueStills = Dictionary(uniqueKeysWithValues: catalog.items().map { ($0.id, still) })
+            state.artifacts = page.flatMap { pageTooLarge ? tooLargeArtifact($0) : artifact($0) }.map { [page ?? "": $0] } ?? [:]
         }
         state.bindings.searchQuery = query
         state.bindings.sectionID = sectionID
@@ -654,17 +664,27 @@ enum InteractivePostCatalogPreviewFixture {
         return SpiralAppArtifact.verified(packed: packed, claimedDigest: SpiralAppArtifact.digest(of: packed))
     }
 
+    /// One byte past what readers open (1.0.4): Send is off and says why.
+    private static func tooLargeArtifact(_ id: String) -> SpiralAppArtifact? {
+        let manifest = #"{"app_id":"tpl-\#(id)","runtime":"1","entry":"app.jsx","aspect":"1:1","state_channel":"matrix","capabilities":[],"limits":{"max_state_bytes":16384}}"#
+        let bare = SpiralAppContainer.packedByteCount(manifestJSON: manifest, entry: "app.jsx", source: "")
+        // The source's length is written in decimal: six digits more than the empty one's single «0».
+        let source = String(repeating: " ", count: Int(spiralPostArtifactMaxBytes()) + 1 - bare - 6)
+        let packed = SpiralAppContainer.pack(manifestJSON: manifest, entry: "app.jsx", source: source)
+        return SpiralAppArtifact.verified(packed: packed, claimedDigest: SpiralAppArtifact.digest(of: packed))
+    }
+
     private static func template(_ id: String, _ title: String, _ description: String, ask: String? = nil,
-                                 players: SpiralAppTemplate.Players? = .group, traits: [SpiralAppTemplate.Trait] = []) -> SpiralAppTemplate {
-        SpiralAppTemplate(id: id, title: title, titles: nil, description: description, descriptions: nil,
-                          aspect: "1:1", source: "\(id).jsx", manifest: "\(id)/manifest.json", row: nil,
-                          asks: ask.map { [SpiralAppCatalog.baseLanguage: $0] }, runtime: nil,
-                          players: players, traits: ask == nil ? traits : [.agentFills] + traits)
+                                 players: String = "2+", traits: [String] = []) -> String {
+        let traits = (ask == nil ? traits : ["agentFills"] + traits).map { #""\#($0)""# }.joined(separator: ",")
+        let asks = ask.map { #","asks":{"en":"\#($0)"}"# } ?? ""
+        return #"{"id":"\#(id)","title":"\#(title)","description":"\#(description)","aspect":"1:1","source":"\#(id).jsx","#
+            + #""manifest":"\#(id)/manifest.json","players":"\#(players)","traits":[\#(traits)]\#(asks)}"#
     }
 
     private static func thread(_ id: String, title: String?, room: String, minutes: Double, lastMessage: String? = nil) -> InteractivePostThreadItem {
         InteractivePostThreadItem(id: id, dmRoomID: "!dm", madeForRoomName: room,
-                                  lastActivity: .now.addingTimeInterval(-minutes * 60),
+                                  lastActivity: PreviewClock.now.addingTimeInterval(-minutes * 60),
                                   title: title, lastMessage: lastMessage, replies: 3)
     }
 }

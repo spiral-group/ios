@@ -73,11 +73,12 @@ struct AgentChatsScreen_Previews: PreviewProvider, TestablePreview, SpiralGatedP
         service.fetchAgentReadModelAgentIDReturnValue = .success(.init(agentID: card.agentID, matrixUserID: card.matrixUserID, displayName: card.displayName,
                                                                        avatarMXC: nil, kind: card.kind, visibility: card.visibility,
                                                                        lifecycleState: card.lifecycleState, organizationID: "org-1",
-                                                                       roomCount: rooms.count, activeToolCount: 0, configVersionNumber: 1, persona: nil))
+                                                                       roomCount: rooms.count, activeToolCount: 0, configVersionNumber: 1, persona: nil,
+                                                                       ownerDMReachable: true))
         service.fetchAgentRoomsAgentIDReturnValue = .success(rooms)
         
         let clientProxy = ClientProxyMock(.init())
         clientProxy.directRoomForUserIDReturnValue = .success(nil)
-        return AgentChatsScreenViewModel(agent: card, clientProxy: clientProxy, store: AgentsStore(service: service))
+        return AgentChatsScreenViewModel(agent: card, clientProxy: clientProxy, store: AgentsStore.standalone(service: service))
     }
 }

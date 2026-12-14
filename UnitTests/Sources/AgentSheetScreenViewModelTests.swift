@@ -11,7 +11,9 @@
 
 import Combine
 import Foundation
+import MatrixRustSDK
 @testable import Spiral
+import Synchronization
 import Testing
 
 @MainActor
@@ -25,12 +27,14 @@ struct AgentSheetScreenViewModelTests {
 
         #expect(mine.map(\.agent.agentID) == ["mine"])
         #expect(mine[0].tools.map(\.title) == [UntranslatedL10n.screenAgentToolsListTitleTranslate(TranslationLanguageDisplayName.localizedName(for: "en"))])
-        #expect(mine[0].tools[0].subtitle == AgentToolTrigger.line(forKind: "translate", audience: .anyone))
+        let line = [UntranslatedL10n.screenAgentRoomToolTriggerMessages, UntranslatedL10n.screenAgentRoomToolAudienceAnyone].joined(separator: " · ")
+        #expect(mine[0].tools[0].subtitle == line)
         #expect(mine[0].quickAdd == .none, "with tools, it is «Add a tool» that stands there")
     }
 
-    /// Brief 0043 P4: other people's agents are read-only, and one with no tools isn't listed.
-    @Test
+    /// Brief 0043 P4: other people's agents are read-only. AGENT-PLATFORM (1.0.4): one with no tools is listed too, now
+    /// that «People» leaves this server's agents out.
+    @Test("Other people's agents come with their tools, an agent without tools too")
     func otherPeoplesAgentsComeWithTheirTools() async throws {
         let (viewModel, _) = Self.makeViewModel(agents: [Self.mine(tools: []),
                                                          Self.theirs(tools: [Self.slicedTool()]),
@@ -38,7 +42,8 @@ struct AgentSheetScreenViewModelTests {
                                                                             ownerUserID: "@c:host", isMine: false, tools: [])])
         let others = try await Self.loaded(viewModel).others
 
-        #expect(others.map(\.agent.agentID) == ["bob"])
+        #expect(others.map(\.agent.agentID) == ["bob", "carol"])
+        #expect(others[1].tools.isEmpty)
         #expect(others[0].tools.map(\.title) == [UntranslatedL10n.screenArmToolKindSummarize])
         #expect(others[0].tools[0].subtitle == UntranslatedL10n.screenAgentRoomToolTriggerMessages)
     }
@@ -100,7 +105,7 @@ struct AgentSheetScreenViewModelTests {
         let memberPicture = URL(string: "mxc://host/member")
         let members = [RoomMemberProxyMock(with: .init(userID: "@theirs:host", avatarURL: memberPicture, membership: .join)),
                        RoomMemberProxyMock(with: .init(userID: "@bare:host", avatarURL: memberPicture, membership: .join))]
-        let store = AgentsStore(service: service)
+        let store = AgentsStore.standalone(service: service)
         await store.reread(.spaces)
         let viewModel = Self.makeViewModel(service: service, store: store, members: members)
 
@@ -120,7 +125,7 @@ struct AgentSheetScreenViewModelTests {
     /// Two rows straight to the form, translation and a call's summary first; "All tools" for the rest.
     @Test
     func anAgentWithNoToolsOffersTwoKindsAndAllTools() async throws {
-        let (viewModel, _) = Self.makeViewModel(agents: [Self.mine(tools: [])], availableToolKinds: AgentToolKind.allCases.map(\.rawValue))
+        let (viewModel, _) = Self.makeViewModel(agents: [Self.mine(tools: [])], availableToolKinds: AgentToolKind.allCases.map(\.wire))
 
         #expect(try await Self.quickAdd(viewModel) == .kinds([.translate, .callSummary], hasMore: true))
     }
@@ -155,6 +160,35 @@ struct AgentSheetScreenViewModelTests {
         }
         viewModel.context.send(viewAction: .retryCatalog(agentID: "mine"))
         try await retried.fulfill()
+    }
+
+    /// 1.0.4 (dev walk 2026-12-07): while the platform waits for a just-added agent to join, its rows say it is joining,
+    /// then offer the kinds when it has.
+    @Test
+    func theRowsSayTheAgentIsJoiningWhileThePlatformWaits() async throws {
+        let service = Self.makeService(agents: [Self.mine(tools: [])])
+        let joined = AsyncStream.makeStream(of: Void.self)
+        service.fetchToolsCatalogAgentIDRoomIDClosure = { [catalog = Self.catalog(["translate"])] _, _ in
+            RoomKindWait.current?.startWaiting()
+            for await _ in joined.stream {
+                break
+            }
+            return .success(catalog)
+        }
+        let viewModel = Self.makeViewModel(service: service, store: AgentsStore.standalone(service: service))
+
+        let joining = deferFulfillment(viewModel.context.observe(\.viewState.listState)) { state in
+            if case .loaded(let mine, _) = state { return mine.first?.quickAdd == .joining }
+            return false
+        }
+        try await joining.fulfill()
+
+        let offered = deferFulfillment(viewModel.context.observe(\.viewState.listState)) { state in
+            if case .loaded(let mine, _) = state { return mine.first?.quickAdd == .kinds([.translate], hasMore: false) }
+            return false
+        }
+        joined.continuation.yield()
+        try await offered.fulfill()
     }
 
     @Test
@@ -258,7 +292,7 @@ struct AgentSheetScreenViewModelTests {
     func aToolThatCantFireHereOffersOnlyTurningItOff() async throws {
         let tool = Self.ownTool("t1")
         let (viewModel, service) = Self.makeViewModel(agents: [Self.mine(tools: [tool])], availableToolKinds: ["simplify"])
-        service.disableToolAgentIDRoomIDToolIDReturnValue = .success(.init(status: .applied, actionLogID: "log"))
+        service.disableToolAgentIDRoomIDToolIDReturnValue = .success(())
         let unavailable = deferFulfillment(viewModel.context.observe(\.viewState.listState)) { state in
             if case .loaded(let mine, _) = state { return mine.first?.tools.first?.isUnavailable == true }
             return false
@@ -303,6 +337,36 @@ struct AgentSheetScreenViewModelTests {
 
         viewModel.context.send(viewAction: .selectTool(agentID: "mine", toolID: tool.id))
         #expect(viewModel.context.viewState.bindings.alertInfo?.id == .needsUpdate)
+    }
+
+    /// AGENT-PLATFORM (1.0.4, Rust's `spiral-platform::tools`): a tool all of whose parts are known but that the form
+    /// can't say (a summary on calls, made through the API) says so on its row and offers only turning it off.
+    @Test
+    func aToolTheFormCantSayCanOnlyBeTurnedOff() async throws {
+        let tool = RoomToolView(toolID: "t1", toolKind: "summarize", triggerKind: "on_voice_call", targetLanguage: nil,
+                                params: .summarize, trigger: .onVoiceCall(speakerScope: .anyone),
+                                safeSliceSalt: "t", appliesToViewer: .no)
+        let (viewModel, service) = Self.makeViewModel(agents: [Self.mine(tools: [tool])], availableToolKinds: ["summarize"])
+        service.disableToolAgentIDRoomIDToolIDReturnValue = .success(())
+        let mine = try await Self.loaded(viewModel).mine
+        #expect(mine[0].tools[0].subtitle?.hasSuffix(UntranslatedL10n.screenAgentToolsListNotEditableSubtitle) == true)
+        #expect(mine[0].tools[0].isUnavailable == false)
+
+        var actions: [AgentSheetScreenViewModelAction] = []
+        let cancellable = viewModel.actionsPublisher.sink { actions.append($0) }
+        defer { cancellable.cancel() }
+        viewModel.context.send(viewAction: .selectTool(agentID: "mine", toolID: tool.id))
+
+        #expect(actions.isEmpty, "no form opens")
+        let alert = try #require(viewModel.context.viewState.bindings.alertInfo)
+        #expect(alert.id == .notEditableHere)
+        #expect(alert.title == UntranslatedL10n.screenAgentToolsListNotEditableTitle)
+        #expect(alert.message == UntranslatedL10n.screenAgentToolsListNotEditableMessage)
+        alert.secondaryButton?.action?()
+        for _ in 0..<100 where !service.disableToolAgentIDRoomIDToolIDCalled {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(service.disableToolAgentIDRoomIDToolIDReceivedArguments?.toolID == "t1")
     }
 
     // MARK: - The agent's menu
@@ -360,7 +424,7 @@ struct AgentSheetScreenViewModelTests {
         let client = ClientProxyMock(.init())
         client.directRoomForUserIDReturnValue = .success(Self.roomID)
         let service = Self.makeService(agents: [Self.mine(tools: [])])
-        let viewModel = Self.makeViewModel(service: service, store: AgentsStore(service: service), clientProxy: client)
+        let viewModel = Self.makeViewModel(service: service, store: AgentsStore.standalone(service: service), clientProxy: client)
 
         #expect(try await Self.loaded(viewModel).mine.first?.canRemoveFromChat == false)
         viewModel.context.send(viewAction: .removeAgent(agentID: "mine"))
@@ -374,7 +438,7 @@ struct AgentSheetScreenViewModelTests {
     func aFailedReadIsNeverNoTools() async throws {
         let service = AgentPlatformServiceMock()
         service.fetchRoomToolsRoomIDReturnValue = .failure(.serverError(status: 500))
-        let viewModel = Self.makeViewModel(service: service, store: AgentsStore(service: service))
+        let viewModel = Self.makeViewModel(service: service, store: AgentsStore.standalone(service: service))
 
         let failed = deferFulfillment(viewModel.context.observe(\.viewState.listState)) { $0 == .failed }
         try await failed.fulfill()
@@ -389,7 +453,7 @@ struct AgentSheetScreenViewModelTests {
     @Test
     func whatTheStoreHoldsIsThereAtOnce() async {
         let service = Self.makeService(agents: [Self.mine(tools: [Self.ownTool("t1")])])
-        let store = AgentsStore(service: service)
+        let store = AgentsStore.standalone(service: service)
         await store.reread(.roomTools(roomID: Self.roomID))
 
         let viewModel = Self.makeViewModel(service: service, store: store)
@@ -404,11 +468,279 @@ struct AgentSheetScreenViewModelTests {
     @Test
     func addAgent_emitsAddAgent() async throws {
         let (viewModel, _) = Self.makeViewModel(agents: [])
+        #expect(viewModel.context.viewState.canAddAgent)
         let deferred = deferFulfillment(viewModel.actionsPublisher) { $0 == .addAgent }
         viewModel.context.send(viewAction: .addAgent)
         try await deferred.fulfill()
     }
 
+    @Test("«Add agent» is an invite: a member the room doesn't let invite isn't offered it")
+    func addAgent_hiddenWithoutInvitePower() async throws {
+        let service = Self.makeService(agents: [])
+        let viewModel = AgentSheetScreenViewModel(roomID: Self.roomID,
+                                                  roomProxy: JoinedRoomProxyMock(.init(id: Self.roomID, members: [],
+                                                                                       powerLevelsConfiguration: .init(canUserInvite: false))),
+                                                  store: AgentsStore.standalone(service: service),
+                                                  agentPlatformService: service,
+                                                  clientProxy: ClientProxyMock(.init()))
+        _ = try await Self.loaded(viewModel)
+        #expect(!viewModel.context.viewState.canAddAgent)
+        #expect(viewModel.context.viewState.showsCannotAddNote) // no agent here and none to add: not a blank sheet
+        let deferred = deferFailure(viewModel.actionsPublisher, timeout: .seconds(1)) { $0 == .addAgent }
+        viewModel.context.send(viewAction: .addAgent)
+        try await deferred.fulfill()
+    }
+
+    @Test("«Add agent» follows the power levels while the sheet is open")
+    func addAgent_followsInvitePower() async throws {
+        let service = Self.makeService(agents: [])
+        let configuration = JoinedRoomProxyMockConfiguration(id: Self.roomID, members: [], powerLevelsConfiguration: .init(canUserInvite: false))
+        let infoSubject = CurrentValueSubject<RoomInfoProxyProtocol, Never>(RoomInfoProxyMock(configuration))
+        let roomProxy = JoinedRoomProxyMock(configuration)
+        roomProxy.infoPublisher = infoSubject.asCurrentValuePublisher()
+        let viewModel = AgentSheetScreenViewModel(roomID: Self.roomID,
+                                                  roomProxy: roomProxy,
+                                                  store: AgentsStore.standalone(service: service),
+                                                  agentPlatformService: service,
+                                                  clientProxy: ClientProxyMock(.init()))
+        #expect(!viewModel.context.viewState.canAddAgent)
+        #expect(!viewModel.context.viewState.showsCannotAddNote) // not before the sheet has loaded
+
+        let shown = deferFulfillment(viewModel.context.observe(\.viewState.canAddAgent)) { $0 }
+        infoSubject.send(RoomInfoProxyMock(JoinedRoomProxyMockConfiguration(id: Self.roomID, members: [])))
+        try await shown.fulfill()
+
+        let hidden = deferFulfillment(viewModel.context.observe(\.viewState.canAddAgent)) { !$0 }
+        infoSubject.send(RoomInfoProxyMock(configuration))
+        try await hidden.fulfill()
+    }
+
+    // MARK: - A moderator removes someone else's agent (1.0.4)
+    
+    @Test("A moderator can remove someone else's agent, joined or invited; their own pending agent is theirs, «Pending»")
+    func moderatorSeesRemoveOnOthersAgents() async throws {
+        let (viewModel, _, _) = Self.makeModeratorViewModel()
+        
+        let groups = try await Self.loadedWithPending(viewModel)
+        
+        #expect(groups.others.map(\.id) == ["bob", "carol", Self.pendingOthersAgent.userID])
+        let othersAreRemovable = groups.others.allSatisfy(\.canRemoveAsModerator)
+        #expect(othersAreRemovable)
+        #expect(groups.others.last?.isPending == true)
+        #expect(groups.others.last?.ownerLine == L10n.screenRoomMemberListPendingStatus)
+        #expect(groups.mine.map(\.id) == ["mine", "own-pending"])
+        let mineAreNotModerated = groups.mine.allSatisfy { !$0.canRemoveAsModerator }
+        #expect(mineAreNotModerated, "an own agent keeps its own controls")
+        #expect(groups.mine[1].isPending && groups.mine[1].canRemoveFromChat && groups.mine[1].tools.isEmpty)
+        #expect(groups.mine[1].ownerLine == L10n.screenRoomMemberListPendingStatus)
+    }
+    
+    @Test("A moderator's removal kicks from their own client, and a pending agent's says it cancels the invite",
+          arguments: [("carol", "@carol-agent:host", false), ("@agent-bohdan-2:matrix.org", "@agent-bohdan-2:matrix.org", true)])
+    func moderatorRemovesOthersAgent(groupID: String, matrixUserID: String, isPending: Bool) async throws {
+        let (viewModel, roomProxy, _) = Self.makeModeratorViewModel()
+        let kicked = PassthroughSubject<String, Never>()
+        roomProxy.kickUserReasonClosure = { userID, _ in
+            kicked.send(userID)
+            return .success(())
+        }
+        let groups = try await Self.loadedWithPending(viewModel)
+        let name = try #require(groups.others.first { $0.id == groupID }).agent.displayName
+        
+        viewModel.context.send(viewAction: .removeAsModerator(agentID: groupID))
+        #expect(viewModel.context.alertInfo?.id == .confirmRemoveAsModerator)
+        let message = isPending ? UntranslatedL10n.screenRoomAgentsCancelInviteMessage(name) : UntranslatedL10n.screenRoomAgentsRemoveFromChatMessage(name)
+        #expect(viewModel.context.alertInfo?.message == message)
+        let deferred = deferFulfillment(kicked) { $0 == matrixUserID }
+        viewModel.context.alertInfo?.primaryButton.action?()
+        try await deferred.fulfill()
+    }
+    
+    @Test("A removal the server refuses says so")
+    func moderatorRemovalFailure() async throws {
+        let (viewModel, roomProxy, _) = Self.makeModeratorViewModel()
+        roomProxy.kickUserReasonReturnValue = .failure(.sdkError(AgentPlatformError.serverError(status: 403)))
+        roomProxy.membershipOfReturnValue = .join
+        _ = try await Self.loadedWithPending(viewModel)
+        
+        viewModel.context.send(viewAction: .removeAsModerator(agentID: "carol"))
+        let deferred = deferFulfillment(viewModel.context.observe(\.viewState.bindings.alertInfo)) { $0?.id == .removeFailed }
+        viewModel.context.alertInfo?.primaryButton.action?()
+        try await deferred.fulfill()
+    }
+    
+    @Test("Someone who may not remove people here sees no «Remove from chat»")
+    func nonModeratorSeesNoRemove() async throws {
+        let (viewModel, roomProxy, _) = Self.makeModeratorViewModel(me: .mockMe)
+        
+        let groups = try await Self.loadedWithPending(viewModel)
+        let noneRemovable = groups.others.allSatisfy { !$0.canRemoveAsModerator }
+        #expect(noneRemovable)
+        
+        viewModel.context.send(viewAction: .removeAsModerator(agentID: "carol"))
+        #expect(viewModel.context.alertInfo == nil)
+        #expect(roomProxy.kickUserReasonCallsCount == 0)
+    }
+    
+    @Test("An agent at or above the moderator's power level can't be removed this way")
+    func agentAtModeratorsLevelIsNotRemovable() async throws {
+        let carol = RoomMemberProxyMock(with: .init(userID: "@carol-agent:host", displayName: "Carol's agent", membership: .join, powerLevel: .init(value: 100)))
+        let (viewModel, roomProxy, _) = Self.makeModeratorViewModel(joined: [Self.bobAgent, carol])
+        
+        let groups = try await Self.loadedWithPending(viewModel)
+        #expect(groups.others.first { $0.id == "carol" }?.canRemoveAsModerator == false)
+        #expect(groups.others.first { $0.id == "bob" }?.canRemoveAsModerator == true)
+        
+        viewModel.context.send(viewAction: .removeAsModerator(agentID: "carol"))
+        #expect(viewModel.context.alertInfo == nil)
+        #expect(roomProxy.kickUserReasonCallsCount == 0)
+    }
+    
+    @Test("In a DM whose other side is the agent, it isn't offered")
+    func dmCounterpartIsNotRemovable() async throws {
+        let carol = RoomMemberProxyMock(with: .init(userID: "@carol-agent:host", displayName: "Carol's agent", membership: .join))
+        let service = Self.makeService(agents: [RoomToolAgentEntry(agentID: "carol", matrixUserID: carol.userID, displayName: "Carol's agent",
+                                                                   ownerUserID: "@c:host", isMine: false, tools: [])])
+        let roomProxy = JoinedRoomProxyMock(.init(id: Self.roomID, isDirect: true, members: [.mockMeAdmin, carol], heroes: [carol]))
+        let viewModel = AgentSheetScreenViewModel(roomID: Self.roomID, roomProxy: roomProxy, store: AgentsStore.standalone(service: service),
+                                                  agentPlatformService: service, clientProxy: ClientProxyMock(.init()))
+        #expect(roomProxy.infoPublisher.value.isDM && roomProxy.infoPublisher.value.dmUserID == carol.userID)
+        
+        let others = try await Self.loaded(viewModel).others
+        #expect(others.map(\.id) == ["carol"])
+        #expect(others[0].canRemoveAsModerator == false)
+    }
+    
+    @Test("«Remove from chat» as a moderator never acts on one's own agent, joined or pending", arguments: ["mine", "own-pending"])
+    func moderatorCannotRemoveOwnAgentThisWay(agentID: String) async throws {
+        let (viewModel, roomProxy, _) = Self.makeModeratorViewModel()
+        _ = try await Self.loadedWithPending(viewModel)
+        
+        viewModel.context.send(viewAction: .removeAsModerator(agentID: agentID))
+        #expect(viewModel.context.alertInfo == nil)
+        #expect(roomProxy.kickUserReasonCallsCount == 0)
+    }
+    
+    @Test("One's own pending agent is removed by the platform declining its invite, asked about as an invite")
+    func ownPendingAgentIsRemovedAsAnInvite() async throws {
+        let (viewModel, roomProxy, service) = Self.makeModeratorViewModel(me: .mockMe)
+        service.leaveRoomAgentIDRoomIDReturnValue = .success(())
+        let groups = try await Self.loadedWithPending(viewModel)
+        let name = try #require(groups.mine.first { $0.id == "own-pending" }).agent.displayName
+        
+        viewModel.context.send(viewAction: .removeAgent(agentID: "own-pending"))
+        #expect(viewModel.context.alertInfo?.id == .confirmRemove)
+        #expect(viewModel.context.alertInfo?.message == UntranslatedL10n.screenRoomAgentsCancelInviteMessage(name))
+        let deferred = deferFulfillment(viewModel.context.observe(\.viewState.removingAgentID)) { $0 == nil }
+        viewModel.context.alertInfo?.primaryButton.action?()
+        try await deferred.fulfill()
+        #expect(service.leaveRoomAgentIDRoomIDReceivedArguments?.agentID == "own-pending")
+        #expect(roomProxy.kickUserReasonCallsCount == 0)
+    }
+    
+    @Test("A stale «someone else's» is read once more before the moderator's path: the person's new agent stays theirs")
+    func staleOwnershipIsReadAgain() async throws {
+        let (viewModel, _, service) = Self.makeModeratorViewModel()
+        let spaceReads = Mutex(0)
+        let ownCard = Self.ownPendingCard
+        service.fetchAgentSpaceOrgIDClosure = { _ in
+            let read = spaceReads.withLock { count in
+                count += 1
+                return count
+            }
+            // The first read is from before the person made the agent.
+            return .success(Self.personalSpace(cards: read == 1 ? [] : [ownCard]))
+        }
+        let everListedAsOthers = Mutex(false)
+        let ownMatrixUserID = Self.pendingOwnAgent.userID
+        let watch = Task {
+            for await state in viewModel.context.observe(\.viewState.listState) {
+                if case .loaded(_, let others) = state, others.contains(where: { $0.agent.matrixUserID == ownMatrixUserID }) {
+                    everListedAsOthers.withLock { $0 = true }
+                }
+            }
+        }
+        
+        let deferred = deferFulfillment(viewModel.context.observe(\.viewState.listState)) { state in
+            guard case .loaded(let mine, _) = state else { return false }
+            return mine.contains { $0.id == "own-pending" }
+        }
+        try await deferred.fulfill()
+        watch.cancel()
+        
+        #expect(!everListedAsOthers.withLock { $0 })
+        #expect(spaceReads.withLock { $0 } >= 2)
+    }
+    
+    @Test("An agent the platform lists joined while the members still say invited is listed once")
+    func justJoinedAgentIsListedOnce() async throws {
+        let acme = RoomMemberProxyMock(with: .init(userID: "@agent-acme-1:matrix.org", displayName: "Acme", membership: .invite))
+        let service = Self.makeService(agents: [
+            RoomToolAgentEntry(agentID: "own-pending", matrixUserID: Self.pendingOwnAgent.userID, displayName: "Me · assistant",
+                               ownerUserID: RoomMemberProxyMock.mockMe.userID, isMine: true, tools: []),
+            RoomToolAgentEntry(agentID: "acme", matrixUserID: acme.userID, displayName: "Acme", ownerUserID: "@a:host", isMine: false, tools: [])
+        ])
+        service.listMyAgentSpacesReturnValue = .success(.init(spaces: [.init(orgID: "o", name: "Personal", kind: .solo, avatarMXC: nil, agentCount: 1)],
+                                                              provisioningStatus: .ready))
+        service.fetchAgentSpaceOrgIDReturnValue = .success(Self.personalSpace(cards: [Self.ownPendingCard]))
+        let roomProxy = JoinedRoomProxyMock(.init(id: Self.roomID, members: [.mockMeAdmin, acme, Self.pendingOwnAgent]))
+        let viewModel = AgentSheetScreenViewModel(roomID: Self.roomID, roomProxy: roomProxy, store: AgentsStore.standalone(service: service),
+                                                  agentPlatformService: service, clientProxy: ClientProxyMock(.init()))
+        
+        let groups = try await Self.loaded(viewModel)
+        try await Task.sleep(for: .milliseconds(300)) // the spaces' reads, which would add a pending row, have landed
+        guard case .loaded(let mine, let others) = viewModel.context.viewState.listState else { throw CancellationError() }
+        
+        #expect(groups.others.map(\.id) == ["acme"])
+        #expect(others.map(\.id) == ["acme"])
+        #expect(mine.map(\.id) == ["own-pending"])
+        #expect(service.listMyAgentSpacesCallsCount > 0, "the spaces were read, so a duplicate had its chance")
+    }
+    
+    private static let bobAgent = RoomMemberProxyMock(with: .init(userID: "@bob-agent:host", displayName: "Bob's agent", membership: .join))
+    private static let carolAgent = RoomMemberProxyMock(with: .init(userID: "@carol-agent:host", displayName: "Carol's agent", membership: .join))
+    private static let pendingOthersAgent = RoomMemberProxyMock(with: .init(userID: "@agent-bohdan-2:matrix.org", displayName: "Bohdan's Sales", membership: .invite))
+    private static let pendingOwnAgent = RoomMemberProxyMock(with: .init(userID: "@assistant-me:matrix.org", displayName: "Me · assistant", membership: .invite))
+    private static let ownPendingCard = AgentSpaceAgentCard(agentID: "own-pending", matrixUserID: pendingOwnAgent.userID, displayName: "Me · assistant",
+                                                            avatarMXC: nil, kind: "personal_assistant", visibility: "public",
+                                                            lifecycleState: "active", roomCount: 1, activeToolCount: 0)
+    
+    private nonisolated static func personalSpace(cards: [AgentSpaceAgentCard]) -> AgentSpaceDetail {
+        .init(orgID: "o", name: "Personal", kind: .solo, avatarMXC: nil, industry: nil, website: nil, agents: cards)
+    }
+    
+    /// The room's read lists the own agent, Bob's with a tool and Carol's without; `@agent-bohdan-2` (someone else's) and
+    /// `@assistant-me` (the person's, by the spaces) are invited.
+    private static func makeModeratorViewModel(me: RoomMemberProxyMock = .mockMeAdmin,
+                                               joined: [RoomMemberProxyMock] = [bobAgent, carolAgent]) -> (AgentSheetScreenViewModel, JoinedRoomProxyMock, AgentPlatformServiceMock) { // swiftlint:disable:this large_tuple
+        let service = makeService(agents: [mine(tools: []),
+                                           theirs(tools: [slicedTool()]),
+                                           RoomToolAgentEntry(agentID: "carol", matrixUserID: "@carol-agent:host", displayName: "Carol's agent",
+                                                              ownerUserID: "@c:host", isMine: false, tools: [])])
+        service.listMyAgentSpacesReturnValue = .success(.init(spaces: [.init(orgID: "o", name: "Personal", kind: .solo, avatarMXC: nil, agentCount: 1)],
+                                                              provisioningStatus: .ready))
+        service.fetchAgentSpaceOrgIDReturnValue = .success(personalSpace(cards: [ownPendingCard]))
+        let roomProxy = JoinedRoomProxyMock(.init(id: roomID, members: [me] + joined + [pendingOthersAgent, pendingOwnAgent]))
+        let viewModel = AgentSheetScreenViewModel(roomID: roomID,
+                                                  roomProxy: roomProxy,
+                                                  store: AgentsStore.standalone(service: service),
+                                                  agentPlatformService: service,
+                                                  clientProxy: ClientProxyMock(.init()))
+        return (viewModel, roomProxy, service)
+    }
+    
+    /// Loaded, once the spaces have said whose each pending agent is.
+    private static func loadedWithPending(_ viewModel: AgentSheetScreenViewModel) async throws -> (mine: [AgentSheetGroup], others: [AgentSheetGroup]) {
+        let deferred = deferFulfillment(viewModel.context.observe(\.viewState.listState)) { state in
+            guard case .loaded(let mine, let others) = state else { return false }
+            return mine.allSatisfy { $0.quickAdd != .loading }
+                && others.contains { $0.id == pendingOthersAgent.userID }
+                && mine.contains { $0.id == "own-pending" }
+        }
+        try await deferred.fulfill()
+        return try await loaded(viewModel)
+    }
+    
     // MARK: - Helpers
 
     private nonisolated static let roomID = "!r:host"
@@ -432,8 +764,7 @@ struct AgentSheetScreenViewModelTests {
     }
 
     private static func catalog(_ kinds: [String]) -> ToolsCatalogView {
-        ToolsCatalogView(agentID: "mine", roomID: roomID, paramsSchema: [:], triggerSchema: [:],
-                         textTranslationLanguages: [], voiceTranslationLanguages: [], availableToolKinds: kinds)
+        ToolsCatalogView(textTranslationLanguages: [], voiceTranslationLanguages: [], availableToolKinds: kinds)
     }
 
     private static func makeService(agents: [RoomToolAgentEntry],
@@ -450,7 +781,7 @@ struct AgentSheetScreenViewModelTests {
                                       availableToolKinds: [String] = ["translate"],
                                       members: [RoomMemberProxyMock] = []) -> (AgentSheetScreenViewModel, AgentPlatformServiceMock) {
         let service = makeService(agents: agents, catalog: catalog, availableToolKinds: availableToolKinds)
-        return (makeViewModel(service: service, store: AgentsStore(service: service), members: members), service)
+        return (makeViewModel(service: service, store: AgentsStore.standalone(service: service), members: members), service)
     }
 
     private static func makeViewModel(service: AgentPlatformServiceMock,

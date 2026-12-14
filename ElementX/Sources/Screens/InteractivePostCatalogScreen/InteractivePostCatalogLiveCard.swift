@@ -17,6 +17,9 @@ final class InteractivePostCatalogLiveCard {
     struct Request {
         let templateID: String
         let artifact: SpiralAppArtifact
+        /// The template's title as the catalogue shows it, in the app's language:
+        /// the shell names its page by it, so a screen reader names the post.
+        let title: String
     }
 
     /// The side a picture is kept at, in pixels: a card on a 3× phone, and
@@ -106,7 +109,7 @@ final class InteractivePostCatalogLiveCard {
             }
             if let next = request {
                 MXLog.info("[SpiralApp] catalogue: run \(next.templateID)")
-                preview.start(next.artifact, viewerID: viewerID, members: loadMembers)
+                preview.start(next.artifact, viewerID: viewerID, title: next.title, members: loadMembers)
                 runningTemplateID = next.templateID
             }
         }

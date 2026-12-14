@@ -17,10 +17,11 @@ struct AuthenticationServiceTests {
     var client: ClientSDKMock!
     var userSessionManager: UserSessionManagerMock!
     var encryptionKeyProvider: MockEncryptionKeyProvider!
+    var targetContext: Target.Context!
     var service: AuthenticationService!
     var appSettings: AppSettings!
     
-    @Test
+    @Test("A server without OAuth can be logged in to with a password")
     mutating func passwordLogin() async throws {
         try await setup(serverNameOrBaseURL: "example.com")
         
@@ -44,7 +45,68 @@ struct AuthenticationServiceTests {
         }
     }
     
-    @Test
+    @Test("Logging in with a password to an account that is already logged in fails and logs out the new session")
+    mutating func passwordLoginWithExistingAccount() async throws {
+        try await setup(serverNameOrBaseURL: "example.com")
+        userSessionManager.userIDs = ["@alice:example.com"]
+        try await service.configure(for: "example.com", flow: .login).get()
+        
+        let result = await service.login(username: "alice", password: "12345678", initialDeviceName: nil, deviceID: nil)
+        
+        #expect(throws: AuthenticationServiceError.accountAlreadyLoggedIn(userID: "@alice:example.com")) { try result.get() }
+        #expect(client.logoutCallsCount == 1)
+        #expect(!userSessionManager.userSessionForSessionDirectoriesPassphraseCalled)
+    }
+    
+    @Test("Logging in with OAuth to an account that is already logged in fails and logs out the new session")
+    mutating func oAuthLoginWithExistingAccount() async throws {
+        try await setup()
+        userSessionManager.userIDs = ["@alice:matrix.org"]
+        client.userIdReturnValue = "@alice:matrix.org"
+        try await service.configure(for: "matrix.org", flow: .login).get()
+        
+        let result = await service.loginWithOAuthCallback("https://example.com/callback")
+        
+        #expect(throws: AuthenticationServiceError.accountAlreadyLoggedIn(userID: "@alice:matrix.org")) { try result.get() }
+        #expect(client.logoutCallsCount == 1)
+        #expect(!userSessionManager.userSessionForSessionDirectoriesPassphraseCalled)
+    }
+    
+    // AGENT-PLATFORM (1.0.4, lane U): Add account reopened while a left flow completes the same account.
+    @Test("Signing in an account whose sign-in is already in progress fails as signed in and logs out the new session")
+    mutating func oAuthLoginWhileTheSameAccountSignsIn() async throws {
+        try await setup()
+        client.userIdReturnValue = "@alice:matrix.org"
+        userSessionManager.reserveSignInUserIDClosure = { _ in false } // The other flow holds the reservation.
+        try await service.configure(for: "matrix.org", flow: .login).get()
+        
+        let result = await service.loginWithOAuthCallback("https://example.com/callback")
+        
+        #expect(throws: AuthenticationServiceError.accountAlreadyLoggedIn(userID: "@alice:matrix.org")) { try result.get() }
+        #expect(client.logoutCallsCount == 1)
+        #expect(!userSessionManager.userSessionForSessionDirectoriesPassphraseCalled)
+        #expect(!userSessionManager.releaseSignInUserIDCalled, "released the other flow's reservation")
+    }
+    
+    @Test("A sign-in whose session setup fails releases its reservation; one that succeeds keeps it for its registration")
+    mutating func aFailedSetupReleasesTheReservation() async throws {
+        try await setup()
+        client.userIdReturnValue = "@alice:matrix.org"
+        try await service.configure(for: "matrix.org", flow: .login).get()
+        userSessionManager.userSessionForSessionDirectoriesPassphraseReturnValue = .failure(.failedSettingUpSession)
+        
+        let failed = await service.loginWithOAuthCallback("https://example.com/callback")
+        
+        #expect(throws: AuthenticationServiceError.failedLoggingIn) { try failed.get() }
+        #expect(userSessionManager.reserveSignInUserIDReceivedInvocations == ["@alice:matrix.org"])
+        #expect(userSessionManager.releaseSignInUserIDReceivedInvocations == ["@alice:matrix.org"])
+        
+        userSessionManager.userSessionForSessionDirectoriesPassphraseReturnValue = .success(UserSessionMock(.init()))
+        _ = try await service.loginWithOAuthCallback("https://example.com/callback").get()
+        #expect(userSessionManager.releaseSignInUserIDCallsCount == 1, "released before the root registered it")
+    }
+    
+    @Test("Configuring a server that supports OAuth for login")
     mutating func configureLoginWithOAuth() async throws {
         try await setup()
         
@@ -54,7 +116,7 @@ struct AuthenticationServiceTests {
         #expect(service.homeserver.value == .mockMatrixDotOrg)
     }
     
-    @Test
+    @Test("Configuring a server that supports OAuth for registration")
     mutating func configureRegisterWithOAuth() async throws {
         try await setup()
         
@@ -64,7 +126,7 @@ struct AuthenticationServiceTests {
         #expect(service.homeserver.value == .mockMatrixDotOrg)
     }
     
-    @Test
+    @Test("Configuring a server that doesn't support registration fails and keeps the default login state")
     mutating func configureRegisterNoSupport() async throws {
         let serverNameOrBaseURL = "example.com"
         try await setup(serverNameOrBaseURL: serverNameOrBaseURL)
@@ -78,7 +140,8 @@ struct AuthenticationServiceTests {
                                                   loginMode: .unknown))
     }
     
-    @Test(arguments: [("matrix.org", AuthenticationFlow.login, OAuthPrompt.consent),
+    @Test("The OAuth prompt depends on the server and the authentication flow",
+          arguments: [("matrix.org", AuthenticationFlow.login, OAuthPrompt.consent),
                       ("matrix.org", .register, .create),
                       ("company.com", .register, .consent)])
     mutating func oAuthPrompt(serverName: String, flow: AuthenticationFlow, expectedPrompt: OAuthPrompt) async throws {
@@ -88,6 +151,26 @@ struct AuthenticationServiceTests {
         _ = try await service.urlForOAuthLogin(loginHint: nil).get()
         
         #expect(client.urlForOauthOauthConfigurationPromptLoginHintDeviceIdAdditionalScopesReceivedArguments?.prompt == expectedPrompt)
+    }
+    
+    @Test("Resetting the service restores the default login state")
+    mutating func reset() async throws {
+        // Given an authentication service configured with a custom account provider.
+        try await setup(serverNameOrBaseURL: "company.com")
+        try await service.configure(for: "company.com", flow: .register).get()
+        
+        #expect(service.flow == .register)
+        #expect(service.homeserver.value == .mockOAuth)
+        #expect(targetContext.statePublisher.value.authenticationHomeserver == .discovered("https://matrix.company.com"))
+        
+        // When resetting the service.
+        service.reset()
+        
+        // Then the default state should be restored.
+        #expect(service.flow == .login)
+        #expect(service.homeserver.value == .init(accountProvider: .managed(serverName: "matrix.org", baseURL: "https://matrix-client.matrix.org"),
+                                                  loginMode: .unknown))
+        #expect(targetContext.statePublisher.value.authenticationHomeserver == .undiscovered)
     }
     
     // AGENT-PLATFORM (Brief 0083 L1b): no classicAppAccountSecretsBundle* tests, Element Classic's import is gone.
@@ -133,9 +216,11 @@ struct AuthenticationServiceTests {
         let clientFactory = ClientFactoryMock(configuration)
         
         client = configuration.homeserverClients[serverNameOrBaseURL]
+        client?.userIdReturnValue = "@alice:matrix.org" // upstream 26.11 reads it once a sign-in completes
         
         userSessionManager = UserSessionManagerMock(.init())
         encryptionKeyProvider = MockEncryptionKeyProvider()
+        targetContext = .mock
         
         // AGENT-PLATFORM: these tests exercise the UPSTREAM auth flows with
         // matrix.org fixtures; restore the open upstream provider shape since
@@ -160,13 +245,14 @@ struct AuthenticationServiceTests {
                              historySharingDetailsURL: appSettings.historySharingDetailsURL, // AGENT-PLATFORM (Brief 0083 L1b): no accountProvisioningHost
                              bugReportApplicationID: appSettings.bugReportApplicationID,
                              analyticsTermsURL: appSettings.analyticsTermsURL,
-                             mapTilerConfiguration: AppSettings.bundledMapTilerConfiguration)
+                             bundledMapTilerConfiguration: appSettings.bundledMapTilerConfiguration)
         
         service = AuthenticationService(userSessionManager: userSessionManager,
                                         encryptionKeyProvider: encryptionKeyProvider,
                                         clientFactory: clientFactory,
                                         appSettings: appSettings,
-                                        appHooks: AppHooks()) // AGENT-PLATFORM (Brief 0083 L1b): no Classic app manager
+                                        appHooks: AppHooks(), // AGENT-PLATFORM (Brief 0083 L1b): no Classic app manager
+                                        targetContext: targetContext)
     }
 }
 

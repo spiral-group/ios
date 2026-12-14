@@ -15,6 +15,7 @@
 //
 
 import Foundation
+import MatrixRustSDK
 
 // MARK: - ViewModel → Coordinator actions
 
@@ -24,7 +25,7 @@ enum ArmToolScreenViewModelAction {
     case finished
     /// User asked to pick specific room members for a member-carrying
     /// scope — the flow coordinator presents the room-member picker and
-    /// feeds the selection back via `applyMemberSelection`.
+    /// feeds the selection, with the names it knows, back via `applyMemberSelection`.
     case selectMembers(current: [String])
     /// User asked to pick the target language — the flow coordinator
     /// presents the shared language picker (populated with `languages`, the
@@ -35,27 +36,13 @@ enum ArmToolScreenViewModelAction {
 
 // MARK: - Domain
 
-/// The audience-scope options the picker offers, in display order. The
-/// two member-carrying tags additionally surface a member selector.
-enum ArmToolScope: String, CaseIterable, Identifiable, Equatable {
-    case anyone
-    case nonSelfNonOwner
-    case ownerOnly
-    case specificSenders
-    case everyoneExcept
+/// The audience-scope options the picker offers, as Rust's form has them: `spiralToolFormOfferedScopes` says which, in
+/// display order.
+typealias ArmToolScope = SpiralToolFormScope
 
-    var id: String {
-        rawValue
-    }
-
-    /// Все / Все, кроме меня / Только я / Выбрать людей… (step B.5); «Все,
-    /// кроме…» only for a tool that already has it, so an edit can keep it.
-    static func offered(current: ArmToolScope) -> [ArmToolScope] {
-        allCases.filter { $0 != .everyoneExcept || current == .everyoneExcept }
-    }
-
-    var requiresMembers: Bool {
-        self == .specificSenders || self == .everyoneExcept
+nonisolated extension SpiralToolFormScope: @retroactive Identifiable {
+    public var id: Self {
+        self
     }
 }
 
@@ -70,35 +57,64 @@ struct ArmToolScreenViewState: BindableState {
     /// The catalogue's languages are on their way, so the language row can't open yet.
     var isLoadingLanguages = false
     var isSubmitting = false
+    /// 1.0.4 low defect #25: the names of the people a tool can be scoped to, by MXID, from the picker and the room's
+    /// members. Only what the row shows; the arm carries the MXIDs.
+    var memberDisplayNames: [String: String] = [:]
     var bindings: ArmToolScreenViewStateBindings
 
     var example: ToolExample {
         ToolExample(kind: kind, language: bindings.language)
     }
 
-    /// The scope needs members but none are selected yet → submit blocked.
-    var isMissingMembers: Bool {
-        showsScopeSelector && bindings.scope.requiresMembers && bindings.members.isEmpty
-    }
-
-    /// A free-text field is required but empty/too short → submit blocked.
-    var isMissingRequiredText: Bool {
-        if kind.needsLanguage {
-            return bindings.language.trimmed.isEmpty
-        }
-        if kind.needsInstruction {
-            return bindings.instruction.trimmed.count < 2
-        }
-        return false
+    /// The form as Rust reads it (A5).
+    var form: SpiralToolForm {
+        SpiralToolForm(kind: kind,
+                       language: bindings.language,
+                       instruction: bindings.instruction,
+                       scope: bindings.scope,
+                       members: bindings.members)
     }
 
     var canSubmit: Bool {
-        !isMissingMembers && !isMissingRequiredText && !isSubmitting
+        spiralToolFormCanSubmit(form: form, isSubmitting: isSubmitting)
     }
 
     /// The call tools take every call, so they have no one to choose (ADR-0094 A.5: `anyone` for live translation).
     var showsScopeSelector: Bool {
         !kind.firesOnCalls
+    }
+
+    /// The scopes the picker offers.
+    var offeredScopes: [ArmToolScope] {
+        spiralToolFormOfferedScopes(current: bindings.scope)
+    }
+
+    /// Whether the chosen «Who» takes people, so the picker's row shows under it (Rust's).
+    var showsMembers: Bool {
+        spiralToolFormScopeNeedsMembers(scope: bindings.scope)
+    }
+
+    /// The row under «Specific people»: the people by name, and by MXID only for someone whose name isn't known or is
+    /// blank, so nobody drops out of the list. A name two of them share carries the MXID too, so they can be told apart.
+    var membersDescription: String {
+        let members = bindings.members
+        guard !members.isEmpty else { return UntranslatedL10n.screenArmToolMembersNone }
+        let names = members.map { mxid in
+            memberDisplayNames[mxid]?.trimmed.nilIfEmpty
+        }
+        let nameCounts = names.compactMap(\.self).reduce(into: [String: Int]()) { $0[$1, default: 0] += 1 }
+        return zip(members, names).map { mxid, name in
+            guard let name else { return mxid }
+            return nameCounts[name, default: 0] > 1 ? "\(name) (\(mxid))" : name
+        }
+        .joined(separator: ", ")
+    }
+
+    /// The names a room's members go by, for `memberDisplayNames`.
+    static func displayNames(of members: [RoomMemberProxyProtocol]) -> [String: String] {
+        members.reduce(into: [:]) { names, member in
+            if let name = member.displayName { names[member.userID] = name }
+        }
     }
 
     /// The localized display name for a stored canonical code.
@@ -118,6 +134,8 @@ struct ArmToolScreenViewStateBindings {
     var members: [String] = []
 
     var alertInfo: AlertInfo<ArmToolScreenAlertType>?
+    /// AGENT-PLATFORM (operator, 2026-12-03): the AI consent sheet, while an arm waits on it.
+    var aiConsentPrompt: ToolAIConsentPrompt?
 }
 
 enum ArmToolScreenAlertType: Hashable {
@@ -140,6 +158,8 @@ enum ArmToolScreenViewAction {
     case selectMembers
     /// User tapped the language selector row.
     case selectLanguage
+    /// The AI consent sheet with this id went away.
+    case aiConsentPromptDismissed(id: UUID)
 }
 
 // MARK: - Private helpers
@@ -147,5 +167,9 @@ enum ArmToolScreenViewAction {
 private extension String {
     var trimmed: String {
         trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var nilIfEmpty: String? {
+        isEmpty ? nil : self
     }
 }

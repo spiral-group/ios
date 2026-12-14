@@ -34,10 +34,10 @@ struct SpiralAIConsentTests {
     func allowRecordsTheGrantAndMovesOn() async throws {
         let service = AgentPlatformServiceMock()
         service.setAIConsentGrantedReturnValue = .success(.init(isGranted: true, currentVersion: current, decidedVersion: current))
-        let store = AgentsStore(service: service, retryDelays: [])
+        let store = AgentsStore.standalone(service: service)
         let viewModel = AIConsentPromptScreenViewModel(store: store, privacyURL: "https://spiral.md/brand/privacy")
         
-        let deferred = deferFulfillment(viewModel.actionsPublisher) { $0 == .done }
+        let deferred = deferFulfillment(viewModel.actionsPublisher) { $0 == .done(isAllowed: true) }
         viewModel.context.send(viewAction: .allow)
         try await deferred.fulfill()
         
@@ -51,15 +51,15 @@ struct SpiralAIConsentTests {
     func anAnswerIsRecordedOnceHoweverOftenItIsTapped() async throws {
         let service = AgentPlatformServiceMock()
         service.setAIConsentGrantedReturnValue = .success(.init(isGranted: true, currentVersion: current, decidedVersion: current))
-        let store = AgentsStore(service: service, retryDelays: [])
+        let store = AgentsStore.standalone(service: service)
         let viewModel = AIConsentPromptScreenViewModel(store: store, privacyURL: "https://spiral.md/brand/privacy")
         
-        let done = deferFulfillment(viewModel.actionsPublisher) { $0 == .done }
+        let done = deferFulfillment(viewModel.actionsPublisher) { $0 == .done(isAllowed: true) }
         viewModel.context.send(viewAction: .allow)
         viewModel.context.send(viewAction: .allow)
         try await done.fulfill()
         
-        let noSecondDone = deferFailure(viewModel.actionsPublisher, timeout: .milliseconds(500)) { $0 == .done }
+        let noSecondDone = deferFailure(viewModel.actionsPublisher, timeout: .milliseconds(500)) { if case .done = $0 { true } else { false } }
         viewModel.context.send(viewAction: .allow)
         viewModel.context.send(viewAction: .notNow)
         try await noSecondDone.fulfill()
@@ -72,11 +72,11 @@ struct SpiralAIConsentTests {
     func aGrantThatFailsToSaveStaysOnTheScreen() async throws {
         let service = AgentPlatformServiceMock()
         service.setAIConsentGrantedReturnValue = .failure(.serverError(status: 500))
-        let store = AgentsStore(service: service, retryDelays: [])
+        let store = AgentsStore.standalone(service: service)
         let viewModel = AIConsentPromptScreenViewModel(store: store, privacyURL: "https://spiral.md/brand/privacy")
         
         let alert = deferFulfillment(viewModel.context.observe(\.viewState.bindings.alertInfo)) { $0?.id == .saveFailed }
-        let noDone = deferFailure(viewModel.actionsPublisher, timeout: .seconds(1)) { $0 == .done }
+        let noDone = deferFailure(viewModel.actionsPublisher, timeout: .seconds(1)) { if case .done = $0 { true } else { false } }
         viewModel.context.send(viewAction: .allow)
         try await alert.fulfill()
         try await noDone.fulfill()
@@ -87,10 +87,10 @@ struct SpiralAIConsentTests {
     func notNowRecordsTheDeclineAndMovesOnEvenIfUnsaved() async throws {
         let service = AgentPlatformServiceMock()
         service.setAIConsentGrantedReturnValue = .failure(.serverError(status: 500))
-        let store = AgentsStore(service: service, retryDelays: [])
+        let store = AgentsStore.standalone(service: service)
         let viewModel = AIConsentPromptScreenViewModel(store: store, privacyURL: "https://spiral.md/brand/privacy")
         
-        let deferred = deferFulfillment(viewModel.actionsPublisher) { $0 == .done }
+        let deferred = deferFulfillment(viewModel.actionsPublisher) { $0 == .done(isAllowed: false) }
         viewModel.context.send(viewAction: .notNow)
         try await deferred.fulfill()
         
@@ -116,7 +116,7 @@ struct SpiralAIConsentTests {
     func onboardingsReadStaysInTheStore() async {
         let service = AgentPlatformServiceMock()
         service.fetchAIConsentReturnValue = .success(.init(isGranted: true, currentVersion: current, decidedVersion: current))
-        let store = AgentsStore(service: service, retryDelays: [])
+        let store = AgentsStore.standalone(service: service)
         let (coordinator, _) = makeOnboarding(store: store)
         await coordinator.refreshAIConsent()
         
@@ -128,7 +128,7 @@ struct SpiralAIConsentTests {
     func onboardingAsksNothingWhenTheReadFails() async {
         let service = AgentPlatformServiceMock()
         service.fetchAIConsentReturnValue = .failure(.serverError(status: 500))
-        let (coordinator, _) = makeOnboarding(store: AgentsStore(service: service, retryDelays: []))
+        let (coordinator, _) = makeOnboarding(store: AgentsStore.standalone(service: service))
         await coordinator.refreshAIConsent()
         #expect(!coordinator.shouldStart)
     }
@@ -223,7 +223,7 @@ struct SpiralAIConsentTests {
         #expect(stack.stackCoordinators.isEmpty)
     }
     
-    /// Fable review (1.0.3 identity flash): the screen the timeout opens has Sign out within reach, so a person signed
+    /// review (1.0.3 identity flash): the screen the timeout opens has Sign out within reach, so a person signed
     /// in offline isn't stuck behind a modal «Loading…» that blocks the window.
     @Test
     func theScreenTheTimeoutOpensDoesNotBlockSignOut() async {
@@ -243,7 +243,7 @@ struct SpiralAIConsentTests {
         #expect(blockingIndicators == 0)
     }
     
-    /// Fable review (1.0.3 identity flash): a state that arrives after the timeout still settles the screen.
+    /// review (1.0.3 identity flash): a state that arrives after the timeout still settles the screen.
     @Test
     func aSessionThatVerifiesAfterTheTimeoutLeavesTheIdentityScreen() async {
         let security = CurrentValueSubject<SessionSecurityState, Never>(.init(verificationState: .unknown, recoveryState: .unknown))
@@ -434,7 +434,7 @@ struct SpiralAIConsentTests {
                                 ownIdentity: OwnIdentity = .untrusted) -> (OnboardingFlowCoordinator, NavigationStackCoordinator) {
         let service = AgentPlatformServiceMock()
         service.fetchAIConsentReturnValue = .success(consent)
-        return makeOnboarding(store: AgentsStore(service: service, retryDelays: []),
+        return makeOnboarding(store: AgentsStore.standalone(service: service),
                               isNewLogin: isNewLogin,
                               security: security,
                               indicators: indicators,
@@ -474,7 +474,8 @@ struct SpiralAIConsentTests {
                                                   appMediator: AppMediatorMock(.init()),
                                                   analytics: AnalyticsServiceMock(.init()),
                                                   userIndicatorController: indicators,
-                                                  stateMachineFactory: PublishedStateMachineFactory())
+                                                  stateMachineFactory: PublishedStateMachineFactory(),
+                                                  signOutDeletedAccount: { _ in }) // AGENT-PLATFORM (1.0.4 R1)
         let stack = NavigationStackCoordinator()
         let coordinator = OnboardingFlowCoordinator(isNewLogin: isNewLogin,
                                                     appLockService: AppLockServiceMock(),
@@ -516,7 +517,7 @@ struct SpiralAIConsentTests {
         let service = AgentPlatformServiceMock()
         service.fetchAIConsentReturnValue = .success(.init(isGranted: true, currentVersion: current, decidedVersion: current))
         service.setAIConsentGrantedReturnValue = .success(.init(isGranted: false, currentVersion: current, decidedVersion: current))
-        let store = AgentsStore(service: service, retryDelays: [])
+        let store = AgentsStore.standalone(service: service)
         let viewModel = makeAdvancedSettings(store: store)
         let loaded = deferFulfillment(viewModel.context.observe(\.viewState.aiConsent)) { $0 == .answered(isGranted: true) }
         try await loaded.fulfill()
@@ -596,7 +597,7 @@ struct SpiralAIConsentTests {
         let service = AgentPlatformServiceMock()
         service.fetchAIConsentReturnValue = .success(.init(isGranted: true, currentVersion: current, decidedVersion: current))
         service.setAIConsentGrantedReturnValue = .success(.init(isGranted: true, currentVersion: current, decidedVersion: current))
-        let store = AgentsStore(service: service, retryDelays: [])
+        let store = AgentsStore.standalone(service: service)
         await store.reread(.aiConsent)
         
         let read = HeldRead<AIConsent>(answer: .success(.init(isGranted: false, currentVersion: current, decidedVersion: current)))
@@ -619,7 +620,7 @@ struct SpiralAIConsentTests {
     func aFailedOpeningReadShowsRetryEvenWithARememberedValue() async throws {
         let service = AgentPlatformServiceMock()
         service.fetchAIConsentReturnValue = .success(.init(isGranted: true, currentVersion: current, decidedVersion: current))
-        let store = AgentsStore(service: service, retryDelays: [])
+        let store = AgentsStore.standalone(service: service)
         await store.reread(.aiConsent)
         
         service.fetchAIConsentReturnValue = .failure(.serverError(status: 500))
@@ -640,7 +641,7 @@ struct SpiralAIConsentTests {
         let service = AgentPlatformServiceMock()
         let earlier = HeldRead<AIConsent>(answer: .success(.init(isGranted: true, currentVersion: current, decidedVersion: current)))
         service.fetchAIConsentClosure = { await earlier.answer() }
-        let store = AgentsStore(service: service, retryDelays: [])
+        let store = AgentsStore.standalone(service: service)
         store.refresh(.aiConsent)
         await earlier.waitUntilAsked()
         
@@ -666,7 +667,7 @@ struct SpiralAIConsentTests {
     func theStoresOwnRetryAnswersTheRetryRow() async throws {
         let service = AgentPlatformServiceMock()
         service.fetchAIConsentReturnValue = .failure(.serverError(status: 500))
-        let viewModel = makeAdvancedSettings(store: AgentsStore(service: service, retryDelays: [.seconds(1)]))
+        let viewModel = makeAdvancedSettings(store: AgentsStore.standalone(service: service))
         let failed = deferFulfillment(viewModel.context.observe(\.viewState.aiConsent)) { $0 == .failed }
         try await failed.fulfill()
         
@@ -683,7 +684,7 @@ struct SpiralAIConsentTests {
     }
     
     private func makeAdvancedSettings(service: AgentPlatformServiceMock) -> ModerationAndSafetySettingsScreenViewModel {
-        makeAdvancedSettings(store: AgentsStore(service: service, retryDelays: []))
+        makeAdvancedSettings(store: AgentsStore.standalone(service: service))
     }
     
     private func makeAdvancedSettings(store: AgentsStore?) -> ModerationAndSafetySettingsScreenViewModel {

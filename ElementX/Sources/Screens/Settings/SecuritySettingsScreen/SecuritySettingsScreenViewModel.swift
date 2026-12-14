@@ -23,8 +23,8 @@ class SecuritySettingsScreenViewModel: SecuritySettingsScreenViewModelType, Secu
     
     private let agentPlatformService: AgentPlatformServiceProtocol?
     private let accountSettings: AccountSettings
-    private var signInMethodsTask: Task<Void, Never>?
-    /// A New phrase or Add Apple flow is running; a second tap starts nothing until it ends.
+    private var signInMethodsTask: Task<SignInMethods?, Never>?
+    /// A New phrase, Add Apple or Add Google flow is running; a second tap starts nothing until it ends.
     private var isSignInFlowRunning = false
     
     init(userSession: UserSessionProtocol, appSettings: AppSettings) {
@@ -55,15 +55,18 @@ class SecuritySettingsScreenViewModel: SecuritySettingsScreenViewModelType, Secu
         signInMethodsTask?.cancel()
     }
     
+    // AGENT-PLATFORM (1.0.4, lane AN): the task gives the server's own answer (`nil` on a failure or a newer read), so a
+    // flow's «added» is confirmed by this one read.
     /// A failure keeps what is shown: the cached answer, or unknown on the
-    /// very first read (today's wording, no Apple row).
-    func loadSignInMethods() {
-        guard let agentPlatformService else { return }
+    /// very first read (today's wording, no Apple or Google row).
+    @discardableResult
+    func loadSignInMethods() -> Task<SignInMethods?, Never>? {
+        guard let agentPlatformService else { return nil }
         signInMethodsTask?.cancel()
-        signInMethodsTask = Task { [weak self] in
+        let task = Task { [weak self] () -> SignInMethods? in
             let result = await agentPlatformService.fetchSignInMethods()
             // Signed out meanwhile: the account's settings are gone and stay gone.
-            guard !Task.isCancelled, let self, !accountSettings.isReset else { return }
+            guard !Task.isCancelled, let self, !accountSettings.isReset else { return nil }
             switch result {
             case .success(let answer):
                 let methods = answer.filling(from: state.signInMethods)
@@ -73,17 +76,23 @@ class SecuritySettingsScreenViewModel: SecuritySettingsScreenViewModelType, Secu
                 if accountSettings.signInMethods != methods {
                     accountSettings.signInMethods = methods
                 }
+                return answer
             case .failure(let error):
                 MXLog.warning("Sign-in methods unknown: \(error)")
+                return nil
             }
         }
+        signInMethodsTask = task
+        return task
     }
     
     /// The flow ended, whatever its outcome: a sheet closed after the server already changed
     /// the account, or a failure, may still have changed what the account has.
-    func signInFlowFinished() {
+    /// The rows take taps again at once; the returned read is what confirms the flow's outcome.
+    @discardableResult
+    func signInFlowFinished() -> Task<SignInMethods?, Never>? {
         isSignInFlowRunning = false
-        loadSignInMethods()
+        return loadSignInMethods()
     }
     
     override func process(viewAction: SecuritySettingsScreenViewAction) {
@@ -101,10 +110,10 @@ class SecuritySettingsScreenViewModel: SecuritySettingsScreenViewModelType, Secu
             guard !isSignInFlowRunning else { return }
             isSignInFlowRunning = true
             actionsSubject.send(.newPhrase(addsFirstPhrase: state.signInMethods.addsFirstPhrase))
-        case .addApple:
+        case .addProvider(let provider):
             guard !isSignInFlowRunning else { return }
             isSignInFlowRunning = true
-            actionsSubject.send(.addApple)
+            actionsSubject.send(.addProvider(provider))
         case .manageAccount(let url):
             actionsSubject.send(.manageAccount(url: url))
         case .linkNewDevice:

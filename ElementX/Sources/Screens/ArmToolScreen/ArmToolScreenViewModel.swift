@@ -10,6 +10,7 @@
 //
 
 import Combine
+import MatrixRustSDK
 import SwiftUI
 
 typealias ArmToolScreenViewModelType = StateStoreViewModelV2<ArmToolScreenViewState, ArmToolScreenViewAction>
@@ -26,6 +27,10 @@ class ArmToolScreenViewModel: ArmToolScreenViewModelType, ArmToolScreenViewModel
     /// Set when editing an existing tool — the arm carries it and the backend
     /// turns it off in the same transaction (ADR-0088). `nil` when creating.
     private let replacingToolID: String?
+    /// Asks to allow AI when the arm needs it (operator, 2026-12-03), through the sheet in this screen's state.
+    private lazy var consentPrompter = ToolAIConsentPrompter(store: store) { [weak self] prompt in
+        self?.state.bindings.aiConsentPrompt = prompt
+    }
 
     private let actionsSubject: PassthroughSubject<ArmToolScreenViewModelAction, Never> = .init()
     var actionsPublisher: AnyPublisher<ArmToolScreenViewModelAction, Never> {
@@ -52,20 +57,21 @@ class ArmToolScreenViewModel: ArmToolScreenViewModelType, ArmToolScreenViewModel
                   store: store)
     }
 
-    /// Edit an existing tool — the form is seeded from its typed params /
-    /// trigger and submit replaces it. Only a tool of a known kind gets here.
+    /// Edit an existing tool — the form is seeded from its typed params / trigger and submit replaces it. `nil` for a
+    /// tool Rust's form can't hold (`spiralToolFormForEdit`): a kind, trigger or scope this build doesn't know, a
+    /// trigger of the other moment, a call tool for some speakers only.
     convenience init?(roomID: String,
                       agentID: String,
                       agentDisplayName: String,
                       editing tool: ActiveToolDetail,
                       agentPlatformService: any RoomToolsServiceProtocol,
                       store: AgentsStore) {
-        guard let kind = tool.kind else { return nil }
+        guard let form = spiralToolFormForEdit(params: tool.params, trigger: tool.trigger) else { return nil }
         self.init(roomID: roomID,
                   agentID: agentID,
                   agentDisplayName: agentDisplayName,
-                  kind: kind,
-                  editing: tool,
+                  kind: form.kind,
+                  editing: (tool.toolID, form),
                   agentPlatformService: agentPlatformService,
                   store: store)
     }
@@ -74,7 +80,7 @@ class ArmToolScreenViewModel: ArmToolScreenViewModelType, ArmToolScreenViewModel
                  agentID: String,
                  agentDisplayName: String,
                  kind: AgentToolKind,
-                 editing: ActiveToolDetail?,
+                 editing: (toolID: String, form: SpiralToolForm)?,
                  agentPlatformService: any RoomToolsServiceProtocol,
                  store: AgentsStore) {
         self.roomID = roomID
@@ -84,8 +90,11 @@ class ArmToolScreenViewModel: ArmToolScreenViewModelType, ArmToolScreenViewModel
         replacingToolID = editing?.toolID
 
         var bindings = ArmToolScreenViewStateBindings()
-        if let editing {
-            Self.seed(&bindings, from: editing)
+        if let form = editing?.form {
+            bindings.language = form.language
+            bindings.instruction = form.instruction
+            bindings.scope = form.scope
+            bindings.members = form.members
         }
         super.init(initialViewState: ArmToolScreenViewState(kind: kind,
                                                             isEditing: editing != nil,
@@ -105,39 +114,9 @@ class ArmToolScreenViewModel: ArmToolScreenViewModelType, ArmToolScreenViewModel
         store.stopShowing(catalogResource, by: self)
     }
 
-    /// Reverse-map a tool's typed params + trigger into the form bindings —
-    /// the inverse of `buildParams` / `buildScope`.
-    private static func seed(_ bindings: inout ArmToolScreenViewStateBindings, from tool: ActiveToolDetail) {
-        switch tool.params {
-        case .translate(let language):
-            bindings.language = language
-        case .rephrase(let instruction), .custom(let instruction):
-            bindings.instruction = instruction
-        case .simplify, .correct, .summarize, .liveTranslate, .callSummary, .callRecording, .unknown:
-            break
-        }
-
-        let scope: AudienceScope? = {
-            switch tool.trigger {
-            case .onMessage(let scope), .onVoiceCall(let scope): return scope
-            case .unknown: return nil
-            }
-        }()
-        if let scope {
-            switch scope {
-            case .anyone: bindings.scope = .anyone
-            case .nonSelfNonOwner: bindings.scope = .nonSelfNonOwner
-            case .ownerOnly: bindings.scope = .ownerOnly
-            case .specificSenders(let members):
-                bindings.scope = .specificSenders
-                bindings.members = members
-            case .everyoneExcept(let members):
-                bindings.scope = .everyoneExcept
-                bindings.members = members
-            case .unknown:
-                break
-            }
-        }
+    /// The form went away: an arm still out asks nobody when its answer lands.
+    func stop() {
+        consentPrompter.close()
     }
 
     // MARK: - Public
@@ -154,11 +133,35 @@ class ArmToolScreenViewModel: ArmToolScreenViewModelType, ArmToolScreenViewModel
             actionsSubject.send(.selectMembers(current: state.bindings.members))
         case .selectLanguage:
             selectLanguage()
+        case .aiConsentPromptDismissed(let id):
+            consentPrompter.sheetDismissed(id: id)
         }
     }
 
-    func applyMemberSelection(_ members: [String]) {
+    func applyMemberSelection(_ members: [String], displayNames: [String: String] = [:]) {
+        applyMemberDisplayNames(displayNames)
         state.bindings.members = members
+    }
+
+    /// 1.0.4 low defect #25: follows the room's members for as long as the form is up, so an edited tool's people show
+    /// by name; a list not loaded yet is asked for, as the picker does.
+    func showMemberNames(from roomProxy: JoinedRoomProxyProtocol) {
+        roomProxy.membersPublisher
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] members in
+                self?.applyMemberDisplayNames(ArmToolScreenViewState.displayNames(of: members))
+            }
+            .store(in: &cancellables)
+        if roomProxy.membersPublisher.value.isEmpty {
+            Task { await roomProxy.updateMembers() }
+        }
+    }
+
+    func applyMemberDisplayNames(_ displayNames: [String: String]) {
+        let names = state.memberDisplayNames.merging(displayNames) { _, new in new }
+        if names != state.memberDisplayNames {
+            state.memberDisplayNames = names
+        }
     }
 
     func applyLanguageSelection(_ code: String) {
@@ -193,47 +196,35 @@ class ArmToolScreenViewModel: ArmToolScreenViewModelType, ArmToolScreenViewModel
         state.isSubmitting = true
         defer { state.isSubmitting = false }
 
-        let params = buildParams()
-        let trigger = buildTrigger()
+        let form = state.form
+        let params = spiralToolFormParams(form: form)
+        let trigger = spiralToolFormTrigger(form: form)
 
-        switch await agentPlatformService.armTool(agentID: agentID, roomID: roomID, params: params, trigger: trigger, replacesToolID: replacingToolID) {
+        let consent = ToolArmingConsent(store: store, asker: consentPrompter)
+        switch await consent.arm(service: agentPlatformService, agentID: agentID, roomID: roomID, params: params, trigger: trigger,
+                                 replacesToolID: replacingToolID, toolName: state.kind.title) {
         case .success:
-            MXLog.info("Armed tool \(params.kind) with trigger \(trigger.kind), replacing \(replacingToolID ?? "nothing")")
+            MXLog.info("Armed tool \(params.kind), replacing \(replacingToolID ?? "nothing")")
             actionsSubject.send(.finished)
-        case .failure(.replacedGone):
+        case .failure(.write(.replacedGone)):
             // The edited tool was turned off elsewhere: this form's id is stale
             // and a retry can't land. Say so, then close so the list reloads.
             MXLog.info("Edit of \(replacingToolID ?? "nothing") refused: the tool is gone")
             state.bindings.alertInfo = AlertInfo(id: .armFailed,
                                                  title: L10n.commonError,
-                                                 message: UntranslatedL10n.screenArmToolErrorReplacedGone,
+                                                 message: SpiralToolWriteError.replacedGone.message,
                                                  primaryButton: .init(title: L10n.actionOk) { [weak self] in
                                                      self?.actionsSubject.send(.finished)
                                                  })
-        case .failure(let error):
+        case .failure(.aiConsentNotGiven):
+            // «Not now»: nothing armed, and the form stays as the person left it.
+            MXLog.info("Arm of \(params.kind) left off: AI not allowed")
+        case .failure(.write(let error)):
             MXLog.error("Failed to arm tool: \(error)")
             state.bindings.alertInfo = AlertInfo(id: .armFailed,
                                                  title: L10n.commonError,
-                                                 message: message(for: error))
+                                                 message: error.message)
         }
-    }
-
-    private func message(for error: RoomToolArmError) -> String {
-        switch error {
-        case .refused(.doesNotFireHere) where agentDoesNotJoinCalls:
-            UntranslatedL10n.screenArmToolErrorAgentDoesNotJoinCalls
-        case .refused(let refusal): refusal.message
-        case .replacedGone: UntranslatedL10n.screenArmToolErrorReplacedGone
-        case .failed(let error): error.roomToolMessage
-        }
-    }
-
-    /// Decision 168: a company agent joins no call, so the arm refuses its
-    /// call tools. Told from data, not the refusal's English detail: the call
-    /// artifacts fire in every kind of room for an agent that joins calls, so
-    /// their refusal can mean only this.
-    private var agentDoesNotJoinCalls: Bool {
-        state.kind == .callSummary || state.kind == .callRecording
     }
 
     /// Re-walk R5: one tap on "Turn off" used to turn the room's tool off for
@@ -261,45 +252,7 @@ class ArmToolScreenViewModel: ArmToolScreenViewModelType, ArmToolScreenViewModel
             MXLog.error("Failed to disable tool \(replacingToolID): \(error)")
             state.bindings.alertInfo = AlertInfo(id: .disableFailed,
                                                  title: L10n.commonError,
-                                                 message: error.roomToolMessage)
-        }
-    }
-
-    /// Map the form bindings to a typed `ToolParams`.
-    private func buildParams() -> ToolParams {
-        let bindings = state.bindings
-        let language = bindings.language.trimmingCharacters(in: .whitespacesAndNewlines)
-        let instruction = bindings.instruction.trimmingCharacters(in: .whitespacesAndNewlines)
-        switch state.kind {
-        case .translate: return .translate(targetLanguage: language)
-        case .simplify: return .simplify
-        case .correct: return .correct
-        case .rephrase: return .rephrase(instruction: instruction)
-        case .summarize: return .summarize
-        case .custom: return .custom(instruction: instruction)
-        case .liveTranslate: return .liveTranslate(language: language)
-        case .callSummary: return .callSummary
-        case .callRecording: return .callRecording
-        }
-    }
-
-    /// Map the form bindings to a typed `TriggerKind`. Text transforms arm an
-    /// `on_message` trigger; the call tools an `on_voice_call`, for everyone.
-    private func buildTrigger() -> TriggerKind {
-        guard state.kind.firesOnCalls else {
-            return .onMessage(senderScope: buildScope())
-        }
-        return .onVoiceCall(speakerScope: .anyone)
-    }
-
-    private func buildScope() -> AudienceScope {
-        let members = state.bindings.members
-        switch state.bindings.scope {
-        case .anyone: return .anyone
-        case .nonSelfNonOwner: return .nonSelfNonOwner
-        case .ownerOnly: return .ownerOnly
-        case .specificSenders: return .specificSenders(members: members)
-        case .everyoneExcept: return .everyoneExcept(members: members)
+                                                 message: error.message)
         }
     }
 }

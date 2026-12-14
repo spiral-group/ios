@@ -53,7 +53,8 @@ struct AgentSettingsScreenViewModelTests {
                        kind: card.kind, visibility: visibility ?? card.visibility, lifecycleState: "active", organizationID: "org-1",
                        roomCount: 0, activeToolCount: 0, configVersionNumber: 1,
                        persona: card.isPersonalAssistant ? persona : nil,
-                       roleBrief: roleBrief, voiceLanguage: voiceLanguage, visitorPolicy: visitorPolicy)
+                       roleBrief: roleBrief, voiceLanguage: voiceLanguage, visitorPolicy: visitorPolicy,
+                       ownerDMReachable: true)
     }
 
     private func loadedViewModel(section: AgentSettingsSection,
@@ -81,7 +82,7 @@ struct AgentSettingsScreenViewModelTests {
         return AgentSettingsScreenViewModel(agent: card,
                                             section: section,
                                             agentPlatformService: service,
-                                            store: store ?? AgentsStore(service: service, retryDelays: []),
+                                            store: store ?? AgentsStore.standalone(service: service),
                                             userIndicatorController: UserIndicatorControllerMock())
     }
 
@@ -93,7 +94,7 @@ struct AgentSettingsScreenViewModelTests {
         service.fetchAgentRoomsAgentIDReturnValue = .success([])
         service.listVerificationsForAgentAgentIDReturnValue = .success([])
         service.fetchAgentEditSchemaAgentIDReturnValue = .success(Self.schema)
-        let store = AgentsStore(service: service, retryDelays: [])
+        let store = AgentsStore.standalone(service: service)
         await store.reread(.agent(agentID: card.agentID))
         if limits {
             await store.reread(.editSchema(agentID: card.agentID))

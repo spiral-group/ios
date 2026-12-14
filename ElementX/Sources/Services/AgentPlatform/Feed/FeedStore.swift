@@ -1,18 +1,22 @@
 //
 // Copyright 2026 the Spiral authors. AGPL-3.0-or-later.
 //
-// AGENT-PLATFORM: feed (decision 289, contract § 7). The session's one copy
-// of the feed: posts and comments by id, the person's lists as ids, and what
-// the person sent that the server has not answered yet (keyed by the
+// AGENT-PLATFORM: feed (decision 289, contract § 7; 1.0.4 R1). The session's
+// one copy of the feed: posts and comments by id, the person's lists as ids,
+// and what the person sent that the server has not answered yet (keyed by the
 // idempotency key). Every feed screen renders from here and holds only ids and
-// its own UI state. A sync change either sets a value (counts, a state, the
-// person's like) or marks a post or a list stale; a stale thing on screen is
-// read again once, coalesced, and one off screen is read when it shows again.
-// A failed read again leaves what was shown. Only the first page of Latest is
-// kept on disk, by the service; nothing here is.
+// its own UI state.
+//
+// The rules are spiral-platform's (`SpiralFeedCore`, the SDK's platform sync):
+// what a sync change sets or marks stale, what is read again and when, and
+// whether an answer may be written. This store holds what the core never sees
+// (texts, authors, media), performs what the core asks for (reads, sends,
+// drafts) with the app's REST service, and mirrors the core's values for the
+// screens. Only the first page of Latest is kept on disk, by the service.
 //
 
 import Foundation
+import MatrixRustSDK
 import Observation
 
 /// A list the person can have on screen.
@@ -76,63 +80,6 @@ nonisolated struct FeedPendingComment: Identifiable, Equatable {
     }
 }
 
-/// What the sync stream (or the person's own action) said of a post last: a
-/// page read that started before it must not undo it (a post gone coming
-/// back, a hide undone, counts going backwards).
-nonisolated struct FeedPostFacts: Equatable {
-    var state: FeedPostState?
-    var counts: FeedCounts? {
-        didSet { countsVersion = version }
-    }
-
-    var hidden: Bool?
-    var liked: Bool? {
-        didSet { likedVersion = version }
-    }
-
-    /// Bumped on every write, so a read that started before the last one does not end the record.
-    var version = 0
-    /// The writes that last said the counts and the person's like, so a like
-    /// knows whether the stream spoke of them while it was on its way.
-    private(set) var countsVersion = 0
-    private(set) var likedVersion = 0
-
-    /// The person's like and the likes count as the record has said them after `clock`, over `likes`.
-    func likes(saidSince clock: Int, over likes: FeedLikes) -> FeedLikes {
-        FeedLikes(likes: countsVersion > clock ? counts?.likes ?? likes.likes : likes.likes,
-                  liked: likedVersion > clock ? liked ?? likes.liked : likes.liked)
-    }
-
-    /// The like and the likes count only, with when they were said; the rest is `counts`, a read's.
-    func keepingLike(over counts: FeedCounts) -> FeedPostFacts {
-        var kept = FeedPostFacts()
-        kept.version = version
-        kept.liked = liked
-        kept.counts = self.counts.map { FeedCounts(likes: $0.likes, comments: counts.comments, shares: counts.shares) }
-        // After the writes above, which stamp them with `version`.
-        kept.likedVersion = likedVersion
-        kept.countsVersion = countsVersion
-        return kept
-    }
-
-    func applied(to post: FeedPost) -> FeedPost {
-        var post = post
-        if let state {
-            post.state = state
-        }
-        if let counts {
-            post.counts = counts
-        }
-        if let hidden {
-            post.viewer.hidden = hidden
-        }
-        if let liked {
-            post.viewer.liked = liked
-        }
-        return post
-    }
-}
-
 /// How a like ended.
 nonisolated enum FeedLikeOutcome: Equatable {
     /// The server's answer.
@@ -148,7 +95,9 @@ final class FeedStore {
 
     @ObservationIgnored let feedService: FeedServiceProtocol
     @ObservationIgnored let currentUserID: String
+    @ObservationIgnored private let core: SpiralFeedCoreProtocol
 
+    /// Posts as read, with the core's values (state, counts, the person's like and hide) over them.
     private(set) var posts: [String: FeedPost] = [:]
     private(set) var comments: [String: FeedComment] = [:]
     private(set) var lists: [FeedListID: FeedStoreList] = [:]
@@ -156,60 +105,76 @@ final class FeedStore {
     private(set) var pendingPosts: [FeedPendingPost] = []
     /// Oldest first.
     private(set) var pendingComments: [FeedPendingComment] = []
-    /// Posts published after Latest was read, for the pill (`feed.post_published`).
-    private(set) var newPostIDs: Set<String> = []
-    /// Set by `PlatformSync`.
-    var connectionState: PlatformSyncConnectionState = .idle {
-        didSet {
-            // A stream that never gets ready (a 429, the server away, a refusal) leaves the
-            // bell unread otherwise: each wait reads it until read, as `ready` would have.
-            switch connectionState {
-            case .waiting, .refused:
-                for badge in [FeedListID.activity, .notices] where !badgesRead.contains(badge) && !isShown(badge) {
-                    rereadBadge(badge)
-                }
-            case .idle, .connecting, .live:
-                break
-            }
-        }
+    private(set) var newPostsCount = 0
+    private(set) var syncStatus: PlatformSyncStatus?
+    #if DEBUG
+    /// Previews only, and out of release builds: the line a standalone core (whose stream never opens) can't reach.
+    @ObservationIgnored var previewSyncStatus: PlatformSyncStatus? {
+        didSet { syncMirror() }
     }
+    #endif
 
-    /// Re-reads started by `ready.fresh` or `limited` that have not finished.
-    private(set) var catchUpCount = 0
-
-    /// The record's clock when each like on its way began.
-    @ObservationIgnored private var likesInFlight: [String: Int] = [:]
-    /// Kept over a page's copy until a read of that post alone, started after them, answers.
-    @ObservationIgnored private var postFacts: [String: FeedPostFacts] = [:]
-    @ObservationIgnored private var postFactsClock = 0
-    @ObservationIgnored private var staleLists: Set<FeedListID> = []
-    @ObservationIgnored private var stalePosts: Set<String> = []
-    /// Someone else's posts seen before and released since: their `feed.post_published` (after the
-    /// state, migration 0122) is no new post for the pill.
-    @ObservationIgnored private var releasedPostIDs: Set<String> = []
+    /// What the core never holds: each post's and comment's content as last read.
+    @ObservationIgnored private var postContents: [String: FeedPost] = [:]
+    @ObservationIgnored private var commentContents: [String: FeedComment] = [:]
+    /// The texts of what the person sent, by key; kept for the session (a draft's check needs a row's text after it went).
+    @ObservationIgnored private var postTexts: [String: (text: String, createdAt: Date)] = [:]
+    @ObservationIgnored private var commentDrafts: [String: FeedPendingComment] = [:]
+    /// Why a send failed, by key, as the service said it.
+    @ObservationIgnored private var sendErrors: [String: FeedError] = [:]
+    /// The answers of sends, by key, for whoever awaits them.
+    @ObservationIgnored private var postResults: [String: Result<FeedPost, FeedError>] = [:]
+    @ObservationIgnored private var commentResults: [String: Result<FeedComment, FeedError>] = [:]
+    @ObservationIgnored private var postWaiters: [String: [CheckedContinuation<Result<FeedPost, FeedError>, Never>]] = [:]
+    /// Posts the server made whose draft deletion the core asked for and the store hasn't performed yet. The core's
+    /// effects reach the main queue after the step that answered the post, so its sender is answered only once the
+    /// draft is gone: one who acts on the answer (the composer closing, a Retry's caller) never finds the posted text
+    /// still kept as a draft (1.0.4 R1, the full gate's `anEditOfAFailedPostKeptAsADraftIsWhatTheRowRetries`).
+    @ObservationIgnored private var draftDeletionsOnTheirWay: Set<String> = []
+    @ObservationIgnored private var commentWaiters: [String: [CheckedContinuation<Result<FeedComment, FeedError>, Never>]] = [:]
+    /// Every list a screen showed or set: their mirrors follow the core.
+    @ObservationIgnored private var knownLists: Set<FeedListID> = []
     @ObservationIgnored private var shownLists: [FeedListID: [ObjectIdentifier: @MainActor @Sendable () async -> Bool]] = [:]
-    @ObservationIgnored private var shownPosts: [String: Set<ObjectIdentifier>] = [:]
-    @ObservationIgnored private var listRereadsInFlight: Set<FeedListID> = []
-    @ObservationIgnored private var listsToRereadAgain: Set<FeedListID> = []
-    @ObservationIgnored private var postRereadsInFlight: Set<String> = []
-    @ObservationIgnored private var postsToRereadAgain: Set<String> = []
-    @ObservationIgnored private var badgeRereadsInFlight: Set<FeedListID> = []
-    /// The badges read since launch; until then each wait of the stream tries again.
-    @ObservationIgnored private var badgesRead: Set<FeedListID> = []
-    /// The re-reads running now, for tests to wait on.
+    /// The core's views this store follows: each tells that its value changed.
+    @ObservationIgnored private var subscriptions: [String: TaskHandle] = [:]
+    @ObservationIgnored private var isSyncScheduled = false
+    /// The core's notices of changed views, between its thread and the main queue.
+    @ObservationIgnored private let noticesOnTheirWay = WorkOnItsWay()
+    /// Where the core's effects reach this store (`PlatformSyncEffects.feedStore` sets it).
+    @ObservationIgnored weak var effects: PlatformSyncEffects?
+    /// The posts whose core values may have changed since the mirror last read them: the mirror reads only these, one
+    /// call each, not every post held (review O3). The core keeps every post it was given (it has no eviction), so
+    /// this store keeps their content too, as the old store did.
+    @ObservationIgnored private var changedPostIDs: Set<String> = []
+    /// The same for comments (review O-a). The core has no view of one comment, so a comment is marked by the store's
+    /// own calls naming it and when its post's comments list changes (a removal elsewhere, a reply losing its parent).
+    @ObservationIgnored private var changedCommentIDs: Set<String> = []
+    /// The reads and sends running now, for tests to wait on.
     @ObservationIgnored private(set) var rereadTasks: [UUID: Task<Void, Never>] = [:]
 
-    init(feedService: FeedServiceProtocol, currentUserID: String) {
+    init(feedService: FeedServiceProtocol, currentUserID: String, core: SpiralFeedCoreProtocol) {
         self.feedService = feedService
         self.currentUserID = currentUserID
+        self.core = core
+        follow(.pending, key: "pending")
+        follow(.newPosts, key: "new-posts")
+        follow(.status, key: "status")
+        syncMirror()
     }
 
-    var newPostsCount: Int {
-        min(newPostIDs.count, Self.newPostsCap)
+    /// The core's values of these posts may have changed: the next `syncMirror` reads them.
+    private func postsChanged(_ ids: some Sequence<String>) {
+        changedPostIDs.formUnion(ids)
     }
 
-    var syncStatus: PlatformSyncStatus? {
-        connectionState.status(isCatchingUp: catchUpCount > 0)
+    /// The core's values of these comments may have changed: the next `syncMirror` reads them.
+    private func commentsChanged(_ ids: some Sequence<String>) {
+        changedCommentIDs.formUnion(ids)
+    }
+
+    /// Every comment held on the post: a removal clears its replies' "replying to".
+    private func commentsChanged(onPost postID: String) {
+        commentsChanged(commentContents.values.lazy.filter { $0.postID == postID }.map(\.id))
     }
 
     /// Reads everything a screen renders, so `withObservationTracking` follows it all.
@@ -219,9 +184,8 @@ final class FeedStore {
         _ = lists
         _ = pendingPosts
         _ = pendingComments
-        _ = newPostIDs
-        _ = connectionState
-        _ = catchUpCount
+        _ = newPostsCount
+        _ = syncStatus
     }
 
     /// Calls `onChange` after changes to what screens render, coalesced per
@@ -265,73 +229,57 @@ final class FeedStore {
     }
 
     func isLikeInFlight(postID: String) -> Bool {
-        likesInFlight[postID] != nil
+        core.isLikeInFlight(post: postID)
+    }
+
+    func isShown(_ list: FeedListID) -> Bool {
+        shownLists[list] != nil
+    }
+
+    func isStale(_ list: FeedListID) -> Bool {
+        core.list(list: list.spiral)?.isStale ?? false
     }
 
     // MARK: - Writes from reads
 
-    /// Posts as a read gave them. What the stream said since (a state, counts,
-    /// a hide) wins over the read's copy, which may have started before it;
-    /// a like on its way keeps what the app shows for it.
+    /// Posts as a read gave them. What the stream said since wins over the
+    /// read's copy (the core's rule); a like on its way keeps what the app shows.
     func upsert(_ newPosts: [FeedPost]) {
         guard !newPosts.isEmpty else { return }
-        var updated = posts
-        for var post in newPosts {
-            if let facts = postFacts[post.id] {
-                post = facts.applied(to: post)
-            }
-            if likesInFlight[post.id] != nil, let shown = updated[post.id] {
-                post.viewer.liked = shown.viewer.liked
-                post.counts.likes = shown.counts.likes
-            }
-            stalePosts.remove(post.id)
-            if updated[post.id] != post {
-                updated[post.id] = post
-            }
-        }
-        if updated != posts {
-            posts = updated
-        }
+        hold(newPosts)
+        core.upsert(posts: newPosts.map(\.spiralValues))
+        syncMirror()
     }
 
     func upsert(_ newComments: [FeedComment]) {
         guard !newComments.isEmpty else { return }
-        var updated = comments
         for comment in newComments {
-            updated[comment.id] = comment
+            commentContents[comment.id] = comment
         }
-        if updated != comments {
-            comments = updated
-        }
+        postsChanged(newComments.map(\.postID))
+        commentsChanged(newComments.map(\.id))
+        core.upsertComments(comments: newComments.map(\.spiralValues))
+        syncMirror()
     }
 
     /// A page's ids, without a post the stream took out of the list since the page was asked for.
     func setList(_ id: FeedListID, _ list: FeedStoreList) {
-        var list = list
-        list.ids = list.ids.filter { isListable($0, in: id) }
-        staleLists.remove(id)
-        if id == .latest {
-            // What the person sees now is read: the pill counts from here.
-            newPostIDs.subtract(list.ids)
-        }
-        if lists[id] != list {
-            lists[id] = list
-        }
+        knownLists.insert(id)
+        follow(list: id)
+        core.setList(list: id.spiral, values: SpiralFeedListValues(ids: list.ids, nextCursor: list.nextCursor), posts: [])
+        syncMirror()
     }
 
     /// Read above the top of Latest without moving what the person sees: the pill shows them.
     func addNewPosts(_ postIDs: some Sequence<String>) {
-        let added = Set(postIDs).subtracting(lists[.latest]?.ids ?? [])
-        if !added.isSubset(of: newPostIDs) {
-            newPostIDs.formUnion(added)
-        }
+        core.addNewPosts(ids: Array(postIDs))
+        syncMirror()
     }
 
     /// The pill was tapped, or Latest was read from its top again.
     func clearNewPosts() {
-        if !newPostIDs.isEmpty {
-            newPostIDs = []
-        }
+        core.clearNewPosts()
+        syncMirror()
     }
 
     // MARK: - What is shown
@@ -340,7 +288,10 @@ final class FeedStore {
     /// that went stale while nobody showed it is read again now.
     func show(_ list: FeedListID, by owner: AnyObject, reread: @escaping @MainActor @Sendable () async -> Bool) {
         shownLists[list, default: [:]][ObjectIdentifier(owner)] = reread
-        rereadIfShown(list)
+        knownLists.insert(list)
+        follow(list: list)
+        core.showList(list: list.spiral, owner: Self.owner(owner))
+        syncMirror()
     }
 
     func stopShowing(_ list: FeedListID, by owner: AnyObject) {
@@ -348,261 +299,86 @@ final class FeedStore {
         if shownLists[list]?.isEmpty == true {
             shownLists[list] = nil
         }
+        core.stopShowingList(list: list.spiral, owner: Self.owner(owner))
     }
 
     /// `owner` shows the post on its own (the post screen).
     func show(postID: String, by owner: AnyObject) {
-        shownPosts[postID, default: []].insert(ObjectIdentifier(owner))
-        rereadIfShown(postID: postID)
+        core.showPost(post: postID, owner: Self.owner(owner))
     }
 
     func stopShowing(postID: String, by owner: AnyObject) {
-        shownPosts[postID]?.remove(ObjectIdentifier(owner))
-        if shownPosts[postID]?.isEmpty == true {
-            shownPosts[postID] = nil
-        }
+        core.stopShowingPost(post: postID, owner: Self.owner(owner))
     }
 
-    private func recordFact(_ postID: String, _ write: (inout FeedPostFacts) -> Void) {
-        postFactsClock += 1
-        var facts = postFacts[postID] ?? FeedPostFacts()
-        // First, so the fields written below are stamped with this write.
-        facts.version = postFactsClock
-        write(&facts)
-        postFacts[postID] = facts
-    }
+    // MARK: - What the core asks for
 
-    /// Latest and an author's posts hold visible posts the person has not hidden; their own list every state they can see.
-    private func isListable(_ postID: String, in list: FeedListID) -> Bool {
-        guard let post = posts[postID] else { return true }
-        switch list {
-        case .latest, .author:
-            return post.state == .visible && !post.viewer.hidden
-        case .ownPosts:
-            return post.state != .other("gone")
-        case .comments, .activity, .likers, .notices:
-            return true
-        }
-    }
-
-    func isShown(_ list: FeedListID) -> Bool {
-        shownLists[list] != nil
-    }
-
-    func isStale(_ list: FeedListID) -> Bool {
-        staleLists.contains(list)
-    }
-
-    private func isShown(postID: String) -> Bool {
-        shownPosts[postID] != nil || shownLists.keys.contains { lists[$0]?.ids.contains(postID) == true }
-    }
-
-    // MARK: - The sync stream
-
-    /// `ready.fresh` or `limited`: anything may have changed. What is shown is
-    /// read again now; the rest when it shows. The badges are read again too.
-    func markEverythingStale() {
-        // Changes were missed: what the stream said before is no newer than the reads that follow.
-        postFacts = [:]
-        staleLists.formUnion(lists.keys)
-        staleLists.formUnion(shownLists.keys)
-        stalePosts.formUnion(posts.keys)
-
-        for list in shownLists.keys {
-            rereadIfShown(list, isCatchUp: true)
-        }
-        // Posts in a list being read come with it; the rest on their own.
-        let readWithLists = Set(shownLists.keys.flatMap { lists[$0]?.ids ?? [] })
-        for postID in shownPosts.keys where !readWithLists.contains(postID) {
-            rereadIfShown(postID: postID, isCatchUp: true)
-        }
-        for badge in [FeedListID.activity, .notices] where !isShown(badge) {
-            rereadBadge(badge)
-        }
-    }
-
-    func apply(_ changes: [FeedSyncChange]) {
-        for change in changes {
-            apply(change)
-        }
-    }
-
-    private func apply(_ change: FeedSyncChange) {
-        switch change {
-        case .postPublished(let postID, let authorID):
-            let isReleased = releasedPostIDs.remove(postID) != nil
-            if !isReleased, authorID != currentUserID, lists[.latest]?.ids.contains(postID) != true, posts[postID]?.viewer.isAuthor != true {
-                newPostIDs.insert(postID)
-            }
-            markStale(.author(userID: authorID))
-            if authorID == currentUserID {
-                markStale(.ownPosts)
-            }
-        case .postState(let postID, let newState):
-            if newState != .visible {
-                newPostIDs.remove(postID)
-                releasedPostIDs.remove(postID)
-            }
-            recordFact(postID) { $0.state = newState }
-            guard var post = posts[postID] else { return }
-            let wasVisible = post.state == .visible
-            post.state = newState
-            posts[postID] = post
-            if newState == .visible, !wasVisible, !post.viewer.isAuthor {
-                releasedPostIDs.insert(postID)
-                // An open post screen reads it again: a block hides it there too (404, gone).
-                markStale(postID: postID)
-            }
-            if newState != .visible {
-                removeFromLists(postID, keepingOwn: post.viewer.isAuthor)
-            } else if !wasVisible, !post.viewer.hidden {
-                // Released: back where it was, not only after a pull.
-                if post.viewer.isAuthor {
-                    insertInPlace(postID, of: .latest)
-                    insertInPlace(postID, of: .author(userID: post.author.userID))
-                } else {
-                    // Someone else's: only the server knows the blocks both ways and the language filter.
-                    markStale(.latest)
-                    markStale(.author(userID: post.author.userID))
+    /// The core's effects, in order, on the main actor.
+    func perform(_ effects: [SpiralFeedEffect]) {
+        for effect in effects {
+            switch effect {
+            case .readList(let list, let ticket):
+                readList(FeedListID(list), ticket: ticket)
+            case .readPost(let post, let ticket):
+                readPost(post, ticket: ticket)
+            case .readBadge(let badge, let ticket):
+                readBadge(badge, ticket: ticket)
+            case .createPost(let key, let ticket):
+                createPost(key, ticket: ticket)
+            case .createComment(let key, let post, let ticket):
+                createComment(key, postID: post, ticket: ticket)
+            case .saveDraft(let key, let previousKey):
+                // An earlier text was made with the old key: the draft follows the row, unless it was written since.
+                if feedService.draft()?.idempotencyKey.spiralKey == previousKey, let text = postTexts[key]?.text, let newKey = UUID(uuidString: key) {
+                    feedService.saveDraft(FeedDraft(text: text, idempotencyKey: newKey))
+                }
+            case .deleteDraft(let key):
+                draftDeletionsOnTheirWay.remove(key)
+                // Only when it holds the row's text: one edited further (too long to post yet) is the person's.
+                if let text = postTexts[key]?.text, let draftKey = UUID(uuidString: key), feedService.draft() == FeedDraft(text: text, idempotencyKey: draftKey) {
+                    feedService.deleteDraft()
                 }
             }
-            if post.viewer.isAuthor, newState == .held || newState == .removed {
-                // The author's banner names why: that comes with the post.
-                markStale(postID: postID)
-            }
-        case .postUpdated(let postID):
-            markStale(postID: postID)
-        case .counts(let postID, let counts):
-            recordFact(postID) { $0.counts = counts }
-            guard var post = posts[postID] else { return }
-            let likesMoved = post.counts.likes != counts.likes
-            post.counts.comments = counts.comments
-            post.counts.shares = counts.shares
-            if likesInFlight[postID] == nil {
-                // A like on its way shows the app's count until the server's answer.
-                post.counts.likes = counts.likes
-            }
-            if posts[postID] != post {
-                posts[postID] = post
-            }
-            if likesMoved {
-                markStale(.likers(postID: postID))
-            }
-        case .commentAdded(let postID, _), .commentRemoved(let postID, _):
-            markStale(.comments(postID: postID))
-        case .viewerLike(let postID, let liked):
-            recordFact(postID) { $0.liked = liked }
-            guard likesInFlight[postID] == nil, var post = posts[postID], post.viewer.liked != liked else { return }
-            post.viewer.liked = liked
-            posts[postID] = post
-        case .hidden(let postID):
-            setHidden(true, postID: postID)
-        case .unhidden(let postID):
-            setHidden(false, postID: postID)
-        case .blocks:
-            for list in Set(lists.keys).union(shownLists.keys) where list != .notices {
-                markStale(list)
-            }
-        case .activity:
-            markStale(.activity)
-        case .notice:
-            markStale(.notices)
         }
+        syncMirror()
     }
 
-    /// A list nobody read is not stale: it is read when it opens.
-    private func markStale(_ list: FeedListID) {
-        guard lists[list] != nil || isShown(list) else {
-            if list == .activity || list == .notices {
-                rereadBadge(list)
-            }
+    /// A shown list is read by its screen; with no screen left it isn't answered, and is read when it shows.
+    private func readList(_ list: FeedListID, ticket: UInt64) {
+        guard let reread = shownLists[list]?.values.first else {
+            core.finishList(ticket: ticket, answerer: FeedListAnswer(.failed))
             return
-        }
-        staleLists.insert(list)
-        if isShown(list) {
-            rereadIfShown(list)
-        } else if list == .activity || list == .notices {
-            rereadBadge(list)
-        }
-    }
-
-    private func markStale(postID: String) {
-        guard posts[postID] != nil else { return }
-        stalePosts.insert(postID)
-        rereadIfShown(postID: postID)
-    }
-
-    private func rereadIfShown(_ list: FeedListID, isCatchUp: Bool = false) {
-        guard staleLists.contains(list), let reread = shownLists[list]?.values.first else { return }
-        guard !listRereadsInFlight.contains(list) else {
-            listsToRereadAgain.insert(list)
-            return
-        }
-        staleLists.remove(list)
-        listRereadsInFlight.insert(list)
-        if isCatchUp {
-            catchUpCount += 1
         }
         track { [weak self] in
             let isRead = await reread()
             guard let self else { return }
-            listRereadsInFlight.remove(list)
-            if isCatchUp {
-                catchUpCount -= 1
-            }
-            if !isRead {
-                // Read when it next shows; what is shown stays.
-                staleLists.insert(list)
-            }
-            if listsToRereadAgain.remove(list) != nil {
-                staleLists.insert(list)
-                rereadIfShown(list)
-            }
+            core.finishList(ticket: ticket, answerer: FeedListAnswer(isRead ? .kept : .failed))
+            syncMirror()
         }
     }
 
-    private func rereadIfShown(postID: String, isCatchUp: Bool = false) {
-        guard stalePosts.contains(postID), isShown(postID: postID) else { return }
-        guard !postRereadsInFlight.contains(postID) else {
-            postsToRereadAgain.insert(postID)
-            return
-        }
-        postRereadsInFlight.insert(postID)
-        if isCatchUp {
-            catchUpCount += 1
-        }
-        let versionAtStart = postFacts[postID]?.version
+    private func readPost(_ postID: String, ticket: UInt64) {
         track { [weak self, feedService] in
             let result = await FeedReadWindow.retryingOnce { await feedService.post(id: postID) }
             guard let self else { return }
-            postRereadsInFlight.remove(postID)
-            if isCatchUp {
-                catchUpCount -= 1
-            }
             switch result {
             case .success(let post):
-                // Newer than what the stream said before the read started; not than what it said since.
-                if let facts = postFacts[postID], facts.version == versionAtStart {
-                    // A like on its way needs what the stream said of it since it began; the read gives it no answer.
-                    postFacts[postID] = likesInFlight[postID] != nil ? facts.keepingLike(over: post.counts) : nil
-                }
-                upsert([post])
+                hold([post])
+                core.finishPost(ticket: ticket, answer: .read(post: post.spiralValues))
             case .failure(.notFound):
-                markGone(postID)
+                core.finishPost(ticket: ticket, answer: .notFound)
             case .failure(let error):
                 // What is shown stays; it is read again when it next shows.
                 MXLog.info("Could not read feed post \(postID) again: \(error)")
+                core.finishPost(ticket: ticket, answer: .failed)
             }
-            if postsToRereadAgain.remove(postID) != nil {
-                stalePosts.insert(postID)
-                rereadIfShown(postID: postID)
-            }
+            postsChanged([postID])
+            syncMirror()
         }
     }
 
     /// The bell's counts: read again by the list when it shows, else on their own.
-    private func rereadBadge(_ badge: FeedListID) {
-        guard badgeRereadsInFlight.insert(badge).inserted else { return }
+    private func readBadge(_ badge: SpiralBadge, ticket: UInt64) {
         track { [weak self, feedService] in
             let isRead: Bool
             switch badge {
@@ -612,27 +388,72 @@ final class FeedStore {
                     MXLog.info("Could not read the feed activity's unread count: \(error)")
                 }
                 isRead = (try? result.get()) != nil
-            default:
+            case .notices:
                 let result = await FeedReadWindow.retryingOnce { await feedService.notices(cursor: nil, limit: 1, language: nil) }
                 if case .failure(let error) = result {
                     MXLog.info("Could not read the feed notices' unread count: \(error)")
                 }
                 isRead = (try? result.get()) != nil
             }
-            guard let self else { return }
-            badgeRereadsInFlight.remove(badge)
-            if isRead {
-                badgesRead.insert(badge)
-            }
+            self?.core.finishBadge(ticket: ticket, read: isRead)
         }
     }
 
-    /// Each re-read is kept until it ends, for tests to wait on.
-    private func track(_ operation: @escaping @MainActor @Sendable () async -> Void) {
-        let id = UUID()
-        rereadTasks[id] = Task { [weak self] in
-            await operation()
-            self?.rereadTasks[id] = nil
+    private func createPost(_ key: String, ticket: UInt64) {
+        guard let text = postTexts[key]?.text, let idempotencyKey = UUID(uuidString: key) else {
+            core.finishCreatePost(ticket: ticket, answer: .failed(code: FeedError.server(status: 0).spiralCode))
+            return
+        }
+        track { [weak self, feedService] in
+            let result = await feedService.createPost(text: text, idempotencyKey: idempotencyKey)
+            guard let self else { return }
+            switch result {
+            case .success(let post):
+                hold([post])
+                let wasSending = isSending(key)
+                core.finishCreatePost(ticket: ticket, answer: .made(post: post.spiralValues))
+                // The core took the answer (the row stopped sending), so it asked for the draft's deletion; that
+                // batch reaches the main queue after this.
+                if wasSending, !isSending(key) {
+                    draftDeletionsOnTheirWay.insert(key)
+                }
+            case .failure(.idempotencyKeyReused):
+                // An earlier text was made with the key: it is read in, and this text needs a key of its own.
+                let newKey = UUID().spiralKey
+                postTexts[newKey] = postTexts[key]
+                sendErrors[newKey] = .idempotencyKeyReused
+                core.finishCreatePost(ticket: ticket, answer: .keyReused(newKey: newKey))
+            case .failure(let error):
+                MXLog.error("Failed to publish a feed post: \(error)")
+                sendErrors[key] = error
+                core.finishCreatePost(ticket: ticket, answer: .failed(code: error.spiralCode))
+            }
+            postResults[key] = result
+            syncMirror()
+        }
+    }
+
+    private func createComment(_ key: String, postID: String, ticket: UInt64) {
+        guard let pending = commentDrafts[key] else {
+            core.finishCreateComment(ticket: ticket, answer: .failed(code: FeedError.server(status: 0).spiralCode))
+            return
+        }
+        track { [weak self, feedService] in
+            let result = await feedService.createComment(postID: postID, text: pending.text, replyTo: pending.replyTo?.id, idempotencyKey: pending.key)
+            guard let self else { return }
+            switch result {
+            case .success(let comment):
+                commentContents[comment.id] = comment
+                core.finishCreateComment(ticket: ticket, answer: .made(comment: comment.spiralValues))
+                postsChanged([postID])
+                commentsChanged([comment.id])
+            case .failure(let error):
+                MXLog.error("Failed to send a comment on feed post \(postID): \(error)")
+                sendErrors[key] = error
+                core.finishCreateComment(ticket: ticket, answer: .failed(code: error.spiralCode))
+            }
+            commentResults[key] = result
+            syncMirror()
         }
     }
 
@@ -640,97 +461,43 @@ final class FeedStore {
 
     /// `false` when a like of the post is already on its way.
     func beginLike(postID: String) -> Bool {
-        guard likesInFlight[postID] == nil else { return false }
-        likesInFlight[postID] = postFactsClock
-        return true
+        postsChanged([postID])
+        return core.beginLike(post: postID)
     }
 
     /// The like or unlike as the app shows it before the server's answer.
     func setLikes(_ likes: FeedLikes, postID: String) {
-        guard var post = posts[postID] else { return }
-        post.viewer.liked = likes.liked
-        post.counts.likes = likes.likes
-        if posts[postID] != post {
-            posts[postID] = post
-        }
+        core.setLikes(post: postID, likes: likes.spiral)
+        postsChanged([postID])
+        syncMirror()
     }
 
     /// The server's answer is recorded, so a page read in flight does not undo
-    /// it; a refusal is not. What the stream said of the like or the count
-    /// after the like began is newer than either (the person may have unliked
-    /// on another device meanwhile): it stays in the record and shows.
+    /// it; a refusal is not. What the stream said since the like began is newer.
     func endLike(postID: String, _ outcome: FeedLikeOutcome) {
-        guard let began = likesInFlight.removeValue(forKey: postID) else { return }
-        let likes: FeedLikes
         switch outcome {
-        case .answered(let answer):
-            recordFact(postID) { facts in
-                if facts.likedVersion <= began {
-                    facts.liked = answer.liked
-                }
-                if facts.countsVersion <= began, facts.counts != nil {
-                    facts.counts?.likes = answer.likes
-                }
-            }
-            likes = answer
+        case .answered(let likes):
+            core.endLike(post: postID, outcome: .answered(likes: likes.spiral))
         case .refused(let rollback):
-            likes = rollback
+            core.endLike(post: postID, outcome: .refused(rollback: rollback.spiral))
         }
-        setLikes(postFacts[postID]?.likes(saidSince: began, over: likes) ?? likes, postID: postID)
+        postsChanged([postID])
+        syncMirror()
     }
 
     /// Out of Latest and the authors' lists; still readable by id. Shown again,
-    /// it is where the server puts it, which may be any page: those lists are read again.
+    /// it is where the server puts it: those lists are read again.
     func setHidden(_ hidden: Bool, postID: String) {
-        recordFact(postID) { $0.hidden = hidden }
-        if var post = posts[postID], post.viewer.hidden != hidden {
-            post.viewer.hidden = hidden
-            posts[postID] = post
-        }
-        if hidden {
-            removeFromLists(postID, keepingOwn: true)
-        } else {
-            markStale(.latest)
-            if let authorID = posts[postID]?.author.userID {
-                markStale(.author(userID: authorID))
-            }
-        }
+        core.setHidden(post: postID, hidden: hidden)
+        postsChanged([postID])
+        syncMirror()
     }
 
     /// The author deleted it.
     func removePost(_ postID: String) {
-        recordFact(postID) { $0.state = .other("gone") }
-        removeFromLists(postID, keepingOwn: false)
-        posts[postID] = nil
-        newPostIDs.remove(postID)
-    }
-
-    /// Not there for the person any more: out of every list, "not available" where it is open.
-    /// No record: a read's 404 may be a block that the person lifts later, with no stream change to say so.
-    private func markGone(_ postID: String) {
-        guard var post = posts[postID] else { return }
-        post.state = .other("gone")
-        posts[postID] = post
-        removeFromLists(postID, keepingOwn: false)
-    }
-
-    private func removeFromLists(_ postID: String, keepingOwn: Bool) {
-        var updated = lists
-        for (id, list) in lists {
-            switch id {
-            case .latest, .author:
-                break
-            case .ownPosts where !keepingOwn:
-                break
-            default:
-                continue
-            }
-            guard list.ids.contains(postID) else { continue }
-            updated[id]?.ids.removeAll { $0 == postID }
-        }
-        if updated != lists {
-            lists = updated
-        }
+        core.removePost(post: postID)
+        postsChanged([postID])
+        syncMirror()
     }
 
     // MARK: - Posting (local echo)
@@ -738,86 +505,90 @@ final class FeedStore {
     /// Shows the post at once as sending, then as the server made it. The key
     /// is the composer's: a retry, and a draft restored after the app closed,
     /// send the same one, so the server answers the post it already made.
+    ///
+    /// A row holds one text under one key, and what it shows is what it sends
+    /// (defects 2026-11-25 § 3, W12 § 12.3). A failed post opened as an edit
+    /// comes back with its key: unchanged, it keeps the key, so a lost answer is
+    /// replayed rather than posted twice; changed, see `revisePendingPost`.
     @discardableResult
     func publishPost(text: String, idempotencyKey: UUID) async -> Result<FeedPost, FeedError> {
-        if let index = pendingPosts.firstIndex(where: { $0.key == idempotencyKey }) {
-            pendingPosts[index].delivery = .sending
-        } else {
-            pendingPosts.insert(FeedPendingPost(key: idempotencyKey, text: text, createdAt: .now, delivery: .sending), at: 0)
+        var key = idempotencyKey.spiralKey
+        if pendingPosts.contains(where: { $0.key == idempotencyKey && $0.delivery != .sending }) {
+            key = revise(key, text: text).spiralKey
+        } else if !pendingPosts.contains(where: { $0.key == idempotencyKey }) {
+            postTexts[key] = (text, .now)
         }
-
-        let result = await feedService.createPost(text: text, idempotencyKey: idempotencyKey)
-        switch result {
-        case .success(let post):
-            pendingPosts.removeAll { $0.key == idempotencyKey }
-            deleteDraft(withKey: idempotencyKey)
-            upsert([post])
-            insertAtTop(post.id, of: .ownPosts)
-            if post.state == .visible {
-                insertAtTop(post.id, of: .latest)
-            }
-        case .failure(.idempotencyKeyReused):
-            // An earlier text was made with the key: it is read in, and this text needs a key of its own.
-            markStale(.latest)
-            markStale(.ownPosts)
-            let newKey = UUID()
-            replacePendingPost(idempotencyKey, with: newKey, delivery: .failed(.idempotencyKeyReused))
-            feedService.saveDraft(FeedDraft(text: text, idempotencyKey: newKey))
-        case .failure(let error):
-            MXLog.error("Failed to publish a feed post: \(error)")
-            updatePendingPost(idempotencyKey) { $0.delivery = .failed(error) }
-        }
-        return result
+        postResults[key] = nil
+        core.publish(key: key)
+        syncMirror()
+        return await postResult(for: key)
     }
 
+    /// Sends the row's own text under its own key.
     @discardableResult
     func retryPost(_ key: UUID) async -> Result<FeedPost, FeedError>? {
-        guard let pending = pendingPosts.first(where: { $0.key == key }), pending.delivery != .sending else { return nil }
-        return await publishPost(text: pending.text, idempotencyKey: key)
+        postResults[key.spiralKey] = nil
+        guard core.retryPost(key: key.spiralKey) else { return nil }
+        syncMirror()
+        return await postResult(for: key.spiralKey)
+    }
+
+    /// A failed post edited in the composer and kept as a draft: the row takes the
+    /// edit, so neither its Retry sends the text the person changed nor its Discard
+    /// deletes their edit. Returns the key the draft is kept under from now on.
+    func revisePendingPost(_ key: UUID, text: String) -> UUID {
+        guard pendingPosts.contains(where: { $0.key == key && $0.delivery != .sending }) else { return key }
+        let revised = revise(key.spiralKey, text: text)
+        syncMirror()
+        return revised
+    }
+
+    /// The edit given up (Discard, or the text cleared): the row as the composer
+    /// opened it, so the discarded text is never left to Retry. `false` when the
+    /// row is gone or sending.
+    @discardableResult
+    func restorePendingPost(_ original: FeedPendingPost, from key: UUID) -> Bool {
+        guard core.restorePost(original: original.key.spiralKey, from: key.spiralKey) else { return false }
+        postTexts[original.key.spiralKey] = (original.text, original.createdAt)
+        syncMirror()
+        return true
+    }
+
+    /// Its send is on its way: the key and the draft kept under it are the post's until the send ends.
+    func isSending(_ key: UUID) -> Bool {
+        core.pendingPosts().contains { $0.key == key.spiralKey && $0.delivery == .sending }
     }
 
     /// The person gave up on it: the draft goes with it.
     func discardPost(_ key: UUID) {
-        guard pendingPosts.contains(where: { $0.key == key && $0.delivery != .sending }) else { return }
-        pendingPosts.removeAll { $0.key == key }
-        deleteDraft(withKey: key)
+        _ = core.discardPost(key: key.spiralKey)
+        syncMirror()
     }
 
-    private func updatePendingPost(_ key: UUID, _ update: (inout FeedPendingPost) -> Void) {
-        guard let index = pendingPosts.firstIndex(where: { $0.key == key }) else { return }
-        update(&pendingPosts[index])
-    }
-
-    private func replacePendingPost(_ key: UUID, with newKey: UUID, delivery: FeedDelivery) {
-        guard let index = pendingPosts.firstIndex(where: { $0.key == key }) else { return }
-        let pending = pendingPosts[index]
-        pendingPosts[index] = FeedPendingPost(key: newKey, text: pending.text, createdAt: pending.createdAt, delivery: delivery)
-    }
-
-    private func deleteDraft(withKey key: UUID) {
-        if feedService.draft()?.idempotencyKey == key {
-            feedService.deleteDraft()
+    /// The row with this text, and the key it is under: the core keeps a key never sent, and
+    /// moves a sent one's new text to a key of its own (its old text may be on the server). A draft
+    /// kept under the old key moves with it, there and then (the core leaves that to the app).
+    private func revise(_ key: String, text: String) -> UUID {
+        guard let oldKey = UUID(uuidString: key) else { return UUID() }
+        guard postTexts[key]?.text != text else { return oldKey }
+        let createdAt = postTexts[key]?.createdAt ?? .now
+        let revised = core.revisePost(key: key, newKey: UUID().spiralKey)
+        postTexts[revised] = (text, createdAt)
+        guard revised != key, let newKey = UUID(uuidString: revised) else { return oldKey }
+        sendErrors[revised] = sendErrors[key]
+        if feedService.draft()?.idempotencyKey == oldKey {
+            feedService.saveDraft(FeedDraft(text: text, idempotencyKey: newKey))
         }
+        return newKey
     }
 
-    /// Where the server lists it (newest id first), when that is within the pages read.
-    private func insertInPlace(_ postID: String, of list: FeedListID) {
-        guard var entry = lists[list], !entry.ids.contains(postID) else { return }
-        if let index = entry.ids.firstIndex(where: { $0 < postID }) {
-            entry.ids.insert(postID, at: index)
-        } else if entry.nextCursor == nil {
-            entry.ids.append(postID)
-        } else {
-            // Older than every post read: it comes with the next page.
-            return
+    /// The answer to the send under `key`, once it came or the row stopped sending without one; for a made post, once
+    /// its draft deletion was performed too.
+    private func postResult(for key: String) async -> Result<FeedPost, FeedError> {
+        if let result = postResults[key], !isSending(key), !draftDeletionsOnTheirWay.contains(key) {
+            return result
         }
-        lists[list] = entry
-    }
-
-    private func insertAtTop(_ postID: String, of list: FeedListID) {
-        guard var entry = lists[list], !entry.ids.contains(postID) else { return }
-        entry.ids.insert(postID, at: 0)
-        lists[list] = entry
+        return await withCheckedContinuation { postWaiters[key, default: []].append($0) }
     }
 
     // MARK: - Comments (local echo)
@@ -827,70 +598,368 @@ final class FeedStore {
     @discardableResult
     func sendComment(postID: String, text: String, replyTo: FeedCommentReply?, author: FeedAuthor,
                      idempotencyKey: UUID = UUID()) async -> Result<FeedComment, FeedError> {
-        if let index = pendingComments.firstIndex(where: { $0.key == idempotencyKey }) {
-            pendingComments[index].delivery = .sending
+        let key = idempotencyKey.spiralKey
+        commentResults[key] = nil
+        if commentDrafts[key] != nil, core.retryComment(key: key) {
+            // A failed one sent again with its own text.
         } else {
-            pendingComments.append(FeedPendingComment(key: idempotencyKey, postID: postID, text: text, replyTo: replyTo,
-                                                      author: author, createdAt: .now, delivery: .sending))
+            commentDrafts[key] = FeedPendingComment(key: idempotencyKey, postID: postID, text: text, replyTo: replyTo,
+                                                    author: author, createdAt: .now, delivery: .sending)
+            core.sendComment(key: key, post: postID)
         }
-
-        let result = await feedService.createComment(postID: postID, text: text, replyTo: replyTo?.id, idempotencyKey: idempotencyKey)
-        switch result {
-        case .success(let comment):
-            pendingComments.removeAll { $0.key == idempotencyKey }
-            addComment(comment, postID: postID)
-        case .failure(let error):
-            MXLog.error("Failed to send a comment on feed post \(postID): \(error)")
-            if let index = pendingComments.firstIndex(where: { $0.key == idempotencyKey }) {
-                pendingComments[index].delivery = .failed(error)
-            }
+        postsChanged([postID])
+        syncMirror()
+        if let result = commentResults[key], !isCommentSending(key) {
+            return result
         }
-        return result
+        return await withCheckedContinuation { commentWaiters[key, default: []].append($0) }
     }
 
     @discardableResult
     func retryComment(_ key: UUID) async -> Result<FeedComment, FeedError>? {
-        guard let pending = pendingComments.first(where: { $0.key == key }), pending.delivery != .sending else { return nil }
+        guard let pending = commentDrafts[key.spiralKey], pendingComments.contains(where: { $0.key == key && $0.delivery != .sending }) else { return nil }
         return await sendComment(postID: pending.postID, text: pending.text, replyTo: pending.replyTo, author: pending.author, idempotencyKey: key)
     }
 
     func discardComment(_ key: UUID) {
-        pendingComments.removeAll { $0.key == key && $0.delivery != .sending }
-    }
-
-    /// The server's copy, in time order (UUIDv7 ids sort by time); a visible one counts on the post.
-    private func addComment(_ comment: FeedComment, postID: String) {
-        let isNew = comments[comment.id] == nil
-        comments[comment.id] = comment
-        let listID = FeedListID.comments(postID: postID)
-        if var list = lists[listID], !list.ids.contains(comment.id) {
-            list.ids.append(comment.id)
-            list.ids.sort()
-            lists[listID] = list
-        }
-        if isNew, comment.state == .visible, var post = posts[postID] {
-            post.counts.comments += 1
-            posts[postID] = post
-        }
+        postsChanged(commentDrafts[key.spiralKey].map { [$0.postID] } ?? [])
+        _ = core.discardComment(key: key.spiralKey)
+        syncMirror()
     }
 
     /// Deleted by the person; replies to it lose their "replying to", as on the server.
     func removeComment(_ commentID: String, postID: String) {
-        let removed = comments[commentID]
-        let listID = FeedListID.comments(postID: postID)
-        if var list = lists[listID], list.ids.contains(commentID) {
-            list.ids.removeAll { $0 == commentID }
-            lists[listID] = list
+        core.removeComment(comment: commentID, post: postID)
+        postsChanged([postID])
+        commentsChanged(onPost: postID)
+        syncMirror()
+    }
+
+    private func isSending(_ key: String) -> Bool {
+        core.pendingPosts().contains { $0.key == key && $0.delivery == .sending }
+    }
+
+    private func isCommentSending(_ key: String) -> Bool {
+        core.pendingComments().contains { $0.key == key && $0.delivery == .sending }
+    }
+
+    // MARK: - The mirror
+
+    /// Content read for posts: kept, and followed in the core.
+    private func hold(_ newPosts: [FeedPost]) {
+        for post in newPosts {
+            postContents[post.id] = post
+            follow(.post(id: post.id), key: "post|\(post.id)", postID: post.id)
         }
-        var updated = comments
-        updated[commentID] = nil
-        for (id, comment) in updated where comment.replyTo?.id == commentID {
-            updated[id] = comment.withoutReply
+        postsChanged(newPosts.map(\.id))
+    }
+
+    private func follow(list: FeedListID) {
+        if case .comments(let postID) = list {
+            follow(.list(list: list.spiral), key: "list|\(list)") { [weak self] in self?.commentsChanged(onPost: postID) }
+        } else {
+            follow(.list(list: list.spiral), key: "list|\(list)")
         }
-        comments = updated
-        if removed?.state == .visible, var post = posts[postID] {
-            post.counts.comments = max(0, post.counts.comments - 1)
-            posts[postID] = post
+    }
+
+    /// The core tells when a view's value changes, the stream's changes included; the mirror reads it then. A post's
+    /// view says which post changed, so the mirror reads only that one.
+    private func follow(_ view: SpiralFeedView, key: String, postID: String? = nil, onChange: (@MainActor () -> Void)? = nil) {
+        guard subscriptions[key] == nil else { return }
+        subscriptions[key] = try? core.subscribe(view: view, listener: FeedChangeListener(onTheirWay: noticesOnTheirWay) { [weak self] in
+            if let postID {
+                self?.postsChanged([postID])
+            }
+            onChange?()
+            self?.scheduleSync()
+        })
+    }
+
+    /// Once per turn of the main actor, however many views changed.
+    private func scheduleSync() {
+        guard !isSyncScheduled else { return }
+        isSyncScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated {
+                self?.isSyncScheduled = false
+                self?.syncMirror()
+            }
+        }
+    }
+
+    /// What screens render, from the core's values over the content this store holds.
+    func syncMirror() {
+        var updatedPosts = posts
+        let changed = changedPostIDs
+        changedPostIDs = []
+        for id in changed {
+            updatedPosts[id] = postContents[id].flatMap { content in core.post(id: id).map(content.applying) }
+        }
+        if updatedPosts != posts {
+            posts = updatedPosts
+        }
+
+        var updatedComments = comments
+        let changedComments = changedCommentIDs
+        changedCommentIDs = []
+        for id in changedComments {
+            updatedComments[id] = commentContents[id].flatMap { content in
+                core.comment(id: id).map { values in values.replyTo == nil && content.replyTo != nil ? content.withoutReply : content }
+            }
+        }
+        if updatedComments != comments {
+            comments = updatedComments
+        }
+
+        var updatedLists: [FeedListID: FeedStoreList] = [:]
+        for list in knownLists {
+            if let view = core.list(list: list.spiral) {
+                updatedLists[list] = FeedStoreList(ids: view.ids, nextCursor: view.nextCursor)
+            }
+        }
+        if updatedLists != lists {
+            lists = updatedLists
+        }
+
+        let updatedPending = core.pendingPosts().compactMap { pending -> FeedPendingPost? in
+            guard let key = UUID(uuidString: pending.key), let text = postTexts[pending.key] else { return nil }
+            return FeedPendingPost(key: key, text: text.text, createdAt: text.createdAt, delivery: delivery(pending.delivery, key: pending.key))
+        }
+        if updatedPending != pendingPosts {
+            pendingPosts = updatedPending
+        }
+        let updatedPendingComments = core.pendingComments().compactMap { pending -> FeedPendingComment? in
+            guard var comment = commentDrafts[pending.key] else { return nil }
+            comment.delivery = delivery(pending.delivery, key: pending.key)
+            return comment
+        }
+        if updatedPendingComments != pendingComments {
+            pendingComments = updatedPendingComments
+        }
+
+        let count = min(Int(core.newPostsCount()), Self.newPostsCap)
+        if count != newPostsCount {
+            newPostsCount = count
+        }
+        var status = core.status().map(PlatformSyncStatus.init)
+        #if DEBUG
+        status = previewSyncStatus ?? status
+        #endif
+        if status != syncStatus {
+            syncStatus = status
+        }
+        answerWaiters()
+    }
+
+    private func delivery(_ delivery: SpiralDelivery, key: String) -> FeedDelivery {
+        switch delivery {
+        case .sending:
+            .sending
+        case .failed(let code):
+            .failed(sendErrors[key] ?? FeedError(spiralCode: code))
+        }
+    }
+
+    /// A send that stopped sending answers whoever waits: with its answer, or, when the runner was replaced, as failed.
+    private func answerWaiters() {
+        for (key, waiters) in postWaiters where !isSending(key) && !draftDeletionsOnTheirWay.contains(key) {
+            postWaiters[key] = nil
+            let result = postResults[key] ?? .failure(sendErrors[key] ?? FeedError(spiralCode: "abandoned"))
+            waiters.forEach { $0.resume(returning: result) }
+        }
+        for (key, waiters) in commentWaiters where !isCommentSending(key) {
+            commentWaiters[key] = nil
+            let result = commentResults[key] ?? .failure(sendErrors[key] ?? FeedError(spiralCode: "abandoned"))
+            waiters.forEach { $0.resume(returning: result) }
+        }
+    }
+
+    /// Work this store does next without being asked: reads and sends running, a sync of the mirror scheduled, the
+    /// core's effects and notices on their way to the main queue. Tests wait on it (`settle`); what the core decided
+    /// and its driver hasn't handed over yet is not seen (the FFI has no flush, and the feed core no `is_reading`).
+    var hasWorkOnItsWay: Bool {
+        !rereadTasks.isEmpty || isSyncScheduled || noticesOnTheirWay.count > 0 || (effects?.feedBatchesOnTheirWay ?? 0) > 0
+    }
+
+    /// Each read and send is kept until it ends, for tests to wait on.
+    private func track(_ operation: @escaping @MainActor @Sendable () async -> Void) {
+        let id = UUID()
+        rereadTasks[id] = Task { [weak self] in
+            await operation()
+            self?.rereadTasks[id] = nil
+        }
+    }
+
+    /// The core's number for a screen.
+    private static func owner(_ owner: AnyObject) -> UInt64 {
+        UInt64(UInt(bitPattern: ObjectIdentifier(owner).hashValue))
+    }
+}
+
+// MARK: - The core's terms
+
+/// A list's read is answered by its screen, which wrote the page already: kept or failed.
+private nonisolated final class FeedListAnswer: SpiralFeedListAnswerer {
+    private let answer: SpiralFeedListAnswer
+
+    init(_ answer: SpiralFeedListAnswer) {
+        self.answer = answer
+    }
+
+    func answer(held: SpiralFeedListValues?) -> SpiralFeedListAnswer {
+        answer
+    }
+}
+
+/// Tells that a view's value changed; the store reads the value itself, on the main actor.
+private nonisolated final class FeedChangeListener: SpiralFeedListener {
+    private let onChange: @MainActor () -> Void
+    private let onTheirWay: WorkOnItsWay
+
+    init(onTheirWay: WorkOnItsWay, _ onChange: @escaping @MainActor () -> Void) {
+        self.onTheirWay = onTheirWay
+        self.onChange = onChange
+    }
+
+    func onUpdate(value: SpiralFeedViewValue) {
+        onTheirWay.begin()
+        DispatchQueue.main.async { [onChange, onTheirWay] in
+            MainActor.assumeIsolated { onChange() }
+            onTheirWay.end()
+        }
+    }
+}
+
+/// A count of hand-overs from the SDK's threads to the main queue that haven't run yet.
+nonisolated final class WorkOnItsWay: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored = 0
+
+    var count: Int {
+        lock.withLock { stored }
+    }
+
+    func begin() {
+        lock.withLock { stored += 1 }
+    }
+
+    func end() {
+        lock.withLock { stored -= 1 }
+    }
+}
+
+extension FeedListID {
+    nonisolated var spiral: SpiralFeedList {
+        switch self {
+        case .latest: .latest
+        case .author(let userID): .author(author: userID)
+        case .ownPosts: .ownPosts
+        case .comments(let postID): .comments(post: postID)
+        case .activity: .activity
+        case .likers(let postID): .likers(post: postID)
+        case .notices: .notices
+        }
+    }
+
+    nonisolated init(_ list: SpiralFeedList) {
+        switch list {
+        case .latest: self = .latest
+        case .author(let author): self = .author(userID: author)
+        case .ownPosts: self = .ownPosts
+        case .comments(let post): self = .comments(postID: post)
+        case .activity: self = .activity
+        case .likers(let post): self = .likers(postID: post)
+        case .notices: self = .notices
+        }
+    }
+}
+
+private extension FeedPost {
+    nonisolated var spiralValues: SpiralPostValues {
+        SpiralPostValues(id: id, authorId: author.userID, isAuthor: viewer.isAuthor, state: state.spiral,
+                         counts: SpiralCounts(likes: Int64(counts.likes), comments: Int64(counts.comments), shares: Int64(counts.shares)),
+                         liked: viewer.liked, hidden: viewer.hidden)
+    }
+
+    nonisolated func applying(_ values: SpiralPostValues) -> FeedPost {
+        var post = self
+        post.state = FeedPostState(values.state)
+        post.counts = FeedCounts(likes: Int(values.counts.likes), comments: Int(values.counts.comments), shares: Int(values.counts.shares))
+        post.viewer.liked = values.liked
+        post.viewer.hidden = values.hidden
+        return post
+    }
+}
+
+private extension FeedComment {
+    nonisolated var spiralValues: SpiralCommentValues {
+        SpiralCommentValues(id: id, isVisible: state == .visible, replyTo: replyTo?.id)
+    }
+}
+
+private extension FeedPostState {
+    nonisolated var spiral: SpiralPostState {
+        switch self {
+        case .visible: .visible
+        case .held: .held
+        case .hiddenAuthor: .hiddenAuthor
+        case .removed: .removed
+        case .other("gone"): .gone
+        case .other(let name): .other(name: name)
+        }
+    }
+
+    nonisolated init(_ state: SpiralPostState) {
+        switch state {
+        case .visible: self = .visible
+        case .held: self = .held
+        case .hiddenAuthor: self = .hiddenAuthor
+        case .removed: self = .removed
+        case .gone: self = .other("gone")
+        case .other(let name): self = .other(name)
+        }
+    }
+}
+
+private extension FeedLikes {
+    nonisolated var spiral: SpiralLikes {
+        SpiralLikes(likes: Int64(likes), liked: liked)
+    }
+}
+
+extension UUID {
+    /// The core's spelling of a key: lower-case.
+    nonisolated var spiralKey: String {
+        uuidString.lowercased()
+    }
+}
+
+extension PlatformSyncStatus {
+    nonisolated init(_ status: SpiralSyncStatus) {
+        switch status {
+        case .updating: self = .updating
+        case .noConnection: self = .noConnection
+        }
+    }
+}
+
+extension FeedError {
+    /// The core's name of a failure: the core only tells failures apart by it.
+    nonisolated var spiralCode: String {
+        switch self {
+        case .idempotencyKeyReused: "idempotency_key_reused"
+        case .notFound: "not_found"
+        // The service's error stays with the store, by key; the core needs only that it failed.
+        default: "failed"
+        }
+    }
+
+    /// A failure the core named without the app's answer: the key reused, or a runner replaced ("abandoned").
+    nonisolated init(spiralCode code: String) {
+        switch code {
+        case "idempotency_key_reused": self = .idempotencyKeyReused
+        case "not_found": self = .notFound
+        default: self = .transport
         }
     }
 }

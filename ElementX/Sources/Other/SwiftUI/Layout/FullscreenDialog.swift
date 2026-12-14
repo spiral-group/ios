@@ -37,6 +37,9 @@ struct FullscreenDialog<Content: View, BottomContent: View>: View {
     /// screen whose content is a disclosure can't be answered before it has been scrolled through. They sit at the
     /// bottom while the content fits.
     var scrollsBottomContentWithContent = false
+    /// AGENT-PLATFORM (1.0.4): the content can be pulled down while it fits on screen, for a screen that offers
+    /// pull to refresh (`.refreshable`); a scroll view that doesn't bounce can't be pulled.
+    var bouncesWhenContentFits = false
     
     /// The main content shown at the top of the layout.
     @ViewBuilder var content: () -> Content
@@ -86,7 +89,7 @@ struct FullscreenDialog<Content: View, BottomContent: View>: View {
                         .padding(.top, topPadding)
                 }
             }
-            .scrollBounceBehavior(.basedOnSize)
+            .scrollBounceBehavior(bouncesWhenContentFits ? .always : .basedOnSize) // AGENT-PLATFORM (1.0.4)
             .safeAreaInset(edge: .bottom) {
                 VStack(spacing: 0) {
                     bottomContent()
@@ -129,7 +132,7 @@ struct FullscreenDialog<Content: View, BottomContent: View>: View {
                 }
                 .frame(minHeight: geometry.size.height)
             }
-            .scrollBounceBehavior(.basedOnSize)
+            .scrollBounceBehavior(bouncesWhenContentFits ? .always : .basedOnSize) // AGENT-PLATFORM (1.0.4)
         }
     }
     

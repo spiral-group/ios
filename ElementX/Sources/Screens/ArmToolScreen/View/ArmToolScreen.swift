@@ -10,6 +10,7 @@
 //
 
 import Compound
+import MatrixRustSDK
 import SFSafeSymbols
 import SwiftUI
 
@@ -36,6 +37,7 @@ struct ArmToolScreen: View {
         .navigationTitle(context.viewState.kind.title)
         .navigationBarTitleDisplayMode(.inline)
         .alert(item: $context.alertInfo)
+        .toolAIConsentSheet($context.aiConsentPrompt) { context.send(viewAction: .aiConsentPromptDismissed(id: $0)) }
         .toolbar { toolbar }
         .interactiveDismissDisabled(context.viewState.isSubmitting)
     }
@@ -83,15 +85,15 @@ struct ArmToolScreen: View {
 
     private var scopeSection: some View {
         Section {
-            ForEach(ArmToolScope.offered(current: context.scope)) { scope in
+            ForEach(context.viewState.offeredScopes) { scope in
                 ListRow(label: .plain(title: scope.title),
                         kind: .selection(isSelected: context.scope == scope) {
                             context.scope = scope
                         })
             }
-            if context.viewState.bindings.scope.requiresMembers {
+            if context.viewState.showsMembers {
                 ListRow(label: .default(title: UntranslatedL10n.screenArmToolMembersLabel,
-                                        description: membersDescription,
+                                        description: context.viewState.membersDescription,
                                         icon: \.userProfile),
                         kind: .navigationLink {
                             context.send(viewAction: .selectMembers)
@@ -139,14 +141,6 @@ struct ArmToolScreen: View {
                     })
                     .disabled(context.viewState.isSubmitting)
         }
-    }
-
-    private var membersDescription: String {
-        let members = context.viewState.bindings.members
-        if members.isEmpty {
-            return UntranslatedL10n.screenArmToolMembersNone
-        }
-        return members.joined(separator: ", ")
     }
 
     private var languageDescription: String {
@@ -265,7 +259,7 @@ struct ArmToolScreen_Previews: PreviewProvider, TestablePreview, SpiralGatedPrev
                                       agentDisplayName: "Aria",
                                       kind: kind,
                                       agentPlatformService: service,
-                                      store: AgentsStore(service: service))
+                                      store: AgentsStore.standalone(service: service))
     }
 
     private static func makeViewModel(editing tool: ActiveToolDetail?) -> ArmToolScreenViewModel {
@@ -276,7 +270,7 @@ struct ArmToolScreen_Previews: PreviewProvider, TestablePreview, SpiralGatedPrev
                                                      agentDisplayName: "Aria",
                                                      editing: tool,
                                                      agentPlatformService: service,
-                                                     store: AgentsStore(service: service)) else {
+                                                     store: AgentsStore.standalone(service: service)) else {
             fatalError("The preview's tool is of a known kind")
         }
         return viewModel
@@ -285,13 +279,9 @@ struct ArmToolScreen_Previews: PreviewProvider, TestablePreview, SpiralGatedPrev
     /// An unconfigured mock method fatal-errors on a background task, which kills the whole PreviewTests process.
     private static func makeService() -> AgentPlatformServiceMock {
         let service = AgentPlatformServiceMock()
-        service.fetchToolsCatalogAgentIDRoomIDReturnValue = .success(ToolsCatalogView(agentID: "agent-1",
-                                                                                      roomID: "!room:example.com",
-                                                                                      paramsSchema: [:],
-                                                                                      triggerSchema: [:],
-                                                                                      textTranslationLanguages: [],
+        service.fetchToolsCatalogAgentIDRoomIDReturnValue = .success(ToolsCatalogView(textTranslationLanguages: [],
                                                                                       voiceTranslationLanguages: [],
-                                                                                      availableToolKinds: AgentToolKind.allCases.map(\.rawValue)))
+                                                                                      availableToolKinds: AgentToolKind.allCases.map(\.wire)))
         return service
     }
 }

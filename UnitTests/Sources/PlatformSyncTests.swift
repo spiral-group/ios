@@ -1,372 +1,197 @@
 //
 // Copyright 2026 the Spiral authors. AGPL-3.0-or-later.
 //
-// AGENT-PLATFORM: platform sync (decision 289, contract § 7). One stream per
-// session: it resumes from the last position, `ready.fresh` and `limited`
-// make the stores read again what is shown, the server's end reconnects at
-// once, a failure waits, the background closes it, and the changes reach the
-// feed's store by their kind.
+// AGENT-PLATFORM (1.0.4 R1): the session's sync is `spiral-platform`'s. These
+// follow it end to end, from a stream on 127.0.0.1 to the stores: the stream
+// carries the session's token, a change reaches the store that shows it, a
+// resumed stream reads the feed's stale screens again (1.0.4 defect 19), a
+// reconnect waits a random part on top of its backoff (defect 21), and `stop()`
+// closes the stream for good. The machines' own rules are W4's vectors, run
+// in the SDK.
 //
 
+import Combine
 import Foundation
+import MatrixRustSDKMocks
 @testable import Spiral
 import Testing
 
 @MainActor
+@Suite(.serialized)
 struct PlatformSyncTests {
-    private let feedService = FeedServiceMock()
-    private let service = PlatformSyncServiceMock()
-    private let store: FeedStore
-    private let opened = Opened()
-
-    init() {
-        store = FeedStore(feedService: feedService, currentUserID: "@me:spiral.md")
-        feedService.activityCursorLimitReturnValue = .success(FeedActivityPage(items: [], nextCursor: nil, unread: 0))
-        feedService.noticesCursorLimitLanguageReturnValue = .success(FeedNoticePage(items: [], nextCursor: nil, unread: 0))
-    }
-
-    /// The position of every frame, `ready`'s included, is where the next stream starts: `since` and `Last-Event-ID` (the service's test).
     @Test
-    func aStreamTheServerEndedResumesAtOnceFromTheLastPosition() async throws {
-        let sync = makeSync(streams: [[.ready(position: "p0", fresh: true),
-                                       .changes(position: "p1", changes: [])],
-                                      [.ready(position: "p1", fresh: false)]])
-        sync.start()
-        try await eventually { opened.sinces.count == 3 }
+    func theStreamCarriesTheSessionsToken() async throws {
+        let stub = try await PlatformSyncStreamStub()
+        let sync = try await stub.platformSync()
 
-        #expect(opened.sinces == [nil, "p1", "p1"])
-        #expect(sync.position == "p1")
+        let first = try #require(stub.requests.first)
+        #expect(first.path == "/api/v1/sync")
+        #expect(first.authorization == "Bearer stub-access-token")
         sync.stop()
     }
 
-    /// A position the server refuses (`400`) starts fresh at once: `ready.fresh` then re-reads what is shown.
     @Test
-    func aRefusedPositionStartsFresh() async throws {
-        let sync = makeSync(streams: [[.ready(position: "p0", fresh: true)]], backoff: { _ in .seconds(3600) }, failures: [.invalidPosition])
-        sync.start()
-        try await eventually { opened.sinces.count == 3 }
+    func aChangeOfTheAgentsTabReadsWhatIsShown() async throws {
+        let stub = try await PlatformSyncStreamStub()
+        let service = AgentPlatformServiceMock()
+        service.listMyAgentSpacesReturnValue = .success(.init(spaces: [], provisioningStatus: .ready))
+        let sync = try await stub.platformSync(agentsService: service)
+        let owner = NSObject()
+        sync.agentsStore.show(.spaces, by: owner)
+        try await syncEventually("the first read") { service.listMyAgentSpacesCallsCount == 1 }
+        await sync.agentsStore.settle()
 
-        #expect(opened.sinces == [nil, "p0", nil])
+        try await stub.send([.spaceUpdated(spaceID: "space-1")])
+
+        try await syncEventually("the read the change asks for") { service.listMyAgentSpacesCallsCount == 2 }
+        sync.agentsStore.stopShowing(.spaces, by: owner)
         sync.stop()
     }
 
-    /// The server's healthy end every 30 minutes reconnects at once without "Updating…" at the top.
     @Test
-    func theServersEndReconnectsWithoutSayingSo() async throws {
-        let sync = makeSync(streams: [[.ready(position: "p0", fresh: false)]])
-        sync.start()
-        try await eventually { opened.sinces.count == 2 }
+    func aChangeOfTheFeedReachesAHeldPost() async throws {
+        let stub = try await PlatformSyncStreamStub()
+        let sync = try await stub.platformSync()
+        let post = FeedPreviewData.textPost
+        sync.feedStore.upsert([post])
+        let owner = NSObject()
+        sync.feedStore.show(postID: post.id, by: owner)
 
-        #expect(sync.connectionState == .live)
-        #expect(store.syncStatus == nil)
+        try await stub.send([.counts(postID: post.id, counts: FeedCounts(likes: 41, comments: 2, shares: 0))])
+
+        try await syncEventually("the counts") { sync.feedStore.post(post.id)?.counts.likes == 41 }
+        sync.feedStore.stopShowing(postID: post.id, by: owner)
         sync.stop()
     }
 
-    /// A stream that ends before `ready` (or right after it) is a failure: it waits, longer each time.
+    /// 1.0.4 defect 19: a shown list whose read failed while the stream was down is read again when the stream
+    /// resumes from its position.
     @Test
-    func aFailedStreamWaitsBeforeTheNextAttempt() async throws {
-        let sync = makeSync(streams: [], backoff: { _ in .seconds(3600) }, failures: [.transport])
-        sync.start()
-        try await eventually { sync.connectionState == .waiting(attempt: 1, isOffline: true) }
-
-        #expect(opened.sinces.count == 1)
-        #expect(store.syncStatus == .noConnection)
-        sync.stop()
-        #expect(store.syncStatus == nil)
-    }
-
-    /// Review I6 L1: a 429 or a 5xx is the server, not the connection: the wait says "Updating…", not "No connection".
-    /// DEBT L3: TLS that did not complete and an answer that did not decode are not the network either.
-    @Test(arguments: [PlatformSyncError.rateLimited(retryAfterSeconds: nil), .server(status: 500), .server(status: 408),
-                      .temporarilyUnavailable(retryAfterSeconds: nil), .badResponse])
-    func theServersRefusalWaitsAsUpdating(error: PlatformSyncError) async throws {
-        let sync = makeSync(streams: [], backoff: { _ in .seconds(3600) }, failures: [error])
-        sync.start()
-        try await eventually { sync.connectionState == .waiting(attempt: 1, isOffline: false) }
-
-        #expect(store.syncStatus == .updating)
-        sync.stop()
-    }
-
-    /// A stream that broke off is the network; one the server ended before `ready` is not.
-    @Test
-    func aBrokenStreamWaitsAsOfflineAndAnEarlyEndDoesNot() async throws {
-        let broken = makeSync(streams: [], backoff: { _ in .seconds(3600) }, brokenStreams: 1)
-        broken.start()
-        try await eventually { broken.connectionState == .waiting(attempt: 1, isOffline: true) }
-        #expect(store.syncStatus == .noConnection)
-        broken.stop()
-
-        let ended = makeSync(streams: [[]], backoff: { _ in .seconds(3600) })
-        ended.start()
-        try await eventually { ended.connectionState == .waiting(attempt: 1, isOffline: false) }
-        #expect(store.syncStatus == .updating)
-        ended.stop()
-    }
-
-    /// DEBT L3: a stream that broke off on TLS or a frame that did not decode is not "No connection".
-    @Test
-    func aStreamBrokenOffTheNetworkWaitsAsUpdating() async throws {
-        service.openSinceClosure = { [opened] since in
-            opened.sinces.append(since)
-            return .success(PlatformSyncEventStream { $0.finish(throwing: URLError(.secureConnectionFailed)) })
+    func aResumedStreamReadsTheFeedsStaleScreensAgain() async throws {
+        let stub = try await PlatformSyncStreamStub()
+        let sync = try await stub.platformSync()
+        let owner = NSObject()
+        var reads = 0
+        var answers = [false]
+        // The screen's own first read: a list nobody read isn't read by the core.
+        sync.feedStore.setList(.latest, FeedStoreList(ids: [], nextCursor: nil))
+        sync.feedStore.show(.latest, by: owner) {
+            reads += 1
+            return answers.isEmpty ? true : answers.removeFirst()
         }
-        let sync = PlatformSync(service: service, feedStore: store, backoff: { _ in .seconds(3600) }, minimumHealthyLife: .zero, isApplicationInBackground: { false })
-        sync.start()
-        try await eventually { sync.connectionState == .waiting(attempt: 1, isOffline: false) }
 
-        #expect(store.syncStatus == .updating)
+        // Past the log: everything shown is read again, and that read fails.
+        try await stub.limited()
+        try await syncEventually("the read past the log") { reads == 1 }
+        try await syncEventually("the failed read leaves the list stale") { sync.feedStore.isStale(.latest) }
+
+        // The stream drops and resumes from its position (`ready {fresh: false}`).
+        stub.endStreams()
+        try await syncEventually("the resumed stream", seconds: 8) { stub.requests.count == 2 }
+        #expect(stub.requests[1].path.contains("since="))
+        try await syncEventually("the stale list read again") { reads == 2 }
+        #expect(!sync.feedStore.isStale(.latest))
+        sync.feedStore.stopShowing(.latest, by: owner)
         sync.stop()
     }
 
-    /// DEBT L3: a refusal waiting does not mend soon (a 401 after the retry, a 403, a proxy's 404, a certificate)
-    /// is not "Updating…" for good: no line, the bell is still read, and the return to the foreground tries at once.
-    @Test(arguments: [PlatformSyncError.unauthorized, .server(status: 403), .server(status: 404), .untrustedServer])
-    func aRefusalSaysNothingAndTheReturnTriesAtOnce(error: PlatformSyncError) async throws {
-        let sync = makeSync(streams: [], backoff: { _ in .seconds(3600) }, refusalBackoff: { _ in .seconds(3600) }, failures: [error])
-        sync.start()
-        try await eventually { sync.connectionState == .refused }
+    /// 1.0.4 defect 21: a stream that ends right away waits its backoff (1 s) and up to 2 s more at random, so a
+    /// deploy that ends every stream doesn't bring every client back in the same second.
+    @Test
+    func aReconnectWaitsItsBackoffAndARandomPart() async throws {
+        let stub = try await PlatformSyncStreamStub()
+        let sync = try await stub.platformSync()
 
-        #expect(opened.sinces.count == 1)
-        #expect(store.syncStatus == nil)
-        await store.settle()
-        #expect(feedService.activityCursorLimitCallsCount == 1)
-        #expect(feedService.noticesCursorLimitLanguageCallsCount == 1)
+        stub.endStreams()
+        try await syncEventually("the reconnect", seconds: 8) { stub.requests.count == 2 }
 
-        sync.appDidBecomeActive()
-        try await eventually { opened.sinces.count == 2 }
+        let ended = try #require(stub.streamEnds.first)
+        let wait = stub.requests[1].at - ended
+        #expect(wait >= .milliseconds(950), "waited \(wait)")
+        #expect(wait <= .milliseconds(3500), "waited \(wait)")
         sync.stop()
     }
 
-    /// Review of B9: a refused stream heals by itself within the session, quietly, after the long wait
-    /// (a token the SDK refreshed late, a captive portal left for cellular), not after the short one.
+    /// A sign-out stops the sync before its request: the stream closes and isn't opened again.
     @Test
-    func aRefusalIsTriedAgainQuietlyAfterTheLongWait() async throws {
-        let waits = Counter()
-        var answers: [Result<PlatformSyncEventStream, PlatformSyncError>] = [
-            .failure(.unauthorized),
-            .success(PlatformSyncEventStream { $0.yield(.ready(position: "p0", fresh: true)) })
-        ]
-        service.openSinceClosure = { [opened] since in
-            opened.sinces.append(since)
-            return answers.isEmpty ? .success(PlatformSyncEventStream { _ in }) : answers.removeFirst()
-        }
-        let sync = PlatformSync(service: service, feedStore: store, backoff: { _ in .seconds(3600) },
-                                refusalBackoff: { failures in
-                                    waits.count = failures
-                                    return .milliseconds(300)
-                                },
-                                minimumHealthyLife: .zero, isApplicationInBackground: { false })
-        sync.start()
-        try await eventually { sync.connectionState == .refused }
-        #expect(store.syncStatus == nil)
+    func stopClosesTheStreamForGood() async throws {
+        let stub = try await PlatformSyncStreamStub()
+        let sync = try await stub.platformSync()
 
-        try await eventually { sync.connectionState == .live }
-        #expect(opened.sinces == [nil, nil])
-        #expect(waits.count == 1)
+        sync.stop()
+
+        try await syncEventually("the stream closes") { stub.openStreams == 0 }
+        try await Task.sleep(for: .milliseconds(3500))
+        #expect(stub.requests.count == 1)
+        #expect(sync.state == .idle)
+    }
+    // MARK: - The app's wiring (review test gaps)
+
+    /// The stream asks in the app's language (`Accept-Language`), so what the server writes reads in it.
+    @Test
+    func theStreamAsksInTheAppsLanguage() async throws {
+        let stub = try await PlatformSyncStreamStub()
+        let sync = try await stub.platformSync(language: "uk")
+
+        #expect(stub.requests.first?.acceptLanguage == "uk")
         sync.stop()
     }
 
+    /// The background closes the stream; the return opens it again from its position.
     @Test
-    func theServersWaitIsKeptOverTheBackoff() {
-        let backoff: (Int) -> Duration = { _ in .seconds(1) }
-        #expect(PlatformSync.wait(after: .rateLimited(retryAfterSeconds: 9), failures: 1, backoff: backoff) == .seconds(9))
-        #expect(PlatformSync.wait(after: .temporarilyUnavailable(retryAfterSeconds: nil), failures: 1, backoff: backoff) == .seconds(1))
-        #expect(PlatformSync.defaultBackoff(1) == .seconds(1))
-        #expect(PlatformSync.defaultBackoff(3) == .seconds(4))
-        #expect(PlatformSync.defaultBackoff(20) == .seconds(60))
-    }
+    func theBackgroundClosesTheStreamAndTheReturnResumesIt() async throws {
+        let stub = try await PlatformSyncStreamStub()
+        let moves = PassthroughSubject<Bool, Never>()
+        let sync = try await stub.platformSync(appMoves: moves.eraseToAnyPublisher())
 
-    /// No sync on this backend: nothing is opened again until the app returns.
-    @Test
-    func aBackendWithoutSyncIsLeftAlone() async throws {
-        let sync = makeSync(streams: [], failures: [.unavailable])
-        sync.start()
-        try await eventually { opened.sinces.count == 1 }
-        try await Task.sleep(for: .milliseconds(50))
+        moves.send(false)
+        try await syncEventually("the background closes the stream") { stub.openStreams == 0 }
+        try await Task.sleep(for: .milliseconds(1500))
+        #expect(stub.requests.count == 1, "Nothing opens in the background")
 
-        #expect(opened.sinces.count == 1)
-        #expect(sync.connectionState == .idle)
-    }
-
-    /// Foreground only: the background closes the stream, the return opens it from where it was.
-    @Test
-    func theBackgroundClosesAndTheReturnResumes() async throws {
-        let sync = makeSync(streams: [[.ready(position: "p4", fresh: true)]], hangsAfterStreams: true)
-        sync.start()
-        try await eventually { sync.connectionState == .live }
-
-        sync.appDidEnterBackground()
-        #expect(sync.connectionState == .idle)
-        sync.appDidBecomeActive()
-        try await eventually { opened.sinces.count == 2 }
-
-        #expect(opened.sinces == [nil, "p4"])
+        moves.send(true)
+        try await syncEventually("the return opens it again") { stub.openStreams == 1 }
+        #expect(stub.requests.count == 2)
+        #expect(stub.requests[1].path.contains("since="), "From the position")
         sync.stop()
     }
 
+    /// A launch into the background (a push, a background task) opens nothing until the app comes forward.
     @Test
     func aLaunchIntoTheBackgroundOpensNothing() async throws {
-        let sync = PlatformSync(service: service, feedStore: store, isApplicationInBackground: { true })
-        service.openSinceClosure = { [opened] since in
-            opened.sinces.append(since)
-            return .failure(.transport)
-        }
-        sync.start()
-        try await Task.sleep(for: .milliseconds(50))
+        let stub = try await PlatformSyncStreamStub()
+        let moves = PassthroughSubject<Bool, Never>()
+        let sync = try await stub.platformSync(appMoves: moves.eraseToAnyPublisher(), inBackground: true)
 
-        #expect(opened.sinces.isEmpty)
-    }
+        try await Task.sleep(for: .milliseconds(1500))
+        #expect(stub.requests.isEmpty)
 
-    // MARK: - Routing
-
-    /// `ready` without `since` and `limited` both mean "read again what is shown" (H1, H4); a resumed `ready` does not.
-    @Test
-    func freshAndLimitedReadAgainWhatIsShownAndAResumeDoesNot() async {
-        let reads = Counter()
-        let owner = NSObject()
-        store.setList(.ownPosts, FeedStoreList(ids: [], nextCursor: nil))
-        store.show(.ownPosts, by: owner) {
-            reads.count += 1
-            return true
-        }
-        let sync = makeSync(streams: [])
-
-        sync.handle(.ready(position: "p0", fresh: false))
-        await store.settle()
-        #expect(reads.count == 0)
-
-        sync.handle(.ready(position: "p0", fresh: true))
-        await store.settle()
-        #expect(reads.count == 1)
-
-        sync.handle(.limited(position: "p9"))
-        await store.settle()
-        #expect(reads.count == 2)
-        #expect(sync.position == "p9")
-    }
-
-    /// Changes go to the feed's store by kind; another area's wait for its store.
-    @Test
-    func feedChangesReachTheStore() {
-        store.upsert([FeedPreviewData.textPost])
-        let sync = makeSync(streams: [])
-
-        sync.handle(.changes(position: "p2", changes: [.other(kind: "agent.updated"),
-                                                       .feed(.counts(postID: FeedPreviewData.textPost.id, counts: FeedCounts(likes: 5, comments: 6, shares: 7)))]))
-
-        #expect(store.post(FeedPreviewData.textPost.id)?.counts == FeedCounts(likes: 5, comments: 6, shares: 7))
-        #expect(sync.position == "p2")
-    }
-
-    /// The Agents tab's kinds reach its store (lane I7); `ready.fresh` reads
-    /// again what it shows, and its screens hear the connection too.
-    @Test
-    func agentsChangesReachTheAgentsStore() async {
-        let platform = AgentPlatformServiceMock()
-        platform.fetchAgentUsageAgentIDReturnValue = .success(AgentUsage(current: .init(period: .week, startsAt: .now, resetsAt: .now, usedPercent: 1, limitReached: false, categories: []), days: []))
-        let agentsStore = AgentsStore(service: platform)
-        let owner = NSObject()
-        agentsStore.show(.usage(agentID: "a1"), by: owner)
-        await agentsStore.settle()
-        let sync = PlatformSync(service: service, feedStore: store, agentsStore: agentsStore, backoff: { _ in .milliseconds(1) },
-                                minimumHealthyLife: .zero, isApplicationInBackground: { false })
-
-        sync.handle(.changes(position: "p1", changes: [.agents(.agentUsage(agentID: "a1"))]))
-        await agentsStore.settle()
-        #expect(platform.fetchAgentUsageAgentIDCallsCount == 2)
-
-        sync.handle(.ready(position: "p2", fresh: true))
-        #expect(agentsStore.connectionState == .live)
-        await agentsStore.settle()
-        #expect(platform.fetchAgentUsageAgentIDCallsCount == 3)
-
-        sync.handle(.limited(position: "p3"))
-        await agentsStore.settle()
-        #expect(platform.fetchAgentUsageAgentIDCallsCount == 4)
-    }
-
-    /// Review H1: a failed read of what waits (the tab badge) is read again on
-    /// the next resumed `ready` and on the return to the foreground, not only on the next change.
-    @Test
-    func aFailedBadgeReadIsReadAgainOnTheNextReadyAndOnForeground() async {
-        let platform = AgentPlatformServiceMock()
-        platform.fetchNotificationsActivityCursorLimitReturnValue = .failure(.serverError(status: 503))
-        let agentsStore = AgentsStore(service: platform, retryDelays: [])
-        let owner = NSObject()
-        agentsStore.show(.needsAction, by: owner)
-        await agentsStore.settle()
-        let sync = PlatformSync(service: service, feedStore: store, agentsStore: agentsStore, backoff: { _ in .milliseconds(1) },
-                                minimumHealthyLife: .zero, isApplicationInBackground: { false })
-        sync.handle(.ready(position: "p0", fresh: false))
-        await agentsStore.settle()
-        #expect(platform.fetchNotificationsActivityCursorLimitCallsCount == 2)
-
-        platform.fetchNotificationsActivityCursorLimitReturnValue = .success(.init(needsAction: [], activity: [], nextActivityCursor: nil,
-                                                                                   lastSeenAt: nil, unseenCount: 0))
-        sync.appDidBecomeActive()
-        await agentsStore.settle()
-        #expect(platform.fetchNotificationsActivityCursorLimitCallsCount == 3)
-        #expect(agentsStore.needsAction?.isEmpty == true)
-
-        // Read: nothing is stale, so neither re-reads again.
-        sync.handle(.ready(position: "p1", fresh: false))
-        sync.appDidBecomeActive()
-        await agentsStore.settle()
-        #expect(platform.fetchNotificationsActivityCursorLimitCallsCount == 3)
+        moves.send(true)
+        try await syncEventually("the foreground opens it") { stub.openStreams == 1 }
         sync.stop()
     }
 
-    // MARK: - Helpers
+    /// The network's return ends the wait at once (`retryNow`), not after the backoff (at least 1 s).
+    @Test
+    func theNetworksReturnTriesAgainAtOnce() throws {
+        // Over a sync that only counts: nothing but `retryNow` can explain a reconnect here, and no clock is read
+        // (review O-c; the crate's tests pin what `retry_now` does).
+        let sdkSync = SpiralPlatformSyncSDKMock.overStandaloneCores()
+        let reachability = CurrentValueSubject<HomeserverReachability, Never>(.reachable)
+        let sync = try #require(PlatformSync.overRecordedSync(sdkSync, reachability: reachability.eraseToAnyPublisher()) { true })
+        sync.start()
+        #expect(sdkSync.retryNowCallsCount == 0, "the network as it is at the start is no return")
 
-    /// Each open yields the next stream's events and ends (the server's end), or first breaks off `brokenStreams` times;
-    /// then `failures`, then a stream that never ends.
-    private func makeSync(streams: [[PlatformSyncEvent]],
-                          backoff: @escaping (Int) -> Duration = { _ in .milliseconds(1) },
-                          refusalBackoff: @escaping (Int) -> Duration = { _ in .milliseconds(1) },
-                          failures: [PlatformSyncError] = [],
-                          brokenStreams: Int = 0,
-                          hangsAfterStreams: Bool = false) -> PlatformSync {
-        var streams = streams
-        var failures = failures
-        var brokenStreams = brokenStreams
-        service.openSinceClosure = { [opened] since in
-            opened.sinces.append(since)
-            if brokenStreams > 0 {
-                brokenStreams -= 1
-                return .success(PlatformSyncEventStream { $0.finish(throwing: URLError(.networkConnectionLost)) })
-            }
-            if !streams.isEmpty {
-                let events = streams.removeFirst()
-                return .success(PlatformSyncEventStream { continuation in
-                    for event in events {
-                        continuation.yield(event)
-                    }
-                    if !(hangsAfterStreams && streams.isEmpty) {
-                        continuation.finish()
-                    }
-                })
-            }
-            if !failures.isEmpty {
-                return .failure(failures.removeFirst())
-            }
-            return .success(PlatformSyncEventStream { _ in })
-        }
-        return PlatformSync(service: service, feedStore: store, backoff: backoff, refusalBackoff: refusalBackoff, minimumHealthyLife: .zero, isApplicationInBackground: { false })
-    }
+        reachability.send(.unreachable)
+        reachability.send(.reachable)
+        #expect(sdkSync.retryNowCallsCount == 1)
 
-    private func eventually(_ condition: () -> Bool) async throws {
-        for _ in 0..<300 where !condition() {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(condition())
-    }
+        reachability.send(.reachable)
+        #expect(sdkSync.retryNowCallsCount == 1, "nor is the same state again")
 
-    private final class Opened {
-        var sinces: [String?] = []
-    }
-
-    private final class Counter {
-        var count = 0
+        sync.stop()
+        reachability.send(.unreachable)
+        reachability.send(.reachable)
+        #expect(sdkSync.retryNowCallsCount == 1, "a stopped sync isn't asked")
     }
 }

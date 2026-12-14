@@ -37,13 +37,25 @@ final class ClipViewModel {
     @ObservationIgnored private let resolver: ClipInviteResolverProtocol
     @ObservationIgnored private let avatarLoader: ClipAvatarLoaderProtocol
     @ObservationIgnored private let now: () -> Date
+    @ObservationIgnored private let acceptsDefaultLink: Bool
     @ObservationIgnored private var savedAt: Date?
+
+    /// Whether Apple's default App Clip link counts as an invitation: the app's `SpiralEnvironment.sharesAppClipLink`,
+    /// which the Clip can't compile. The Clip has no dev-stack mode, so it is prod unless built for Staging.
+    static let buildAcceptsDefaultLink: Bool = {
+        #if SPIRAL_STAGING
+        false
+        #else
+        true
+        #endif
+    }()
 
     /// `banner`, `token` and `inviterAvatar` other than their defaults are for previews.
     init(handOff: ClipInviteHandOff?,
          resolver: ClipInviteResolverProtocol,
          avatarLoader: ClipAvatarLoaderProtocol,
          now: @escaping () -> Date = Date.init,
+         acceptsDefaultLink: Bool = ClipViewModel.buildAcceptsDefaultLink,
          banner: ClipBannerState = .loading,
          token: String? = nil,
          inviterAvatar: ClipInviterAvatar? = nil) {
@@ -51,6 +63,7 @@ final class ClipViewModel {
         self.resolver = resolver
         self.avatarLoader = avatarLoader
         self.now = now
+        self.acceptsDefaultLink = acceptsDefaultLink
         self.banner = banner
         self.token = token
         self.inviterAvatar = inviterAvatar
@@ -70,7 +83,7 @@ final class ClipViewModel {
     /// The URL the Clip was invoked with. The invitation is written to the App Group at once, before the
     /// server answers, so an install started meanwhile still carries it.
     func open(_ url: URL) async {
-        guard let token = ClipInviteLink.token(from: url) else {
+        guard let token = ClipInviteLink.invocationToken(from: url, acceptsDefaultLink: acceptsDefaultLink) else {
             if token == nil, banner == .loading {
                 banner = .noInvitation
             }

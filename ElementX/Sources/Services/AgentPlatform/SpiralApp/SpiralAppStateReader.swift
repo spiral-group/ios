@@ -3,14 +3,21 @@
 //
 // AGENT-PLATFORM (Brief 0066, ADR-0007 § 4.7): deciding whether a post's
 // action set is complete enough to fold.
+// AGENT-PLATFORM (plan item for 1.0.4, 2026-12-03): a snapshot from a re-read
+// of history is marked `catchUp`, so the post takes it as its base.
+// AGENT-PLATFORM (1.0.4, I2 on iOS, W9 § 7): what is known of a post, how it
+// folds and what may be written on it are the shared Rust crate's
+// (`spiral-app-state`, through `SpiralAppPostState`); this file keeps the I/O.
+// AGENT-PLATFORM (1.0.4, lane CD, SDK spiral.14): WHEN the relations are read is
+// the crate's too (`nextRead`, `readVerdict`; operator 2026-12-07, «Як Android +
+// запит людини»): this file tells it what happened, keeps its one timer and
+// does the read it asks for.
 //
-// `SpiralAppStateFold` answers "what is the state?". This file answers the
-// question that has to come first — "do we have all the actions?" — because
-// the relations read path can return a short set and raise nothing
-// (design § 3.15): the event cache short-circuits the server as soon as it
-// holds the post and one relation, a mid-pagination failure returns what it
-// collected so far, and `try_decrypt_event` is a *try*, so an action whose
-// key never arrived stays encrypted and is dropped by parsing.
+// The relations read path can return a short set and raise nothing (design
+// § 3.15): the event cache short-circuits the server as soon as it holds the
+// post and one relation, a mid-pagination failure returns what it collected
+// so far, and `try_decrypt_event` is a *try*, so an action whose key never
+// arrived stays encrypted and is dropped by parsing.
 //
 // All three end in the same place: two clients fold different sets and one
 // post shows two different numbers. That is a named kill criterion, so the
@@ -18,76 +25,39 @@
 // reading for pinned events and the wrong one for shared state.
 //
 // The schema already carries the detector. Every action has `seq`, so a hole
-// is visible even though a short set is not. Design § 5.11 turns that into
-// policy: loader while the set is still filling in, best-known state with a
-// visible marker once it stops.
+// is visible even though a short set is not; the crate names the holes
+// (`missingSeqs`). Design § 5.11 turns that into policy, which stays here:
+// loader while the set is still filling in, best-known state with a visible
+// marker once it stops. The verdict's deadline and sleeping are the app's (W9
+// § 7: the I/O stays in the app); the retries and their waits are the crate's.
 //
 
 import Combine
 import Foundation
+import MatrixRustSDK
 
-/// Whether a set of actions can be trusted to be all of them.
-enum SpiralAppCompleteness {
-    enum Completeness: Equatable {
-        case complete
-        /// No action carried a `seq`, so there is nothing to check against.
-        /// Trusted for want of anything better, but reported separately so a
-        /// caller can tell a verdict from a shrug.
-        case undeterminable
-        /// Sequence numbers missing below the highest seen, ascending — the
-        /// first `maxListedGaps` of them.
-        case gaps([Int])
+/// The part of an action the timeline can render on its own: the newest
+/// action's summary, as the shared crate reads it.
+struct SpiralAppSummary: Equatable {
+    /// In the reader's language, cleaned and cut (W9 § 6.7).
+    let line: String?
+    /// Rendered as a live countdown natively, so a snapshot does not freeze.
+    let countdownTo: Date?
+    /// Who wrote it: the action's sender, so a card can say when the line
+    /// is not the post author's words (L1).
+    let writer: String
+
+    init(line: String?, countdownTo: Date?, writer: String) {
+        self.line = line
+        self.countdownTo = countdownTo
+        self.writer = writer
     }
 
-    /// Look for holes in the sequence numbers the actions carry, below the
-    /// highest.
-    ///
-    /// Duplicates are deliberately neither gaps nor errors: two clients
-    /// computing from the same base legitimately emit the same `seq`, and the
-    /// fold's timestamp/event-id tiebreak already resolves them. Only a hole
-    /// means events are missing.
-    ///
-    /// - Parameter redacted: how many related actions were found redacted.
-    ///   Redaction strips `content`, and `seq` lived there, so a redacted
-    ///   action leaves a hole whose number can never be recovered. Each one
-    ///   therefore accounts for exactly one gap — without this a single
-    ///   deleted action would leave the post loading for ever, waiting on an
-    ///   event that is provably gone.
-    static func evaluate(_ actions: [SpiralAppAction], redacted: Int = 0) -> Completeness {
-        guard !actions.isEmpty else { return .complete }
-
-        // Nothing is required below 1, and parsing already refuses a `seq`
-        // outside `1...SpiralAppActionLimits.maxSeq`.
-        let numbers = Set(actions.compactMap(\.seq)).filter { $0 >= 1 }.sorted()
-        guard !numbers.isEmpty else { return .undeterminable }
-
-        // Walked from the numbers we HOLD, never from `1...highest`: a single
-        // forged `seq` used to make every reader count up to it.
-        var missingCount = 0
-        var listed: [Int] = []
-        var previous = 0
-        for number in numbers {
-            let hole = number - previous - 1
-            if hole > 0 {
-                missingCount += hole
-                let room = maxListedGaps - listed.count
-                if room > 0 {
-                    listed.append(contentsOf: (previous + 1)..<(previous + 1 + min(hole, room)))
-                }
-            }
-            previous = number
-        }
-
-        // Conservative on purpose: two holes and one redaction still reads as
-        // incomplete, because only one of them is explained.
-        guard missingCount > redacted else { return .complete }
-        return .gaps(listed)
+    init(_ summary: SpiralAppPostSummary) {
+        line = summary.line
+        countdownTo = summary.countdownToMs.map { Date(timeIntervalSince1970: Double($0) / 1000) }
+        writer = summary.writer
     }
-
-    /// How many missing numbers a verdict names. The count behind it is
-    /// exact; the list is what a person reads, and a hole a hundred thousand
-    /// wide is not a hundred thousand facts.
-    static let maxListedGaps = 64
 }
 
 /// One Interactive Post's state: read from the post's relations, folded, and
@@ -103,7 +73,8 @@ final class SpiralAppStateReader {
         case loading
         case ready
         /// Folded from a set known to be short. `missing` is what the post
-        /// should admit it could not read.
+        /// should admit it could not read; empty when everything was read but
+        /// not everything could be kept or applied.
         case partial(missing: [Int])
         /// The read failed and nothing is known. Not an empty post: "no actions
         /// yet" and "could not read" must never look the same.
@@ -119,47 +90,79 @@ final class SpiralAppStateReader {
     }
 
     struct Snapshot: Equatable {
-        let state: SpiralAppValue
+        /// The state, compact JSON as the fold encodes it.
+        let stateJSON: String
         /// Highest `seq` seen, 0 when no action carried one.
         let seq: Int
         let readiness: Readiness
         let summary: SpiralAppSummary?
         /// Pinged and not answered — not pinged again (§ 5.74).
         var awaitingReply: Set<String> = []
+        /// Folded by a re-read catching up on the post's history — a retry
+        /// after a partial read, a refresh, the actions that came while
+        /// nobody was looking — not by an action just heard. The post takes
+        /// such a state as its base and does not play it as happening now
+        /// (`catchUp` on `state.changed`, shell README § Pushes).
+        var catchUp = false
 
-        static let loading = Snapshot(state: .object([:]), seq: 0, readiness: .loading, summary: nil)
+        static let loading = Snapshot(stateJSON: "{}", seq: 0, readiness: .loading, summary: nil)
+
+        /// The state as the bridge hands it to the app.
+        var state: Any {
+            (try? JSONSerialization.jsonObject(with: Data(stateJSON.utf8))) ?? [String: Any]()
+        }
     }
 
-    /// The most actions one post keeps (M4). Each may be 32 KB, and every
-    /// one is folded again on every change, so the count is bounded too.
-    /// Ten times a long game of chess; a post past it shows the first ones
-    /// in room order — the same ones on every phone — and says it is partial.
+    /// The most actions one post keeps (M4): the crate's `MAX_KNOWN_ACTIONS`.
     static let maxKnownActions = 2000
 
-    /// Attempts one `refresh()` may spend. Bounds the pathological case where
-    /// every attempt reads one more action and a gap survives all of them.
-    private static let maxAttempts = 5
-
     private let postEventID: String
+    private let ownUserID: String
     private let load: LoadRelations
-    /// Waits between attempts. Injected so tests do not sleep.
-    private let retryDelay: @Sendable () async -> Void
+    /// Seconds on a monotonic clock: what the read schedule is told the time in.
+    private let now: () -> TimeInterval
+    /// Waits that many seconds, or until cancelled. Injected so tests do not wait.
+    private let wait: (TimeInterval) async -> Void
 
-    /// Every action this reader has seen, by event id.
+    /// Every action this reader has seen, every redaction, and what they
+    /// fold into: the shared crate's reader (W9 § 6.9 without the I/O). What
+    /// this user may write on the post, and when its relations are read, are
+    /// asked of it too.
     ///
     /// Accumulated rather than replaced on each read. Two sources feed it —
     /// the relations read and the live subscription — and either can hand
     /// over a subset, so forgetting what was already known would let a later,
     /// shorter read undo a complete picture.
-    private var known: [String: SpiralAppAction] = [:]
+    let post: SpiralAppPostState
 
-    /// Event ids of actions found redacted. A set, because the same event is
-    /// delivered more than once and counting it twice would forgive a gap
-    /// that nothing explains.
-    private var redacted: Set<String> = []
+    /// The crate's fold of what is known, until something is absorbed.
+    private var folded: SpiralAppPostSnapshot?
 
-    /// Whether `known` was cut to `maxKnownActions`.
-    private var isTruncated = false
+    /// Folds made, for the tests: a post nobody is looking at makes none.
+    private(set) var foldCount = 0
+
+    /// Whether a write of this user's is on its way (the session's `pending`): only then are this user's own events
+    /// noted as they come in, on every path (the live feed and every relations read). Turned off, what was noted goes.
+    var watchesOwnEvents = false {
+        didSet {
+            if !watchesOwnEvents { ownEventIDsTakenIn.removeAll() }
+        }
+    }
+
+    /// The ids of this user's own actions taken in while `watchesOwnEvents`, readable or redacted, whether the fold
+    /// then keeps them or not: an event that came back is on its way no more.
+    private(set) var ownEventIDsTakenIn: Set<String> = []
+
+    /// The read the schedule asked for, while it runs.
+    private(set) var reading: Task<Void, Never>?
+    /// The schedule's one timer: it tells `due` at `wakeAt`.
+    private var timer: Task<Void, Never>?
+    /// When the schedule asked to be told `due`; nil without a timer.
+    private(set) var wakeAt: TimeInterval?
+    /// The latest time the schedule was told: it reads an earlier one as this.
+    private var latestTold: TimeInterval = 0
+    /// When a read last succeeded, on `now`'s clock. Nil once the feed calls what is held stale.
+    var lastReadAt: TimeInterval?
 
     /// Who is waiting for the first verdict on this post.
     private var verdictWaiters: [CheckedContinuation<Void, Never>] = []
@@ -167,8 +170,14 @@ final class SpiralAppStateReader {
     /// Nobody is looking: actions are kept but not folded. A fold replays
     /// every action on the main actor, which a post off screen has no use for.
     private var isDormant = false
-    /// Whether `known` has moved on from the last snapshot.
+    /// Whether the post is shown, as the schedule was last told.
+    private(set) var isShown = false
+    /// Whether what is known has moved on from the last snapshot: while
+    /// nobody was looking, or until the read a live event asked for ends.
     private var hasUnpublishedActions = false
+    /// What is unpublished arrived while nobody was looking: history, whoever
+    /// publishes it.
+    private var unpublishedIsHistory = false
 
     #if DEBUG
     /// Step 6.14. Stamps from actions absorbed but not yet folded into a
@@ -189,64 +198,51 @@ final class SpiralAppStateReader {
     /// The newest `origin_server_ts` among the actions seen, or 0. What the
     /// host's clock is clamped to when an app asks the time.
     var newestOriginServerTimestamp: UInt64 {
-        known.values.map(\.originServerTimestamp).max() ?? 0
+        fold().newestTs
+    }
+
+    /// How many actions this reader holds: at most `maxKnownActions`.
+    var knownActionCount: Int {
+        Int(fold().knownCount)
+    }
+
+    /// Whether the post had more actions than a reader keeps. For good: a post
+    /// once cut stays partial, and is written on no more.
+    var isTruncated: Bool {
+        fold().isTruncated
     }
 
     init(postEventID: String,
+         ownUserID: String,
          load: @escaping LoadRelations,
-         retryDelay: @escaping @Sendable () async -> Void = { try? await Task.sleep(for: .seconds(1)) }) {
+         now: @escaping () -> TimeInterval = { SpiralAppClock.now() },
+         wait: @escaping (TimeInterval) async -> Void = { try? await Task.sleep(for: .seconds(max(0, $0))) }) {
         self.postEventID = postEventID
+        self.ownUserID = ownUserID
         self.load = load
-        self.retryDelay = retryDelay
+        self.now = now
+        self.wait = wait
+        post = SpiralAppPostState(postEventId: postEventID, ownUserId: ownUserID)
     }
 
-    /// Re-read the post's actions and republish its state.
-    ///
-    /// Every attempt publishes what it found, so nothing has to wait for the
-    /// retries: a hole costs a post `.partial` from the first attempt, and the
-    /// later ones improve on it. Returns once they are over.
-    func refresh() async {
-        var previousCount = known.count
+    // MARK: - The read schedule
 
-        if snapshot.readiness == .failed {
-            publish(readiness: .loading)
-        }
-
-        for attempt in 1...Self.maxAttempts {
-            guard await readRelations() else {
-                // The read failed, which leaves what was already known
-                // standing. Only an EMPTY set changes verdict: "no actions
-                // yet" and "could not read" look identical, and calling that
-                // `.ready` is exactly the silent partial this type exists to
-                // catch.
-                publish(readiness: known.isEmpty ? .failed : verdict())
-                return
-            }
-
-            guard case .gaps(let missing) = completeness() else {
-                publish(readiness: .ready)
-                return
-            }
-
-            // A gap left by an action that never decrypted may never close,
-            // so "incomplete → keep loading" on its own would spin forever.
-            // Progress — strictly more actions than the last attempt — is
-            // what buys another attempt.
-            let madeProgress = known.count > previousCount
-            previousCount = known.count
-
-            publish(readiness: .partial(missing: missing))
-
-            guard madeProgress, attempt < Self.maxAttempts else { return }
-
-            await retryDelay()
-        }
+    /// Tell the crate's read schedule what happened, and do what it says: read
+    /// now, set its one timer, or let the timer go.
+    /// - Returns: the read this started, if it started one.
+    @discardableResult
+    func tell(_ event: SpiralReadEvent) -> Task<Void, Never>? {
+        tell(event, at: now())
     }
 
     /// Wait for a verdict on the state, and say whether it may be shown.
-    /// Bounded: a read that never answers is a read that failed.
+    /// Bounded: a read that never answers is a read that failed. A post whose
+    /// every read failed waits for the read under way, the person's Retry.
+    /// What the reads say now, published or not: a read that ended while
+    /// nobody looked counts.
     func verdict(within deadline: Duration) async -> Bool {
-        if snapshot.readiness == .loading {
+        let readiness = currentReadiness
+        if readiness == .loading || (readiness == .failed && reading != nil) {
             await withCheckedContinuation { continuation in
                 verdictWaiters.append(continuation)
                 Task { [weak self] in
@@ -255,7 +251,7 @@ final class SpiralAppStateReader {
                 }
             }
         }
-        return snapshot.readiness.isVouched
+        return currentReadiness.isVouched
     }
 
     private func releaseVerdictWaiters() {
@@ -266,158 +262,222 @@ final class SpiralAppStateReader {
         }
     }
 
-    /// Keep what arrives without folding it, until `wake`.
+    /// Nobody can see the post: keep what arrives without folding it, and read
+    /// nothing for the feed, until `wake`.
     func sleep() {
         isDormant = true
+        isShown = false
+        tell(.hidden)
     }
 
-    /// Publish whatever arrived while nobody was looking.
-    func wake() async {
+    /// Somebody sees the post again, or writes to it: publish whatever arrived
+    /// while nobody was looking, as catching up, since it happened before the
+    /// reader looked again. Any read this asks for runs on its own.
+    func wake() {
         isDormant = false
-        guard hasUnpublishedActions else { return }
-        hasUnpublishedActions = false
-        await settle()
+        isShown = true
+        if hasUnpublishedActions {
+            unpublishedIsHistory = true
+        }
+        // A read the schedule starts publishes what came with what it finds. Without one, what came while
+        // nobody was looking is published now, and so is what a read that ended meanwhile said of the post: the
+        // schedule asks for no read of a post already read.
+        guard tell(.shown) == nil else { return }
+        if (hasUnpublishedActions && post.readVerdict() == .read) || readiness(of: fold()) != snapshot.readiness {
+            publish(catchUp: unpublishedIsHistory)
+        }
+    }
+
+    /// The session is over: no more reads for it, and no timer left behind.
+    func stop() {
+        isDormant = true
+        isShown = false
+        // The schedule is told, and asks for nothing more: what it might say to a person's request still waiting
+        // goes unanswered, since nobody is left to read for.
+        _ = post.nextRead(nowS: max(latestTold, now()), event: .hidden)
+        cancelTimer()
+    }
+
+    isolated deinit {
+        timer?.cancel()
+    }
+
+    /// What the reads say of the post now, published or not.
+    var currentReadiness: Readiness {
+        readiness(of: fold())
     }
 
     /// Take actions delivered by the live subscription.
     ///
     /// The fast path: an action that arrives this way needs no refetch. The
     /// exception is an action whose `seq` opens a gap — that means history is
-    /// missing, not that this event is wrong, so the authoritative read runs
-    /// to fill it in.
+    /// missing, not that this event is wrong, so the schedule asks for the
+    /// authoritative read to fill it in, and this returns once that read did.
     ///
     /// Deliveries repeat. The same event id arrives again after a lag reset,
-    /// and again when a late room key lets it decrypt at last, so this is an
-    /// upsert rather than an append.
+    /// and again when a late room key lets it decrypt at last; the crate's
+    /// reader upserts.
     func ingest(rawEventJSONs: [String]) async {
-        guard absorb(rawEventJSONs) else { return }
+        let ownEventsBefore = ownEventIDsTakenIn.count
+        let changed = absorb(rawEventJSONs)
+        // An own event back is news for the session's writes on their way even when the fold doesn't change (a
+        // repeat, a same-`seq` loser, one past the bound): it is published so the session sees it.
+        let tookOwnEvent = ownEventIDsTakenIn.count > ownEventsBefore
+        hasUnpublishedActions = hasUnpublishedActions || changed || tookOwnEvent
 
-        guard !isDormant else {
-            hasUnpublishedActions = true
-            return
+        let read = changed ? tell(.liveAbsorbed) : nil
+        // Kept, not folded, while nobody is looking: waking folds what came,
+        // once. The read this asked for publishes what it finds with it.
+        if !isDormant, read == nil, hasUnpublishedActions, post.readVerdict() == .read {
+            publish(catchUp: false)
         }
-        await settle()
+        await read?.value
     }
 
-    private func settle() async {
-        if case .gaps = completeness() {
-            await refresh()
-        } else {
-            publish(readiness: .ready)
+    #if DEBUG
+    /// Runs, at once, every wait the schedule asks for that is at most
+    /// `seconds` long: each timer is told `due` at its own time. A second is a
+    /// refresh's reads (the crate's `GAP_READ_DELAY_S`), and no other wait.
+    func runScheduleForTesting(waitingAtMost seconds: TimeInterval = 1) async {
+        await reading?.value
+        while let wakeAt, wakeAt <= latestTold + seconds {
+            await tell(.due, at: wakeAt)?.value
         }
     }
-
-    /// Other people's actions newer, in room order, than `userID`'s own
-    /// newest one in this post — what a write from `userID` now answers.
-    func actions(after userID: String) -> [SpiralAppAction] {
-        let ordered = known.values.sorted { lhs, rhs in
-            lhs.originServerTimestamp != rhs.originServerTimestamp
-                ? lhs.originServerTimestamp < rhs.originServerTimestamp
-                : lhs.eventID < rhs.eventID
-        }
-        let start = ordered.lastIndex { $0.sender == userID }.map { $0 + 1 } ?? 0
-        return ordered[start...].filter { $0.sender != userID }
-    }
-
-    /// The `seq` the next locally-originated action should carry.
-    func nextSeq() -> Int {
-        snapshot.seq + 1
-    }
+    #endif
 
     // MARK: - Private
 
-    /// Read the relations into `known`. `false` when the read itself failed,
-    /// which is not the same as reading no actions.
-    private func readRelations() async -> Bool {
-        do {
-            _ = try await absorb(load(postEventID))
-            return true
-        } catch {
-            MXLog.error("[SpiralApp] could not read relations for \(postEventID): \(error)")
-            return false
+    private func tell(_ event: SpiralReadEvent, at time: TimeInterval) -> Task<Void, Never>? {
+        latestTold = max(latestTold, time)
+        // Each answer replaces the one before: at most one timer.
+        cancelTimer()
+        switch post.nextRead(nowS: time, event: event) {
+        case .readNow:
+            let read = Task { await readRelations() }
+            reading = read
+            return read
+        case .wakeAt(let time):
+            wakeAt = time
+            timer = Task { [weak self, now, wait] in
+                await wait(time - now())
+                guard !Task.isCancelled, let self else { return }
+                tell(.due, at: max(now(), time))
+            }
+            return nil
+        case .idle:
+            return nil
         }
     }
 
-    /// Take a batch of raw events into what this reader knows.
-    ///
-    /// Actions upsert by event id. A REDACTED action does two things: it is
-    /// counted, so the hole its unreadable `seq` leaves is understood as
-    /// deleted rather than missing, and it is dropped from the fold if we had
-    /// already read it. The second is what gives redaction any meaning — the
-    /// newest action is the fold's base, so deleting it reverts it, while
-    /// deleting an older one changes nothing because later actions already
-    /// snapshotted over it.
-    ///
-    /// Returns whether anything changed, so a repeated delivery does not
-    /// republish an identical snapshot.
+    private func cancelTimer() {
+        timer?.cancel()
+        timer = nil
+        wakeAt = nil
+    }
+
+    /// The read the schedule asked for: what it brought is absorbed and
+    /// published, and the schedule told how it went. Returns once any read
+    /// that answer started is over too.
+    private func readRelations() async {
+        let changed: Bool?
+        do {
+            changed = try await absorb(load(postEventID))
+        } catch {
+            MXLog.error("[SpiralApp] could not read relations for \(postEventID): \(error)")
+            changed = nil
+        }
+        reading = nil
+        if changed != nil {
+            lastReadAt = now()
+        }
+        let next = tell(changed == nil ? .readFailed : .readSucceeded)
+
+        // Marked only when the read RECOVERED history, or published what came
+        // while nobody was looking. On a post with a hole that never closes,
+        // every live action comes back through here and the read finds
+        // nothing older; that push is live, or the post would never animate a
+        // move again (review round 1).
+        // Kept, not folded, while nobody is looking: waking publishes it, and what the read said of the post.
+        if isDormant {
+            if changed ?? false {
+                hasUnpublishedActions = true
+                unpublishedIsHistory = true
+            }
+        } else if (changed ?? false) || hasUnpublishedActions || readiness(of: fold()) != snapshot.readiness {
+            publish(catchUp: (changed ?? false) || unpublishedIsHistory)
+        }
+        releaseVerdictWaiters()
+        await next?.value
+    }
+
+    /// Take a batch of raw events into what this reader knows: actions of this
+    /// post, redactions, and anything else, which the crate ignores. Folds
+    /// nothing, so a post nobody is looking at can keep what arrives. Whether
+    /// anything changed, the post becoming cut included.
     private func absorb(_ rawEventJSONs: [String]) -> Bool {
-        var changed = false
+        let changed = post.absorb(rawEvents: rawEventJSONs)
+        if changed {
+            folded = nil
+        }
+        if watchesOwnEvents {
+            noteOwnEvents(in: rawEventJSONs)
+        }
 
-        for json in rawEventJSONs {
-            if let action = SpiralAppAction.parse(rawEventJSON: json, relatedTo: postEventID) {
-                if known[action.eventID] != action {
-                    known[action.eventID] = action
-                    changed = true
-
-                    #if DEBUG
-                    // Only what just happened. The authoritative read pulls
-                    // the whole history back, and an hour-old action priced
-                    // as if it were in flight would poison every percentile.
-                    if let sentAtMS = Self.debugStamp(of: json) {
-                        let ms = Int(Date().timeIntervalSince1970 * 1000) - sentAtMS
-                        if ms > 0, ms < 60000 {
-                            MXLog.info("[spiral-lat] arrive sender=\(action.sender) seq=\(action.seq ?? -1) ms=\(ms)")
-                            freshStamps.append((action.sender, action.seq ?? -1, sentAtMS))
-                        }
-                    }
-                    #endif
-                }
-            } else if SpiralAppAction.isRedacted(rawEventJSON: json),
-                      let eventID = Self.eventID(of: json) {
-                if redacted.insert(eventID).inserted { changed = true }
-                if known.removeValue(forKey: eventID) != nil { changed = true }
+        #if DEBUG
+        if changed {
+            for json in rawEventJSONs {
+                stampArrival(json: json)
             }
         }
-
-        if known.count > Self.maxKnownActions {
-            let kept = known.values.sorted { lhs, rhs in
-                lhs.originServerTimestamp != rhs.originServerTimestamp
-                    ? lhs.originServerTimestamp < rhs.originServerTimestamp
-                    : lhs.eventID < rhs.eventID
-            }.prefix(Self.maxKnownActions)
-            known = Dictionary(uniqueKeysWithValues: kept.map { ($0.eventID, $0) })
-            isTruncated = true
-        }
-
+        #endif
         return changed
     }
 
-    private static func eventID(of rawEventJSON: String) -> String? {
-        guard let data = rawEventJSON.data(using: .utf8),
-              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            return nil
+    /// Notes the ids of this user's own actions in a batch, readable or redacted. Only events that name this user
+    /// are read a second time, and only while a write is on its way.
+    private func noteOwnEvents(in rawEventJSONs: [String]) {
+        for json in rawEventJSONs where json.contains(ownUserID) {
+            if let action = spiralParseAction(rawEvent: json, postId: postEventID) {
+                if action.sender == ownUserID { ownEventIDsTakenIn.insert(action.eventId) }
+            } else if let redaction = spiralRedaction(rawEvent: json) {
+                ownEventIDsTakenIn.insert(redaction.eventId)
+            }
         }
-        return root["event_id"] as? String
     }
 
-    private func completeness() -> SpiralAppCompleteness.Completeness {
-        SpiralAppCompleteness.evaluate(Array(known.values), redacted: redacted.count)
+    /// The crate's fold of what is known, for the app's language.
+    private func fold() -> SpiralAppPostSnapshot {
+        if let folded { return folded }
+        let snapshot = post.snapshot(language: SpiralAppMount.appLanguage)
+        folded = snapshot
+        foldCount += 1
+        return snapshot
     }
 
-    private func verdict() -> Readiness {
-        if case .gaps(let missing) = completeness() { .partial(missing: missing) } else { .ready }
+    /// What the reads say of the post (the crate's `readVerdict`): loading
+    /// before one ended, failed while every one failed, then what the fold
+    /// says — ready, or partial with what it misses (none when it was cut or
+    /// stopped at the budget). A later failed read changes nothing.
+    private func readiness(of folded: SpiralAppPostSnapshot) -> Readiness {
+        switch post.readVerdict() {
+        case .notRead: .loading
+        case .failed: .failed
+        case .read: folded.isReady ? .ready : .partial(missing: folded.missingSeqs.map(Int.init))
+        }
     }
 
-    private func publish(readiness: Readiness) {
-        let actions = Array(known.values)
-        let outcome = SpiralAppStateFold.fold(actions)
-        // Everything was read, but not everything could be shown.
-        let readiness = readiness == .ready && (isTruncated || outcome.isOverBudget) ? .partial(missing: []) : readiness
-        snapshotSubject.send(Snapshot(state: outcome.state,
-                                      seq: actions.compactMap(\.seq).max() ?? 0,
+    private func publish(catchUp: Bool) {
+        let folded = fold()
+        let readiness = readiness(of: folded)
+        hasUnpublishedActions = false
+        unpublishedIsHistory = false
+        snapshotSubject.send(Snapshot(stateJSON: folded.stateJson,
+                                      seq: Int(folded.highestSeq),
                                       readiness: readiness,
-                                      summary: outcome.summary,
-                                      awaitingReply: outcome.awaitingReply))
+                                      summary: folded.summary.map(SpiralAppSummary.init),
+                                      awaitingReply: Set(folded.awaitingReply),
+                                      catchUp: catchUp))
         if readiness != .loading {
             releaseVerdictWaiters()
         }
@@ -434,6 +494,19 @@ final class SpiralAppStateReader {
     }
 
     #if DEBUG
+    /// Only what just happened. The authoritative read pulls the whole history
+    /// back, and an hour-old action priced as if it were in flight would
+    /// poison every percentile.
+    private func stampArrival(json: String) {
+        // Read by the crate first, which bounds how deep it nests.
+        guard let action = spiralParseAction(rawEvent: json, postId: postEventID),
+              let sentAtMS = Self.debugStamp(of: json) else { return }
+        let ms = Int(Date().timeIntervalSince1970 * 1000) - sentAtMS
+        guard ms > 0, ms < 60000 else { return }
+        MXLog.info("[spiral-lat] arrive sender=\(action.sender) seq=\(action.seq) ms=\(ms)")
+        freshStamps.append((action.sender, Int(action.seq), sentAtMS))
+    }
+
     /// The moment an action left its author, when it was built by a debug
     /// build that stamps one. Read straight off the raw event so the
     /// production type stays exactly as it is.

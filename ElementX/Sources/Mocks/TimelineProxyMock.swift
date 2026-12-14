@@ -39,8 +39,9 @@ extension TimelineProxyMock {
             timelineItemProvider = AutoUpdatingTimelineItemProviderMock()
         } else {
             let provider = TimelineItemProviderMock()
+            provider.kind = .live
+            provider.updatePublisher = Empty().eraseToAnyPublisher()
             provider.paginationState = .init(backward: configuration.timelineStartReached ? .endReached : .idle, forward: .endReached)
-            provider.membershipChangePublisher = PassthroughSubject().eraseToAnyPublisher()
             // AGENT-PLATFORM (Brief 0044): the tools banner subscribes to
             // the live timeline provider's items + updatePublisher, so the
             // non-auto-updating mock must supply safe empty defaults or

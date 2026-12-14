@@ -14,7 +14,11 @@ import Combine
 protocol ArmToolScreenViewModelProtocol {
     var actionsPublisher: AnyPublisher<ArmToolScreenViewModelAction, Never> { get }
     var context: ArmToolScreenViewModelType.Context { get }
-    /// Feed a member selection back from the room-member picker.
-    func applyMemberSelection(_ members: [String])
+    /// Feed a member selection back from the room-member picker, with the names the picker knows them by.
+    func applyMemberSelection(_ members: [String], displayNames: [String: String])
+    /// The names of the room's members, so an edited tool's people show by name (1.0.4 low defect #25).
+    func applyMemberDisplayNames(_ displayNames: [String: String])
+    /// Follows the room's members for their names (1.0.4 low defect #25).
+    func showMemberNames(from roomProxy: JoinedRoomProxyProtocol)
     func applyLanguageSelection(_ code: String)
 }

@@ -18,6 +18,7 @@
 import Combine
 import Compound
 import Foundation
+import MatrixRustSDK
 import MatrixRustSDKMocks
 @testable import Spiral
 import SwiftUI
@@ -30,13 +31,23 @@ struct SpiralAppPostSessionTests {
 
     private static let postEventID = "$post"
 
+    /// The bounds every reader holds an action to (the shared crate's limits).
+    private static let maxSummaryLineScalars = 200
+    private static let maxContentBytes = 32 * 1024
+    private static let maxSeq = 100_000
+
+    private static func numbers(ofJSON json: String) -> [String: Int] {
+        let object = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any] ?? [:]
+        return object.compactMapValues { ($0 as? NSNumber)?.intValue }
+    }
+
     /// A room that accepts every write and records what it was given, and
     /// whose relations never return anything — so the session is driven
     /// purely by what the test does, not by a fixture.
     private static func room(relations: [String] = []) -> JoinedRoomProxyMock {
         let room = JoinedRoomProxyMock(.init())
         room.loadSpiralAppRelationsForReturnValue = .success(relations)
-        room.sendSpiralRawEventTypeContentReturnValue = .success(())
+        room.sendSpiralPostActionContentTransactionIDStartMayHaveSentReturnValue = .success("$sent")
         room.subscribeToSpiralEventsTypesListenerReturnValue = .failure(.sdkError(SpiralTestError.noSubscription))
         return room
     }
@@ -45,7 +56,7 @@ struct SpiralAppPostSessionTests {
 
     /// The `content` of every action the session wrote, parsed.
     private static func written(_ room: JoinedRoomProxyMock) -> [[String: Any]] {
-        room.sendSpiralRawEventTypeContentReceivedInvocations.compactMap {
+        room.sendSpiralPostActionContentTransactionIDStartMayHaveSentReceivedInvocations.compactMap {
             try? JSONSerialization.jsonObject(with: Data($0.content.utf8)) as? [String: Any]
         }
     }
@@ -150,10 +161,10 @@ struct SpiralAppPostSessionTests {
         let room = Self.room()
         let session = await Self.session(room)
 
-        room.sendSpiralRawEventTypeContentReturnValue = .failure(.sdkError(SpiralTestError.noSubscription))
+        room.sendSpiralPostActionContentTransactionIDStartMayHaveSentReturnValue = .failure(.sdkError(SpiralTestError.noSubscription))
         _ = await session.apply(.increment(path: ["count"], by: 1))
 
-        room.sendSpiralRawEventTypeContentReturnValue = .success(())
+        room.sendSpiralPostActionContentTransactionIDStartMayHaveSentReturnValue = .success("$sent")
         _ = await session.apply(.increment(path: ["count"], by: 1))
 
         let actions = Self.written(room)
@@ -175,8 +186,8 @@ struct SpiralAppPostSessionTests {
 
         _ = await session.apply(.increment(path: ["count"], by: 1))
 
-        #expect(session.workingState == .object(["count": .number(1)]))
-        #expect(session.snapshot.state == .object(["count": .number(1)]))
+        #expect(Self.numbers(ofJSON: session.workingStateJSON) == ["count": 1])
+        #expect(session.snapshot.numbers == ["count": 1])
         #expect(session.snapshot.seq == 1)
     }
 
@@ -184,11 +195,11 @@ struct SpiralAppPostSessionTests {
     func aFailedSendTakesItsEchoBack() async {
         let room = Self.room()
         let session = await Self.session(room)
-        room.sendSpiralRawEventTypeContentReturnValue = .failure(.sdkError(SpiralTestError.noSubscription))
+        room.sendSpiralPostActionContentTransactionIDStartMayHaveSentReturnValue = .failure(.sdkError(SpiralTestError.noSubscription))
 
         _ = await session.apply(.increment(path: ["count"], by: 1))
 
-        #expect(session.snapshot.state == .object([:]))
+        #expect(session.snapshot.stateJSON == "{}")
         #expect(session.snapshot.seq == 0)
     }
 
@@ -224,9 +235,9 @@ struct SpiralAppPostSessionTests {
         let written = Self.written(room).map { $0["summary"] as? [String: Any] }
         let plain = written[0]?["line"] as? String
         let byLanguage = written[1]?["line"] as? [String: String]
-        #expect(plain?.unicodeScalars.count == SpiralAppActionLimits.maxSummaryLineScalars)
+        #expect(plain?.unicodeScalars.count == Self.maxSummaryLineScalars)
         #expect(plain?.hasSuffix("…") == true)
-        #expect(byLanguage?["uk"]?.unicodeScalars.count == SpiralAppActionLimits.maxSummaryLineScalars)
+        #expect(byLanguage?["uk"]?.unicodeScalars.count == Self.maxSummaryLineScalars)
         #expect(byLanguage?["en"] == "ok")
     }
 
@@ -237,13 +248,43 @@ struct SpiralAppPostSessionTests {
         let session = await Self.session(room)
 
         let result = await session.apply(.increment(path: ["n"], by: 1),
-                                         summary: ["padding": String(repeating: "x", count: SpiralAppActionLimits.maxContentBytes)])
+                                         summary: ["padding": String(repeating: "x", count: Self.maxContentBytes)])
 
         if case .failure(.actionTooLarge) = result { } else {
             Issue.record("an action past the content bound was written")
         }
-        #expect(room.sendSpiralRawEventTypeContentCalled == false)
+        #expect(room.sendSpiralPostActionContentTransactionIDStartMayHaveSentCalled == false)
     }
+
+    #if DEBUG
+    /// The debug build stamps when an action left (`dbg`), after the crate
+    /// measured it: an action just within the bound goes without the stamp
+    /// rather than past it (review of lane BO).
+    @Test
+    func theDebugStampNeverCarriesAnActionPastTheBound() async throws {
+        let room = Self.room()
+        let session = try SpiralAppPostSession(postEventID: Self.postEventID,
+                                               roomProxy: room,
+                                               feed: SpiralAppActionFeed(roomProxy: room),
+                                               bucket: SpiralTokenBucket(capacity: 1000, refillIntervalS: 0.001))
+        await session.start()
+
+        // The largest padding the crate takes, within 8 bytes: too close to
+        // the bound for the stamp to fit.
+        var padding = Self.maxContentBytes
+        while padding > 0 {
+            if case .success = await session.apply(.increment(path: ["n"], by: 1),
+                                                   summary: ["padding": String(repeating: "x", count: padding)]) {
+                break
+            }
+            padding -= 8
+        }
+
+        let sent = room.sendSpiralPostActionContentTransactionIDStartMayHaveSentReceivedInvocations.map(\.content)
+        #expect(sent.count == 1)
+        #expect(sent.allSatisfy { $0.utf8.count <= Self.maxContentBytes }, "an action went out past the bound")
+    }
+    #endif
 
     @Test
     func anActionWithoutASummaryCarriesNoSummaryKey() async {
@@ -338,11 +379,13 @@ struct SpiralAppPostSessionTests {
     @Test
     func theAgentIsNotAPersonInTheRoom() async {
         let room = Self.room()
+        room.ownUserID = "@me:spiral.md" // AGENT-PLATFORM (1.0.4): this server's agents.
         room.membersPublisher = CurrentValueSubject([
             RoomMemberProxyMock(with: .init(userID: "@me:spiral.md", displayName: "Me", membership: .join)),
             RoomMemberProxyMock(with: .init(userID: "@anya:spiral.md", displayName: "Anya", membership: .join)),
-            RoomMemberProxyMock(with: .init(userID: "@assistant-me:spiral.md", displayName: "Assistant Me 2", membership: .join)),
-            RoomMemberProxyMock(with: .init(userID: "@agent-sales-1:spiral.md", displayName: "Sales", membership: .join))
+            // AGENT-PLATFORM (1.0.4, lane AZ): the agents the room's member hint names.
+            RoomMemberProxyMock(with: .init(userID: "@assistant-me:spiral.md", displayName: "Assistant Me 2", membership: .join, isServiceMember: true)),
+            RoomMemberProxyMock(with: .init(userID: "@agent-sales-1:spiral.md", displayName: "Sales", membership: .join, isServiceMember: true))
         ]).asCurrentValuePublisher()
 
         let session = await Self.session(room)
@@ -352,6 +395,42 @@ struct SpiralAppPostSessionTests {
         #expect(room.updateMembersCallsCount == 0, "two people is a roster; the agent did not make it look empty")
         #expect(SpiralAppPostSession.isAgent("@agentsmith:spiral.md") == false, "a person whose name starts with agent")
         #expect(SpiralAppPostSession.isAgent("assistant-x:spiral.md") == false)
+    }
+
+    /// AGENT-PLATFORM (1.0.4, lane AZ): who plays is who «People» lists (`SpiralRoomPeople`): the agents the room's
+    /// member hint names are left out; another server's `@agent-…` the hint doesn't name is a person.
+    @Test("An unhinted agent of another server plays; the hinted agents are left out")
+    func anotherServersAgentIsAPersonInThePost() async {
+        let room = Self.room()
+        room.ownUserID = "@me:spiral.md"
+        room.membersPublisher = CurrentValueSubject([
+            RoomMemberProxyMock(with: .init(userID: "@me:spiral.md", displayName: "Me", membership: .join)),
+            RoomMemberProxyMock(with: .init(userID: "@agent-x:example.org", displayName: "X", membership: .join)),
+            RoomMemberProxyMock(with: .init(userID: "@assistant-me:spiral.md", displayName: "Assistant Me 2", membership: .join, isServiceMember: true))
+        ]).asCurrentValuePublisher()
+
+        let session = await Self.session(room)
+        let members = await session.members()["members"] as? [[String: Any]]
+
+        #expect(members?.map { $0["userId"] as? String } == ["@me:spiral.md", "@agent-x:example.org"])
+    }
+
+    /// AGENT-PLATFORM (1.0.4, lane AZ): where this server's agent couldn't write its member hint, «People» counts it,
+    /// but it still doesn't play.
+    @Test("An unhinted agent of this server doesn't play")
+    func anUnhintedLocalAgentDoesNotPlay() async {
+        let room = Self.room()
+        room.ownUserID = "@me:spiral.md"
+        room.membersPublisher = CurrentValueSubject([
+            RoomMemberProxyMock(with: .init(userID: "@me:spiral.md", displayName: "Me", membership: .join)),
+            RoomMemberProxyMock(with: .init(userID: "@anya:spiral.md", displayName: "Anya", membership: .join)),
+            RoomMemberProxyMock(with: .init(userID: "@assistant-me:spiral.md", displayName: "Assistant Me 2", membership: .join))
+        ]).asCurrentValuePublisher()
+
+        let session = await Self.session(room)
+        let members = await session.members()["members"] as? [[String: Any]]
+
+        #expect(members?.map { $0["userId"] as? String } == ["@me:spiral.md", "@anya:spiral.md"])
     }
 
     /// The frame has no network, so an avatar travels as the messenger's own
@@ -369,7 +448,7 @@ struct SpiralAppPostSessionTests {
             RoomMemberProxyMock(with: .init(userID: "@c:spiral.md", displayName: "C", membership: .join))
         ]
 
-        let payload = await SpiralAppPostSession.membersPayload(members, mediaProvider: media)
+        let payload = await SpiralAppPostSession.membersPayload(members, ownUserID: "@me:spiral.md", mediaProvider: media)
         let entries = try #require(payload["members"] as? [[String: Any]])
 
         #expect(entries[0]["avatarUrl"] as? String == "data:image/jpeg;base64,/9j/")
@@ -399,6 +478,7 @@ struct SpiralAppPostSessionTests {
     @Test
     func theRosterIsPublishedWhenThePeopleChange() async throws {
         let room = Self.room()
+        room.ownUserID = "@me:spiral.md" // AGENT-PLATFORM (1.0.4): this server's agents.
         let me = RoomMemberProxyMock(with: .init(userID: "@me:spiral.md", displayName: "Me", membership: .join))
         let roster = CurrentValueSubject<[RoomMemberProxyProtocol], Never>([me])
         room.membersPublisher = roster.asCurrentValuePublisher()
@@ -411,7 +491,8 @@ struct SpiralAppPostSessionTests {
         defer { cancellable.cancel() }
 
         roster.send([me, RoomMemberProxyMock(with: .init(userID: "@me:spiral.md", displayName: "Me!", membership: .join))].suffix(1).map { $0 })
-        roster.send([me, RoomMemberProxyMock(with: .init(userID: "@assistant-me:spiral.md", displayName: "Assistant", membership: .join))])
+        // AGENT-PLATFORM (1.0.4, lane AZ): the agent joins named by the room's member hint.
+        roster.send([me, RoomMemberProxyMock(with: .init(userID: "@assistant-me:spiral.md", displayName: "Assistant", membership: .join, isServiceMember: true))])
         roster.send([me, RoomMemberProxyMock(with: .init(userID: "@anya:spiral.md", displayName: "Anya", membership: .join))])
         try await Task.sleep(for: .milliseconds(200))
 
@@ -444,12 +525,25 @@ struct SpiralAppPostSessionTests {
         _ = await session.apply(.increment(path: ["n"], by: 1), summary: ["line": "e2–e4", "notify_users": [bob, bob, me, "@assistant-me:spiral.md"]])
         _ = await session.apply(.increment(path: ["n"], by: 1), summary: ["line": "quiet"])
 
-        let sent = room.sendSpiralRawEventTypeContentReceivedInvocations
-        #expect(sent.allSatisfy { $0.type == SpiralAppAction.eventType }, "no message beside the move")
+        #expect(room.sendSpiralPostActionContentTransactionIDStartMayHaveSentCallsCount == 2, "no message beside the move")
         let actions = Self.written(room)
         #expect(actions.count == 2)
         #expect((actions[0]["m.mentions"] as? [String: Any])?["user_ids"] as? [String] == [bob], "once each, never oneself or an agent")
         #expect(actions[1]["m.mentions"] == nil)
+    }
+
+    /// AGENT-PLATFORM (1.0.4): this server's agent, joined to the room, is still never pinged.
+    @Test("A joined agent of this server is never pinged")
+    func aJoinedAgentIsNeverPinged() async {
+        let room = Self.room()
+        let bob = RoomMemberProxyMock.mockBob
+        let assistant = RoomMemberProxyMock(with: .init(userID: "@assistant-me:matrix.org", displayName: "Assistant", membership: .join))
+        room.membersPublisher = CurrentValueSubject([RoomMemberProxyMock.mockMe, bob, assistant]).asCurrentValuePublisher()
+        let session = await Self.session(room)
+
+        _ = await session.apply(.increment(path: ["n"], by: 1), summary: ["notify_users": [assistant.userID, bob.userID]])
+
+        #expect((Self.written(room)[0]["m.mentions"] as? [String: Any])?["user_ids"] as? [String] == [bob.userID])
     }
 
     /// F5: a ping names only people joined to the room — not someone who
@@ -502,7 +596,7 @@ struct SpiralAppPostSessionTests {
         let session = SpiralAppPostSession(postEventID: Self.postEventID,
                                            roomProxy: room,
                                            feed: SpiralAppActionFeed(roomProxy: room),
-                                           writes: SpiralAppTokenBucket(capacity: 10, refillInterval: 0.3)) { clock.now }
+                                           now: { clock.now })
         await session.start()
 
         for _ in 0..<10 {
@@ -529,16 +623,16 @@ struct SpiralAppPostSessionTests {
     /// action to, and is never computed as `Int.max + 1`.
     @Test
     func aPostAtTheLastSeqRefusesTheNextWriteInsteadOfOverflowing() async {
-        let room = Self.room(relations: [Self.rawAction("$last", ts: UInt64(SpiralAppActionLimits.maxSeq), sender: "@a:spiral.md")])
+        let room = Self.room(relations: [Self.rawAction("$last", ts: UInt64(Self.maxSeq), sender: "@a:spiral.md")])
         let session = await Self.session(room)
-        #expect(session.snapshot.seq == SpiralAppActionLimits.maxSeq)
+        #expect(session.snapshot.seq == Self.maxSeq)
 
         let result = await session.apply(.increment(path: ["n"], by: 1))
 
         if case .failure(.sequenceExhausted) = result { } else {
             Issue.record("wrote past the last seq a reader accepts")
         }
-        #expect(room.sendSpiralRawEventTypeContentCalled == false)
+        #expect(room.sendSpiralPostActionContentTransactionIDStartMayHaveSentCalled == false)
     }
 
     @Test
@@ -556,7 +650,115 @@ struct SpiralAppPostSessionTests {
         if case .failure(.stateTooLarge) = result { } else {
             Issue.record("a state past the budget was written")
         }
-        #expect(room.sendSpiralRawEventTypeContentCalled == false)
+        #expect(room.sendSpiralPostActionContentTransactionIDStartMayHaveSentCalled == false)
+    }
+
+    /// The number rule (W9 § 6.8): an action whose content holds a number that
+    /// isn't an integer within ±(2^53−1) is no action to any reader, so the
+    /// host refuses it rather than answer «ok» for a write nobody applies.
+    /// The runtime sends a fraction as a tagged string; what reaches here as a
+    /// number is an app's raw write.
+    @Test
+    func aWriteThatBreaksTheNumberRuleIsRefusedRatherThanSent() async {
+        let room = Self.room()
+        let session = await Self.session(room)
+
+        let refused: [(SpiralAppTestOperation, [String: Any]?)] = [
+            (.set(path: ["a"], value: .number(0.5)), nil),
+            (.set(path: ["a"], value: .number(9_007_199_254_740_992)), nil),
+            (.set(path: ["a"], value: .number(-9_007_199_254_740_992)), nil),
+            (.set(path: ["a"], value: .number(-0.0)), nil),
+            (.set(path: ["a"], value: .number(1e308)), nil),
+            (.increment(path: ["n"], by: 1e308), nil),
+            (.listAppend(path: ["l"], item: .array([.object(["x": .number(1.5)])])), nil),
+            (.batch([.increment(path: ["n"], by: 1), .increment(path: ["n"], by: 0.25)]), nil),
+            (.increment(path: ["n"], by: 1), ["line": "score", "score": 0.5])
+        ]
+        for (operation, summary) in refused {
+            let result = await session.apply(operation, summary: summary)
+            if case .failure(.notApplicable) = result { } else {
+                Issue.record("a write against the number rule was not refused: \(operation.json)")
+            }
+        }
+        #expect(room.sendSpiralPostActionContentTransactionIDStartMayHaveSentCalled == false)
+
+        for operation in [SpiralAppTestOperation.set(path: ["a"], value: .number(9_007_199_254_740_991)),
+                          .set(path: ["b"], value: .number(-9_007_199_254_740_991)),
+                          .increment(path: ["n"], by: 3)] {
+            if case .failure(let error) = await session.apply(operation) {
+                Issue.record("an integer write was refused: \(operation.json) — \(error)")
+            }
+        }
+        let written = Self.written(room)
+        #expect(written.count == 3)
+        #expect(((written[0]["op"] as? [String: Any])?["set"] as? [String: Any])?["value"] as? Int == 9_007_199_254_740_991)
+        #expect(SpiralAppPostError.notApplicable.bridgeCode == .rejected)
+    }
+
+    /// A summary is the app's own object. One holding a number no JSON can
+    /// carry raised an exception `try?` does not catch when the action was
+    /// encoded; it is refused before anything encodes it.
+    @Test
+    func aSummaryHoldingANonFiniteNumberIsRefusedNotEncoded() async {
+        let room = Self.room()
+        let session = await Self.session(room)
+
+        let result = await session.apply(.increment(path: ["n"], by: 1), summary: ["line": "far", "x": [[Double.infinity]]])
+
+        if case .failure(.notApplicable) = result { } else {
+            Issue.record("a summary holding infinity was not refused")
+        }
+        #expect(room.sendSpiralPostActionContentTransactionIDStartMayHaveSentCalled == false)
+    }
+
+    /// An `incr` whose sum passes 2^53 stays a double in the state, the same on
+    /// every reader. Written back raw it would be no action, so it isn't.
+    @Test
+    func aSumPastTheIntegersStaysADoubleAndIsNotWrittenBack() async {
+        let big = { (seq: Int) in
+            """
+            {"type":"com.spiral.app.action","event_id":"$big\(seq)","sender":"@a:spiral.md","origin_server_ts":\(seq),
+             "content":{"m.relates_to":{"rel_type":"m.reference","event_id":"$post"},"seq":\(seq),
+                        "op":{"incr":{"path":"n","by":9007199254740991}}}}
+            """
+        }
+        let room = Self.room(relations: [big(1), big(2)])
+        let session = await Self.session(room)
+        let sum = (session.snapshot.object["n"] as? NSNumber)?.doubleValue
+        #expect(sum == 18_014_398_509_481_982)
+
+        let copied = await session.apply(.set(path: ["m"], value: sum.map(SpiralAppTestValue.number) ?? .null))
+        if case .failure(.notApplicable) = copied { } else {
+            Issue.record("a number past the integers was written back raw")
+        }
+        if case .failure(let error) = await session.apply(.increment(path: ["n"], by: 1)) {
+            Issue.record("an integer incr on a large sum was refused: \(error)")
+        }
+        #expect(Self.written(room).count == 1)
+    }
+
+    @Test
+    func aSummaryNestedPastTheBoundIsRefusedRatherThanSent() async {
+        let room = Self.room()
+        let session = await Self.session(room)
+        // The crate's summary bound is 32 levels (`MAX_VALUE_DEPTH`), the
+        // summary itself the first: this is one past it.
+        let maxDepth = 32
+        var deep: Any = 1
+        for _ in 0..<maxDepth { deep = [deep] }
+
+        let refused = await session.apply(.increment(path: ["n"], by: 1), summary: ["line": "hi", "x": deep])
+        if case .failure(.notApplicable) = refused { } else {
+            Issue.record("a summary nested past the bound was sent")
+        }
+        #expect(room.sendSpiralPostActionContentTransactionIDStartMayHaveSentCalled == false)
+
+        // At the bound it goes: the outer summary object is a level too.
+        var atBound: Any = 1
+        for _ in 0..<(maxDepth - 1) { atBound = [atBound] }
+        let sent = await session.apply(.increment(path: ["n"], by: 1), summary: ["line": "hi", "x": atBound])
+        if case .failure(let error) = sent { Issue.record("a summary at the bound was refused: \(error)") }
+        #expect(Self.written(room).count == 1)
     }
 
     @Test
@@ -578,6 +780,287 @@ struct SpiralAppPostSessionTests {
         #expect(written[0]["seq"] as? Int == 1)
     }
 
+    /// The second open check of W9 § 6.8 («Writing follows reading»): the
+    /// write check looked only at the final state, while every reader measures
+    /// it every 64 operations. After 63 actions a batch `[set 17 KB, del it]`
+    /// ends small, but its `set` is the 64th operation: every reader's fold
+    /// stops there, over the budget, and the post stayed partial for everyone,
+    /// with nothing anyone could write to undo it.
+    @Test
+    func aBatchThatOvershootsTheBudgetBetweenItsMembersIsRefused() async {
+        let actions = (1...63).map { seq in
+            """
+            {"type":"com.spiral.app.action","event_id":"$k\(seq)","sender":"@a:spiral.md","origin_server_ts":\(seq),
+             "content":{"m.relates_to":{"rel_type":"m.reference","event_id":"$post"},"seq":\(seq),
+                        "op":{"set":{"path":"k\(seq)","value":1}}}}
+            """
+        }
+        let blob = SpiralAppTestValue.string(String(repeating: "x", count: 17 * 1024))
+        let overshoot = SpiralAppTestOperation.batch([.set(path: ["blob"], value: blob), .delete(path: ["blob"])])
+
+        // What every reader would make of it, had it gone out.
+        let everyReader = SpiralAppPostState(postEventId: "$post", ownUserId: "@b:spiral.md")
+        _ = everyReader.absorb(rawEvents: actions + ["""
+        {"type":"com.spiral.app.action","event_id":"$write","sender":"@me:matrix.org","origin_server_ts":64,
+         "content":{"m.relates_to":{"rel_type":"m.reference","event_id":"$post"},"seq":64,"op":\(overshoot.json)}}
+        """])
+        #expect(everyReader.snapshot(language: "en").isOverBudget, "the case this guards against")
+
+        let room = Self.room(relations: actions)
+        let session = await Self.session(room)
+        #expect(session.snapshot.readiness == .ready)
+
+        let result = await session.apply(overshoot)
+
+        if case .failure(.stateTooLarge) = result { } else {
+            Issue.record("a write every reader's fold stops at was sent")
+        }
+        #expect(room.sendSpiralPostActionContentTransactionIDStartMayHaveSentCalled == false)
+
+        // The same set alone, small enough, still goes.
+        if case .failure(let error) = await session.apply(.set(path: ["note"], value: .string("ok"))) {
+            Issue.record("an ordinary write was refused: \(error)")
+        }
+    }
+
+    /// A post others have already pushed past the budget applies nothing after
+    /// the point where it stopped, so a small write on top of it — which fits
+    /// on the state the reader shows — is applied by nobody, and is refused.
+    @Test
+    func aWriteOnAPostAlreadyPastTheBudgetIsRefused() async {
+        let filler = String(repeating: "y", count: 16 * 1024 - 100)
+        let action = { (seq: Int, path: String, value: String) in
+            """
+            {"type":"com.spiral.app.action","event_id":"$big\(seq)","sender":"@a:spiral.md","origin_server_ts":\(seq),
+             "content":{"m.relates_to":{"rel_type":"m.reference","event_id":"$post"},"seq":\(seq),
+                        "op":{"set":{"path":"\(path)","value":"\(value)"}}}}
+            """
+        }
+        let room = Self.room(relations: [action(1, "f", filler), action(2, "g", String(repeating: "z", count: 200))])
+        let session = await Self.session(room)
+        #expect(session.snapshot.readiness == .partial(missing: []), "over the budget, and still vouched")
+
+        let result = await session.apply(.set(path: ["h"], value: .string("hi")))
+
+        if case .failure(.stateTooLarge) = result { } else {
+            Issue.record("a write no reader applies was sent: \(result)")
+        }
+        #expect(room.sendSpiralPostActionContentTransactionIDStartMayHaveSentCalled == false)
+    }
+
+    /// A reader keeps the first 2,000 actions of a post in room order, so a
+    /// 2,001st is applied by nobody.
+    @Test
+    func aWritePastTheActionsAReaderKeepsIsRefused() async {
+        let actions = (1...SpiralAppStateReader.maxKnownActions).map { seq in
+            """
+            {"type":"com.spiral.app.action","event_id":"$a\(seq)","sender":"@a:spiral.md","origin_server_ts":\(seq),
+             "content":{"m.relates_to":{"rel_type":"m.reference","event_id":"$post"},"seq":\(seq),"op":{"incr":{"path":"n","by":1}}}}
+            """
+        }
+        let room = Self.room(relations: actions)
+        let session = await Self.session(room)
+
+        let result = await session.apply(.increment(path: ["n"], by: 1))
+
+        if case .failure(.tooManyActions) = result { } else {
+            Issue.record("a write no reader keeps was not refused as such: \(result)")
+        }
+        // Its own code, not `rejected`: the one refusal a post tells its
+        // reader about (plan item for 1.0.4, shell README § Pushes).
+        #expect(SpiralAppPostError.tooManyActions.bridgeCode == .full)
+        #expect(room.sendSpiralPostActionContentTransactionIDStartMayHaveSentCalled == false)
+    }
+
+    /// The cut is made the moment an action past the bound arrives, as the
+    /// shared Rust crate's reader makes it (`read`), not at the end of the
+    /// batch: a batch carrying the 2,001st action and then a redaction of a
+    /// kept one leaves the 2,001st out, and the post cut.
+    @Test
+    func anActionPastTheBoundCutsThePostAtOnce() async {
+        let action = { (seq: Int) in
+            """
+            {"type":"com.spiral.app.action","event_id":"$a\(seq)","sender":"@a:spiral.md","origin_server_ts":\(seq),
+             "content":{"m.relates_to":{"rel_type":"m.reference","event_id":"$post"},"seq":\(seq),"op":{"set":{"path":"n","value":\(seq)}}}}
+            """
+        }
+        let bound = SpiralAppStateReader.maxKnownActions
+        let room = Self.room(relations: (1...bound).map(action))
+        let session = await Self.session(room)
+        #expect(session.snapshot.readiness == .ready)
+
+        await session.ingestForTesting([action(bound + 1), """
+        {"type":"com.spiral.app.action","event_id":"$a1","sender":"@a:spiral.md","origin_server_ts":1,"content":{},
+         "unsigned":{"redacted_because":{"type":"m.room.redaction"}}}
+        """])
+
+        #expect(session.snapshot.seq == bound, "the 2,001st is out")
+        #expect(session.snapshot.numbers == ["n": bound])
+        #expect(session.snapshot.readiness == .partial(missing: []), "and the post is cut")
+
+        let result = await session.apply(.set(path: ["n"], value: .number(0)))
+        if case .failure(.tooManyActions) = result { } else {
+            Issue.record("a write on a post cut inside one batch was not refused as such: \(result)")
+        }
+        #expect(room.sendSpiralPostActionContentTransactionIDStartMayHaveSentCalled == false)
+    }
+
+    /// A post that was cut keeps its first actions on every reader, for good,
+    /// even once a redaction makes room below the bound: a new action, the
+    /// newest, is cut by every reader that holds them all. So nothing is
+    /// written on it at all (decided 2026-12-03; the shared Rust crate's
+    /// `prepare_write`).
+    @Test
+    func noWriteOnAPostThatWasCut() async {
+        let count = SpiralAppStateReader.maxKnownActions + 10
+        let actions = (1...count).map { seq in
+            """
+            {"type":"com.spiral.app.action","event_id":"$a\(seq)","sender":"@a:spiral.md","origin_server_ts":\(seq),
+             "content":{"m.relates_to":{"rel_type":"m.reference","event_id":"$post"},"seq":\(seq),"op":{"incr":{"path":"n","by":1}}}}
+            """
+        }
+        let room = Self.room(relations: actions)
+        let session = await Self.session(room)
+        #expect(session.snapshot.numbers == ["n": SpiralAppStateReader.maxKnownActions])
+
+        // Ten of the kept ones redacted: the reader holds fewer than the bound,
+        // and the post is still the one that was cut. That room below the bound
+        // is a read the reader wants (the crate's `wants_reading`): the read
+        // takes in the ten cut before, and the post stays cut.
+        let redactions = (1...10).map { seq in
+            """
+            {"type":"com.spiral.app.action","event_id":"$a\(seq)","sender":"@a:spiral.md","origin_server_ts":\(seq),"content":{},
+             "unsigned":{"redacted_because":{"type":"m.room.redaction"}}}
+            """
+        }
+        room.loadSpiralAppRelationsForReturnValue = .success(redactions + actions.dropFirst(10))
+        await session.ingestForTesting(redactions)
+        #expect(room.loadSpiralAppRelationsForCallsCount == 2, "the room the redactions made was not read")
+        #expect(session.snapshot.numbers == ["n": SpiralAppStateReader.maxKnownActions])
+        #expect(session.snapshot.readiness == .partial(missing: []), "cut, and still vouched")
+
+        let result = await session.apply(.increment(path: ["n"], by: 1))
+
+        if case .failure(.tooManyActions) = result { } else {
+            Issue.record("a write on a post that was cut was not refused as such: \(result)")
+        }
+        #expect(room.sendSpiralPostActionContentTransactionIDStartMayHaveSentCalled == false)
+    }
+
+    /// D16: a reader takes more than 50 mentions, or one past 255 bytes, as no
+    /// mentions at all, so a write names at most 50 and none past 255 bytes.
+    @Test
+    func aPingNamesAtMostFiftyPeopleOfAReadableLength() async {
+        let long = "@" + String(repeating: "l", count: 300) + ":x"
+        // 130 characters, 257 bytes: the bound is in bytes.
+        let wide = "@" + String(repeating: "é", count: 127) + ":x"
+        let people = (0..<60).map { String(format: "@p%02d:x", $0) }
+        let members = (people + [long, wide]).map { RoomMemberProxyMock(with: .init(userID: $0, membership: .join)) } + [.mockMe]
+        let room = JoinedRoomProxyMock(.init(members: members))
+        room.loadSpiralAppRelationsForReturnValue = .success([])
+        room.sendSpiralPostActionContentTransactionIDStartMayHaveSentReturnValue = .success("$sent")
+        room.subscribeToSpiralEventsTypesListenerReturnValue = .failure(.sdkError(SpiralTestError.noSubscription))
+        let session = await Self.session(room)
+
+        _ = await session.apply(.increment(path: ["n"], by: 1), summary: ["notify_users": [long, wide] + people])
+
+        let named = (Self.written(room).first?["m.mentions"] as? [String: Any])?["user_ids"] as? [String]
+        #expect(named == Array(people.prefix(50)))
+    }
+
+    /// The first open check of W9 § 6.8: a redacted action has no relation left,
+    /// so the subscription had no post to hand it to, and on a phone that never
+    /// decrypted it, it is an undecryptable `m.room.encrypted`. It used to be
+    /// dropped, so the action stayed folded in.
+    @Test
+    func aRedactionHeardOnTheSubscriptionTakesTheActionOut() async throws {
+        let room = Self.room(relations: [Self.action(seq: 1), Self.action(seq: 2), Self.action(seq: 3)])
+        let session = await Self.session(room)
+        #expect(session.snapshot.numbers == ["n": 3])
+
+        guard let listener = room.subscribeToSpiralEventsTypesListenerReceivedArguments?.listener else {
+            Issue.record("the post never subscribed")
+            return
+        }
+        let reverted = deferFulfillment(session.snapshotPublisher) { $0.numbers == ["n": 2] && $0.readiness == .ready }
+        listener.onEvents(events: [SpiralObservedEvent(eventId: "$action3", eventType: "m.room.encrypted",
+                                                       eventJson: Self.redactedUndecrypted("$action3"),
+                                                       timestamp: 3, origin: .sync, isUtd: true)])
+        try await reverted.fulfill()
+    }
+
+    /// Round 2, H2: `/relations` lists a redacted action no more, but a cache
+    /// may still hand a post a copy. A post that mounts after the redaction
+    /// went by hears of it from the room's feed all the same.
+    @Test
+    func aPostThatMountsAfterARedactionStillTakesTheActionOut() async throws {
+        let room = Self.room()
+        let other = { (seq: Int) in
+            """
+            {"type":"com.spiral.app.action","event_id":"$other\(seq)","sender":"@a:spiral.md","origin_server_ts":\(seq),
+             "content":{"m.relates_to":{"rel_type":"m.reference","event_id":"$other"},"seq":\(seq),"op":{"set":{"path":"n","value":\(seq)}}}}
+            """
+        }
+        room.loadSpiralAppRelationsForClosure = { eventID in
+            .success(eventID == Self.postEventID ? [Self.action(seq: 1), Self.action(seq: 2), Self.action(seq: 3)] : [other(1)])
+        }
+        let feed = SpiralAppActionFeed(roomProxy: room)
+        let first = SpiralAppPostSession(postEventID: "$other", roomProxy: room, feed: feed)
+        await first.start()
+        guard let listener = room.subscribeToSpiralEventsTypesListenerReceivedArguments?.listener else {
+            Issue.record("the first post never subscribed")
+            return
+        }
+        // The first post's own next action rides in the same delivery, so its
+        // arrival says the feed has handled the redaction too.
+        let heard = deferFulfillment(first.snapshotPublisher) { $0.numbers == ["n": 2] }
+        listener.onEvents(events: [SpiralObservedEvent(eventId: "$action3", eventType: "m.room.encrypted",
+                                                       eventJson: Self.redactedUndecrypted("$action3"),
+                                                       timestamp: 3, origin: .sync, isUtd: true),
+                                   SpiralObservedEvent(eventId: "$other2", eventType: SpiralAppPostSession.actionEventType, eventJson: other(2),
+                                                       timestamp: 2, origin: .sync, isUtd: false)])
+        try await heard.fulfill()
+
+        let later = SpiralAppPostSession(postEventID: Self.postEventID, roomProxy: room, feed: feed)
+        let reverted = deferFulfillment(later.snapshotPublisher) { $0.numbers == ["n": 2] && $0.readiness == .ready }
+        await later.start()
+        try await reverted.fulfill()
+    }
+
+    /// Round 2, H1: a redaction heard before `/relations` answers publishes no
+    /// verdict: «not read yet» must not look like «nothing there».
+    @Test
+    func aRedactionBeforeTheFirstReadLeavesThePostLoading() async {
+        let room = Self.room()
+        let isReleased = Mutex(false)
+        room.loadSpiralAppRelationsForClosure = { _ in
+            while !isReleased.withLock({ $0 }) {
+                try? await Task.sleep(for: .milliseconds(5))
+            }
+            return .success([Self.action(seq: 1), Self.action(seq: 2)])
+        }
+        let session = SpiralAppPostSession(postEventID: Self.postEventID, roomProxy: room, feed: SpiralAppActionFeed(roomProxy: room))
+        let starting = Task { await session.start() }
+        await session.ingestForTesting([Self.redactedUndecrypted("$action2"), """
+        {"type":"com.spiral.app.action","event_id":"$gone","sender":"@a:spiral.md","origin_server_ts":9,"content":{},
+         "unsigned":{"redacted_because":{"type":"m.room.redaction"}}}
+        """])
+
+        #expect(session.snapshot.readiness == .loading, "a redaction alone published a verdict")
+
+        isReleased.withLock { $0 = true }
+        await starting.value
+        #expect(session.snapshot.readiness == .ready)
+        #expect(session.snapshot.numbers == ["n": 1])
+    }
+
+    private static func redactedUndecrypted(_ eventID: String) -> String {
+        """
+        {"type":"m.room.encrypted","event_id":"\(eventID)","sender":"@a:spiral.md","origin_server_ts":2,"content":{},
+         "unsigned":{"redacted_because":{"type":"m.room.redaction","redacts":"\(eventID)"}}}
+        """
+    }
+
     // MARK: - Owned paths
 
     @Test
@@ -592,8 +1075,35 @@ struct SpiralAppPostSessionTests {
         if case .failure(.notOwner) = result { } else {
             Issue.record("a write into another user's namespace was sent")
         }
-        #expect(room.sendSpiralRawEventTypeContentCalled == false)
-        #expect(SpiralAppPostError.notOwner.bridgeCode == "rejected")
+        #expect(room.sendSpiralPostActionContentTransactionIDStartMayHaveSentCalled == false)
+        #expect(SpiralAppPostError.notOwner.bridgeCode == .rejected)
+    }
+
+    /// Both wrong: the summary is read before the write is prepared (P6, the
+    /// crate's order and Android's), so the refusal is the summary's on both
+    /// apps, not the operation's.
+    @Test
+    func aWriteWhoseOperationAndSummaryAreBothWrongIsRefusedForItsSummary() async {
+        let room = Self.room()
+        let session = await Self.session(room)
+
+        let result = await session.apply(operationJSON: #"{"set":{"path":["by","@other:spiral.md","vote"],"value":"A"}}"#,
+                                         summaryJSON: "[1]", touched: true)
+
+        if case .failure(.notApplicable) = result { } else {
+            Issue.record("refused for its operation, not its summary: \(result)")
+        }
+        #expect(room.sendSpiralPostActionContentTransactionIDStartMayHaveSentCalled == false)
+    }
+
+    /// Only a wait for the roster, never a rule: a summary naming people at
+    /// its top level, nothing else.
+    @Test
+    func theRosterIsWaitedForOnlyWhenTheSummaryNamesPeopleAtItsTop() {
+        #expect(SpiralAppPostSession.namesPeople(#"{"line":"your move","notify":"ping","notify_users":["@b:spiral.md"]}"#))
+        #expect(!SpiralAppPostSession.namesPeople(#"{"line":"x","extra":{"notify_users":["@b:spiral.md"]}}"#), "nested only")
+        #expect(!SpiralAppPostSession.namesPeople(#"{"line":"\"notify_users\":[\"@b:spiral.md\"]"}"#), "a string holding the text")
+        #expect(!SpiralAppPostSession.namesPeople(nil))
     }
 
     @Test
@@ -622,7 +1132,7 @@ struct SpiralAppPostSessionTests {
         if case .failure(.notOwner) = result { } else {
             Issue.record("a batch carrying a foreign write was sent")
         }
-        #expect(room.sendSpiralRawEventTypeContentCalled == false)
+        #expect(room.sendSpiralPostActionContentTransactionIDStartMayHaveSentCalled == false)
     }
 
     // MARK: - Time
@@ -640,19 +1150,21 @@ struct SpiralAppPostSessionTests {
         """])
         let session = await Self.session(room)
 
-        let time = session.time
-        #expect(time["floor"] as? UInt64 == farFuture)
-        #expect(time["now"] as? UInt64 == farFuture, "the clock was allowed to run behind the room")
+        let time = await session.answer(method: "time.read", args: Data("null".utf8), activation: SpiralAppActivation())
+        #expect(session.timeFloor == farFuture)
+        #expect(time == #"{"ok":true,"data":{"now":\#(farFuture),"floor":\#(farFuture)}}"#, "the clock was allowed to run behind the room")
     }
 
     @Test
-    func theClockIsTheWallClockWhenTheRoomIsQuiet() async {
+    func theClockIsTheWallClockWhenTheRoomIsQuiet() async throws {
         let room = Self.room()
         let session = await Self.session(room)
         let before = UInt64(Date().timeIntervalSince1970 * 1000)
 
-        let time = session.time
+        let reply = await session.answer(method: "time.read", args: Data("null".utf8), activation: SpiralAppActivation())
+        let time = try #require((try? JSONSerialization.jsonObject(with: Data(reply.utf8)) as? [String: Any])?["data"] as? [String: Any])
 
+        #expect(session.timeFloor == 0)
         #expect(time["floor"] as? UInt64 == 0)
         #expect((time["now"] as? UInt64 ?? 0) >= before)
         #expect((time["now"] as? UInt64 ?? 0) <= before + 5000)
@@ -747,6 +1259,76 @@ struct SpiralAppPostSessionTests {
         #expect(Self.written(room).last?["seq"] as? Int == 3, "the write reused a number the room already has")
     }
 
+    /// A post nobody sees is not read for its session's start or for a write from its app on the way out: the row
+    /// may have left before the start ran, and a read (or a failed read's retries) would run for nobody.
+    @Test
+    func aSleepingSessionReadsNothingToStartOrToWrite() async {
+        let room = Self.room(relations: [Self.action(seq: 1)])
+        let session = SpiralAppPostSession(postEventID: Self.postEventID, roomProxy: room, feed: SpiralAppActionFeed(roomProxy: room))
+        session.sleep()
+
+        await session.start()
+        #expect(room.loadSpiralAppRelationsForCallsCount == 0, "a post nobody sees was read to start")
+
+        let result = await session.apply(.increment(path: ["count"], by: 1))
+        try? await Task.sleep(for: .milliseconds(50))
+
+        #expect(room.loadSpiralAppRelationsForCallsCount == 0, "a post nobody sees was read for a write")
+        if case .failure(.stateNotReady) = result { } else {
+            Issue.record("a write on a post never read was not refused: \(result)")
+        }
+
+        session.wake()
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(room.loadSpiralAppRelationsForCallsCount == 1, "seen again, the post was not read")
+    }
+
+    /// A read that ended while nobody looked counts for a write from the app on its way out, and for the verdict:
+    /// the post is read, whatever was last published.
+    @Test
+    func aWriteAfterAReadThatEndedAsleepIsAccepted() async {
+        let room = Self.room()
+        let (gate, open) = AsyncStream<Void>.makeStream()
+        let found = [Self.action(seq: 1)]
+        room.loadSpiralAppRelationsForClosure = { _ in
+            for await _ in gate {
+                break
+            }
+            return .success(found)
+        }
+        let session = SpiralAppPostSession(postEventID: Self.postEventID, roomProxy: room, feed: SpiralAppActionFeed(roomProxy: room))
+        let started = Task { await session.start() }
+        for _ in 0..<200 where room.loadSpiralAppRelationsForCallsCount == 0 {
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        session.sleep()
+        open.yield()
+        await started.value
+        #expect(session.snapshot.readiness == .loading, "a post nobody sees was published")
+        #expect(await session.hasReadableState(), "the verdict missed the read that ended while nobody looked")
+
+        let result = await session.apply(.increment(path: ["count"], by: 1))
+
+        if case .failure(let error) = result { Issue.record("the write was refused: \(error)") }
+        #expect(Self.written(room).last?["seq"] as? Int == 2)
+        #expect(room.loadSpiralAppRelationsForCallsCount == 1)
+    }
+
+    /// A stopped session stays asleep: a write from its app, still running, reads nothing.
+    @Test
+    func aStoppedSessionReadsNothingForAWrite() async {
+        let room = Self.room()
+        room.loadSpiralAppRelationsForReturnValue = .failure(.sdkError(SpiralTestError.noSubscription))
+        let session = await Self.session(room)
+        #expect(room.loadSpiralAppRelationsForCallsCount == 1)
+
+        session.stop()
+        _ = await session.apply(.increment(path: ["count"], by: 1))
+        try? await Task.sleep(for: .milliseconds(50))
+
+        #expect(room.loadSpiralAppRelationsForCallsCount == 1, "a stopped session was read for a write")
+    }
+
     private static func action(seq: Int) -> String {
         """
         {"type":"com.spiral.app.action","event_id":"$action\(seq)","sender":"@a:spiral.md","origin_server_ts":\(seq),
@@ -763,7 +1345,7 @@ struct SpiralAppPostSessionTests {
         // would make every other client adopt the hole.
         let room = JoinedRoomProxyMock(.init())
         room.loadSpiralAppRelationsForReturnValue = .failure(.sdkError(SpiralTestError.noSubscription))
-        room.sendSpiralRawEventTypeContentReturnValue = .success(())
+        room.sendSpiralPostActionContentTransactionIDStartMayHaveSentReturnValue = .success("$sent")
         room.subscribeToSpiralEventsTypesListenerReturnValue = .failure(.sdkError(SpiralTestError.noSubscription))
 
         let session = await Self.session(room)
@@ -773,6 +1355,140 @@ struct SpiralAppPostSessionTests {
         if case .failure(.stateNotReady) = result { } else {
             Issue.record("a write was allowed from a state the reader could not vouch for")
         }
-        #expect(room.sendSpiralRawEventTypeContentCalled == false)
+        #expect(room.sendSpiralPostActionContentTransactionIDStartMayHaveSentCalled == false)
+    }
+
+    // MARK: - Catching up is not happening (plan item for 1.0.4)
+
+    /// What the opening read folded is history: pushed marked, so the post
+    /// takes it as its base. A live action heard after it is not.
+    @Test
+    func aReadIsPushedAsCatchingUpAndALiveActionIsNot() async {
+        let action = { (seq: Int) in
+            """
+            {"type":"com.spiral.app.action","event_id":"$a\(seq)","sender":"@b:spiral.md","origin_server_ts":\(seq),
+             "content":{"m.relates_to":{"rel_type":"m.reference","event_id":"$post"},"seq":\(seq),"op":{"incr":{"path":"n","by":1}}}}
+            """
+        }
+        let room = Self.room(relations: [action(1)])
+        let session = await Self.session(room)
+        #expect(session.snapshot.catchUp, "the read was not marked as catching up")
+
+        await session.ingestForTesting([action(2)])
+
+        #expect(session.snapshot.seq == 2)
+        #expect(!session.snapshot.catchUp, "a live action was marked as catching up")
+    }
+
+    /// This phone's own write, shown before the round trip, is live too.
+    @Test
+    func anOwnWriteIsNotCatchingUp() async {
+        let room = Self.room()
+        let session = await Self.session(room)
+
+        _ = await session.apply(.increment(path: ["n"], by: 1))
+
+        #expect(!session.snapshot.catchUp)
+    }
+
+    /// A re-read that recovers history while this phone's own write is still
+    /// on its way: the push is marked, and still carries the write.
+    @Test
+    func aCatchUpWithAWriteOnItsWayKeepsTheWriteAndTheMark() async throws {
+        let action = { (seq: Int) in
+            """
+            {"type":"com.spiral.app.action","event_id":"$a\(seq)","sender":"@b:spiral.md","origin_server_ts":\(seq),
+             "content":{"m.relates_to":{"rel_type":"m.reference","event_id":"$post"},"seq":\(seq),"op":{"incr":{"path":"n","by":1}}}}
+            """
+        }
+        let room = Self.room(relations: [action(1), action(3)])
+        let session = await Self.session(room)
+        #expect(session.snapshot.readiness == .partial(missing: [2]))
+
+        _ = await session.apply(.increment(path: ["mine"], by: 1))
+        #expect(!session.snapshot.catchUp)
+
+        // The hole fills on the read the person asks for: history, recovered.
+        room.loadSpiralAppRelationsForReturnValue = .success([action(1), action(2), action(3)])
+        session.personAsked()
+        for _ in 0..<200 where session.snapshot.readiness != .ready {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+
+        #expect(session.snapshot.readiness == .ready)
+        #expect(session.snapshot.catchUp, "a recovering re-read lost its mark under a pending write")
+        #expect(session.snapshot.seq == 4, "the write on its way is not numbered over")
+        #expect(session.snapshot.numbers["n"] == 3)
+        #expect(session.snapshot.numbers["mine"] == 1, "the write on its way was dropped")
+    }
+}
+
+// MARK: - The roster wait (1.0.4, the write path's costs)
+
+extension SpiralAppPostSessionTests {
+    /// AGENT-PLATFORM (1.0.4, the write path's costs): pinned before a summary
+    /// naming nobody was spared its parse. The key is read as JSON reads it,
+    /// escapes and spacing included, whatever it holds.
+    @Test
+    func theRosterWaitReadsTheSummaryAsJSONReadsIt() {
+        #expect(SpiralAppPostSession.namesPeople(#"{"line":"x","notify\u005fusers":["@b:spiral.md"]}"#), "an escaped key")
+        #expect(SpiralAppPostSession.namesPeople(#"{ "line" : "x" , "notify_users" : [ ] }"#), "spaced, and empty")
+        #expect(SpiralAppPostSession.namesPeople(#"{"notify_users":null}"#), "there, whatever it holds")
+        #expect(!SpiralAppPostSession.namesPeople(#"{"notify_users_later":["@b:spiral.md"]}"#), "a longer key")
+        #expect(!SpiralAppPostSession.namesPeople(#"{"notify_users":["@b:spiral.md"]"#), "not JSON")
+        #expect(!SpiralAppPostSession.namesPeople(#"[{"notify_users":["@b:spiral.md"]}]"#), "not an object")
+        #expect(!SpiralAppPostSession.namesPeople(#"{"line":"quiet","notify":"badge"}"#), "naming nobody")
+        #expect(!SpiralAppPostSession.namesPeople(""))
+    }
+
+    /// A write naming people waits for a roster that hasn't loaded and pings
+    /// whom it names; one naming nobody never asks the room for its roster.
+    @Test
+    func onlyAWriteNamingPeopleWaitsForTheRoster() async {
+        let room = Self.room()
+        let bob = RoomMemberProxyMock.mockBob
+        let roster = CurrentValueSubject<[RoomMemberProxyProtocol], Never>([RoomMemberProxyMock.mockMe])
+        room.membersPublisher = roster.asCurrentValuePublisher()
+        room.updateMembersClosure = {
+            roster.send([RoomMemberProxyMock.mockMe, bob])
+            return .success(())
+        }
+        let session = await Self.session(room)
+        let asked = room.updateMembersCallsCount
+
+        _ = await session.apply(.increment(path: ["n"], by: 1), summary: ["line": "quiet", "notify": "badge"])
+        #expect(room.updateMembersCallsCount == asked, "a write naming nobody doesn't wait for the roster")
+
+        _ = await session.apply(.increment(path: ["n"], by: 1), summary: ["line": "your move", "notify": "ping", "notify_users": [bob.userID]])
+        #expect(room.updateMembersCallsCount == asked + 1)
+
+        let written = Self.written(room)
+        #expect(written.count == 2)
+        #expect(written.first?["m.mentions"] == nil)
+        #expect((written.last?["m.mentions"] as? [String: Any])?["user_ids"] as? [String] == [bob.userID])
+    }
+
+    /// A key written with escapes is `notify_users` to Rust too: the roster is
+    /// waited for, and whom it names is pinged.
+    @Test
+    func aSummaryNamingPeopleUnderAnEscapedKeyStillPings() async {
+        let room = Self.room()
+        let bob = RoomMemberProxyMock.mockBob
+        let roster = CurrentValueSubject<[RoomMemberProxyProtocol], Never>([RoomMemberProxyMock.mockMe])
+        room.membersPublisher = roster.asCurrentValuePublisher()
+        room.updateMembersClosure = {
+            roster.send([RoomMemberProxyMock.mockMe, bob])
+            return .success(())
+        }
+        let session = await Self.session(room)
+
+        let result = await session.apply(operationJSON: SpiralAppTestOperation.increment(path: ["n"], by: 1).json,
+                                         summaryJSON: #"{"line":"your move","notify":"ping","notify\u005fusers":["\#(bob.userID)"]}"#,
+                                         touched: true)
+
+        if case .failure(let error) = result {
+            Issue.record("refused: \(error)")
+        }
+        #expect((Self.written(room).first?["m.mentions"] as? [String: Any])?["user_ids"] as? [String] == [bob.userID])
     }
 }

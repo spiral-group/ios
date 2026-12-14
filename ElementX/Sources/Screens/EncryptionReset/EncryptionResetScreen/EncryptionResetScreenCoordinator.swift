@@ -14,11 +14,14 @@ enum EncryptionResetScreenCoordinatorAction {
     case requestPassword(passwordPublisher: PassthroughSubject<String, Never>)
     case resetFinished
     case cancel
+    case logoutWithoutConfirmation
 }
 
 struct EncryptionResetScreenCoordinatorParameters {
     let clientProxy: ClientProxyProtocol
+    let mode: EncryptionResetScreenMode
     let userIndicatorController: UserIndicatorControllerProtocol
+    var canSignOut = true // AGENT-PLATFORM (1.0.4, SDK spiral.28): false over a room
 }
 
 final class EncryptionResetScreenCoordinator: CoordinatorProtocol {
@@ -33,6 +36,8 @@ final class EncryptionResetScreenCoordinator: CoordinatorProtocol {
     
     init(parameters: EncryptionResetScreenCoordinatorParameters) {
         viewModel = EncryptionResetScreenViewModel(clientProxy: parameters.clientProxy,
+                                                   mode: parameters.mode,
+                                                   canSignOut: parameters.canSignOut, // AGENT-PLATFORM (spiral.28)
                                                    userIndicatorController: parameters.userIndicatorController)
     }
     
@@ -50,6 +55,8 @@ final class EncryptionResetScreenCoordinator: CoordinatorProtocol {
                 self.actionsSubject.send(.resetFinished)
             case .cancel:
                 self.actionsSubject.send(.cancel)
+            case .logoutWithoutConfirmation:
+                self.actionsSubject.send(.logoutWithoutConfirmation)
             }
         }
         .store(in: &cancellables)
@@ -61,5 +68,14 @@ final class EncryptionResetScreenCoordinator: CoordinatorProtocol {
     
     func toPresentable() -> AnyView {
         AnyView(EncryptionResetScreen(context: viewModel.context))
+    }
+    
+    // AGENT-PLATFORM (1.0.4, SDK spiral.28): what the screen shows, and its reset button tapped.
+    var viewStateForTesting: EncryptionResetScreenViewState {
+        viewModel.context.viewState
+    }
+    
+    func resetForTesting() {
+        viewModel.context.send(viewAction: .reset)
     }
 }

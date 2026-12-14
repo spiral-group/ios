@@ -30,6 +30,8 @@ nonisolated struct SpiralNotice: Equatable {
         /// Sign in with Apple was added to the account (1.0.3). It names no device, even if one is
         /// sent: a stolen token would name the owner's own phone and look reassuring.
         case appleLinked
+        /// Sign in with Google was added to the account (1.0.4, G7); like `appleLinked`, it names no device.
+        case googleLinked
         /// The agent could not answer the last message (ADR-0086).
         case replyFailed
         /// The automatic content check held the agent's reply back (coverage walk
@@ -70,6 +72,7 @@ nonisolated struct SpiralNotice: Equatable {
             case .welcome: "welcome"
             case .phraseChanged: "phrase_changed"
             case .appleLinked: "apple_linked"
+            case .googleLinked: "google_linked"
             case .replyFailed: "reply_failed"
             case .replyWithheld: "reply_withheld"
             case .aiBudgetReached: "ai_budget_reached"
@@ -112,8 +115,8 @@ nonisolated struct SpiralNotice: Equatable {
         case "phrase_changed":
             let deviceName = (facts["device_name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
             self.kind = .phraseChanged(deviceName: deviceName?.isEmpty == false ? deviceName : nil)
-        case "apple_linked":
-            self.kind = .appleLinked
+        case "apple_linked", "google_linked":
+            self.kind = kind == "apple_linked" ? .appleLinked : .googleLinked
         case "reply_failed":
             self.kind = .replyFailed
         case "reply_withheld":
@@ -193,6 +196,8 @@ nonisolated struct SpiralNotice: Equatable {
             UntranslatedL10n.noticePhraseChangedTitle
         case .appleLinked:
             UntranslatedL10n.noticeAppleLinkedTitle
+        case .googleLinked:
+            UntranslatedL10n.noticeGoogleLinkedTitle
         case .replyFailed:
             UntranslatedL10n.noticeReplyFailedTitle
         case .replyWithheld:

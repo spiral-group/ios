@@ -29,6 +29,11 @@ class UserProfileScreenViewModel: UserProfileScreenViewModelType, UserProfileScr
     private var agentBlocksReadGeneration = 0
     private var agentBlocksReadsInFlight = 0
     private var latestAgentBlocksOutcome = AgentBlocksRead.notRead
+    // AGENT-PLATFORM (operator 2026-11-30, «Так, і в профілі»): Message on an agent, on its way.
+    private(set) var agentDMOpening: Task<Void, Never>?
+    /// How long Message waits to learn whose an agent is, and how long it may take in all; tests shorten them.
+    var agentOwnershipWait = OwnAgentDM.ownershipWait
+    var agentDMDeadline = OwnAgentDM.messageDeadline
     var actionsPublisher: AnyPublisher<UserProfileScreenViewModelAction, Never> {
         actionsSubject.eraseToAnyPublisher()
     }
@@ -88,6 +93,7 @@ class UserProfileScreenViewModel: UserProfileScreenViewModelType, UserProfileScr
         // AGENT-PLATFORM (Brief 0072, ADR-0083)
         presenceObservation?.cancel()
         agentCardObservation?.cancel() // AGENT-PLATFORM (Brief 0083, question 359)
+        agentDMOpening?.cancel() // AGENT-PLATFORM (operator 2026-11-30)
     }
     
     override func process(viewAction: UserProfileScreenViewAction) {
@@ -244,6 +250,24 @@ class UserProfileScreenViewModel: UserProfileScreenViewModelType, UserProfileScr
     private func openDirectChat() {
         guard let userProfile = state.userProfile else { fatalError() }
         
+        // AGENT-PLATFORM (operator 2026-11-30, «Так, і в профілі»): an agent's DM, the person's own one as its page opens it.
+        if SpiralAppPostSession.isAgent(userProfile.id), let store = userSession.agentsStore, let service = userSession.agentPlatformService,
+           state.agentOwnership != .someoneElses {
+            guard agentDMOpening == nil else {
+                MXLog.info("Message on \(userProfile.id) is already on its way")
+                return
+            }
+            agentDMOpening = Task { [weak self] in
+                await self?.openAgentDM(userID: userProfile.id, store: store, service: service)
+                self?.agentDMOpening = nil
+            }
+            return
+        }
+        
+        openDirectChatOnTheDevice(with: userProfile)
+    }
+    
+    private func openDirectChatOnTheDevice(with userProfile: UserProfile) {
         showLoadingIndicator(allowsInteraction: false)
         defer { hideLoadingIndicator() }
         
@@ -266,13 +290,45 @@ class UserProfileScreenViewModel: UserProfileScreenViewModelType, UserProfileScr
         }
     }
     
+    /// AGENT-PLATFORM (operator 2026-11-30, «Так, і в профілі»): an agent whose ownership is on its way waits for it, as
+    /// the Agents tab's Message does, so the person's own agent never gets the stock path's new DM. Their own agent's DM
+    /// opens as its page opens it; someone else's agent takes the stock path; one still unknown opens only a DM on the
+    /// device. All of it within `agentDMDeadline`, past which the person is told the chat couldn't open.
+    private func openAgentDM(userID: String, store: AgentsStore, service: AgentPlatformServiceProtocol) async {
+        OwnAgentDM.showLoading(id: loadingIndicatorIdentifier, on: userIndicatorController)
+        defer { userIndicatorController.retractIndicatorWithId(loadingIndicatorIdentifier) }
+        
+        let choice = await OwnAgentDM.choose(for: userID, store: store, service: service,
+                                             clientProxy: userSession.clientProxy, userIndicatorController: userIndicatorController,
+                                             ownershipWait: agentOwnershipWait, deadline: agentDMDeadline)
+        guard !Task.isCancelled, let userProfile = state.userProfile else { return }
+        switch choice {
+        case .own(.open(let roomID)):
+            actionsSubject.send(.openDirectChat(roomID: roomID))
+        case .own(.nothing):
+            break
+        case .someoneElses:
+            openDirectChatOnTheDevice(with: userProfile)
+        case .unknown:
+            if case .success(let roomID?) = userSession.clientProxy.directRoomOrPendingInviteForUserID(userID) {
+                actionsSubject.send(.openDirectChat(roomID: roomID))
+            } else {
+                MXLog.error("No DM with the agent \(userID), which may be the person's own")
+                state.bindings.alertInfo = .init(id: .failedOpeningDirectChat)
+            }
+        case .own(.lookupFailed), nil:
+            state.bindings.alertInfo = .init(id: .failedOpeningDirectChat)
+        }
+    }
+    
     private func createDirectChat() async {
         guard let userProfile = state.userProfile else { fatalError() }
         
         showLoadingIndicator(allowsInteraction: false)
         defer { hideLoadingIndicator() }
         
-        switch await userSession.clientProxy.createDirectRoom(with: userProfile.id, expectedRoomName: userProfile.displayName) {
+        let parameters = userSession.userHooks.userProfileScreenHook.update(.directRoom(userID: userProfile.id))
+        switch await userSession.clientProxy.createRoom(parameters) {
         case .success(let roomID):
             analytics.trackCreatedRoom(isDM: true)
             actionsSubject.send(.openDirectChat(roomID: roomID))
@@ -286,7 +342,8 @@ class UserProfileScreenViewModel: UserProfileScreenViewModelType, UserProfileScr
             showErrorIndicator()
             return
         }
-        await NativeCallConfiguration.awaitFirstMembers(of: roomProxy) // AGENT-PLATFORM: a fresh proxy's members decide the call's scope.
+        // AGENT-PLATFORM (1.0.4, lane BA): the flow waits for the members under its loader
+        // (`UserSessionFlowCoordinator.presentCallScreenOnceMembersLoad`), the one wait on this path.
         actionsSubject.send(.startCall(roomProxy: roomProxy, isVoiceCall: isVoiceCall))
     }
     

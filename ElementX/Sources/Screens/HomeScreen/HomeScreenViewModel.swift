@@ -154,10 +154,18 @@ class HomeScreenViewModel: HomeScreenViewModelType, HomeScreenViewModelProtocol 
             }
             .store(in: &cancellables)
         
+        setupInvitesSubscription()
+        
         userSettings.app.hasSeenNewSoundBannerPublisher
             .sink { [weak self] hasSeenNewSoundBanner in
                 self?.state.shouldShowNewSoundBanner = !hasSeenNewSoundBanner
             }
+            .store(in: &cancellables)
+        
+        // AGENT-PLATFORM (operator 2026-12-12): «Connecting…» as the title while sync isn't live.
+        userSession.clientProxy.isConnectingPublisher
+            .receive(on: DispatchQueue.main)
+            .weakAssign(to: \.state.isConnecting, on: self)
             .store(in: &cancellables)
         
         userSession.clientProxy.hideInviteAvatarsPublisher
@@ -230,12 +238,13 @@ class HomeScreenViewModel: HomeScreenViewModelType, HomeScreenViewModelProtocol 
         case .leaveRoom(let roomIdentifier):
             startLeaveRoomProcess(roomID: roomIdentifier)
         case .confirmLeaveRoom(let roomIdentifier):
+            guard offersLeave(roomID: roomIdentifier) else { return } // AGENT-PLATFORM (1.0.4): asked again on confirm
             Task { await leaveRoom(roomID: roomIdentifier) }
         case .reportRoom(let roomIdentifier):
+            // AGENT-PLATFORM (1.0.4, AD62): Report room can leave the room too, so a chat with no Leave has no Report.
+            guard offersLeave(roomID: roomIdentifier) else { return }
             actionsSubject.send(.presentReportRoom(roomIdentifier: roomIdentifier))
-        case .setupRecovery:
-            actionsSubject.send(.presentSecureBackupSettings)
-        case .confirmRecoveryKey:
+        case .setupRecovery, .confirmRecoveryKey:
             actionsSubject.send(.presentRecoveryKeyScreen)
         case .resetEncryption:
             actionsSubject.send(.presentEncryptionResetScreen)
@@ -332,6 +341,8 @@ class HomeScreenViewModel: HomeScreenViewModelType, HomeScreenViewModelProtocol 
     
     // perphery: ignore - used in release mode
     func presentCrashedLastRunAlert() {
+        guard userSettings.account.bugReportRageshakeConfiguration.publisher.value.isEnabled else { return }
+        
         // Delay setting the alert otherwise it automatically gets dismissed. Same as the force logout one.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [self] in
             state.bindings.alertInfo = AlertInfo(id: UUID(),
@@ -348,17 +359,13 @@ class HomeScreenViewModel: HomeScreenViewModelType, HomeScreenViewModelProtocol 
     private func updateFilter() {
         if state.shouldHideRoomList {
             roomSummaryProvider?.setFilter(.excludeAll)
+        } else if state.bindings.isSearchFieldFocused {
+            roomSummaryProvider?.setFilter(.search(query: state.bindings.searchQuery))
+        } else if let spaceFilter = spaceFilterSubject.value {
+            roomSummaryProvider?.setFilter(.rooms(roomsIDs: spaceFilter.descendants,
+                                                  filters: state.bindings.filtersState.activeFilters.set))
         } else {
-            if state.bindings.isSearchFieldFocused {
-                roomSummaryProvider?.setFilter(.search(query: state.bindings.searchQuery))
-            } else {
-                if let spaceFilter = spaceFilterSubject.value {
-                    roomSummaryProvider?.setFilter(.rooms(roomsIDs: spaceFilter.descendants,
-                                                          filters: state.bindings.filtersState.activeFilters.set))
-                } else {
-                    roomSummaryProvider?.setFilter(.all(filters: state.bindings.filtersState.activeFilters.set))
-                }
-            }
+            roomSummaryProvider?.setFilter(.all(filters: state.bindings.filtersState.activeFilters.set))
         }
     }
     
@@ -380,6 +387,22 @@ class HomeScreenViewModel: HomeScreenViewModelType, HomeScreenViewModelProtocol 
                 updateRooms()
                 updateRoomListMode(with: state, hasRooms: !rooms.isEmpty)
             }
+            .store(in: &cancellables)
+    }
+    
+    private func setupInvitesSubscription() {
+        // The main room list is filtered and paginated so the invites are looked up in the static one.
+        userSession.clientProxy.staticRoomSummaryProvider.roomListPublisher
+            .combineLatest(userSettings.app.prominentInvitesFilterEnabledPublisher, spaceFilterSubject)
+            .map { rooms, isEnabled, spaceFilter -> Bool? in
+                guard isEnabled else { return nil }
+                return rooms
+                    .filter { $0.joinRequestType?.isInvite == true }
+                    .contains { spaceFilter?.descendants.contains($0.id) ?? true }
+            }
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .weakAssign(to: \.state.bindings.filtersState.hasInvites, on: self)
             .store(in: &cancellables)
     }
     
@@ -463,7 +486,9 @@ class HomeScreenViewModel: HomeScreenViewModelType, HomeScreenViewModelProtocol 
     /// AGENT-PLATFORM (1.0.3 A2): the person's own assistant waits on top of Chats until they start their chat with it.
     private func markingAssistantInvite(in rooms: [HomeScreenRoom]) -> [HomeScreenRoom] {
         let isCandidate = { (room: HomeScreenRoom) in
-            room.inviter != nil && AssistantInvite.isCandidate(inviterID: room.inviter?.id, isDirect: room.isDirect)
+            guard case .invite = room.type else { return false }
+            // 1.0.4: a direct invite whose sender couldn't be read is one too.
+            return AssistantInvite.isCandidate(inviterID: room.inviter?.id, isDirect: room.isDirect)
         }
         assistantInviteWatch?.update(isNeeded: rooms.contains(where: isCandidate))
         guard let assistantInviteWatch else { return rooms }
@@ -563,7 +588,13 @@ class HomeScreenViewModel: HomeScreenViewModelType, HomeScreenViewModelProtocol 
     
     // MARK: Multi-account announcement
     
+    /// AGENT-PLATFORM (1.0.4, multi-account iOS-5, question Q7): upstream's announcement is never shown.
+    private static let announcesMultiAccount = false
+    
     private func presentMultiAccountAnnouncementIfNeeded() {
+        // AGENT-PLATFORM (1.0.4, multi-account iOS-5, question Q7): never announced; the accounts are in Settings, and
+        // a long press on the Settings tab opens them.
+        guard Self.announcesMultiAccount else { return }
         // Never announce it to someone who already uses several accounts, even once they've removed some.
         if availableSessionsPublisher.value.count > 1, !userSettings.app.hasSeenMultiAccountAnnouncement {
             MXLog.info("Several accounts are signed in, marking the multi-account announcement as seen.")
@@ -571,8 +602,8 @@ class HomeScreenViewModel: HomeScreenViewModelType, HomeScreenViewModelProtocol 
         }
         
         // An unverified session gets the identity confirmation cover first, the room list appears again once it's dismissed.
-        guard userSettings.app.multiAccountEnabled,
-              !userSettings.app.hasSeenMultiAccountAnnouncement,
+        // AGENT-PLATFORM (1.0.4, multi-account Q9): no flag to check, multi-account is the only path.
+        guard !userSettings.app.hasSeenMultiAccountAnnouncement,
               userSession.sessionSecurityStatePublisher.value.verificationState == .verified,
               !state.bindings.isPresentingMultiAccountAnnouncement else {
             return
@@ -650,7 +681,11 @@ class HomeScreenViewModel: HomeScreenViewModelType, HomeScreenViewModelProtocol 
     /// AGENT-PLATFORM (1.0.3): a decline alert opened while it was allowed goes once the answer forbids it.
     private func dismissDeclineAlertNoLongerAllowed() {
         guard let roomID = declineAlertRoomID, state.bindings.alertInfo?.id == declineAlertID else { return }
-        if state.rooms.first(where: { $0.id == roomID })?.assistantInvite.allowsDecline == false {
+        // AGENT-PLATFORM (1.0.4): an alert offering «Decline and block» also goes once the block no longer may be.
+        let offeredBlock = state.bindings.alertInfo?.secondaryButton?.title == L10n.actionDeclineAndBlock
+        let room = state.rooms.first { $0.id == roomID }
+        let blockGone = offeredBlock && !(room?.inviter.map { offersBlock($0.id, roomID: roomID) } ?? false)
+        if room?.assistantInvite.allowsDecline == false || blockGone {
             state.bindings.alertInfo = nil
             declineAlertRoomID = nil
         }
@@ -672,7 +707,7 @@ class HomeScreenViewModel: HomeScreenViewModelType, HomeScreenViewModelProtocol 
         let alertID = UUID()
         declineAlertID = alertID // AGENT-PLATFORM (1.0.3)
         declineAlertRoomID = roomID
-        if await userSession.clientProxy.isReportRoomSupported, let userID = room.inviter?.id {
+        if await userSession.clientProxy.isReportRoomSupported, let userID = room.inviter?.id, offersBlock(userID, roomID: roomID) {
             state.bindings.alertInfo = .init(id: alertID,
                                              title: title,
                                              message: message,
@@ -690,7 +725,30 @@ class HomeScreenViewModel: HomeScreenViewModelType, HomeScreenViewModelProtocol 
     
     private func declineAndBlockInvite(userID: String, roomID: String) {
         guard allowsDecline(roomID: roomID) else { return } // AGENT-PLATFORM (1.0.3): checked again on confirm
+        guard offersBlock(userID, roomID: roomID) else { // AGENT-PLATFORM (1.0.4): and whether it may be the person's own agent
+            MXLog.error("Ignoring a block of an agent whose owner isn't known")
+            return
+        }
         actionsSubject.send(.presentDeclineAndBlock(userID: userID, roomID: roomID))
+    }
+    
+    /// AGENT-PLATFORM (1.0.4, AD63): an agent whose owner isn't known may be the person's own, so the invite offers no
+    /// block for it (`SpiralBlockRule`); the spaces as last read decide. Nor an assistant's invite still being told
+    /// (`AssistantInvite` other than `none`): its «someone else's» may be the first read of a new account, read again.
+    private func offersBlock(_ userID: String, roomID: String) -> Bool {
+        // `AssistantInvite.none`, spelled out: a bare `.none` beside an optional is `Optional.none`.
+        let invite = state.rooms.first { $0.id == roomID }?.assistantInvite ?? AssistantInvite.none
+        guard invite == AssistantInvite.none else { return false }
+        return userSession.agentsStore?.offersBlock(userID: userID, isBlocked: false) ?? true
+    }
+    
+    /// AGENT-PLATFORM (1.0.4, AD62): the row's Leave rule, for its confirm and for Report room.
+    private func offersLeave(roomID: String) -> Bool {
+        guard state.rooms.first(where: { $0.id == roomID })?.offersLeave != false else {
+            MXLog.error("Ignoring a leave of a chat that offers none: \(roomID)")
+            return false
+        }
+        return true
     }
     
     private func declineInvite(roomID: String) async {

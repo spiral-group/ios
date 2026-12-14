@@ -11,6 +11,7 @@ import SwiftUI
 
 struct DeactivateAccountScreenCoordinatorParameters {
     let clientProxy: ClientProxyProtocol
+    let mediaProvider: MediaProviderProtocol // AGENT-PLATFORM (1.0.4): the account's avatar
     let userIndicatorController: UserIndicatorControllerProtocol
     var spiralDeletion: SpiralAccountDeletion? // AGENT-PLATFORM (Brief 0078)
 }
@@ -31,6 +32,7 @@ final class DeactivateAccountScreenCoordinator: CoordinatorProtocol {
     
     init(parameters: DeactivateAccountScreenCoordinatorParameters) {
         viewModel = DeactivateAccountScreenViewModel(clientProxy: parameters.clientProxy,
+                                                     mediaProvider: parameters.mediaProvider, // AGENT-PLATFORM (1.0.4)
                                                      userIndicatorController: parameters.userIndicatorController,
                                                      spiralDeletion: parameters.spiralDeletion)
     }

@@ -1,11 +1,3 @@
-"soft_logout_clear_data_dialog_content" = "清除当前存储在此设备上的所有数据？\n再次登录即可访问你的账户数据和消息。";
-"soft_logout_clear_data_dialog_title" = "清除数据";
-"soft_logout_clear_data_notice" = "警告：你的个人数据（包括加密密钥）仍存储在此设备上。\n\n如果你已停止使用此设备，或想登录另一个账户，请清除这些数据。";
-"soft_logout_clear_data_submit" = "清除所有数据";
-"soft_logout_clear_data_title" = "清除个人数据";
-"soft_logout_signin_e2e_warning_notice" = "登录以恢复仅存储在此设备上的加密密钥。你需要它们才能在任何设备上阅读所有安全消息。";
-"soft_logout_signin_notice" = "你的主服务器（%1$s）管理员已将你从账户 %2$s（%3$s）中退出登录。";
-"soft_logout_signin_title" = "登录";
 "screen_home_tab_agents" = "智能体";
 "screen_agent_spaces_title" = "智能体";
 "screen_agent_spaces_kind_personal" = "个人";
@@ -17,6 +9,7 @@
 "screen_agent_detail_error_title" = "无法加载此智能体";
 /* AGENT-PLATFORM (1.0.2 critic polish): Spiral's “Couldn't load …” for each failed read, the recovery key's unknown state, the catalogue's setting-up and update actions, and a room's name in quotes. Localazy: change %1$@ -> %1$s */
 "screen_add_tool_load_failed" = "无法加载工具";
+"screen_add_tool_agent_joining" = "助理正在加入此聊天…";
 "screen_agent_sheet_load_failed" = "无法加载此聊天的智能体";
 "screen_agent_activity_load_failed" = "无法加载活动";
 "screen_notifications_hub_load_failed" = "无法加载你的通知";
@@ -30,7 +23,6 @@
 "screen_interactive_catalog_room_name_quoted" = "“%1$@”";
 "screen_agent_detail_no_rooms" = "尚未加入任何聊天。点按“添加到聊天”将它加入聊天。";
 "screen_agent_detail_no_tools" = "没有工具";
-"screen_agent_detail_verification_banner" = "%1$d 个验证请求需要你处理";
 "screen_agent_in_room_section_title" = "工具";
 "screen_agent_in_room_remove" = "将智能体移出聊天";
 "screen_agent_in_room_remove_alert_title" = "移除智能体？";
@@ -104,7 +96,17 @@
 "screen_approval_detail_action_edit" = "编辑草稿";
 "screen_approval_detail_action_save" = "保存并发送";
 "screen_approval_detail_send_failed_title" = "无法送达消息";
-"screen_approval_detail_send_failed_subtitle" = "你的决定已被记录，但消息未送达房间。你可以重试，或忽略后由编排器自动重试。";
+"screen_approval_detail_send_failed_message" = "消息未发送。你可以在聊天中重新编写。";
+"screen_approval_detail_send_failed_message_not_in_chat" = "消息未发送。";
+"screen_approval_detail_closed_approved" = "你已批准此请求。";
+"screen_approval_detail_closed_edited" = "你已按你的修改批准。";
+"screen_approval_detail_closed_rejected" = "你已拒绝此请求。";
+"screen_approval_detail_closed_not_blocked" = "你选择了不屏蔽此人。";
+"screen_approval_detail_closed_expired" = "此请求已关闭，未发送任何内容。";
+"screen_approval_detail_closed_approved_not_sent" = "你已批准此请求，但消息未发送。";
+"screen_approval_detail_closed_edited_not_sent" = "你已按你的修改批准，但消息未发送。";
+"screen_approval_detail_closed_expired_block" = "此请求已关闭，没有屏蔽任何人。";
+"screen_approval_detail_sent_section_title" = "已发送的消息";
 "action_approval_approve" = "批准";
 "action_approval_reject" = "拒绝";
 "notification_approval_action_failed_title" = "无法送达决定";
@@ -278,7 +280,7 @@
 "screen_identity_confirmation_cannot_confirm_spiral" = "没有其他设备或恢复密钥？";
 "screen_identity_confirmation_sign_out_spiral" = "退出登录";
 "screen_identity_confirmation_sign_out_title_spiral" = "退出登录？";
-"screen_identity_confirmation_sign_out_content_spiral" = "此设备将退出 Spiral。你可以用登录短语重新登录。";
+"screen_identity_confirmation_sign_out_content_spiral" = "此设备将退出 Spiral。如需在此设备上使用你的账户，需要重新登录。";
 "screen_identity_confirmation_sign_out_submit_spiral" = "退出登录";
 "screen_recovery_key_confirm_title_spiral" = "打开你的消息";
 "screen_recovery_key_confirm_description_spiral" = "请输入恢复密钥。确保没有人能看到你的屏幕。";
@@ -290,13 +292,10 @@
 "screen_recovery_key_confirm_success_spiral" = "消息已打开";
 "screen_recovery_key_setup_title_spiral" = "创建恢复密钥";
 "screen_recovery_key_setup_description_spiral" = "它可以在新设备上打开你的消息历史。如果丢失了，你可以在设置中创建一个新的。";
-"screen_recovery_key_setup_generate_key_spiral" = "创建恢复密钥";
 "screen_recovery_key_setup_generate_key_description_spiral" = "不要与任何人分享。";
 "screen_recovery_key_change_title_spiral" = "创建新的恢复密钥？";
 "screen_recovery_key_change_description_spiral" = "如果你丢失了当前的密钥，请这样做。新密钥创建后，旧密钥将失效。";
-"screen_recovery_key_change_generate_key_spiral" = "创建新密钥";
 "screen_recovery_key_change_generate_key_description_spiral" = "不要与任何人分享。";
-"screen_recovery_key_generating_key_spiral" = "正在创建…";
 "screen_recovery_key_save_title_spiral" = "把密钥存放在安全的地方";
 "screen_recovery_key_save_description_spiral" = "将它保存在密码管理器或加密笔记中，或者写下来放在安全的地方。";
 "screen_recovery_key_save_key_description_spiral" = "继续之前，请复制或保存它。";
@@ -304,8 +303,6 @@
 "screen_recovery_key_copied_to_clipboard_spiral" = "已复制恢复密钥";
 "screen_recovery_key_setup_confirmation_title_spiral" = "已保存密钥？";
 "screen_recovery_key_setup_confirmation_description_spiral" = "完成这一步后，你将无法再次查看此密钥。";
-"screen_recovery_key_setup_success_spiral" = "已创建恢复密钥";
-"screen_recovery_key_change_success_spiral" = "已创建新的恢复密钥";
 "screen_encryption_reset_title_spiral" = "重置加密";
 "screen_encryption_reset_footer_spiral" = "仅当你无法在另一台设备上确认，并且没有恢复密钥时才重置。";
 "screen_encryption_reset_bullet_1_spiral" = "你的账户、联系人、设置和聊天列表都会保留。";
@@ -349,7 +346,7 @@
 "confirm_recovery_key_banner_secondary_button_title_spiral" = "密钥丢了？";
 /* AGENT-PLATFORM (Brief 0083): Settings' sign-out alert, in the identity screen's words, and the profile, call and filter labels that fell back to English. */
 "screen_signout_confirmation_dialog_title_spiral" = "退出登录？";
-"screen_signout_confirmation_dialog_content_spiral" = "此设备将退出 Spiral。你可以用登录短语重新登录。";
+"screen_signout_confirmation_dialog_content_spiral" = "此设备将退出 Spiral。如需在此设备上使用你的账户，需要重新登录。";
 "screen_signout_confirmation_dialog_submit_spiral" = "退出登录";
 "screen_profile_action_call" = "通话";
 "screen_profile_action_more" = "更多";
@@ -418,6 +415,11 @@
 "spiral_app_open_full_screen" = "全屏打开";
 "a11y_spiral_app_post" = "互动，%1$@";
 "spiral_app_needs_update" = "更新应用后即可打开";
+/* AGENT-PLATFORM (1.0.4, lane AY; operator, 2026-12-05): a live post that fails. failed_to_start: its code didn't load or come up, with Retry; try_again_later: a temporary failure; tap_to_open: Android's waiting card only, unused on iOS. */
+"screen_post_failed_to_start" = "无法启动此帖子";
+"screen_post_tap_to_open" = "轻点以打开";
+"screen_post_try_again_later" = "暂时无法打开此帖子。请重试";
+"screen_interactive_post_move_not_counted" = "有人先走了一步，你的这步没有算数。";
 "screen_interactive_catalog_all_count" = "全部 %1$d";
 "screen_interactive_catalog_error_title" = "无法加载目录";
 "screen_interactive_catalog_error_hint" = "请检查网络连接后重试。";
@@ -608,6 +610,7 @@
 "screen_native_call_assistants_new_translation_others" = "你的助理翻译%1$@的话。其他人已在免费翻译中。";
 "screen_native_call_assistants_start_translation" = "开始翻译";
 "screen_native_call_assistants_start_translation_detail" = "使用你的额度。选择此语言的人都可免费收听。";
+"screen_native_call_assistants_start_translation_alone" = "有人加入后即可开始翻译。";
 "screen_native_call_assistants_listen_language" = "用%1$@收听";
 "screen_native_call_assistants_listen_free_by" = "免费：%1$@的助理已在翻译。";
 "screen_native_call_assistants_listen_free" = "免费：另一个助理已在翻译。";
@@ -755,6 +758,9 @@
 "screen_feed_author_block_message" = "你们将看不到彼此的帖子，对方也无法给你发消息。这会在 Spiral 的所有地方屏蔽对方，而不仅仅是在动态中。你可以在设置中解除屏蔽。";
 "screen_feed_author_block_failed" = "无法屏蔽。请重试。";
 "screen_feed_author_chat_failed" = "无法打开聊天。请重试。";
+"screen_feed_author_chat_agent_paused" = "你的智能体已暂停。恢复后即可与它聊天。";
+"screen_feed_author_chat_rate_limited" = "尝试次数过多。请等待一分钟后再试。";
+"screen_feed_author_chat_setup_failed" = "无法设置与你的智能体的聊天。请发送邮件至 support@spiral.md。";
 "screen_feed_author_no_posts" = "还没有帖子";
 "screen_feed_author_not_available" = "此账户的帖子不可用。";
 "screen_feed_author_posts_load_failed" = "无法加载帖子";
@@ -1024,6 +1030,8 @@
 "screen_your_data_export_failed" = "无法导出你的数据。请重试。";
 "screen_native_call_tile_incoming" = "来电";
 "screen_room_interactive_post_publish_new" = "发布为新帖子";
+"screen_room_interactive_draft_checking" = "正在确认…";
+"screen_room_interactive_draft_live_post_unknown" = "无法确认";
 "screen_approval_detail_not_found_message" = "请求已关闭，没有发送任何内容。";
 "screen_room_interactive_draft_by_agent" = "由你的智能体生成";
 "screen_your_data_call_ongoing" = "正在进行";
@@ -1042,7 +1050,6 @@
 "notification_interactive_post_result" = "游戏结束";
 "screen_agent_tools_list_needs_update_title" = "更新应用以编辑此工具";
 "screen_agent_activity_action_summarised_chat" = "总结了一个聊天";
-"notification_spiral_app_post" = "互动：%1$@";
 "notification_interactive_post_mention" = "有人提到了你";
 "screen_approval_detail_target_blocked_title" = "未发送——你已屏蔽此人";
 "screen_agent_detail_add_to_chat_empty_title" = "没有可添加的聊天";
@@ -1068,6 +1075,8 @@
 "screen_room_interactive_post_pick_agent_title" = "由谁来制作？";
 "screen_agent_settings_visitor_ask_first_description" = "新联系人需等待你同意";
 "screen_ai_consent_prompt_failed" = "无法保存你的选择。请检查网络连接后重试。";
+/* AGENT-PLATFORM (operator, 2026-12-03): the consent sheet over a room tool's arm, the line on top; %1$@ is the tool's name. English until translated. Localazy: change %1$@ -> %1$s */
+"screen_ai_consent_prompt_tool_context" = "“%1$@”工具依靠 AI 运行。要开启它，请允许 AI。";
 "screen_legal_information_source_request_spiral" = "索取源代码";
 "screen_notifications_hub_visitor_missed_call" = "未接来电";
 "screen_native_call_status_on_hold_detail" = "一通电话中断了此通话。挂断后将恢复。";
@@ -1096,6 +1105,7 @@
 "a11y_native_call_disable_speaker" = "关闭扬声器";
 "a11y_native_call_end" = "结束通话";
 "screen_agent_activity_action_published_post" = "发布了一篇帖子";
+"screen_agent_activity_action_record_call" = "通话录音";
 "screen_arm_tool_turn_off_confirm_message" = "智能体将不再为此聊天中的所有人执行此操作。你可以随时重新开启。";
 "spiral_app_card_line_by" = "来自 %1$@";
 "state_event_spiral_tool_language_changed_by_you" = "你更改了翻译：%1$@ → %2$@";
@@ -1103,6 +1113,13 @@
 "screen_room_thread_list_load_failed" = "无法加载消息列";
 "screen_agent_activity_action_unblocked_someone" = "取消屏蔽了某人";
 "screen_room_interactive_post_no_origin" = "此帖子创建时，还不支持从消息列中修改。";
+"screen_room_interactive_post_change_too_large" = "此帖子太大，无法发送给你的助手。";
+"screen_room_interactive_post_update_too_large" = "此更新太大，无法发送。";
+"screen_room_interactive_post_update_deleted" = "此帖子已被删除，因此无法更新。";
+"screen_room_interactive_post_update_not_possible" = "无法更新此帖子。";
+"screen_room_interactive_post_publish_too_large" = "此帖子太大，无法发布。";
+"screen_room_spiral_post_moves_paused" = "由于安全变更，你在此聊天中的操作已暂停。";
+"screen_room_spiral_post_moves_paused_review" = "查看";
 "screen_native_call_tile_cancelled" = "已取消的通话";
 "screen_agent_detail_add_to_chat_failure" = "无法将智能体添加到此聊天";
 "screen_agent_activity_reason_already_asked_owner" = "已经问过你";
@@ -1115,6 +1132,7 @@
 "notice_summary_moved_body" = "我无法把它发布到通话所在的聊天，所以发在这里。";
 "spiral_app_viewer_subtitle" = "互动帖子";
 "screen_native_call_agent_center_error_gone" = "该智能体会话已经结束。";
+"screen_native_call_agent_center_error_agent_left" = "助理已离开此聊天。";
 "a11y_native_call_agent_block_airing" = "%1$@，正在翻译成%2$@";
 "state_event_spiral_tool_on_by_you" = "你开启了%1$@";
 "screen_native_call_agent_block_recording" = "录音";
@@ -1122,6 +1140,11 @@
 "screen_agent_detail_pause" = "暂停";
 "screen_security_messages_section" = "消息";
 "screen_agent_activity_reason_relationship_unavailable" = "无法核实联系人";
+"screen_agent_activity_reason_recording_covered" = "另一个助理正在录制此通话";
+"screen_agent_activity_reason_e2ee_state_unknown" = "无法检查此聊天的加密状态";
+"screen_agent_activity_reason_owner_dm_unreachable" = "你不在与助理的聊天中";
+"screen_agent_activity_reason_agent_not_joined" = "你的助理尚未加入聊天";
+"screen_agent_activity_reason_tool_member_unavailable" = "其列表中的某人已不可用";
 "screen_ai_consent_prompt_allow" = "允许";
 "screen_arm_tool_turn_off_confirm_title" = "关闭此工具？";
 "screen_agent_activity_action_replied_in_chat" = "在聊天中回复了";
@@ -1146,6 +1169,7 @@
 "notice_referral_joined_hint" = "打开其个人资料";
 "screen_agent_blocked_load_failure" = "无法加载已屏蔽的人";
 "screen_room_interactive_draft_published_into" = "已发布到%1$@";
+"screen_room_interactive_draft_updated_into" = "已在%1$@中更新";
 "state_event_spiral_tool_off_by_system" = "已为%2$@关闭%1$@";
 "a11y_native_call_swap_to_held_call" = "切换到与%@的通话";
 "screen_native_call_audio_route_iphone" = "iPhone";
@@ -1220,6 +1244,8 @@
 "screen_agent_settings_visitor_off_description" = "告知对方消息已转给你（仅一次），你可以在“通知”中查看";
 "action_add_agent_to_chat" = "添加到聊天";
 "screen_deactivate_account_spiral_failed" = "无法删除账户。请稍后再试。";
+"screen_deactivate_account_spiral_confirmation" = "要删除账户 %1$@ 吗？此操作无法撤销。";
+"screen_deactivate_account_spiral_account_header" = "将删除";
 "screen_agent_activity_action_changed_call_mode" = "更改了它参与通话的方式";
 "a11y_native_call_unmute_microphone" = "取消麦克风静音";
 "screen_media_viewer_position" = "%1$d / %2$d";
@@ -1232,6 +1258,9 @@
 "screen_approval_detail_block_explainer" = "如果你屏蔽对方，你的智能体会在所有地方忽略其消息。对方不会收到通知。";
 "screen_start_invited" = "你受邀加入 Spiral";
 "screen_agent_tools_list_unavailable_message" = "此工具无法在此聊天中为该智能体运行。你可以将其关闭。";
+"screen_agent_tools_list_not_editable_subtitle" = "无法在此更改";
+"screen_agent_tools_list_not_editable_title" = "无法在此更改此工具";
+"screen_agent_tools_list_not_editable_message" = "它的设置方式无法在此屏幕上显示。你可以将其关闭。";
 "screen_agent_in_room_tool_unavailable_message" = "它的设置只能在聊天内查看。请从“聊天”打开该聊天，在那里更改此工具。";
 "screen_agent_settings_visitor_ask_first" = "先问我";
 "screen_room_interactive_post_marker_published" = "已发布到“%1$@”";
@@ -1290,7 +1319,7 @@
 "screen_agent_activity_action_left_call" = "离开了一次通话";
 "screen_your_data_memory_description" = "要清除你的助理对某人的了解，请打开其个人资料。";
 "screen_room_interactive_generating_failed" = "无法创建";
-"screen_settings_new_phrase_message" = "如果你丢失了登录短语，请使用此功能。你将选择 12 个新单词，旧短语将失效。登录密钥（通行密钥）将被撤销。你在此设备上将保持登录状态，你的消息不受影响。";
+"screen_settings_new_phrase_message" = "如果你丢失了登录短语，请使用此功能。你将选择 12 个新单词，旧短语将失效。登录密钥（通行密钥）将被撤销，通过 Google 或 Apple 登录也将断开连接——你可以在这里重新添加。你在此设备上将保持登录状态，你的消息不受影响。";
 "screen_security_this_device_section" = "此设备";
 "screen_room_interactive_draft_version" = "草稿 v%1$d";
 "screen_agent_activity_action_remembered" = "记住了关于某个联系人的信息";
@@ -1325,9 +1354,10 @@
 "screen_agent_spaces_assistant_pending" = "你的助理仍在设置中";
 "screen_room_member_details_erase_assistant_memory_alert_title" = "清除你的助理对%1$@的了解？";
 "screen_settings_new_phrase_failed" = "无法开始更改短语。请重试。";
+"screen_settings_new_phrase_unconfirmed" = "无法确认更改。如果你已保存新短语，请用它登录。";
 /* AGENT-PLATFORM (1.0.3): sign-in methods — the first phrase for an account made with Apple, Sign in with Apple for a phrase account. */
 "screen_settings_add_phrase_title" = "添加登录短语";
-"screen_settings_add_phrase_message" = "你将选择 12 个单词。除了通过 Apple 登录外，它们也能在任何设备上打开你的账户。你在此设备上将保持登录状态，你的消息不受影响。";
+"screen_settings_add_phrase_message" = "你将选择 12 个单词。除了你的其他登录方式外，它们也能在任何设备上打开你的账户。你在此设备上将保持登录状态，你的消息不受影响。";
 "screen_settings_add_phrase_auth_reason" = "验证你的身份以添加登录短语";
 "screen_settings_add_phrase_done" = "登录短语已添加";
 "screen_settings_add_phrase_failed" = "无法开始添加短语。请重试。";
@@ -1337,8 +1367,16 @@
 "screen_settings_apple_add_title" = "添加通过 Apple 登录";
 "screen_settings_apple_auth_reason" = "验证你的身份以添加通过 Apple 登录";
 "screen_settings_apple_linked" = "已添加通过 Apple 登录";
-"screen_settings_apple_taken" = "此 Apple 账户已被另一个 Spiral 账户使用";
+"screen_settings_apple_taken" = "此 Apple ID 已关联到另一个 Spiral 账户。";
 "screen_settings_apple_failed" = "无法开始添加通过 Apple 登录。请重试。";
+/* AGENT-PLATFORM (1.0.4, G7): Sign in with Google for an account, shaped like the Apple keys. */
+"screen_settings_google_title" = "通过 Google 登录";
+"screen_settings_google_connected" = "已连接";
+"screen_settings_google_add_title" = "添加通过 Google 登录";
+"screen_settings_google_auth_reason" = "验证你的身份以添加通过 Google 登录";
+"screen_settings_google_linked" = "已添加通过 Google 登录";
+"screen_settings_google_taken" = "此 Google 账户已关联到另一个 Spiral 账户。";
+"screen_settings_google_failed" = "无法开始添加通过 Google 登录。请重试。";
 "screen_deactivate_account_spiral_description" = "删除账户是%1$@的操作。它将：";
 "screen_agent_activity_action_set_reminder" = "设置了一个提醒";
 "screen_agent_activity_action_cancelled_reminder" = "取消了一个提醒";
@@ -1355,18 +1393,35 @@
 "screen_native_call_agent_block_not_delivered" = "未送达";
 "screen_native_call_participant_reconnecting" = "正在重新连接…";
 "notification_approval_action_agent_paused_body" = "未发送任何内容。请关闭其暂停，然后再次批准。";
+"notification_approval_action_unconfirmed_title" = "你的决定可能未送达";
+"notification_approval_action_unconfirmed_body" = "打开请求查看。";
+"notification_approval_action_send_failed_title" = "已批准，但消息未发送。";
+"notification_approval_action_not_sent_title" = "你的决定未发送";
+"notification_approval_action_not_sent_signed_out_body" = "你已退出收到此内容的账号。请登录该账号，然后打开请求。";
+"notification_approval_action_not_sent_no_account_body" = "在 Spiral 中打开请求进行决定。";
+"screen_account_route_end_call_to_switch" = "结束通话后才能切换账号。";
+"screen_call_back_sign_in_to_account" = "登录该账号后才能回拨。";
+"screen_call_back_open_chat" = "打开聊天后才能回拨。";
+"screen_account_route_not_opened" = "切换到该账号即可查看。";
+"screen_account_route_still_loading" = "该账号仍在加载。请稍后再试。";
+"screen_account_switcher_title" = "账户";
+"screen_add_account_already_signed_in" = "你已作为 %1$@ 登录。请选择另一个账户来添加。";
 "screen_invite_people_share_message" = "来 Spiral 找我吧——%1$@";
+"screen_invite_people_share_message_with_clip" = "来 Spiral 找我吧——%1$@\niPhone 用户：%2$@";
 "screen_native_call_status_everyone_left" = "所有人都已离开";
 "screen_approval_detail_block_action_block" = "屏蔽";
 "screen_agent_activity_action_answered_call" = "接听了一次通话";
 "screen_agent_activity_action_said_reply_not_sent" = "告知某条回复未发出";
 "notice_ai_consent_needed_title" = "回复需要 AI";
+"notice_ai_consent_needed_allowed_title" = "AI 已开启";
 "screen_advanced_settings_ai_consent_title" = "第三方 AI";
 "screen_native_call_camera_denied_settings" = "打开设置";
 "notification_approval_action_agent_paused_title" = "智能体已暂停";
 "screen_room_thread_list_empty_title" = "还没有消息列";
 "screen_agent_edit_persona_empty" = "必填。填写后才能保存。";
 "screen_native_call_failure_join" = "无法加入通话。";
+"screen_native_call_failure_join_connection" = "无法发起通话——请检查网络连接。";
+"screen_native_call_failure_joining_connection" = "无法加入通话——请检查网络连接。";
 "screen_native_call_control_sound" = "提示音";
 "screen_native_call_status_reconnecting" = "正在重新连接…";
 "notice_phrase_changed_body" = "旧短语已无法用于登录。";
@@ -1375,6 +1430,7 @@
 "screen_settings_new_phrase_passcode_required" = "请先设置设备密码——它用于保护短语的更改";
 "screen_deactivate_account_spiral_handle_prompt" = "此手机未设置密码，请输入你的用户名 %1$@ 以删除账户。";
 "screen_security_sign_in_footer" = "登录短语用于在新设备上登录你的账户。“设备与会话”会在浏览器中打开你的账户页面。";
+"screen_security_sign_in_footer_no_phrase" = "你的登录方式用于在新设备上登录你的账户。“设备与会话”会在浏览器中打开你的账户页面。";
 "screen_agent_settings_visitor_reply" = "立即回复";
 "screen_agent_activity_action_formatted_reply" = "发送了一条带格式的回复";
 "common_terms_of_use_spiral" = "使用条款";
@@ -1442,9 +1498,12 @@
 "screen_arm_tool_error_agent_does_not_join_calls" = "此智能体不加入通话，因此无法使用通话工具。";
 "screen_room_interactive_generating_hint" = "通常不到一分钟";
 "notice_phrase_changed_on_device" = "在“%1$@”上更改。";
-/* AGENT-PLATFORM (1.0.3): the owner-DM card when Sign in with Apple is added. It names no device (security review); a new phrase disconnects Apple. */
+/* AGENT-PLATFORM (1.0.3): the owner-DM card when Sign in with Apple is added. It names no device (security review); changing the phrase disconnects Apple, adding a first one doesn't (1.0.4). */
 "notice_apple_linked_title" = "已添加通过 Apple 登录";
-"notice_apple_linked_body" = "如果不是你本人，请更改登录短语：这会断开与 Apple 的连接。";
+"notice_apple_linked_body" = "如果不是你本人，请打开“安全”并设置新的登录短语（如果还没有，请先添加一个，再更改它）：这会断开与 Apple 的连接。";
+/* AGENT-PLATFORM (1.0.4, G7): the owner-DM card when Sign in with Google is added. It names no device; changing the phrase disconnects Google, adding a first one doesn't. */
+"notice_google_linked_title" = "已添加通过 Google 登录";
+"notice_google_linked_body" = "如果不是你本人，请打开“安全”并设置新的登录短语（如果还没有，请先添加一个，再更改它）：这会断开与 Google 的连接。";
 "screen_ai_consent_prompt_openai" = "OpenAI：助理读取的消息、你在与它们通话时的语音，以及它们转写的录音。";
 "screen_agent_activity_action_used_tool" = "对一条消息使用了工具";
 "screen_approval_detail_escalation_first_contact" = "有人首次给你的智能体发消息，因此它会在回复前先问你。";
@@ -1458,6 +1517,8 @@
 "screen_agent_room_tool_audience_anyone" = "面向所有人";
 "screen_native_call_video_paused" = "视频已暂停";
 "screen_room_interactive_post_updated" = "帖子已更新";
+"screen_room_interactive_post_too_large" = "此帖子超过 2 MB，没有人能打开它。未发布。";
+"screen_room_interactive_post_too_large_to_send" = "此帖子超过 2 MB，无法发送。";
 "screen_native_call_camera_failed_message" = "摄像头无法启动，因此通话将以语音继续。请稍后再点按摄像头按钮试试。";
 "screen_media_viewer_open" = "打开";
 "screen_agent_room_tool_audience_except_named" = "除%1$@之外的所有人";
@@ -1485,6 +1546,7 @@
 "screen_room_details_agents" = "智能体";
 "state_event_spiral_tool_off_by_you" = "你关闭了%1$@";
 "screen_agent_detail_control_section" = "控制";
+"screen_agent_detail_owner_dm_unreachable" = "你已退出与 %1$@ 的聊天，因此它无法联系到你。轻点“发送消息”即可回到聊天。";
 "screen_agent_activity_reason_escalation_rule_match" = "有规则要求先问你";
 "screen_room_member_details_erase_assistant_memory_alert_message" = "你的助理将永久删除它们保存的有关%1$@的信息——笔记、外联、批准记录以及你通话文字记录中此人的发言——并将此人从你的房间工具中移除。你与此人的聊天会保留。此操作无法撤销。";
 "screen_notifications_hub_visitors_section" = "来自他人";
@@ -1548,3 +1610,9 @@
 "screen_invites_assistant_decline_warning_spiral" = "如果这是你自己的助手，拒绝后将无法恢复它的聊天。";
 "a11y_roomlist_remove_filter" = "移除筛选：%1$@";
 "a11y_settings_share_profile" = "分享我的个人资料";
+"screen_room_agents_cancel_invite_message" = "取消对 %1$@ 的邀请。它的主人可以再次邀请它。";
+"screen_room_agents_remove_from_chat_message" = "将 %1$@ 从此聊天中移除。它在此聊天中的工具将停止。它的主人可以再次添加它。";
+"screen_room_timeline_not_translated" = "未翻译";
+"crypto_identity_change_pin_violation_got_it_spiral" = "知道了";
+"screen_room_interactive_post_accept_invite_first" = "请先接受你的助手发来的邀请，然后重新创建帖子。";
+"screen_room_header_connecting" = "正在连接…";

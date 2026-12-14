@@ -17,6 +17,8 @@ import SwiftUI
 import UIKit.UIGestureRecognizerSubclass
 
 struct SpiralAppPostFrame<Surface: View, Expanded: View>: View {
+    /// 1.0.4 low defect #30: a post played full screen covers the chat. Nil outside a timeline (the catalogue).
+    @Environment(\.timelineContext) private var timelineContext
     /// Width : height, from the manifest.
     let aspectRatio: CGFloat
     /// Whether the app has drawn; until then the card covers the surface.
@@ -33,6 +35,8 @@ struct SpiralAppPostFrame<Surface: View, Expanded: View>: View {
     let accessibilityLabel: String
     /// The app as it last looked: stands in for it, in place of the card.
     var standIn: UIImage?
+    /// Starts a post that failed again; the card offers Retry when there is one (1.0.4, lane AY).
+    var onRetry: (() -> Void)?
     /// A draft waits as a card of the chat's, on its bubble. A post keeps its own quiet card (question 359).
     var isChatCard = false
     /// Called as the viewer is asked for, before it shows.
@@ -83,8 +87,23 @@ struct SpiralAppPostFrame<Surface: View, Expanded: View>: View {
                              expandRequests: expandRequests,
                              onExpanded: onExpanded,
                              onClosing: onExpandedClosing,
-                             onDismissed: onExpandedDismissed,
-                             viewer: expanded)
+                             onDismissed: onExpandedDismissed) {
+                // AGENT-PLATFORM (1.0.4 low defect #30): the chat is covered only while the viewer is really on screen.
+                // Asking for it isn't enough: a viewer SwiftUI can't present (the message menu is up) never shows nor
+                // dismisses, and "covered" would stick for the visit.
+                expanded()
+                    .onAppear { reportViewerCovers(true) }
+                    .onDisappear { reportViewerCovers(false) }
+            }
+            // And whatever happens to the viewer, "covered" can't outlive the request for it or the row it plays from.
+            .onChange(of: showsViewer) { _, isShown in
+                if !isShown { reportViewerCovers(false) }
+            }
+            .onDisappear { reportViewerCovers(false) }
+    }
+
+    private func reportViewerCovers(_ isShowing: Bool) {
+        timelineContext?.send(viewAction: .coveringScreen(.postViewer, isShowing: isShowing))
     }
 
     /// The post in the shape the row decided, before anything loaded.
@@ -122,6 +141,12 @@ struct SpiralAppPostFrame<Surface: View, Expanded: View>: View {
                     .background(surfaceColor)
                     .accessibilityElement(children: .combine)
                     .accessibilityLabel(accessibilityLabel)
+                    // The label replaces the card's words, Retry's among them: it stays an action.
+                    .accessibilityActions {
+                        if let onRetry, !isLoading {
+                            Button(L10n.actionRetry, action: onRetry)
+                        }
+                    }
                     .transition(.asymmetric(insertion: .identity, removal: .opacity))
             }
         }
@@ -132,13 +157,25 @@ struct SpiralAppPostFrame<Surface: View, Expanded: View>: View {
         isChatCard ? .clear : .compound.bgSubtleSecondary
     }
     
-    @ViewBuilder
+    // AGENT-PLATFORM (operator 2026-12-12): the spinner is a small mark in the post's top corner, as on Android. Under the
+    // card's words it landed on «Interactive» (the card is as tall as its words, centred in the post).
     private var cover: some View {
-        if let standIn {
-            picture(standIn)
-        } else {
-            placeholder
+        Group {
+            if let standIn {
+                picture(standIn)
+            } else {
+                placeholder
+            }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlay(alignment: .topTrailing) {
+            // A failed post's Retry shows its own try (`retryButton`): a corner mark could land on it in a wide post.
+            // A draft's card starts at the top and its title runs to the trailing edge, where a mark would cover it.
+            if onRetry == nil, !isChatCard {
+                progress
+            }
+        }
+        .workingAfterAMoment(isLoading: isLoading, showsProgress: $showsProgress, delay: beforeSayingItIsWorking)
     }
 
     /// Fills the shape the row decided and takes no part in deciding it: an
@@ -151,17 +188,24 @@ struct SpiralAppPostFrame<Surface: View, Expanded: View>: View {
                     .scaledToFill()
             }
             .clipped()
-            .overlay(alignment: .bottom) {
-                progress
-            }
-            .workingAfterAMoment(isLoading: isLoading, showsProgress: $showsProgress, delay: beforeSayingItIsWorking)
+    }
+
+    /// Whether a start has run late enough to say so. Tests and previews have no moment passing: they show it as it is
+    /// once late.
+    private var showsSpinner: Bool {
+        showsProgress || (isLoading && (ProcessInfo.isRunningTests || ProcessInfo.isXcodePreview))
     }
 
     @ViewBuilder
     private var progress: some View {
-        if showsProgress {
+        if showsSpinner {
             ProgressView()
-                .padding(16)
+                .controlSize(.small)
+                // Reads on the app's last picture whatever its colours, as on the card.
+                .padding(6)
+                .background(.compound.bgCanvasDefault.opacity(0.9), in: Circle())
+                // Clear of the post's rounded corner.
+                .padding(8)
         }
     }
 
@@ -182,15 +226,75 @@ struct SpiralAppPostFrame<Surface: View, Expanded: View>: View {
     }
 
     private var card: some View {
-        VStack(spacing: 8) {
-            CompoundIcon(\.extensions, size: .medium, relativeTo: .compound.bodyMDSemibold)
-                .foregroundStyle(.compound.iconSecondary)
+        Group {
+            if onRetry != nil {
+                // AGENT-PLATFORM (1.0.4, lane AY): a failure's line and its Retry are what the card must say. At large
+                // text sizes, or in a wide post's short card, the icon, then the title, give way to them, and last
+                // they sit side by side, inside the frame decided from `aspect`: the row never grows. The spoken
+                // label still names the post.
+                ViewThatFits(in: .vertical) {
+                    cardContent(showsIcon: true, titleLineLimit: 3)
+                    cardContent(showsIcon: false, titleLineLimit: 3)
+                    cardContent(showsIcon: false, titleLineLimit: 1)
+                    cardContent(showsIcon: false, titleLineLimit: nil)
+                    failureBeside
+                }
+            } else {
+                cardContent(showsIcon: true, titleLineLimit: 3)
+            }
+        }
+        .padding(16)
+    }
 
-            Text(cardTitle)
-                .font(.compound.bodyMDSemibold)
-                .foregroundStyle(.compound.textPrimary)
-                .multilineTextAlignment(.center)
-                .lineLimit(3)
+    /// The failure's line with Retry beside it: the last resort of a card too short for them stacked.
+    @ViewBuilder
+    private var failureBeside: some View {
+        if let onRetry {
+            HStack(spacing: 12) {
+                Text(cardSubtitle)
+                    .font(.compound.bodySM)
+                    .foregroundStyle(.compound.textSecondary)
+                    .lineLimit(3)
+                    .minimumScaleFactor(0.7)
+                retryButton(onRetry)
+            }
+        }
+    }
+
+    private func retryButton(_ onRetry: @escaping () -> Void) -> some View {
+        Button(action: onRetry) {
+            // The try runs inside the button, at the word's size, so nothing moves.
+            Text(L10n.actionRetry)
+                .opacity(showsSpinner ? 0 : 1)
+                .overlay {
+                    if showsSpinner {
+                        ProgressView()
+                            .controlSize(.small)
+                    }
+                }
+        }
+        .buttonStyle(.compound(.secondary, size: .small))
+            // Kept in place while a try is loading, so the card doesn't jump under the reader's finger.
+            .disabled(isLoading)
+            // The card's spoken label stands for it; Retry is the card's action.
+            .accessibilityHidden(true)
+    }
+
+    /// `titleLineLimit` nil leaves the title out.
+    private func cardContent(showsIcon: Bool, titleLineLimit: Int?) -> some View {
+        VStack(spacing: 8) {
+            if showsIcon {
+                CompoundIcon(\.extensions, size: .medium, relativeTo: .compound.bodyMDSemibold)
+                    .foregroundStyle(.compound.iconSecondary)
+            }
+
+            if let titleLineLimit {
+                Text(cardTitle)
+                    .font(.compound.bodyMDSemibold)
+                    .foregroundStyle(.compound.textPrimary)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(titleLineLimit)
+            }
 
             if let cardCountdown {
                 // A new moment is a new countdown, with nothing carried over.
@@ -201,12 +305,14 @@ struct SpiralAppPostFrame<Surface: View, Expanded: View>: View {
             Text(cardSubtitle)
                 .font(.compound.bodySM)
                 .foregroundStyle(.compound.textSecondary)
+                // A failure's line can wrap; centred like the title then.
+                .multilineTextAlignment(onRetry == nil ? .leading : .center)
+
+            if let onRetry {
+                retryButton(onRetry)
+                    .padding(.top, 4)
+            }
         }
-        .padding(16)
-        .overlay(alignment: .bottom) {
-            progress
-        }
-        .workingAfterAMoment(isLoading: isLoading, showsProgress: $showsProgress, delay: beforeSayingItIsWorking)
     }
 }
 
@@ -395,16 +501,43 @@ struct SpiralAppPostFrame_Previews: PreviewProvider, TestablePreview, SpiralGate
         }
         .padding(16)
         .previewDisplayName("Never seen, and away")
+
+        // A start running late: the spinner in the corner, clear of the card's words and of the picture.
+        VStack(spacing: 16) {
+            frame(standIn: nil, isLoading: true)
+            frame(standIn: picture, isLoading: true)
+            frame(aspectRatio: SpiralAppPost.widestAspectRatio, isLoading: true)
+            // Retried after a failure: the try runs in Retry, never under a corner mark.
+            frame(aspectRatio: SpiralAppPost.widestAspectRatio, isLoading: true,
+                  subtitle: UntranslatedL10n.screenPostTryAgainLater) { }
+        }
+        .padding(16)
+        .previewDisplayName("Starting")
+
+        // A post that couldn't start, one stopped by something temporary, and the widest post's short card
+        // (1.0.4, lane AY).
+        VStack(spacing: 16) {
+            frame(subtitle: UntranslatedL10n.screenPostFailedToStart) { }
+            frame(subtitle: UntranslatedL10n.screenPostTryAgainLater) { }
+            frame(aspectRatio: SpiralAppPost.widestAspectRatio, subtitle: UntranslatedL10n.screenPostTryAgainLater) { }
+        }
+        .padding(16)
+        .previewDisplayName("Failed")
     }
 
-    private static func frame(standIn: UIImage?, isLoading: Bool) -> some View {
-        SpiralAppPostFrame(aspectRatio: 4 / 3,
+    private static func frame(aspectRatio: CGFloat = 4 / 3,
+                              standIn: UIImage? = nil,
+                              isLoading: Bool = false,
+                              subtitle: String = "Interactive",
+                              onRetry: (() -> Void)? = nil) -> some View {
+        SpiralAppPostFrame(aspectRatio: aspectRatio,
                            isReady: false,
                            isLoading: isLoading,
                            cardTitle: "Where do we eat?",
-                           cardSubtitle: "Interactive",
+                           cardSubtitle: subtitle,
                            accessibilityLabel: "Where do we eat?",
-                           standIn: standIn) {
+                           standIn: standIn,
+                           onRetry: onRetry) {
             Color.clear
         } expanded: {
             EmptyView()

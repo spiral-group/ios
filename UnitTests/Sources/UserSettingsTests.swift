@@ -35,6 +35,21 @@ struct UserSettingsTests {
         #expect(bobSettings.account.searchBreadcrumbs.isEmpty)
     }
     
+    // AGENT-PLATFORM (1.0.4): the feed's last answer is the account's own, and goes with it.
+    @Test
+    func theFeedsAnswerIsScopedToAccount() {
+        aliceSettings.account.feedIsOn = true
+        bobSettings.account.feedIsOn = false
+        #expect(appSettings.userSettings(for: "@alice:example.com").account.feedIsOn == true)
+        #expect(appSettings.userSettings(for: "@bob:example.com").account.feedIsOn == false)
+        
+        aliceSettings.account.reset()
+        
+        #expect(appSettings.userSettings(for: "@alice:example.com").account.feedIsOn == nil)
+        #expect(appSettings.userSettings(for: "@bob:example.com").account.feedIsOn == false)
+        #expect(!bobSettings.account.isReset)
+    }
+    
     // AGENT-PLATFORM (Brief 0083 L1b): hasRunNotificationPermissionsOnboarding stands in for
     // hasSignedInBefore, which went with Element Classic's import.
     @Test

@@ -1,11 +1,3 @@
-"soft_logout_clear_data_dialog_content" = "Vymazat všechna data aktuálně uložená v tomto zařízení?\nPřihlaste se znovu, abyste získali přístup k datům svého účtu a zprávám.";
-"soft_logout_clear_data_dialog_title" = "Vymazat data";
-"soft_logout_clear_data_notice" = "Upozornění: Vaše osobní data (včetně šifrovacích klíčů) jsou v tomto zařízení stále uložena.\n\nVymažte je, pokud jste toto zařízení přestali používat nebo se chcete přihlásit k jinému účtu.";
-"soft_logout_clear_data_submit" = "Vymazat všechna data";
-"soft_logout_clear_data_title" = "Vymazat osobní data";
-"soft_logout_signin_e2e_warning_notice" = "Přihlaste se, abyste obnovili šifrovací klíče uložené výhradně v tomto zařízení. Potřebujete je ke čtení všech svých zabezpečených zpráv na jakémkoli zařízení.";
-"soft_logout_signin_notice" = "Administrátor vašeho domovského serveru (%1$s) vás odhlásil z účtu %2$s (%3$s).";
-"soft_logout_signin_title" = "Přihlásit se";
 "screen_home_tab_agents" = "Agenti";
 "screen_agent_spaces_title" = "Agenti";
 "screen_agent_spaces_kind_personal" = "Osobní";
@@ -17,6 +9,7 @@
 "screen_agent_detail_error_title" = "Tohoto agenta se nepodařilo načíst";
 /* AGENT-PLATFORM (1.0.2 critic polish): Spiral's “Couldn't load …” for each failed read, the recovery key's unknown state, the catalogue's setting-up and update actions, and a room's name in quotes. Localazy: change %1$@ -> %1$s */
 "screen_add_tool_load_failed" = "Nástroje se nepodařilo načíst";
+"screen_add_tool_agent_joining" = "Asistent se připojuje k chatu…";
 "screen_agent_sheet_load_failed" = "Agenty tohoto chatu se nepodařilo načíst";
 "screen_agent_activity_load_failed" = "Aktivitu se nepodařilo načíst";
 "screen_notifications_hub_load_failed" = "Oznámení se nepodařilo načíst";
@@ -30,7 +23,6 @@
 "screen_interactive_catalog_room_name_quoted" = "„%1$@“";
 "screen_agent_detail_no_rooms" = "Zatím není v žádném chatu. Klepněte na „Přidat do chatu“ a přidejte ho do některého.";
 "screen_agent_detail_no_tools" = "Žádné nástroje";
-"screen_agent_detail_verification_banner" = "%1$d žádost o ověření vyžaduje vaši pozornost";
 "screen_agent_in_room_section_title" = "Nástroje";
 "screen_agent_in_room_remove" = "Odebrat agenta z chatu";
 "screen_agent_in_room_remove_alert_title" = "Odebrat agenta?";
@@ -104,7 +96,17 @@
 "screen_approval_detail_action_edit" = "Upravit koncept";
 "screen_approval_detail_action_save" = "Uložit a odeslat";
 "screen_approval_detail_send_failed_title" = "Zprávu se nepodařilo doručit";
-"screen_approval_detail_send_failed_subtitle" = "Vaše rozhodnutí bylo zaznamenáno, ale zpráva se do místnosti nedostala. Můžete to zkusit znovu, nebo zavřít — orchestrátor to zopakuje automaticky.";
+"screen_approval_detail_send_failed_message" = "Zpráva nebyla odeslána. Můžete ji napsat znovu v chatu.";
+"screen_approval_detail_send_failed_message_not_in_chat" = "Zpráva nebyla odeslána.";
+"screen_approval_detail_closed_approved" = "Toto jste schválili.";
+"screen_approval_detail_closed_edited" = "Schválili jste to se svými úpravami.";
+"screen_approval_detail_closed_rejected" = "Toto jste odmítli.";
+"screen_approval_detail_closed_not_blocked" = "Rozhodli jste se tuto osobu neblokovat.";
+"screen_approval_detail_closed_expired" = "Tato žádost je uzavřena. Nic nebylo odesláno.";
+"screen_approval_detail_closed_approved_not_sent" = "Toto jste schválili, ale zpráva nebyla odeslána.";
+"screen_approval_detail_closed_edited_not_sent" = "Schválili jste to se svými úpravami, ale zpráva nebyla odeslána.";
+"screen_approval_detail_closed_expired_block" = "Tato žádost je uzavřena. Nikdo nebyl zablokován.";
+"screen_approval_detail_sent_section_title" = "Zpráva odeslána";
 "action_approval_approve" = "Schválit";
 "action_approval_reject" = "Odmítnout";
 "notification_approval_action_failed_title" = "Rozhodnutí se nepodařilo doručit";
@@ -278,7 +280,7 @@
 "screen_identity_confirmation_cannot_confirm_spiral" = "Nemáte zařízení ani klíč pro obnovení?";
 "screen_identity_confirmation_sign_out_spiral" = "Odhlásit se";
 "screen_identity_confirmation_sign_out_title_spiral" = "Odhlásit se?";
-"screen_identity_confirmation_sign_out_content_spiral" = "Toto zařízení bude odhlášeno z aplikace Spiral. Znovu se můžete přihlásit pomocí přihlašovací fráze.";
+"screen_identity_confirmation_sign_out_content_spiral" = "Toto zařízení bude odhlášeno z aplikace Spiral. Abyste tu mohli účet znovu používat, budete se muset znovu přihlásit.";
 "screen_identity_confirmation_sign_out_submit_spiral" = "Odhlásit se";
 "screen_recovery_key_confirm_title_spiral" = "Odemkněte své zprávy";
 "screen_recovery_key_confirm_description_spiral" = "Zadejte klíč pro obnovení. Ujistěte se, že vaši obrazovku nikdo nevidí.";
@@ -290,13 +292,10 @@
 "screen_recovery_key_confirm_success_spiral" = "Zprávy odemčeny";
 "screen_recovery_key_setup_title_spiral" = "Vytvořte klíč pro obnovení";
 "screen_recovery_key_setup_description_spiral" = "Odemkne vám historii zpráv na novém zařízení. Pokud ho ztratíte, můžete si v Nastavení vytvořit nový.";
-"screen_recovery_key_setup_generate_key_spiral" = "Vytvořit klíč pro obnovení";
 "screen_recovery_key_setup_generate_key_description_spiral" = "Nikomu ho neukazujte.";
 "screen_recovery_key_change_title_spiral" = "Vytvořit nový klíč pro obnovení?";
 "screen_recovery_key_change_description_spiral" = "Udělejte to, pokud jste ztratili současný klíč. Jakmile vytvoříte nový, starý přestane fungovat.";
-"screen_recovery_key_change_generate_key_spiral" = "Vytvořit nový klíč";
 "screen_recovery_key_change_generate_key_description_spiral" = "Nikomu ho neukazujte.";
-"screen_recovery_key_generating_key_spiral" = "Vytváření…";
 "screen_recovery_key_save_title_spiral" = "Uložte klíč na bezpečné místo";
 "screen_recovery_key_save_description_spiral" = "Uložte ho do správce hesel nebo šifrované poznámky, případně si ho zapište a uschovejte na bezpečném místě.";
 "screen_recovery_key_save_key_description_spiral" = "Než budete pokračovat, zkopírujte ho nebo uložte.";
@@ -304,8 +303,6 @@
 "screen_recovery_key_copied_to_clipboard_spiral" = "Klíč pro obnovení zkopírován";
 "screen_recovery_key_setup_confirmation_title_spiral" = "Uložili jste klíč?";
 "screen_recovery_key_setup_confirmation_description_spiral" = "Po tomto kroku už tento klíč neuvidíte.";
-"screen_recovery_key_setup_success_spiral" = "Klíč pro obnovení vytvořen";
-"screen_recovery_key_change_success_spiral" = "Nový klíč pro obnovení vytvořen";
 "screen_encryption_reset_title_spiral" = "Resetovat šifrování";
 "screen_encryption_reset_footer_spiral" = "Resetujte jen tehdy, když nemůžete potvrdit na jiném zařízení a nemáte klíč pro obnovení.";
 "screen_encryption_reset_bullet_1_spiral" = "Váš účet, kontakty, nastavení a seznam chatů zůstanou.";
@@ -349,7 +346,7 @@
 "confirm_recovery_key_banner_secondary_button_title_spiral" = "Ztratili jste klíč?";
 /* AGENT-PLATFORM (Brief 0083): Settings' sign-out alert, in the identity screen's words, and the profile, call and filter labels that fell back to English. */
 "screen_signout_confirmation_dialog_title_spiral" = "Odhlásit se?";
-"screen_signout_confirmation_dialog_content_spiral" = "Toto zařízení bude odhlášeno z aplikace Spiral. Znovu se můžete přihlásit pomocí přihlašovací fráze.";
+"screen_signout_confirmation_dialog_content_spiral" = "Toto zařízení bude odhlášeno z aplikace Spiral. Abyste tu mohli účet znovu používat, budete se muset znovu přihlásit.";
 "screen_signout_confirmation_dialog_submit_spiral" = "Odhlásit se";
 "screen_profile_action_call" = "Hovor";
 "screen_profile_action_more" = "Více";
@@ -418,6 +415,11 @@
 "spiral_app_open_full_screen" = "Otevřít na celou obrazovku";
 "a11y_spiral_app_post" = "Interaktivní, %1$@";
 "spiral_app_needs_update" = "Aktualizujte aplikaci, abyste to mohli otevřít";
+/* AGENT-PLATFORM (1.0.4, lane AY; operator, 2026-12-05): a live post that fails. failed_to_start: its code didn't load or come up, with Retry; try_again_later: a temporary failure; tap_to_open: Android's waiting card only, unused on iOS. */
+"screen_post_failed_to_start" = "Tento příspěvek se nepodařilo spustit";
+"screen_post_tap_to_open" = "Klepnutím otevřete";
+"screen_post_try_again_later" = "Příspěvek se teď nepodařilo otevřít. Zkuste to znovu";
+"screen_interactive_post_move_not_counted" = "Někdo táhl dřív — váš tah se nezapočítal.";
 "screen_interactive_catalog_all_count" = "Vše (%1$d)";
 "screen_interactive_catalog_error_title" = "Katalog se nepodařilo načíst";
 "screen_interactive_catalog_error_hint" = "Zkontrolujte připojení a zkuste to znovu.";
@@ -608,6 +610,7 @@
 "screen_native_call_assistants_new_translation_others" = "Váš asistent překládá: %1$@. Ostatní už se překládají, zdarma.";
 "screen_native_call_assistants_start_translation" = "Spustit překlad";
 "screen_native_call_assistants_start_translation_detail" = "Čerpá váš limit. Kdo zvolí tento jazyk, poslouchá zdarma.";
+"screen_native_call_assistants_start_translation_alone" = "Překlad můžete spustit, až se někdo připojí.";
 "screen_native_call_assistants_listen_language" = "Poslouchat: %1$@";
 "screen_native_call_assistants_listen_free_by" = "Zdarma: už překládá asistent %1$@.";
 "screen_native_call_assistants_listen_free" = "Zdarma: už překládá jiný asistent.";
@@ -755,6 +758,9 @@
 "screen_feed_author_block_message" = "Navzájem neuvidíte své příspěvky a tento uživatel vám nebude moct psát. Blokování platí v celém Spiral, nejen v kanálu. Odblokovat ho můžete v Nastavení.";
 "screen_feed_author_block_failed" = "Zablokování se nepodařilo. Zkuste to znovu.";
 "screen_feed_author_chat_failed" = "Chat se nepodařilo otevřít. Zkuste to znovu.";
+"screen_feed_author_chat_agent_paused" = "Váš agent je pozastavený. Obnovte ho, abyste s ním mohli chatovat.";
+"screen_feed_author_chat_rate_limited" = "Příliš mnoho pokusů. Počkejte minutu a zkuste to znovu.";
+"screen_feed_author_chat_setup_failed" = "Chat s vaším agentem se nepodařilo nastavit. Napište na support@spiral.md.";
 "screen_feed_author_no_posts" = "Zatím žádné příspěvky";
 "screen_feed_author_not_available" = "Příspěvky tohoto účtu nejsou dostupné.";
 "screen_feed_author_posts_load_failed" = "Příspěvky se nepodařilo načíst";
@@ -1024,6 +1030,8 @@
 "screen_your_data_export_failed" = "Vaše data se nepodařilo exportovat. Zkuste to znovu.";
 "screen_native_call_tile_incoming" = "Příchozí hovor";
 "screen_room_interactive_post_publish_new" = "Zveřejnit jako nový";
+"screen_room_interactive_draft_checking" = "Ověřování…";
+"screen_room_interactive_draft_live_post_unknown" = "Nelze ověřit";
 "screen_approval_detail_not_found_message" = "Byla uzavřena a nic se neodeslalo.";
 "screen_room_interactive_draft_by_agent" = "Vytvořil váš agent";
 "screen_your_data_call_ongoing" = "Probíhající";
@@ -1042,7 +1050,6 @@
 "notification_interactive_post_result" = "Konec hry";
 "screen_agent_tools_list_needs_update_title" = "Pro úpravu tohoto nástroje aktualizujte aplikaci";
 "screen_agent_activity_action_summarised_chat" = "Shrnul chat";
-"notification_spiral_app_post" = "Interaktivní: %1$@";
 "notification_interactive_post_mention" = "Někdo vás zmínil";
 "screen_approval_detail_target_blocked_title" = "Neodesláno — tohoto člověka jste zablokovali";
 "screen_agent_detail_add_to_chat_empty_title" = "Žádné chaty, kam ho přidat";
@@ -1068,6 +1075,8 @@
 "screen_room_interactive_post_pick_agent_title" = "Kdo ho má vytvořit?";
 "screen_agent_settings_visitor_ask_first_description" = "Nový člověk počká, dokud nesouhlasíte";
 "screen_ai_consent_prompt_failed" = "Vaši volbu se nepodařilo uložit. Zkontrolujte připojení a zkuste to znovu.";
+/* AGENT-PLATFORM (operator, 2026-12-03): the consent sheet over a room tool's arm, the line on top; %1$@ is the tool's name. English until translated. Localazy: change %1$@ -> %1$s */
+"screen_ai_consent_prompt_tool_context" = "Nástroj „%1$@“ pracuje s AI. Chcete-li ho zapnout, povolte AI.";
 "screen_legal_information_source_request_spiral" = "Vyžádat zdrojový kód";
 "screen_notifications_hub_visitor_missed_call" = "Zmeškaný hovor";
 "screen_native_call_status_on_hold_detail" = "Tento hovor přerušil telefonní hovor. Pokračuje, až zavěsíte.";
@@ -1096,6 +1105,7 @@
 "a11y_native_call_disable_speaker" = "Vypnout reproduktor";
 "a11y_native_call_end" = "Ukončit hovor";
 "screen_agent_activity_action_published_post" = "Zveřejnil příspěvek";
+"screen_agent_activity_action_record_call" = "Nahrávání hovoru";
 "screen_arm_tool_turn_off_confirm_message" = "Agent to v tomto chatu přestane dělat pro všechny. Kdykoli to můžete znovu zapnout.";
 "spiral_app_card_line_by" = "Od: %1$@";
 "state_event_spiral_tool_language_changed_by_you" = "Změnili jste Překládat: %1$@ → %2$@";
@@ -1103,6 +1113,13 @@
 "screen_room_thread_list_load_failed" = "Vlákna se nepodařilo načíst";
 "screen_agent_activity_action_unblocked_someone" = "Někoho odblokoval";
 "screen_room_interactive_post_no_origin" = "Tento příspěvek vznikl dřív, než šlo příspěvky měnit z jejich vlákna.";
+"screen_room_interactive_post_change_too_large" = "Tento příspěvek je příliš velký na to, aby se dal poslat vašemu asistentovi.";
+"screen_room_interactive_post_update_too_large" = "Tato aktualizace je příliš velká na odeslání.";
+"screen_room_interactive_post_update_deleted" = "Tento příspěvek byl smazán, takže ho nelze aktualizovat.";
+"screen_room_interactive_post_update_not_possible" = "Tento příspěvek nelze aktualizovat.";
+"screen_room_interactive_post_publish_too_large" = "Tento příspěvek je příliš velký na to, aby se dal zveřejnit.";
+"screen_room_spiral_post_moves_paused" = "Vaše tahy v tomto chatu jsou pozastaveny kvůli změně zabezpečení.";
+"screen_room_spiral_post_moves_paused_review" = "Zkontrolovat";
 "screen_native_call_tile_cancelled" = "Zrušený hovor";
 "screen_agent_detail_add_to_chat_failure" = "Agenta se nepodařilo přidat do tohoto chatu";
 "screen_agent_activity_reason_already_asked_owner" = "Už se vás zeptal";
@@ -1115,6 +1132,7 @@
 "notice_summary_moved_body" = "Do místnosti hovoru se to zveřejnit nepodařilo, tak to posílám sem.";
 "spiral_app_viewer_subtitle" = "Interaktivní příspěvek";
 "screen_native_call_agent_center_error_gone" = "Tato relace agenta už skončila.";
+"screen_native_call_agent_center_error_agent_left" = "Asistent opustil tento chat.";
 "a11y_native_call_agent_block_airing" = "%1$@, překládá do: %2$@";
 "state_event_spiral_tool_on_by_you" = "Zapnuli jste %1$@";
 "screen_native_call_agent_block_recording" = "Nahrává";
@@ -1122,6 +1140,11 @@
 "screen_agent_detail_pause" = "Pozastavit";
 "screen_security_messages_section" = "Zprávy";
 "screen_agent_activity_reason_relationship_unavailable" = "Kontakt se nepodařilo ověřit";
+"screen_agent_activity_reason_recording_covered" = "Hovor už nahrává jiný asistent";
+"screen_agent_activity_reason_e2ee_state_unknown" = "Šifrování chatu se nepodařilo ověřit";
+"screen_agent_activity_reason_owner_dm_unreachable" = "Nebyli jste v chatu se svým asistentem";
+"screen_agent_activity_reason_agent_not_joined" = "Asistent se k chatu ještě nepřipojil";
+"screen_agent_activity_reason_tool_member_unavailable" = "Osoba z jeho seznamu už není dostupná";
 "screen_ai_consent_prompt_allow" = "Povolit";
 "screen_arm_tool_turn_off_confirm_title" = "Vypnout tento nástroj?";
 "screen_agent_activity_action_replied_in_chat" = "Odpověděl v chatu";
@@ -1146,6 +1169,7 @@
 "notice_referral_joined_hint" = "Otevře jeho profil";
 "screen_agent_blocked_load_failure" = "Seznam zablokovaných se nepodařilo načíst";
 "screen_room_interactive_draft_published_into" = "Zveřejněno v: %1$@";
+"screen_room_interactive_draft_updated_into" = "Aktualizováno v: %1$@";
 "state_event_spiral_tool_off_by_system" = "Nástroj %1$@ byl vypnut pro %2$@";
 "a11y_native_call_swap_to_held_call" = "Přepnout na hovor s: %@";
 "screen_native_call_audio_route_iphone" = "iPhone";
@@ -1220,6 +1244,8 @@
 "screen_agent_settings_visitor_off_description" = "Jednou oznámí, že vám zprávu předal, a vy ji uvidíte v Oznámeních";
 "action_add_agent_to_chat" = "Přidat do chatu";
 "screen_deactivate_account_spiral_failed" = "Účet se nepodařilo smazat. Zkuste to za minutu znovu.";
+"screen_deactivate_account_spiral_confirmation" = "Smazat účet %1$@? Tuto akci nelze vrátit zpět.";
+"screen_deactivate_account_spiral_account_header" = "Bude smazán";
 "screen_agent_activity_action_changed_call_mode" = "Změnil, jak se účastní hovoru";
 "a11y_native_call_unmute_microphone" = "Zapnout mikrofon";
 "screen_media_viewer_position" = "%1$d z %2$d";
@@ -1232,6 +1258,9 @@
 "screen_approval_detail_block_explainer" = "Když ho zablokujete, váš agent bude jeho zprávy všude ignorovat. Nedozví se o tom.";
 "screen_start_invited" = "Máte pozvánku do Spiral";
 "screen_agent_tools_list_unavailable_message" = "Tento nástroj u tohoto agenta v tomto chatu nefunguje. Můžete ho vypnout.";
+"screen_agent_tools_list_not_editable_subtitle" = "Zde nelze změnit";
+"screen_agent_tools_list_not_editable_title" = "Tento nástroj zde nelze změnit";
+"screen_agent_tools_list_not_editable_message" = "Byl nastaven způsobem, který tato obrazovka nedokáže zobrazit. Můžete ho vypnout.";
 "screen_agent_in_room_tool_unavailable_message" = "Jeho nastavení lze číst jen zevnitř chatu. Otevřete chat z karty Chaty a změňte nástroj tam.";
 "screen_agent_settings_visitor_ask_first" = "Zeptat se mě";
 "screen_room_interactive_post_marker_published" = "Zveřejněno v „%1$@“";
@@ -1290,7 +1319,7 @@
 "screen_agent_activity_action_left_call" = "Opustil hovor";
 "screen_your_data_memory_description" = "Chcete-li vymazat, co vaši asistenti o někom vědí, otevřete jeho profil.";
 "screen_room_interactive_generating_failed" = "Nepodařilo se ho vytvořit";
-"screen_settings_new_phrase_message" = "Použijte, pokud jste přihlašovací frázi ztratili. Zvolíte 12 nových slov a stará fráze přestane fungovat. Přihlašovací klíče (passkeys) budou odvolány. Na tomto zařízení zůstanete přihlášeni a vaše zprávy to neovlivní.";
+"screen_settings_new_phrase_message" = "Použijte, pokud jste přihlašovací frázi ztratili. Zvolíte 12 nových slov a stará fráze přestane fungovat. Přihlašovací klíče (passkeys) budou odvolány a přihlášení přes Google nebo Apple bude odpojeno — zde ho můžete znovu přidat. Na tomto zařízení zůstanete přihlášeni a vaše zprávy to neovlivní.";
 "screen_security_this_device_section" = "Toto zařízení";
 "screen_room_interactive_draft_version" = "Koncept v%1$d";
 "screen_agent_activity_action_remembered" = "Zapamatoval si něco o kontaktu";
@@ -1325,9 +1354,10 @@
 "screen_agent_spaces_assistant_pending" = "Váš asistent se ještě nastavuje";
 "screen_room_member_details_erase_assistant_memory_alert_title" = "Vymazat, co vaši asistenti vědí o %1$@?";
 "screen_settings_new_phrase_failed" = "Změnu fráze se nepodařilo zahájit. Zkuste to znovu.";
+"screen_settings_new_phrase_unconfirmed" = "Změnu se nepodařilo potvrdit. Pokud jste uložili novou frázi, přihlaste se s ní.";
 /* AGENT-PLATFORM (1.0.3): sign-in methods — the first phrase for an account made with Apple, Sign in with Apple for a phrase account. */
 "screen_settings_add_phrase_title" = "Přidat přihlašovací frázi";
-"screen_settings_add_phrase_message" = "Zvolíte 12 slov. Otevřou váš účet na jakémkoli zařízení, vedle přihlášení přes Apple. Na tomto zařízení zůstanete přihlášeni a vaše zprávy to neovlivní.";
+"screen_settings_add_phrase_message" = "Zvolíte 12 slov. Otevřou váš účet na jakémkoli zařízení, vedle vašich dalších způsobů přihlášení. Na tomto zařízení zůstanete přihlášeni a vaše zprávy to neovlivní.";
 "screen_settings_add_phrase_auth_reason" = "Potvrďte, že jste to vy, abyste mohli přidat přihlašovací frázi";
 "screen_settings_add_phrase_done" = "Přihlašovací fráze přidána";
 "screen_settings_add_phrase_failed" = "Přidání fráze se nepodařilo zahájit. Zkuste to znovu.";
@@ -1337,8 +1367,16 @@
 "screen_settings_apple_add_title" = "Přidat přihlášení přes Apple";
 "screen_settings_apple_auth_reason" = "Potvrďte, že jste to vy, abyste mohli přidat přihlášení přes Apple";
 "screen_settings_apple_linked" = "Přihlášení přes Apple přidáno";
-"screen_settings_apple_taken" = "Toto Apple ID už používá jiný účet Spiral";
+"screen_settings_apple_taken" = "Toto Apple ID je už propojené s jiným účtem Spiral.";
 "screen_settings_apple_failed" = "Přidání přihlášení přes Apple se nepodařilo zahájit. Zkuste to znovu.";
+/* AGENT-PLATFORM (1.0.4, G7): Sign in with Google for an account, shaped like the Apple keys. */
+"screen_settings_google_title" = "Přihlášení přes Google";
+"screen_settings_google_connected" = "Připojeno";
+"screen_settings_google_add_title" = "Přidat přihlášení přes Google";
+"screen_settings_google_auth_reason" = "Potvrďte, že jste to vy, abyste mohli přidat přihlášení přes Google";
+"screen_settings_google_linked" = "Přihlášení přes Google přidáno";
+"screen_settings_google_taken" = "Tento účet Google je už propojený s jiným účtem Spiral.";
+"screen_settings_google_failed" = "Přidání přihlášení přes Google se nepodařilo zahájit. Zkuste to znovu.";
 "screen_deactivate_account_spiral_description" = "Smazání účtu je %1$@. Co se stane:";
 "screen_agent_activity_action_set_reminder" = "Nastavil připomínku";
 "screen_agent_activity_action_cancelled_reminder" = "Zrušil připomínku";
@@ -1355,18 +1393,35 @@
 "screen_native_call_agent_block_not_delivered" = "Nedoručeno";
 "screen_native_call_participant_reconnecting" = "Obnovování připojení…";
 "notification_approval_action_agent_paused_body" = "Nic se neodeslalo. Vypněte pozastavení a pak schvalte znovu.";
+"notification_approval_action_unconfirmed_title" = "Vaše rozhodnutí možná nedorazilo";
+"notification_approval_action_unconfirmed_body" = "Otevřete žádost a zkontrolujte to.";
+"notification_approval_action_send_failed_title" = "Schváleno, ale zpráva se neodeslala.";
+"notification_approval_action_not_sent_title" = "Vaše rozhodnutí se neodeslalo";
+"notification_approval_action_not_sent_signed_out_body" = "Z účtu, do kterého to přišlo, jste odhlášeni. Přihlaste se do něj a pak otevřete žádost.";
+"notification_approval_action_not_sent_no_account_body" = "Otevřete žádost ve Spiralu a rozhodněte.";
+"screen_account_route_end_call_to_switch" = "Ukončete hovor, abyste mohli přepnout účet.";
+"screen_call_back_sign_in_to_account" = "Přihlaste se k tomu účtu, abyste mohli zavolat zpět.";
+"screen_call_back_open_chat" = "Otevřete chat, abyste mohli zavolat zpět.";
+"screen_account_route_not_opened" = "Přepněte na ten účet, abyste to viděli.";
+"screen_account_route_still_loading" = "Ten účet se ještě načítá. Zkuste to za chvíli znovu.";
+"screen_account_switcher_title" = "Účty";
+"screen_add_account_already_signed_in" = "Už jste přihlášeni jako %1$@. Vyberte jiný účet, který chcete přidat.";
 "screen_invite_people_share_message" = "Přidej se ke mně ve Spiral — %1$@";
+"screen_invite_people_share_message_with_clip" = "Přidej se ke mně ve Spiral — %1$@\nNa iPhonu: %2$@";
 "screen_native_call_status_everyone_left" = "Všichni odešli";
 "screen_approval_detail_block_action_block" = "Zablokovat";
 "screen_agent_activity_action_answered_call" = "Přijal hovor";
 "screen_agent_activity_action_said_reply_not_sent" = "Oznámil, že odpověď nebyla odeslána";
 "notice_ai_consent_needed_title" = "Odpovědi vyžadují AI";
+"notice_ai_consent_needed_allowed_title" = "AI je zapnutá";
 "screen_advanced_settings_ai_consent_title" = "AI třetích stran";
 "screen_native_call_camera_denied_settings" = "Otevřít Nastavení";
 "notification_approval_action_agent_paused_title" = "Agent je pozastaven";
 "screen_room_thread_list_empty_title" = "Zatím žádná vlákna";
 "screen_agent_edit_persona_empty" = "Povinné. Pro uložení vyplňte.";
 "screen_native_call_failure_join" = "K hovoru se nepodařilo připojit.";
+"screen_native_call_failure_join_connection" = "Hovor se nepodařilo zahájit – zkontrolujte připojení.";
+"screen_native_call_failure_joining_connection" = "K hovoru se nepodařilo připojit – zkontrolujte připojení.";
 "screen_native_call_control_sound" = "Zvuk";
 "screen_native_call_status_reconnecting" = "Obnovování připojení…";
 "notice_phrase_changed_body" = "Stará fráze už k přihlášení nefunguje.";
@@ -1375,6 +1430,7 @@
 "screen_settings_new_phrase_passcode_required" = "Nejdřív nastavte kód zařízení — chrání změnu fráze";
 "screen_deactivate_account_spiral_handle_prompt" = "Tento telefon nemá kód, takže pro smazání účtu zadejte své uživatelské jméno, %1$@.";
 "screen_security_sign_in_footer" = "Přihlašovací fráze otevře váš účet na novém zařízení. Zařízení a relace otevře stránku vašeho účtu v prohlížeči.";
+"screen_security_sign_in_footer_no_phrase" = "Vaše způsoby přihlášení otevřou váš účet na novém zařízení. Zařízení a relace otevře stránku vašeho účtu v prohlížeči.";
 "screen_agent_settings_visitor_reply" = "Odpovídat hned";
 "screen_agent_activity_action_formatted_reply" = "Poslal formátovanou odpověď";
 "common_terms_of_use_spiral" = "Podmínky používání";
@@ -1442,9 +1498,12 @@
 "screen_arm_tool_error_agent_does_not_join_calls" = "Tento agent se nepřipojuje k hovorům, takže nástroje pro hovory pro něj nejsou k dispozici.";
 "screen_room_interactive_generating_hint" = "Obvykle do minuty";
 "notice_phrase_changed_on_device" = "Změněno na zařízení „%1$@“.";
-/* AGENT-PLATFORM (1.0.3): the owner-DM card when Sign in with Apple is added. It names no device (security review); a new phrase disconnects Apple. */
+/* AGENT-PLATFORM (1.0.3): the owner-DM card when Sign in with Apple is added. It names no device (security review); changing the phrase disconnects Apple, adding a first one doesn't (1.0.4). */
 "notice_apple_linked_title" = "Přihlášení přes Apple přidáno";
-"notice_apple_linked_body" = "Pokud jste to nebyli vy, změňte přihlašovací frázi: tím se Apple odpojí.";
+"notice_apple_linked_body" = "Pokud jste to nebyli vy, otevřete Zabezpečení a nastavte novou přihlašovací frázi (pokud žádnou nemáte, přidejte ji a pak ji změňte): tím se Apple odpojí.";
+/* AGENT-PLATFORM (1.0.4, G7): the owner-DM card when Sign in with Google is added. It names no device; changing the phrase disconnects Google, adding a first one doesn't. */
+"notice_google_linked_title" = "Přihlášení přes Google přidáno";
+"notice_google_linked_body" = "Pokud jste to nebyli vy, otevřete Zabezpečení a nastavte novou přihlašovací frázi (pokud žádnou nemáte, přidejte ji a pak ji změňte): tím se Google odpojí.";
 "screen_ai_consent_prompt_openai" = "OpenAI: zprávy, které asistenti čtou, váš hlas v hovorech s nimi a nahrávky, které přepisují.";
 "screen_agent_activity_action_used_tool" = "Použil nástroj na zprávu";
 "screen_approval_detail_escalation_first_contact" = "Vašemu agentovi někdo napsal poprvé, proto se vás před odpovědí ptá.";
@@ -1458,6 +1517,8 @@
 "screen_agent_room_tool_audience_anyone" = "pro všechny";
 "screen_native_call_video_paused" = "Video pozastaveno";
 "screen_room_interactive_post_updated" = "Příspěvek aktualizován";
+"screen_room_interactive_post_too_large" = "Tento příspěvek je větší než 2 MB, takže by ho nikdo nemohl otevřít. Nebyl zveřejněn.";
+"screen_room_interactive_post_too_large_to_send" = "Tento příspěvek je větší než 2 MB, takže ho nelze odeslat.";
 "screen_native_call_camera_failed_message" = "Kameru se nepodařilo spustit, takže hovor pokračuje se zvukem. Zkuste za chvíli znovu tlačítko kamery.";
 "screen_media_viewer_open" = "Otevřít";
 "screen_agent_room_tool_audience_except_named" = "pro všechny kromě: %1$@";
@@ -1485,6 +1546,7 @@
 "screen_room_details_agents" = "Agenti";
 "state_event_spiral_tool_off_by_you" = "Vypnuli jste %1$@";
 "screen_agent_detail_control_section" = "Ovládání";
+"screen_agent_detail_owner_dm_unreachable" = "Opustili jste chat s %1$@, takže vás nemůže kontaktovat. Klepnutím na „Zpráva“ se do chatu vrátíte.";
 "screen_agent_activity_reason_escalation_rule_match" = "Podle pravidla se má nejdřív zeptat vás";
 "screen_room_member_details_erase_assistant_memory_alert_message" = "Vaši asistenti trvale smažou, co o %1$@ uchovávají — poznámky, oslovování, schválení a jeho výroky v přepisech vašich hovorů — a odeberou ho z nástrojů vašich místností. Vaše chaty s ním zůstanou. Tuto akci nelze vrátit zpět.";
 "screen_notifications_hub_visitors_section" = "Od lidí";
@@ -1548,3 +1610,9 @@
 "screen_invites_assistant_decline_warning_spiral" = "Pokud je to váš vlastní asistent, jeho chat po odmítnutí nepůjde obnovit.";
 "a11y_roomlist_remove_filter" = "Odebrat filtr: %1$@";
 "a11y_settings_share_profile" = "Sdílet můj profil";
+"screen_room_agents_cancel_invite_message" = "Zruší pozvánku pro %1$@. Majitel ho může pozvat znovu.";
+"screen_room_agents_remove_from_chat_message" = "Odebere %1$@ z tohoto chatu. Jeho nástroje v tomto chatu přestanou fungovat. Majitel ho může přidat znovu.";
+"screen_room_timeline_not_translated" = "Nepřeloženo";
+"crypto_identity_change_pin_violation_got_it_spiral" = "Rozumím";
+"screen_room_interactive_post_accept_invite_first" = "Přijměte pozvánku svého asistenta a pak vytvořte příspěvek znovu.";
+"screen_room_header_connecting" = "Připojování…";

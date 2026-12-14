@@ -22,8 +22,9 @@ struct ToolMemberPickerScreenCoordinatorParameters {
 }
 
 enum ToolMemberPickerScreenCoordinatorAction {
-    /// User confirmed — carries the chosen MXIDs back to the arm form.
-    case confirm(members: [String])
+    /// User confirmed — carries the chosen MXIDs back to the arm form, with the names the picker shows them by
+    /// (1.0.4 low defect #25).
+    case confirm(members: [String], displayNames: [String: String])
 }
 
 final class ToolMemberPickerScreenCoordinator: CoordinatorProtocol {
@@ -49,10 +50,17 @@ final class ToolMemberPickerScreenCoordinator: CoordinatorProtocol {
             guard let self else { return }
             switch action {
             case .confirm(let members):
-                actionsSubject.send(.confirm(members: members))
+                actionsSubject.send(.confirm(members: members, displayNames: displayNames))
             }
         }
         .store(in: &cancellables)
+    }
+
+    private var displayNames: [String: String] {
+        guard case .loaded(let members) = viewModel.context.viewState.listState else { return [:] }
+        return members.reduce(into: [:]) { names, member in
+            if let name = member.displayName { names[member.userID] = name }
+        }
     }
 
     func toPresentable() -> AnyView {

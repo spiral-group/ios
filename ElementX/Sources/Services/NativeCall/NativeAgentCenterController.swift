@@ -362,6 +362,8 @@ enum NativeAgentCenterError: Equatable {
     case conflict
     /// 410 — the session ended underneath us.
     case gone
+    /// 409 `/errors/agent-not-in-room` — a control turned on while the assistant is no longer in the call's room; final.
+    case agentLeft
     /// 422 — the backend refused the write, and said why.
     case rejected(String)
     /// The write was refused on this device, before the backend saw it.
@@ -385,6 +387,7 @@ enum NativeAgentCenterError: Equatable {
         switch self {
         case .conflict: UntranslatedL10n.screenNativeCallAgentCenterErrorConflict
         case .gone: UntranslatedL10n.screenNativeCallAgentCenterErrorGone
+        case .agentLeft: UntranslatedL10n.screenNativeCallAgentCenterErrorAgentLeft
         // The backend's refusal names the offending rule; it is the only
         // thing that tells the owner WHAT to fix.
         case .rejected(let detail): detail
@@ -406,6 +409,7 @@ enum NativeAgentCenterError: Equatable {
         switch error {
         case .conflict: self = .conflict
         case .gone: self = .gone
+        case .agentNotInRoom: self = .agentLeft
         // Both are 422s the owner must read and act on, and the detail is what
         // names the fix; the distinction only matters upstream, where it
         // decides whether to send an invite.
@@ -425,6 +429,9 @@ enum NativeAgentCenterError: Equatable {
 @MainActor
 final class NativeAgentCenterController {
     private let agentPlatformService: AgentPlatformServiceProtocol?
+    /// The session's Agents store (1.0.4 R1): the call's Limit page and consent prompt read through it. Weak: it goes
+    /// with the session.
+    private weak var agentsStore: AgentsStore?
     private let roomID: String
     /// Matrix-side membership lookup, injected so the controller stays
     /// testable without a room proxy.
@@ -448,6 +455,7 @@ final class NativeAgentCenterController {
     }
 
     init(agentPlatformService: AgentPlatformServiceProtocol?,
+         agentsStore: AgentsStore? = nil,
          roomID: String,
          roomMemberMxids: @escaping @MainActor () async -> Set<String>,
          inviteAgent: @escaping @MainActor (String) async -> Bool,
@@ -458,6 +466,7 @@ final class NativeAgentCenterController {
          endingRecheckInterval: Duration = .seconds(1),
          joinPollInterval: Duration = .milliseconds(1500)) {
         self.agentPlatformService = agentPlatformService
+        self.agentsStore = agentsStore
         snapshotSubject = .init(NativeAgentCenterSnapshot(isConfigured: agentPlatformService != nil))
         self.roomID = roomID
         self.roomMemberMxids = roomMemberMxids
@@ -503,6 +512,8 @@ final class NativeAgentCenterController {
 
     private var reloadInFlight: Task<Void, Never>?
     private var reloadRequestedWhileInFlight = false
+    /// The sessions a write's answer was applied to since the reload in flight started.
+    private var sessionsWrittenDuringReload: Set<String> = []
 
     private func performReload() async {
         guard let agentPlatformService else {
@@ -513,6 +524,7 @@ final class NativeAgentCenterController {
         var pending = snapshotSubject.value
         pending.isLoading = true
         snapshotSubject.value = pending
+        sessionsWrittenDuringReload = []
 
         let contexts: [VoiceSessionControlContext]
         switch await agentPlatformService.voiceSessionControlContexts(roomID: roomID) {
@@ -536,10 +548,14 @@ final class NativeAgentCenterController {
         }
 
         var sessions: [NativeAgentCenterSession] = []
+        var unreadSessionIDs: Set<String> = []
+        // 1.0.4: the tick each session's controls read left at, what it can settle and what it is older than.
+        var readSentAt: [String: Int] = [:]
         // One retry budget for the whole read: sessions read one after another, and each 503 retried on its own
         // would keep the load (and a reload queued behind it) waiting seconds per session.
         var retries = Self.controlsRetryBudget
         for context in contexts {
+            readSentAt[context.sessionID] = clock
             switch await Self.readControls(sessionID: context.sessionID, from: agentPlatformService, retries: &retries) {
             case .success(let controls):
                 sessions.append(Self.session(context: context, controls: controls))
@@ -550,6 +566,7 @@ final class NativeAgentCenterController {
             case .failure(let error):
                 MXLog.warning("Agent center: controls read failed for \(context.sessionID): \(error)")
                 sessions.append(Self.session(context: context, controls: nil))
+                unreadSessionIDs.insert(context.sessionID)
             }
         }
 
@@ -574,6 +591,23 @@ final class NativeAgentCenterController {
         for session in ended {
             await noteStop(session, candidates: candidates, service: agentPlatformService)
         }
+        // A write answered while this read was out may be newer than what it read, control by control.
+        let current = snapshotSubject.value.sessions
+        sessions = sessions.map { read in
+            let isReadKnown = !unreadSessionIDs.contains(read.sessionID)
+            let sentAt = readSentAt[read.sessionID] ?? 0
+            guard sessionsWrittenDuringReload.contains(read.sessionID),
+                  let written = current.first(where: { $0.sessionID == read.sessionID }) else {
+                // 1.0.4: the server's revisions, taken as they are (a decrease too), settle the session's switches.
+                if isReadKnown { noteRevisions(of: read, read: read, sentAt: sentAt) }
+                return read
+            }
+            let merged = Self.merged(read: read, written: written, isReadKnown: isReadKnown)
+            if isReadKnown { noteRevisions(of: merged, read: read, sentAt: sentAt) }
+            return merged
+        }
+        unsettledRevisions = unsettledRevisions.filter { key, _ in sessions.contains { $0.sessionID == key.sessionID } }
+        ownAnswers = ownAnswers.filter { key, _ in sessions.contains { $0.sessionID == key.sessionID } }
         finishLoad(sessions: sessions,
                    candidates: candidates,
                    availableLanguages: availableLanguages,
@@ -787,9 +821,12 @@ final class NativeAgentCenterController {
     }
 
     /// The call this agent center serves has ended, or its screen stopped: an add still waiting to retry sends
-    /// nothing more, so no assistant is attached to, or invited into, a call the person left.
+    /// nothing more, so no assistant is attached to, or invited into, a call the person left; nor does a session
+    /// control's write the service still retries, which would meet a 410.
     func stop() {
         isStopped = true
+        switchWrites.values.forEach { $0.task.cancel() }
+        translationWrites.values.forEach { $0.cancel() }
     }
 
     /// `translation-intent-unavailable` (ADR-0094 A.2) is the app's own mistake, never the person's: refused quietly,
@@ -862,16 +899,15 @@ final class NativeAgentCenterController {
 
     /// The consent prompt the sheet shows for "Allow AI" (F3b): Brief 0078's own screen and words.
     /// The weekly Limit page for an own agent (Brief 0079 3c), read through its own store: "My limit" next to a limit's
-    /// refusal (question 401, board A). Nil without a platform.
+    /// refusal (question 401, board A), read through the session's store. Nil without a platform.
     func makeUsageViewModel(agentID: String) -> AgentUsageScreenViewModel? {
-        guard let agentPlatformService else { return nil }
-        return AgentUsageScreenViewModel(agentID: agentID, store: AgentsStore(service: agentPlatformService))
+        guard agentPlatformService != nil, let agentsStore else { return nil }
+        return AgentUsageScreenViewModel(agentID: agentID, store: agentsStore)
     }
 
     func makeAIConsentViewModel() -> AIConsentPromptScreenViewModel? {
-        agentPlatformService.map {
-            AIConsentPromptScreenViewModel(store: AgentsStore(service: $0), privacyURL: SpiralEnvironment.current.privacyURL)
-        }
+        guard agentPlatformService != nil, let agentsStore else { return nil }
+        return AIConsentPromptScreenViewModel(store: agentsStore, privacyURL: SpiralEnvironment.current.privacyURL)
     }
 
     // MARK: - Following a join (B1, N8)
@@ -939,7 +975,7 @@ final class NativeAgentCenterController {
             case .aiLimit: .budgetReached
             case .translationPaused, .callCap: .categoryPaused(.callTranslation, refusal.pauseUntil.map(AgentUsage.Pause.until) ?? .untilChanged)
             }
-        case .gone, .rejected, .intentUnavailable, .recordingCovered, .serviceUnavailable, .unauthorized, .unavailable: .failed
+        case .gone, .rejected, .intentUnavailable, .recordingCovered, .agentNotInRoom, .serviceUnavailable, .unauthorized, .unavailable: .failed
         }
     }
 
@@ -1004,9 +1040,13 @@ final class NativeAgentCenterController {
     /// used to snap back for all of them. Turning one OFF shows the
     /// confirmed state until the server answers. One write per switch at
     /// a time: the rollback restores what the tap superseded, which a
-    /// second write would have clobbered.
+    /// second write would have clobbered. The latest tap wins (review,
+    /// 2026-11-30): a tap to the other state while a write is out — the
+    /// service may be retrying its 503 — cancels that write, which sends
+    /// nothing more, and goes once it has stopped; the same state again is
+    /// the write already out. Hanging up (`stop()`) cancels the write too.
     func setSwitch(sessionID: String, control: VoiceSessionSwitch, enabled: Bool) async -> Bool {
-        guard let agentPlatformService,
+        guard agentPlatformService != nil,
               let session = snapshotSubject.value.sessions.first(where: { $0.sessionID == sessionID }) else {
             setError(.gone, scope: .session(sessionID, Self.row(of: control)))
             return false
@@ -1016,13 +1056,71 @@ final class NativeAgentCenterController {
             setError(.notOwner, scope: .session(sessionID, Self.row(of: control)))
             return false
         }
+        guard !isStopped else { return false }
 
-        let inFlight = SwitchWrite(sessionID: sessionID, control: control)
-        guard switchWritesInFlight.insert(inFlight).inserted else {
-            MXLog.warning("Agent center: a \(control.rawValue) write is already out for \(sessionID); dropping the second tap")
-            return false
+        let key = SwitchWrite(sessionID: sessionID, control: control)
+        let earlier = switchWrites[key]
+        if let earlier {
+            guard earlier.enabled != enabled else {
+                MXLog.warning("Agent center: the same \(control.rawValue) write is already out for \(sessionID); dropping the second tap")
+                return false
+            }
+            MXLog.info("Agent center: a \(control.rawValue) tap replaces the write still out for \(sessionID)")
+            earlier.task.cancel()
         }
-        defer { switchWritesInFlight.remove(inFlight) }
+        let write = InFlightSwitch(enabled: enabled, task: Task { [weak self] in
+            let earlierOutcome = await earlier?.task.value
+            // A replaced write's lost answer leaves the server's revision unknown: the write that goes reads the
+            // controls again first, and since the lost write may still land after that read, it retries a 409 once. A
+            // write replaced before it went hands both on to the next, however its read went. An unsettled revision
+            // (1.0.4: one that may have gone down, or a chain that ended without a good re-read) is read again the
+            // same way.
+            let followsALostAnswer = earlierOutcome == .unanswered
+            guard let self, !Task.isCancelled else { return followsALostAnswer ? .unanswered : .notWritten }
+            let readsAgainFirst = followsALostAnswer || unsettledRevisions[key] != nil
+            if readsAgainFirst {
+                _ = await readControlsAgain(sessionID: sessionID, for: control)
+                guard !Task.isCancelled else { return followsALostAnswer ? .unanswered : .notWritten }
+            }
+            return await writeSwitch(sessionID: sessionID, control: control, enabled: enabled, retriesAConflict: readsAgainFirst)
+        })
+        switchWrites[key] = write
+        let outcome = await write.task.value
+        if switchWrites[key]?.id == write.id {
+            switchWrites[key] = nil
+        }
+        return outcome == .written && !write.task.isCancelled
+    }
+
+    /// The state of the newest write out for this switch, `nil` when none is: the call screen drops a tap for the
+    /// same state, which this would drop too, without freeing the button.
+    func switchWriteOut(sessionID: String, control: VoiceSessionSwitch) -> Bool? {
+        switchWrites[SwitchWrite(sessionID: sessionID, control: control)]?.enabled
+    }
+
+    /// A session's controls read again by a write of `control`, to take the place of a lost answer or an unsettled
+    /// revision; whether the read succeeded. A failed read changes nothing. The read is the server's word on
+    /// `control`, a decrease included (1.0.4): this switch's writes go one at a time, so no answer of its own can be
+    /// newer than the read.
+    private func readControlsAgain(sessionID: String, for control: VoiceSessionSwitch) async -> Bool {
+        let sentAt = clock
+        guard let agentPlatformService,
+              case .success(let controls) = await agentPlatformService.voiceSessionControls(sessionID: sessionID) else { return false }
+        replaceControls(controls, sessionID: sessionID, sentAt: sentAt, trusting: control)
+        return true
+    }
+
+    /// `retriesAConflict`: the revision may be stale (it follows a lost answer), so a 409 is read again and the write
+    /// tried once more — only when that read succeeded.
+    private func writeSwitch(sessionID: String,
+                             control: VoiceSessionSwitch,
+                             enabled: Bool,
+                             retriesAConflict: Bool = false) async -> SwitchOutcome {
+        guard let agentPlatformService,
+              let session = snapshotSubject.value.sessions.first(where: { $0.sessionID == sessionID }) else {
+            setError(.gone, scope: .session(sessionID, Self.row(of: control)))
+            return .notWritten
+        }
 
         let fact = NativeAgentCenterPendingWrite.Fact.switched(control, to: enabled)
         // Optimism only toward disclosure — the microphone button's rule
@@ -1040,28 +1138,54 @@ final class NativeAgentCenterController {
         // superseded is exactly what the server just overrode.
         defer { withdrawInFlight(fact, for: session.agentMxid, restoring: nil) }
 
-        switch await agentPlatformService.setVoiceSwitch(sessionID: sessionID,
-                                                         control: control,
-                                                         enabled: enabled,
-                                                         revision: session.revision(of: control)) {
+        var sentAt = clock
+        var result = await agentPlatformService.setVoiceSwitch(sessionID: sessionID,
+                                                               control: control,
+                                                               enabled: enabled,
+                                                               revision: session.revision(of: control))
+        if retriesAConflict, case .failure(.conflict) = result, !Task.isCancelled {
+            MXLog.info("Agent center: a \(control.rawValue) write on an unsettled revision met a 409; reading again, trying once more")
+            if await readControlsAgain(sessionID: sessionID, for: control), !Task.isCancelled,
+               let fresh = snapshotSubject.value.sessions.first(where: { $0.sessionID == sessionID }) {
+                sentAt = clock
+                result = await agentPlatformService.setVoiceSwitch(sessionID: sessionID,
+                                                                   control: control,
+                                                                   enabled: enabled,
+                                                                   revision: fresh.revision(of: control))
+            }
+        }
+        if Task.isCancelled {
+            // A newer tap replaced it, or the call ended: nothing is reported. An answer the platform took still
+            // stands, so the next write reads its revision; without one, the next reads the controls again.
+            if case .success(let controls) = result {
+                apply(controls: controls, sessionID: sessionID, written: fact, sentAt: sentAt)
+                return .written
+            }
+            withdrawInFlight(fact, for: session.agentMxid, restoring: superseded)
+            return .unanswered
+        }
+        switch result {
         case .success(let controls):
-            apply(controls: controls, sessionID: sessionID, written: fact)
-            return true
+            apply(controls: controls, sessionID: sessionID, written: fact, sentAt: sentAt)
+            return .written
         case .failure(.recordingCovered(let cover)):
             // Question 404: not a failure to retry — the button shows who records instead.
             withdrawInFlight(fact, for: session.agentMxid, restoring: superseded)
             setRecordingRefusal(cover)
             await reload()
-            return false
+            return .notWritten
         case .failure(let error):
             // An ON tap is rolled back before the re-read, which takes
             // several round trips (an OFF tap bridged nothing). Conflict and
             // gone both mean our view of the world is stale, so the only
             // honest next step is to re-read it.
             withdrawInFlight(fact, for: session.agentMxid, restoring: superseded)
+            // 1.0.4: a refused or lost write may leave the revision anywhere; unsettled until a read of this session
+            // says it. The re-read below settles it; offline, the next write reads again first instead of meeting a 409.
+            unsettledRevisions[SwitchWrite(sessionID: sessionID, control: control)] = tick()
             await reloadReporting(Self.switchError(error, control: control, enabled: enabled),
                                   scope: .session(sessionID, Self.row(of: control)))
-            return false
+            return .notWritten
         }
     }
 
@@ -1078,7 +1202,53 @@ final class NativeAgentCenterController {
         let control: VoiceSessionSwitch
     }
 
-    private var switchWritesInFlight: Set<SwitchWrite> = []
+    private struct InFlightSwitch {
+        let id = UUID()
+        let enabled: Bool
+        let task: Task<SwitchOutcome, Never>
+    }
+
+    /// How a switch write ended, for the newer write that replaced it.
+    private enum SwitchOutcome {
+        case written
+        /// Refused, or never sent.
+        case notWritten
+        /// Cancelled without an answer: the server may or may not have taken it.
+        case unanswered
+    }
+
+    /// The switch writes out, the newest for each control.
+    private var switchWrites: [SwitchWrite: InFlightSwitch] = [:]
+    /// 1.0.4: the switch revisions the snapshot can't vouch for, so the next write of one reads the controls again first
+    /// and retries a 409 once; each with the `clock` tick it was marked at. Marked when an answer said a lower revision
+    /// than the snapshot kept — a stale answer and a row the backend deleted (1 → 0; `inherit` and `DELETE` put a switch
+    /// back to 0) look the same to the merge — and when a write failed; settled by a later read of the session that
+    /// takes the server's revision, only if that read left after the mark.
+    private var unsettledRevisions: [SwitchWrite: Int] = [:]
+    /// 1.0.4: the revision each switch's own last accepted write answered, and its tick: a read that left before that
+    /// answer came back is older than it, so its lower revision says nothing unsettling.
+    private var ownAnswers: [SwitchWrite: (revision: Int32, at: Int)] = [:]
+    /// 1.0.4: ticks on every mark and own answer; a request notes it when it leaves (`sentAt`).
+    private var clock = 0
+    private static let switches: [VoiceSessionSwitch] = [.recording, .summary, .conversation]
+
+    private func tick() -> Int {
+        clock += 1
+        return clock
+    }
+    /// The translation writes out, for `stop()`.
+    private var translationWrites: [UUID: Task<Bool, Never>] = [:]
+
+    /// Runs a translation write as a task `stop()` can cancel: hanging up sends nothing more of it.
+    private func runTranslationWrite(_ write: @escaping () async -> Bool) async -> Bool {
+        guard !isStopped else { return false }
+        let id = UUID()
+        let task = Task { await write() }
+        translationWrites[id] = task
+        let didSucceed = await task.value
+        translationWrites[id] = nil
+        return didSucceed
+    }
 
     private static func switchError(_ error: VoiceControlsError, control: VoiceSessionSwitch, enabled: Bool) -> NativeAgentCenterError {
         if control == .conversation, enabled, case .rejected(let detail) = error {
@@ -1101,11 +1271,29 @@ final class NativeAgentCenterController {
             return false
         }
 
-        switch await agentPlatformService.setVoiceTranslation(sessionID: sessionID,
-                                                              params: params,
-                                                              revision: session.translation.revision) {
+        return await runTranslationWrite { [self] in
+            let sentAt = clock
+            let result = await agentPlatformService.setVoiceTranslation(sessionID: sessionID,
+                                                                        params: params,
+                                                                        revision: session.translation.revision)
+            return await answerTranslation(result, sessionID: sessionID, params: params, sentAt: sentAt)
+        }
+    }
+
+    private func answerTranslation(_ result: Result<VoiceControlsState, VoiceControlsError>,
+                                   sessionID: String,
+                                   params: VoiceTranslationParams,
+                                   sentAt: Int) async -> Bool {
+        if Task.isCancelled {
+            // The call ended: nothing is reported; an answer the platform took still stands.
+            if case .success(let controls) = result {
+                apply(controls: controls, sessionID: sessionID, written: .translation(languages: params.languages), sentAt: sentAt)
+            }
+            return false
+        }
+        switch result {
         case .success(let controls):
-            apply(controls: controls, sessionID: sessionID, written: .translation(languages: params.languages))
+            apply(controls: controls, sessionID: sessionID, written: .translation(languages: params.languages), sentAt: sentAt)
             return true
         case .failure(.intentUnavailable(let roomKind)):
             Self.logQuietRefusal(.intentUnavailable(roomKind: roomKind))
@@ -1124,24 +1312,37 @@ final class NativeAgentCenterController {
         }
     }
 
-    func disableTranslation(sessionID: String) async -> Bool {
+    /// Turns the session's translation off. A refusal is reported on `errorRow`: the translation's own row, unless the
+    /// stop is the first half of another button's write (L11's switch to the talk reports on Talk, the button tapped).
+    func disableTranslation(sessionID: String, errorRow: NativeAgentCenterErrorScope.Row = .translation) async -> Bool {
         guard let agentPlatformService,
               let session = snapshotSubject.value.sessions.first(where: { $0.sessionID == sessionID }) else {
-            setError(.gone, scope: .session(sessionID, .mainJob))
+            setError(.gone, scope: .session(sessionID, errorRow))
             return false
         }
         guard session.canControl else {
-            setError(.notOwner, scope: .session(sessionID, .mainJob))
+            setError(.notOwner, scope: .session(sessionID, errorRow))
             return false
         }
-        switch await agentPlatformService.disableVoiceTranslation(sessionID: sessionID,
-                                                                  revision: session.translation.revision) {
-        case .success(let controls):
-            apply(controls: controls, sessionID: sessionID, written: .translation(languages: []))
-            return true
-        case .failure(let error):
-            await reloadReporting(.init(error), scope: .session(sessionID, .mainJob))
-            return false
+        return await runTranslationWrite { [self] in
+            let sentAt = clock
+            let result = await agentPlatformService.disableVoiceTranslation(sessionID: sessionID,
+                                                                            revision: session.translation.revision)
+            if Task.isCancelled {
+                // The call ended: nothing is reported; an answer the platform took still stands.
+                if case .success(let controls) = result {
+                    apply(controls: controls, sessionID: sessionID, written: .translation(languages: []), sentAt: sentAt)
+                }
+                return false
+            }
+            switch result {
+            case .success(let controls):
+                apply(controls: controls, sessionID: sessionID, written: .translation(languages: []), sentAt: sentAt)
+                return true
+            case .failure(let error):
+                await reloadReporting(.init(error), scope: .session(sessionID, errorRow))
+                return false
+            }
         }
     }
 
@@ -1157,7 +1358,14 @@ final class NativeAgentCenterController {
 
     /// Stores this chat's personal tool "Call translation" (A.5, row 14), then reads it back.
     func setTranslationTool(_ tool: NativeCallTranslationTool) async -> Bool {
-        guard let translationPort, await translationPort.setTool(tool, roomID: roomID) else {
+        guard let translationPort else {
+            setError(.unavailable("tool not stored"), scope: .translationTool)
+            return false
+        }
+        guard await translationPort.setTool(tool, roomID: roomID) else {
+            // A store that failed part way changed the room (one own tool off, the next not): the call shows what the
+            // room says now, and the failure.
+            await refreshTranslationFacts()
             setError(.unavailable("tool not stored"), scope: .translationTool)
             return false
         }
@@ -1274,33 +1482,99 @@ final class NativeAgentCenterController {
         snapshotSubject.value = pending
     }
 
+    /// A read and what the snapshot holds of the same session: each control keeps the newer of the two by its
+    /// revision (a tie is the read's), and the lifecycle is the read's — a session it saw ending is ending. A read
+    /// whose controls couldn't be read (`isReadKnown` false) says nothing about them: the snapshot's stay.
+    /// `trusting`: a switch whose read is the server's word whatever the snapshot holds (the switch's own read again).
+    static func merged(read: NativeAgentCenterSession,
+                       written: NativeAgentCenterSession,
+                       isReadKnown: Bool = true,
+                       trusting trusted: VoiceSessionSwitch? = nil) -> NativeAgentCenterSession {
+        func newer<Control>(_ keyPath: KeyPath<NativeAgentCenterSession, Control>,
+                            revision: KeyPath<Control, Int32>,
+                            control: VoiceSessionSwitch? = nil) -> Control {
+            guard isReadKnown else { return written[keyPath: keyPath] }
+            if let control, control == trusted { return read[keyPath: keyPath] }
+            return written[keyPath: keyPath][keyPath: revision] > read[keyPath: keyPath][keyPath: revision]
+                ? written[keyPath: keyPath]
+                : read[keyPath: keyPath]
+        }
+        return NativeAgentCenterSession(sessionID: read.sessionID,
+                                        agentMxid: read.agentMxid,
+                                        canControl: read.canControl,
+                                        isEnding: read.isEnding,
+                                        recording: newer(\.recording, revision: \.revision, control: .recording),
+                                        summary: newer(\.summary, revision: \.revision, control: .summary),
+                                        translation: newer(\.translation, revision: \.revision),
+                                        conversation: newer(\.conversation, revision: \.revision, control: .conversation))
+    }
+
+    /// 1.0.4: after `merged` put `read` (a read or an answer, which left at tick `sentAt`) over what the snapshot held: a
+    /// switch that kept the snapshot's higher revision is unsettled (the read may say a row the backend deleted), unless
+    /// that revision is the switch's own write's answer, which came back after the read left; one that took the read's
+    /// is settled, unless it was marked after the read left.
+    private func noteRevisions(of merged: NativeAgentCenterSession, read: NativeAgentCenterSession, sentAt: Int) {
+        for control in Self.switches {
+            let key = SwitchWrite(sessionID: read.sessionID, control: control)
+            let kept = merged.revision(of: control)
+            if kept > read.revision(of: control) {
+                if let own = ownAnswers[key], own.revision == kept, own.at > sentAt { continue }
+                unsettledRevisions[key] = tick()
+            } else if let markedAt = unsettledRevisions[key], markedAt <= sentAt {
+                unsettledRevisions[key] = nil
+            }
+        }
+    }
+
+    /// A session's controls as the platform just said them, without a write of the owner's to bridge: a control a
+    /// newer answer already holds keeps it.
+    private func replaceControls(_ controls: VoiceControlsState, sessionID: String, sentAt: Int, trusting control: VoiceSessionSwitch? = nil) {
+        var pending = snapshotSubject.value
+        guard let index = pending.sessions.firstIndex(where: { $0.sessionID == sessionID }) else { return }
+        let existing = pending.sessions[index]
+        let read = Self.session(existing, with: controls)
+        pending.sessions[index] = Self.merged(read: read, written: existing, trusting: control)
+        noteRevisions(of: pending.sessions[index], read: read, sentAt: sentAt)
+        snapshotSubject.value = pending
+        sessionsWrittenDuringReload.insert(sessionID)
+    }
+
+    private static func session(_ existing: NativeAgentCenterSession, with controls: VoiceControlsState) -> NativeAgentCenterSession {
+        NativeAgentCenterSession(sessionID: existing.sessionID,
+                                 agentMxid: existing.agentMxid,
+                                 canControl: existing.canControl,
+                                 // Preserved, not re-derived: a controls response says nothing about lifecycle, and
+                                 // dropping it here would un-say "Leaving…" mid-teardown.
+                                 isEnding: existing.isEnding,
+                                 recording: .init(controls.artifacts.recording),
+                                 summary: .init(controls.artifacts.summary),
+                                 translation: .init(controls),
+                                 conversation: .init(controls.conversation))
+    }
+
     /// `written` is THE fact the owner's tap changed — the only one the
     /// bridge may carry. The rest of the controls response is control
     /// state; recording it too would re-open the window for facts the tap
     /// never touched (critic, 2026-09-03: a Summary toggle lighting REC).
-    private func apply(controls: VoiceControlsState, sessionID: String, written: NativeAgentCenterPendingWrite.Fact) {
+    private func apply(controls: VoiceControlsState, sessionID: String, written: NativeAgentCenterPendingWrite.Fact, sentAt: Int) {
         var pending = snapshotSubject.value
         guard let index = pending.sessions.firstIndex(where: { $0.sessionID == sessionID }) else { return }
 
+        // An answer that arrives after a newer one can't put back its older revisions.
         let existing = pending.sessions[index]
-        pending.sessions[index] = NativeAgentCenterSession(sessionID: existing.sessionID,
-                                                           agentMxid: existing.agentMxid,
-                                                           canControl: existing.canControl,
-                                                           // Preserved, not re-derived: a controls
-                                                           // response says nothing about lifecycle,
-                                                           // and dropping it here would un-say
-                                                           // "Leaving…" mid-teardown.
-                                                           isEnding: existing.isEnding,
-                                                           recording: .init(controls.artifacts.recording),
-                                                           summary: .init(controls.artifacts.summary),
-                                                           translation: .init(controls),
-                                                           conversation: .init(controls.conversation))
+        let answer = Self.session(existing, with: controls)
+        pending.sessions[index] = Self.merged(read: answer, written: existing)
+        noteRevisions(of: pending.sessions[index], read: answer, sentAt: sentAt)
+        if let control = written.switchControl, pending.sessions[index].revision(of: control) == answer.revision(of: control) {
+            ownAnswers[SwitchWrite(sessionID: sessionID, control: control)] = (answer.revision(of: control), tick())
+        }
         pending.lastError = nil
         // The owner's optimism, time-bounded: what the server just accepted
         // shows at once (an ON tap already did), and expires unless the
         // agent's document agrees.
         Self.record(written, for: pending.sessions[index].agentMxid, in: &pending, expiresAt: Self.ownerWriteExpiry(from: Date()))
         snapshotSubject.value = pending
+        sessionsWrittenDuringReload.insert(sessionID)
         rescheduleSweep()
     }
 
@@ -1480,8 +1754,10 @@ extension NativeAgentCenterController: CallTranslationToolServiceProtocol {
         await translationPort?.tool(roomID: roomID) ?? .failure(.unavailable)
     }
 
-    func storeTranslationTool(_ tool: NativeCallTranslationTool) async -> Bool {
-        await setTranslationTool(tool)
+    /// The call's port arms without asking (operator, 2026-12-03): only the call lab reaches this, and an arm AI
+    /// consent refuses is a failed save there.
+    func storeTranslationTool(_ tool: NativeCallTranslationTool, consent: ToolArmingConsent?) async -> NativeCallTranslationToolWrite {
+        await setTranslationTool(tool) ? .stored : .failed
     }
 }
 
@@ -1497,6 +1773,16 @@ private extension NativeAgentCenterSession {
 }
 
 private extension NativeAgentCenterPendingWrite.Fact {
+    /// The switch a switch write changed; `nil` for any other fact.
+    var switchControl: VoiceSessionSwitch? {
+        switch self {
+        case .recording: .recording
+        case .summary: .summary
+        case .conversation: .conversation
+        case .translation, .leaving: nil
+        }
+    }
+
     /// The fact a switch write changes — the only one it may bridge.
     static func switched(_ control: VoiceSessionSwitch, to enabled: Bool) -> Self {
         switch control {

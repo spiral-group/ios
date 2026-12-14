@@ -185,7 +185,7 @@ struct OwnerBlocksSyncTests {
         syncActions.send(.receivedSyncUpdate)
         _ = try await nextAttempt()
         
-        syncActions.send(.receivedAuthError(isSoftLogout: true))
+        syncActions.send(.receivedAuthError)
         let nothing = deferFailure(platform.attemptsSubject, timeout: .seconds(1)) { _ in true }
         resyncs.send()
         ignoredUsers.send(["@bob:spiral.md", "@eve:spiral.md"])

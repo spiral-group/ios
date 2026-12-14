@@ -33,6 +33,8 @@ struct TimelineView: View {
             // AGENT-PLATFORM (1.0.3, operator 2026-11-21): a sheet over the composer takes its keyboard.
             .onChange(of: isSheetShown) { _, isShown in
                 if isShown { KeyboardDismissal.endEditing() }
+                // AGENT-PLATFORM (1.0.4 low defect #30): a row arriving under the sheet isn't watched.
+                timelineContext.send(viewAction: .coveringScreen(.timelineSheet, isShowing: isShown))
             }
             .sheet(item: $timelineContext.manageMemberViewModel) {
                 ManageRoomMemberSheetView(context: $0.context)

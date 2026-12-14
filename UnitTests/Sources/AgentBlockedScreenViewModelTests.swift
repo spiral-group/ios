@@ -22,7 +22,7 @@ struct AgentBlockedScreenViewModelTests {
     private func loadedViewModel(service: AgentPlatformServiceMock) async throws -> AgentBlockedScreenViewModel {
         let viewModel = AgentBlockedScreenViewModel(agent: Self.agent,
                                                     agentPlatformService: service,
-                                                    store: AgentsStore(service: service),
+                                                    store: AgentsStore.standalone(service: service),
                                                     userIndicatorController: UserIndicatorControllerMock())
         let loaded = deferFulfillment(viewModel.context.observe(\.viewState.listState)) { $0 != .loading }
         try await loaded.fulfill()

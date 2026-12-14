@@ -46,6 +46,11 @@ class RoomDetailsScreenViewModel: RoomDetailsScreenViewModelType, RoomDetailsScr
     // block's result or the ignored list — which a later members or room info
     // update, built from a member read before it, must not undo.
     private var knownIgnoreState: (userID: String, isIgnored: Bool)?
+    /// AGENT-PLATFORM (1.0.4): the spaces are shown once an invited agent of this server is in the room, as the Agents
+    /// screen does: they say whose it is, and the row counts only the pending agents the screen lists.
+    private var showsSpaces = false
+    /// AGENT-PLATFORM (1.0.4): set by `stop()`, after which a late members update shows nothing more.
+    private var isStopped = false
     
     var actions: AnyPublisher<RoomDetailsScreenViewModelAction, Never> {
         actionsSubject.eraseToAnyPublisher()
@@ -77,6 +82,9 @@ class RoomDetailsScreenViewModel: RoomDetailsScreenViewModelType, RoomDetailsScr
                                                    bindings: .init())
         // AGENT-PLATFORM (Brief 0083, question 359)
         viewState.dmUserID = roomProxy.infoPublisher.value.isDM ? roomProxy.infoPublisher.value.dmUserID : nil
+        viewState.hasAgentPlatform = userSession.agentsStore != nil // AGENT-PLATFORM (1.0.4)
+        viewState.joinedPeopleCount = SpiralRoomPeople.joinedCount(of: roomProxy.infoPublisher.value,
+                                                                   members: roomProxy.membersPublisher.value) // AGENT-PLATFORM (1.0.4)
         super.init(initialViewState: userSession.userHooks.roomDetailsScreenHook.update(viewState),
                    mediaProvider: userSession.mediaProvider)
         
@@ -129,6 +137,10 @@ class RoomDetailsScreenViewModel: RoomDetailsScreenViewModelType, RoomDetailsScr
         dmPresenceObservation?.cancel()
         dmAgentCardObservation?.cancel() // AGENT-PLATFORM (Brief 0083, question 359)
         userSession.agentsStore?.stopShowing(roomToolsResource, by: self) // AGENT-PLATFORM (Brief 0083, question 359)
+        isStopped = true // AGENT-PLATFORM (1.0.4)
+        if showsSpaces { // AGENT-PLATFORM (1.0.4)
+            userSession.agentsStore?.stopShowing(.spaces, by: self)
+        }
     }
     
     override func process(viewAction: RoomDetailsScreenViewAction) {
@@ -396,17 +408,57 @@ class RoomDetailsScreenViewModel: RoomDetailsScreenViewModelType, RoomDetailsScr
     // AGENT-PLATFORM (Brief 0083, question 359): others' agents never come on the owner's stream, so it's read again here.
     private func showRoomTools(in store: AgentsStore) {
         let resource = roomToolsResource
-        state.agentsCount = store.value(resource)?.roomTools?.agents.count
+        state.agentsCount = agentsCount(in: store)
         store.observe { [weak self] in
             guard let self else { return false }
-            let count = store.value(resource)?.roomTools?.agents.count
-            if state.agentsCount != count {
-                state.agentsCount = count
-            }
+            updateAgentsCount(in: store)
             return true
         }
+        // AGENT-PLATFORM (1.0.4): the screen also lists this server's agents still invited, which only the members know.
+        showSpacesIfAnAgentIsPending(roomProxy.membersPublisher.value, in: store)
+        roomProxy.membersPublisher
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] members in
+                self?.showSpacesIfAnAgentIsPending(members, in: store)
+                self?.updateAgentsCount(in: store)
+            }
+            .store(in: &cancellables)
         store.show(resource, by: self)
         store.refresh(resource)
+    }
+    
+    private func updateAgentsCount(in store: AgentsStore) {
+        let count = agentsCount(in: store)
+        if state.agentsCount != count {
+            state.agentsCount = count
+        }
+    }
+    
+    /// AGENT-PLATFORM (1.0.4): as many as the Agents screen lists: the joined agents the platform reads, and those
+    /// invited whose owner the spaces say. The screen leaves out a pending agent whose owner can't be read, so does this.
+    /// While the spaces are on their way it keeps what it shows (no number at first): it would show one less, then jump.
+    private func agentsCount(in store: AgentsStore) -> Int? {
+        guard let joined = store.value(roomToolsResource)?.roomTools?.agents else { return nil }
+        let pending = SpiralRoomPeople.pendingAgents(in: roomProxy.membersPublisher.value,
+                                                     listed: Set(joined.map(\.matrixUserID)),
+                                                     ownUserID: roomProxy.ownUserID)
+        var listedPending = 0
+        for member in pending {
+            switch store.ownership(matrixUserID: member.userID) {
+            case .own, .someoneElses: listedPending += 1
+            case .unknown(isReading: true): return state.agentsCount
+            case .unknown(isReading: false): break
+            }
+        }
+        return joined.count + listedPending
+    }
+    
+    /// AGENT-PLATFORM (1.0.4): whose a pending agent is comes from the spaces, read only while one is pending.
+    private func showSpacesIfAnAgentIsPending(_ members: [RoomMemberProxyProtocol], in store: AgentsStore) {
+        guard !isStopped, !showsSpaces, !SpiralRoomPeople.pendingAgents(in: members, ownUserID: roomProxy.ownUserID).isEmpty else { return }
+        showsSpaces = true
+        store.show(.spaces, by: self)
     }
     
     private func copyAgentHandle() {
@@ -423,6 +475,8 @@ class RoomDetailsScreenViewModel: RoomDetailsScreenViewModelType, RoomDetailsScr
                 guard let self else { return }
                 
                 self.state.accountOwner = members.first { $0.userID == ownUserID }.map(RoomMemberDetails.init(withProxy:))
+                // AGENT-PLATFORM (1.0.4): people only, the agents the room's member hint names left out.
+                self.state.joinedPeopleCount = SpiralRoomPeople.joinedCount(of: roomInfo, members: members)
                 
                 guard roomInfo.isDM else {
                     self.state.dmRecipientInfo = nil
@@ -490,7 +544,8 @@ class RoomDetailsScreenViewModel: RoomDetailsScreenViewModelType, RoomDetailsScr
                 }
             }
         } else {
-            for member in roomProxy.membersPublisher.value {
+            // AGENT-PLATFORM (1.0.4): only the people «People» lists can light its warning.
+            for member in roomProxy.membersPublisher.value where SpiralRoomPeople.isPerson(member, ownUserID: roomProxy.ownUserID) {
                 if case let .success(userIdentity) = await userSession.clientProxy.userIdentity(for: member.userID, fallBackToServer: false),
                    userIdentity?.verificationState == .verificationViolation {
                     state.hasMemberIdentityVerificationStateViolations = true
@@ -574,6 +629,11 @@ class RoomDetailsScreenViewModel: RoomDetailsScreenViewModelType, RoomDetailsScr
     private static let leaveRoomLoadingID = "LeaveRoomLoading"
     
     private func leaveRoom() async {
+        // AGENT-PLATFORM (1.0.4, AD62): asked again on confirm; the answer may have changed while the alert was up.
+        guard state.showsLeaveRow else {
+            MXLog.error("Ignoring a leave of an assistant's chat whose owner isn't known")
+            return
+        }
         userIndicatorController.submitIndicator(UserIndicator(id: Self.leaveRoomLoadingID, type: .modal, title: L10n.commonLeavingRoom, persistent: true))
         let result = await roomProxy.leaveRoom()
         userIndicatorController.retractIndicatorWithId(Self.leaveRoomLoadingID)
@@ -589,6 +649,11 @@ class RoomDetailsScreenViewModel: RoomDetailsScreenViewModelType, RoomDetailsScr
         guard let dmUserID = state.dmRecipientInfo?.member.id else {
             MXLog.error("Attempting to ignore a nil DM Recipient")
             state.bindings.alertInfo = .init(id: .unknown)
+            return
+        }
+        // AGENT-PLATFORM (1.0.4, AD63): asked again on confirm.
+        guard state.offersBlock(isBlocked: false) else {
+            MXLog.error("Ignoring a block of an agent whose owner isn't known")
             return
         }
         

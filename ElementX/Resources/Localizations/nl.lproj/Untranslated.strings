@@ -1,11 +1,3 @@
-"soft_logout_clear_data_dialog_content" = "Alle gegevens wissen die momenteel op dit apparaat zijn opgeslagen?\nLog opnieuw in om toegang te krijgen tot je accountgegevens en berichten.";
-"soft_logout_clear_data_dialog_title" = "Gegevens wissen";
-"soft_logout_clear_data_notice" = "Waarschuwing: je persoonlijke gegevens (waaronder encryptiesleutels) zijn nog steeds op dit apparaat opgeslagen.\n\nWis ze als je klaar bent met dit apparaat, of als je met een ander account wilt inloggen.";
-"soft_logout_clear_data_submit" = "Alle gegevens wissen";
-"soft_logout_clear_data_title" = "Persoonlijke gegevens wissen";
-"soft_logout_signin_e2e_warning_notice" = "Log in om de encryptiesleutels te herstellen die uitsluitend op dit apparaat zijn opgeslagen. Je hebt ze nodig om al je beveiligde berichten op elk apparaat te kunnen lezen.";
-"soft_logout_signin_notice" = "De beheerder van je homeserver (%1$s) heeft je afgemeld bij je account %2$s (%3$s).";
-"soft_logout_signin_title" = "Inloggen";
 "screen_home_tab_agents" = "Agenten";
 "screen_agent_spaces_title" = "Agenten";
 "screen_agent_spaces_kind_personal" = "Persoonlijk";
@@ -17,6 +9,7 @@
 "screen_agent_detail_error_title" = "Kon deze agent niet laden";
 /* AGENT-PLATFORM (1.0.2 critic polish): Spiral's “Couldn't load …” for each failed read, the recovery key's unknown state, the catalogue's setting-up and update actions, and a room's name in quotes. Localazy: change %1$@ -> %1$s */
 "screen_add_tool_load_failed" = "Kon de tools niet laden";
+"screen_add_tool_agent_joining" = "De assistent wordt lid van deze chat…";
 "screen_agent_sheet_load_failed" = "Kon de agenten van deze chat niet laden";
 "screen_agent_activity_load_failed" = "Kon de activiteit niet laden";
 "screen_notifications_hub_load_failed" = "Kon je meldingen niet laden";
@@ -30,7 +23,6 @@
 "screen_interactive_catalog_room_name_quoted" = "“%1$@”";
 "screen_agent_detail_no_rooms" = "Nog in geen enkele chat. Tik op “Aan chat toevoegen” om hem ergens aan toe te voegen.";
 "screen_agent_detail_no_tools" = "Geen tools";
-"screen_agent_detail_verification_banner" = "%1$d verificatieverzoek wacht op je";
 "screen_agent_in_room_section_title" = "Tools";
 "screen_agent_in_room_remove" = "Agent uit chat verwijderen";
 "screen_agent_in_room_remove_alert_title" = "De agent verwijderen?";
@@ -104,7 +96,17 @@
 "screen_approval_detail_action_edit" = "Concept bewerken";
 "screen_approval_detail_action_save" = "Opslaan en verzenden";
 "screen_approval_detail_send_failed_title" = "Kon het bericht niet bezorgen";
-"screen_approval_detail_send_failed_subtitle" = "Je beslissing is vastgelegd, maar het bericht heeft de kamer niet bereikt. Je kunt het opnieuw proberen, of sluiten — de orchestrator probeert het automatisch opnieuw.";
+"screen_approval_detail_send_failed_message" = "Het bericht is niet verstuurd. Je kunt het opnieuw schrijven in de chat.";
+"screen_approval_detail_send_failed_message_not_in_chat" = "Het bericht is niet verstuurd.";
+"screen_approval_detail_closed_approved" = "Je hebt dit goedgekeurd.";
+"screen_approval_detail_closed_edited" = "Je hebt het goedgekeurd met jouw wijzigingen.";
+"screen_approval_detail_closed_rejected" = "Je hebt dit geweigerd.";
+"screen_approval_detail_closed_not_blocked" = "Je hebt besloten deze persoon niet te blokkeren.";
+"screen_approval_detail_closed_expired" = "Dit verzoek is gesloten. Er is niets verstuurd.";
+"screen_approval_detail_closed_approved_not_sent" = "Je hebt dit goedgekeurd, maar het bericht is niet verstuurd.";
+"screen_approval_detail_closed_edited_not_sent" = "Je hebt het goedgekeurd met jouw wijzigingen, maar het bericht is niet verstuurd.";
+"screen_approval_detail_closed_expired_block" = "Dit verzoek is gesloten. Er is niemand geblokkeerd.";
+"screen_approval_detail_sent_section_title" = "Bericht verstuurd";
 "action_approval_approve" = "Goedkeuren";
 "action_approval_reject" = "Weigeren";
 "notification_approval_action_failed_title" = "Kon beslissing niet bezorgen";
@@ -278,7 +280,7 @@
 "screen_identity_confirmation_cannot_confirm_spiral" = "Geen apparaat of herstelsleutel?";
 "screen_identity_confirmation_sign_out_spiral" = "Uitloggen";
 "screen_identity_confirmation_sign_out_title_spiral" = "Uitloggen?";
-"screen_identity_confirmation_sign_out_content_spiral" = "Dit apparaat wordt uitgelogd bij Spiral. Je kunt weer inloggen met je inlogzin.";
+"screen_identity_confirmation_sign_out_content_spiral" = "Dit apparaat wordt uitgelogd bij Spiral. Je moet opnieuw inloggen om je account hier te gebruiken.";
 "screen_identity_confirmation_sign_out_submit_spiral" = "Uitloggen";
 "screen_recovery_key_confirm_title_spiral" = "Ontgrendel je berichten";
 "screen_recovery_key_confirm_description_spiral" = "Voer je herstelsleutel in. Zorg dat niemand je scherm kan zien.";
@@ -290,13 +292,10 @@
 "screen_recovery_key_confirm_success_spiral" = "Berichten ontgrendeld";
 "screen_recovery_key_setup_title_spiral" = "Maak je herstelsleutel aan";
 "screen_recovery_key_setup_description_spiral" = "Hiermee ontgrendel je je berichtgeschiedenis op een nieuw apparaat. Ben je hem kwijt, dan kun je in Instellingen een nieuwe aanmaken.";
-"screen_recovery_key_setup_generate_key_spiral" = "Herstelsleutel aanmaken";
 "screen_recovery_key_setup_generate_key_description_spiral" = "Deel hem met niemand.";
 "screen_recovery_key_change_title_spiral" = "Nieuwe herstelsleutel aanmaken?";
 "screen_recovery_key_change_description_spiral" = "Doe dit als je je huidige sleutel kwijt bent. Zodra je een nieuwe aanmaakt, werkt de oude niet meer.";
-"screen_recovery_key_change_generate_key_spiral" = "Nieuwe sleutel aanmaken";
 "screen_recovery_key_change_generate_key_description_spiral" = "Deel hem met niemand.";
-"screen_recovery_key_generating_key_spiral" = "Aanmaken…";
 "screen_recovery_key_save_title_spiral" = "Bewaar je sleutel op een veilige plek";
 "screen_recovery_key_save_description_spiral" = "Sla hem op in een wachtwoordbeheerder of een versleutelde notitie, of schrijf hem op en bewaar hem op een veilige plek.";
 "screen_recovery_key_save_key_description_spiral" = "Kopieer of bewaar hem voordat je verdergaat.";
@@ -304,8 +303,6 @@
 "screen_recovery_key_copied_to_clipboard_spiral" = "Herstelsleutel gekopieerd";
 "screen_recovery_key_setup_confirmation_title_spiral" = "Sleutel opgeslagen?";
 "screen_recovery_key_setup_confirmation_description_spiral" = "Na deze stap kun je deze sleutel niet meer zien.";
-"screen_recovery_key_setup_success_spiral" = "Herstelsleutel aangemaakt";
-"screen_recovery_key_change_success_spiral" = "Nieuwe herstelsleutel aangemaakt";
 "screen_encryption_reset_title_spiral" = "Versleuteling opnieuw instellen";
 "screen_encryption_reset_footer_spiral" = "Stel de versleuteling alleen opnieuw in als je niet op een ander apparaat kunt bevestigen en je herstelsleutel niet hebt.";
 "screen_encryption_reset_bullet_1_spiral" = "Je account, contacten, instellingen en chatlijst blijven behouden.";
@@ -349,7 +346,7 @@
 "confirm_recovery_key_banner_secondary_button_title_spiral" = "Sleutel kwijt?";
 /* AGENT-PLATFORM (Brief 0083): Settings' sign-out alert, in the identity screen's words, and the profile, call and filter labels that fell back to English. */
 "screen_signout_confirmation_dialog_title_spiral" = "Uitloggen?";
-"screen_signout_confirmation_dialog_content_spiral" = "Dit apparaat wordt uitgelogd bij Spiral. Je kunt weer inloggen met je inlogzin.";
+"screen_signout_confirmation_dialog_content_spiral" = "Dit apparaat wordt uitgelogd bij Spiral. Je moet opnieuw inloggen om je account hier te gebruiken.";
 "screen_signout_confirmation_dialog_submit_spiral" = "Uitloggen";
 "screen_profile_action_call" = "Bellen";
 "screen_profile_action_more" = "Meer";
@@ -418,6 +415,11 @@
 "spiral_app_open_full_screen" = "Volledig scherm openen";
 "a11y_spiral_app_post" = "Interactief, %1$@";
 "spiral_app_needs_update" = "Werk de app bij om dit te openen";
+/* AGENT-PLATFORM (1.0.4, lane AY; operator, 2026-12-05): a live post that fails. failed_to_start: its code didn't load or come up, with Retry; try_again_later: a temporary failure; tap_to_open: Android's waiting card only, unused on iOS. */
+"screen_post_failed_to_start" = "Deze post kon niet worden gestart";
+"screen_post_tap_to_open" = "Tik om te openen";
+"screen_post_try_again_later" = "De post kon nu niet worden geopend. Probeer het opnieuw";
+"screen_interactive_post_move_not_counted" = "Iemand was je voor, dus je zet telde niet mee.";
 "screen_interactive_catalog_all_count" = "Alle %1$d";
 "screen_interactive_catalog_error_title" = "Kon de catalogus niet laden";
 "screen_interactive_catalog_error_hint" = "Controleer je verbinding en probeer het opnieuw.";
@@ -608,6 +610,7 @@
 "screen_native_call_assistants_new_translation_others" = "Je assistent vertaalt %1$@. De anderen worden al vertaald, gratis.";
 "screen_native_call_assistants_start_translation" = "Vertaling starten";
 "screen_native_call_assistants_start_translation_detail" = "Gebruikt je limiet. Wie deze taal kiest, luistert gratis.";
+"screen_native_call_assistants_start_translation_alone" = "Je kunt de vertaling starten zodra iemand deelneemt.";
 "screen_native_call_assistants_listen_language" = "Luisteren in het %1$@";
 "screen_native_call_assistants_listen_free_by" = "Gratis: de assistent van %1$@ vertaalt al.";
 "screen_native_call_assistants_listen_free" = "Gratis: een andere assistent vertaalt al.";
@@ -755,6 +758,9 @@
 "screen_feed_author_block_message" = "Jullie zien elkaars posts niet meer, en deze persoon kan je geen berichten sturen. De blokkering geldt overal in Spiral, niet alleen in de feed. Je kunt de blokkering opheffen in Instellingen.";
 "screen_feed_author_block_failed" = "Kon niet blokkeren. Probeer het opnieuw.";
 "screen_feed_author_chat_failed" = "Kon de chat niet openen. Probeer het opnieuw.";
+"screen_feed_author_chat_agent_paused" = "Je agent is gepauzeerd. Hervat hem om ermee te chatten.";
+"screen_feed_author_chat_rate_limited" = "Te veel pogingen. Wacht een minuut en probeer het opnieuw.";
+"screen_feed_author_chat_setup_failed" = "De chat met je agent kon niet worden ingesteld. Schrijf naar support@spiral.md.";
 "screen_feed_author_no_posts" = "Nog geen posts";
 "screen_feed_author_not_available" = "De posts van dit account zijn niet beschikbaar.";
 "screen_feed_author_posts_load_failed" = "Kon de posts niet laden";
@@ -1024,6 +1030,8 @@
 "screen_your_data_export_failed" = "Kon je gegevens niet exporteren. Probeer het opnieuw.";
 "screen_native_call_tile_incoming" = "Inkomende oproep";
 "screen_room_interactive_post_publish_new" = "Als nieuw publiceren";
+"screen_room_interactive_draft_checking" = "Controleren…";
+"screen_room_interactive_draft_live_post_unknown" = "Kon niet controleren";
 "screen_approval_detail_not_found_message" = "Het verzoek is gesloten en er is niets verzonden.";
 "screen_room_interactive_draft_by_agent" = "Gemaakt door je agent";
 "screen_your_data_call_ongoing" = "Actief";
@@ -1042,7 +1050,6 @@
 "notification_interactive_post_result" = "Spel voorbij";
 "screen_agent_tools_list_needs_update_title" = "Werk de app bij om deze tool te bewerken";
 "screen_agent_activity_action_summarised_chat" = "Heeft een chat samengevat";
-"notification_spiral_app_post" = "Interactief: %1$@";
 "notification_interactive_post_mention" = "Je bent genoemd";
 "screen_approval_detail_target_blocked_title" = "Niet verzonden — je hebt deze persoon geblokkeerd";
 "screen_agent_detail_add_to_chat_empty_title" = "Geen chats om hem aan toe te voegen";
@@ -1068,6 +1075,8 @@
 "screen_room_interactive_post_pick_agent_title" = "Wie moet hem maken?";
 "screen_agent_settings_visitor_ask_first_description" = "Een nieuw persoon wacht tot je akkoord gaat";
 "screen_ai_consent_prompt_failed" = "Kon je keuze niet opslaan. Controleer je verbinding en probeer het opnieuw.";
+/* AGENT-PLATFORM (operator, 2026-12-03): the consent sheet over a room tool's arm, the line on top; %1$@ is the tool's name. English until translated. Localazy: change %1$@ -> %1$s */
+"screen_ai_consent_prompt_tool_context" = "De tool ‘%1$@’ werkt met AI. Sta AI toe om hem aan te zetten.";
 "screen_legal_information_source_request_spiral" = "Broncode aanvragen";
 "screen_notifications_hub_visitor_missed_call" = "Gemiste oproep";
 "screen_native_call_status_on_hold_detail" = "Een telefoongesprek heeft deze oproep onderbroken. Hij gaat verder als je ophangt.";
@@ -1096,6 +1105,7 @@
 "a11y_native_call_disable_speaker" = "Luidspreker uitzetten";
 "a11y_native_call_end" = "Oproep beëindigen";
 "screen_agent_activity_action_published_post" = "Heeft een post gepubliceerd";
+"screen_agent_activity_action_record_call" = "Gesprek opnemen";
 "screen_arm_tool_turn_off_confirm_message" = "De agent stopt hiermee in deze chat, voor iedereen. Je kunt het altijd weer aanzetten.";
 "spiral_app_card_line_by" = "Van %1$@";
 "state_event_spiral_tool_language_changed_by_you" = "Je hebt Vertalen gewijzigd: %1$@ → %2$@";
@@ -1103,6 +1113,13 @@
 "screen_room_thread_list_load_failed" = "Kon de threads niet laden";
 "screen_agent_activity_action_unblocked_someone" = "Heeft een blokkering opgeheven";
 "screen_room_interactive_post_no_origin" = "Deze post is gemaakt voordat hij vanuit zijn thread gewijzigd kon worden.";
+"screen_room_interactive_post_change_too_large" = "Deze post is te groot om naar je assistent te sturen.";
+"screen_room_interactive_post_update_too_large" = "Deze update is te groot om te versturen.";
+"screen_room_interactive_post_update_deleted" = "Deze post is verwijderd en kan daarom niet worden bijgewerkt.";
+"screen_room_interactive_post_update_not_possible" = "Deze post kan niet worden bijgewerkt.";
+"screen_room_interactive_post_publish_too_large" = "Deze post is te groot om te publiceren.";
+"screen_room_spiral_post_moves_paused" = "Je zetten in deze chat zijn gepauzeerd door een beveiligingswijziging.";
+"screen_room_spiral_post_moves_paused_review" = "Bekijken";
 "screen_native_call_tile_cancelled" = "Geannuleerde oproep";
 "screen_agent_detail_add_to_chat_failure" = "Kon de agent niet aan deze chat toevoegen";
 "screen_agent_activity_reason_already_asked_owner" = "Heeft het je al gevraagd";
@@ -1115,6 +1132,7 @@
 "notice_summary_moved_body" = "Ik kon hem niet in de chat van de oproep plaatsen, dus hier is hij.";
 "spiral_app_viewer_subtitle" = "Interactieve post";
 "screen_native_call_agent_center_error_gone" = "Die agentsessie is al beëindigd.";
+"screen_native_call_agent_center_error_agent_left" = "De assistent heeft deze chat verlaten.";
 "a11y_native_call_agent_block_airing" = "%1$@, vertaalt naar het %2$@";
 "state_event_spiral_tool_on_by_you" = "Je hebt %1$@ aangezet";
 "screen_native_call_agent_block_recording" = "Neemt op";
@@ -1122,6 +1140,11 @@
 "screen_agent_detail_pause" = "Pauzeren";
 "screen_security_messages_section" = "Berichten";
 "screen_agent_activity_reason_relationship_unavailable" = "Kon het contact niet controleren";
+"screen_agent_activity_reason_recording_covered" = "Een andere assistent neemt het gesprek al op";
+"screen_agent_activity_reason_e2ee_state_unknown" = "Kon de versleuteling van de chat niet controleren";
+"screen_agent_activity_reason_owner_dm_unreachable" = "Je zat niet in de chat met je assistent";
+"screen_agent_activity_reason_agent_not_joined" = "Je assistent was nog geen lid van de chat";
+"screen_agent_activity_reason_tool_member_unavailable" = "Iemand op de lijst is niet meer beschikbaar";
 "screen_ai_consent_prompt_allow" = "Toestaan";
 "screen_arm_tool_turn_off_confirm_title" = "Deze tool uitzetten?";
 "screen_agent_activity_action_replied_in_chat" = "Heeft in een chat geantwoord";
@@ -1146,6 +1169,7 @@
 "notice_referral_joined_hint" = "Opent het profiel";
 "screen_agent_blocked_load_failure" = "Kon niet laden wie er geblokkeerd is";
 "screen_room_interactive_draft_published_into" = "Gepubliceerd in %1$@";
+"screen_room_interactive_draft_updated_into" = "Bijgewerkt in %1$@";
 "state_event_spiral_tool_off_by_system" = "%1$@ is uitgezet voor %2$@";
 "a11y_native_call_swap_to_held_call" = "Overschakelen naar de oproep met %@";
 "screen_native_call_audio_route_iphone" = "iPhone";
@@ -1220,6 +1244,8 @@
 "screen_agent_settings_visitor_off_description" = "Zegt één keer dat het bericht aan jou is doorgegeven, en je ziet het in Meldingen";
 "action_add_agent_to_chat" = "Aan chat toevoegen";
 "screen_deactivate_account_spiral_failed" = "Kon het account niet verwijderen. Probeer het over een minuut opnieuw.";
+"screen_deactivate_account_spiral_confirmation" = "Het account %1$@ verwijderen? Dit kan niet ongedaan worden gemaakt.";
+"screen_deactivate_account_spiral_account_header" = "Wordt verwijderd";
 "screen_agent_activity_action_changed_call_mode" = "Heeft gewijzigd hoe hij aan een oproep deelneemt";
 "a11y_native_call_unmute_microphone" = "Microfoon aanzetten";
 "screen_media_viewer_position" = "%1$d van %2$d";
@@ -1232,6 +1258,9 @@
 "screen_approval_detail_block_explainer" = "Als je deze persoon blokkeert, negeert je agent hun berichten overal. Ze krijgen dat niet te horen.";
 "screen_start_invited" = "Je bent uitgenodigd voor Spiral";
 "screen_agent_tools_list_unavailable_message" = "Deze tool werkt niet voor deze agent in deze chat. Je kunt hem uitzetten.";
+"screen_agent_tools_list_not_editable_subtitle" = "Kan hier niet worden gewijzigd";
+"screen_agent_tools_list_not_editable_title" = "Deze tool kan hier niet worden gewijzigd";
+"screen_agent_tools_list_not_editable_message" = "Hij is ingesteld op een manier die dit scherm niet kan tonen. Je kunt hem uitzetten.";
 "screen_agent_in_room_tool_unavailable_message" = "De instellingen zijn alleen in de chat zelf te lezen. Open de chat via Chats en wijzig de tool daar.";
 "screen_agent_settings_visitor_ask_first" = "Mij vragen";
 "screen_room_interactive_post_marker_published" = "Gepubliceerd in “%1$@”";
@@ -1290,7 +1319,7 @@
 "screen_agent_activity_action_left_call" = "Heeft een oproep verlaten";
 "screen_your_data_memory_description" = "Open iemands profiel om te wissen wat je assistenten over die persoon weten.";
 "screen_room_interactive_generating_failed" = "Kon hem niet maken";
-"screen_settings_new_phrase_message" = "Gebruik dit als je je inlogzin kwijt bent. Je kiest 12 nieuwe woorden en de oude zin werkt niet meer. Inlogsleutels (passkeys) worden ingetrokken. Je blijft ingelogd op dit apparaat en je berichten blijven onaangetast.";
+"screen_settings_new_phrase_message" = "Gebruik dit als je je inlogzin kwijt bent. Je kiest 12 nieuwe woorden en de oude zin werkt niet meer. Inlogsleutels (passkeys) worden ingetrokken en Inloggen met Google of Apple wordt ontkoppeld — je kunt het hier opnieuw toevoegen. Je blijft ingelogd op dit apparaat en je berichten blijven onaangetast.";
 "screen_security_this_device_section" = "Dit apparaat";
 "screen_room_interactive_draft_version" = "Concept v%1$d";
 "screen_agent_activity_action_remembered" = "Heeft iets over een contact onthouden";
@@ -1325,9 +1354,10 @@
 "screen_agent_spaces_assistant_pending" = "Je assistent wordt nog ingesteld";
 "screen_room_member_details_erase_assistant_memory_alert_title" = "Wissen wat je assistenten over %1$@ weten?";
 "screen_settings_new_phrase_failed" = "Kon het wijzigen van de zin niet starten. Probeer het opnieuw.";
+"screen_settings_new_phrase_unconfirmed" = "Kon de wijziging niet bevestigen. Als je een nieuwe zin hebt opgeslagen, log daarmee in.";
 /* AGENT-PLATFORM (1.0.3): sign-in methods — the first phrase for an account made with Apple, Sign in with Apple for a phrase account. */
 "screen_settings_add_phrase_title" = "Inlogzin toevoegen";
-"screen_settings_add_phrase_message" = "Je kiest 12 woorden. Ze openen je account op elk apparaat, naast Inloggen met Apple. Je blijft ingelogd op dit apparaat en je berichten blijven onaangetast.";
+"screen_settings_add_phrase_message" = "Je kiest 12 woorden. Ze openen je account op elk apparaat, naast je andere manieren om in te loggen. Je blijft ingelogd op dit apparaat en je berichten blijven onaangetast.";
 "screen_settings_add_phrase_auth_reason" = "Bevestig dat jij het bent om een inlogzin toe te voegen";
 "screen_settings_add_phrase_done" = "Inlogzin toegevoegd";
 "screen_settings_add_phrase_failed" = "Kon het toevoegen van de zin niet starten. Probeer het opnieuw.";
@@ -1337,8 +1367,16 @@
 "screen_settings_apple_add_title" = "Inloggen met Apple toevoegen";
 "screen_settings_apple_auth_reason" = "Bevestig dat jij het bent om Inloggen met Apple toe te voegen";
 "screen_settings_apple_linked" = "Inloggen met Apple toegevoegd";
-"screen_settings_apple_taken" = "Deze Apple ID wordt al gebruikt door een ander Spiral-account";
+"screen_settings_apple_taken" = "Deze Apple ID is al gekoppeld aan een ander Spiral-account.";
 "screen_settings_apple_failed" = "Kon het toevoegen van Inloggen met Apple niet starten. Probeer het opnieuw.";
+/* AGENT-PLATFORM (1.0.4, G7): Sign in with Google for an account, shaped like the Apple keys. */
+"screen_settings_google_title" = "Inloggen met Google";
+"screen_settings_google_connected" = "Verbonden";
+"screen_settings_google_add_title" = "Inloggen met Google toevoegen";
+"screen_settings_google_auth_reason" = "Bevestig dat jij het bent om Inloggen met Google toe te voegen";
+"screen_settings_google_linked" = "Inloggen met Google toegevoegd";
+"screen_settings_google_taken" = "Dit Google-account is al gekoppeld aan een ander Spiral-account.";
+"screen_settings_google_failed" = "Kon het toevoegen van Inloggen met Google niet starten. Probeer het opnieuw.";
 "screen_deactivate_account_spiral_description" = "Je account verwijderen is %1$@. Het zal:";
 "screen_agent_activity_action_set_reminder" = "Heeft een herinnering ingesteld";
 "screen_agent_activity_action_cancelled_reminder" = "Heeft een herinnering geannuleerd";
@@ -1355,18 +1393,36 @@
 "screen_native_call_agent_block_not_delivered" = "Niet afgeleverd";
 "screen_native_call_participant_reconnecting" = "Opnieuw verbinden…";
 "notification_approval_action_agent_paused_body" = "Er is niets verzonden. Hef de pauze op en keur het daarna opnieuw goed.";
+"notification_approval_action_unconfirmed_title" = "Je beslissing is misschien niet doorgekomen";
+"notification_approval_action_unconfirmed_body" = "Open het verzoek om het te controleren.";
+"notification_approval_action_send_failed_title" = "Goedgekeurd, maar het bericht is niet verzonden.";
+"notification_approval_action_not_sent_title" = "Je beslissing is niet verzonden";
+"notification_approval_action_not_sent_signed_out_body" = "Je bent uitgelogd bij het account waar dit binnenkwam. Log daar in en open dan het verzoek.";
+"notification_approval_action_not_sent_no_account_body" = "Open het verzoek in Spiral om te beslissen.";
+"screen_account_route_end_call_to_switch" = "Beëindig het gesprek om van account te wisselen.";
+"screen_call_back_sign_in_to_account" = "Log in bij dat account om terug te bellen.";
+"screen_call_back_open_chat" = "Open de chat om terug te bellen.";
+"screen_account_route_not_opened" = "Schakel over naar dat account om het te zien.";
+"screen_account_route_still_loading" = "Dat account wordt nog geladen. Probeer het zo opnieuw.";
+"screen_account_switcher_title" = "Accounts";
+"screen_add_account_already_signed_in" = "Je bent al ingelogd als %1$@. Kies een ander account om toe te voegen.";
+"common_add_another_account" = "Account toevoegen";
 "screen_invite_people_share_message" = "Kom bij me op Spiral — %1$@";
+"screen_invite_people_share_message_with_clip" = "Kom bij me op Spiral — %1$@\nOp iPhone: %2$@";
 "screen_native_call_status_everyone_left" = "Iedereen is weg";
 "screen_approval_detail_block_action_block" = "Blokkeren";
 "screen_agent_activity_action_answered_call" = "Heeft een oproep beantwoord";
 "screen_agent_activity_action_said_reply_not_sent" = "Heeft gemeld dat een antwoord niet is verstuurd";
 "notice_ai_consent_needed_title" = "Antwoorden hebben AI nodig";
+"notice_ai_consent_needed_allowed_title" = "AI staat aan";
 "screen_advanced_settings_ai_consent_title" = "AI van derden";
 "screen_native_call_camera_denied_settings" = "Instellingen openen";
 "notification_approval_action_agent_paused_title" = "De agent is gepauzeerd";
 "screen_room_thread_list_empty_title" = "Nog geen threads";
 "screen_agent_edit_persona_empty" = "Verplicht. Vul het in om op te slaan.";
 "screen_native_call_failure_join" = "Kon niet deelnemen aan de oproep.";
+"screen_native_call_failure_join_connection" = "Kon de oproep niet starten — controleer je verbinding.";
+"screen_native_call_failure_joining_connection" = "Kon niet deelnemen aan de oproep — controleer je verbinding.";
 "screen_native_call_control_sound" = "Geluid";
 "screen_native_call_status_reconnecting" = "Opnieuw verbinden…";
 "notice_phrase_changed_body" = "Met de oude zin kun je niet meer inloggen.";
@@ -1375,6 +1431,7 @@
 "screen_settings_new_phrase_passcode_required" = "Stel eerst een toegangscode voor je apparaat in — die beschermt het wijzigen van de zin";
 "screen_deactivate_account_spiral_handle_prompt" = "Deze telefoon heeft geen toegangscode, dus typ je gebruikersnaam, %1$@, om je account te verwijderen.";
 "screen_security_sign_in_footer" = "Met je inlogzin open je je account op een nieuw apparaat. Apparaten en sessies opent je accountpagina in de browser.";
+"screen_security_sign_in_footer_no_phrase" = "Met je manieren om in te loggen open je je account op een nieuw apparaat. Apparaten en sessies opent je accountpagina in de browser.";
 "screen_agent_settings_visitor_reply" = "Meteen antwoorden";
 "screen_agent_activity_action_formatted_reply" = "Heeft een opgemaakt antwoord verstuurd";
 "common_terms_of_use_spiral" = "Gebruiksvoorwaarden";
@@ -1442,9 +1499,12 @@
 "screen_arm_tool_error_agent_does_not_join_calls" = "Deze agent neemt niet deel aan oproepen, dus oproeptools zijn voor hem niet beschikbaar.";
 "screen_room_interactive_generating_hint" = "Meestal binnen een minuut";
 "notice_phrase_changed_on_device" = "Gewijzigd op “%1$@”.";
-/* AGENT-PLATFORM (1.0.3): the owner-DM card when Sign in with Apple is added. It names no device (security review); a new phrase disconnects Apple. */
+/* AGENT-PLATFORM (1.0.3): the owner-DM card when Sign in with Apple is added. It names no device (security review); changing the phrase disconnects Apple, adding a first one doesn't (1.0.4). */
 "notice_apple_linked_title" = "Inloggen met Apple toegevoegd";
-"notice_apple_linked_body" = "Was jij dit niet? Wijzig dan je inlogzin: dat ontkoppelt Apple.";
+"notice_apple_linked_body" = "Was jij dit niet? Open dan Beveiliging en stel een nieuwe inlogzin in (heb je er geen, voeg er dan een toe en wijzig hem daarna): dat ontkoppelt Apple.";
+/* AGENT-PLATFORM (1.0.4, G7): the owner-DM card when Sign in with Google is added. It names no device; changing the phrase disconnects Google, adding a first one doesn't. */
+"notice_google_linked_title" = "Inloggen met Google toegevoegd";
+"notice_google_linked_body" = "Was jij dit niet? Open dan Beveiliging en stel een nieuwe inlogzin in (heb je er geen, voeg er dan een toe en wijzig hem daarna): dat ontkoppelt Google.";
 "screen_ai_consent_prompt_openai" = "OpenAI: berichten die assistenten lezen, je stem in oproepen met hen en opnames die ze uitschrijven.";
 "screen_agent_activity_action_used_tool" = "Heeft een tool op een bericht gebruikt";
 "screen_approval_detail_escalation_first_contact" = "Iemand heeft je agent voor het eerst geschreven, dus hij vraagt het je voordat hij antwoordt.";
@@ -1458,6 +1518,8 @@
 "screen_agent_room_tool_audience_anyone" = "voor iedereen";
 "screen_native_call_video_paused" = "Video gepauzeerd";
 "screen_room_interactive_post_updated" = "Post bijgewerkt";
+"screen_room_interactive_post_too_large" = "Deze post is groter dan 2 MB, dus niemand zou hem kunnen openen. Hij is niet gepubliceerd.";
+"screen_room_interactive_post_too_large_to_send" = "Deze post is groter dan 2 MB, dus hij kan niet worden verstuurd.";
 "screen_native_call_camera_failed_message" = "De camera kon niet starten, dus de oproep gaat verder met alleen geluid. Probeer de cameraknop zo nog eens.";
 "screen_media_viewer_open" = "Openen";
 "screen_agent_room_tool_audience_except_named" = "voor iedereen behalve %1$@";
@@ -1485,6 +1547,7 @@
 "screen_room_details_agents" = "Agenten";
 "state_event_spiral_tool_off_by_you" = "Je hebt %1$@ uitgezet";
 "screen_agent_detail_control_section" = "Beheer";
+"screen_agent_detail_owner_dm_unreachable" = "Je hebt je chat met %1$@ verlaten, dus hij kan je niet bereiken. Tik op ‘Bericht’ om terug te gaan naar de chat.";
 "screen_agent_activity_reason_escalation_rule_match" = "Volgens een regel moet hij het je eerst vragen";
 "screen_room_member_details_erase_assistant_memory_alert_message" = "Je assistenten verwijderen definitief wat ze over %1$@ bewaren — notities, outreach, goedkeuringen en de regels van deze persoon in je oproeptranscripten — en halen deze persoon uit je chattools. Je chats met deze persoon blijven bestaan. Dit kan niet ongedaan worden gemaakt.";
 "screen_notifications_hub_visitors_section" = "Van mensen";
@@ -1548,3 +1611,9 @@
 "screen_invites_assistant_decline_warning_spiral" = "Als dit je eigen assistent is, kan de chat na het weigeren niet worden hersteld.";
 "a11y_roomlist_remove_filter" = "Filter verwijderen: %1$@";
 "a11y_settings_share_profile" = "Mijn profiel delen";
+"screen_room_agents_cancel_invite_message" = "Trekt de uitnodiging voor %1$@ in. De eigenaar kan de assistent opnieuw uitnodigen.";
+"screen_room_agents_remove_from_chat_message" = "Verwijdert %1$@ uit deze chat. De tools in deze chat stoppen. De eigenaar kan de assistent opnieuw toevoegen.";
+"screen_room_timeline_not_translated" = "Niet vertaald";
+"crypto_identity_change_pin_violation_got_it_spiral" = "Begrepen";
+"screen_room_interactive_post_accept_invite_first" = "Accepteer de uitnodiging van je assistent en maak de post daarna opnieuw.";
+"screen_room_header_connecting" = "Verbinden…";

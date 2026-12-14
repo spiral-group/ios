@@ -19,13 +19,14 @@
 // of the upstream SDK delegate.
 
 import Compound
+import SpiralComponents
 import SwiftUI
 
 struct VerificationDetailScreen: View {
     @Bindable var context: VerificationDetailScreenViewModel.Context
 
     var body: some View {
-        FullscreenDialog {
+        FullscreenDialog(bouncesWhenContentFits: isWaitingForEmojis) {
             VStack(spacing: 32) {
                 header
                 content
@@ -38,7 +39,20 @@ struct VerificationDetailScreen: View {
         .navigationTitle(UntranslatedL10n.screenVerificationDetailTitle)
         .navigationBarTitleDisplayMode(.inline)
         .alert(item: $context.alertInfo)
+        // The waiting copy says to pull down to refresh (1.0.4 low #23). The view model reads only the wait again;
+        // the spinner holds until that read answers.
+        .refreshable {
+            guard isWaitingForEmojis else { return }
+            context.send(viewAction: .refresh)
+            for await isRefreshing in context.observe(\.viewState.isRefreshing) where !isRefreshing {
+                break
+            }
+        }
         .onAppear { context.send(viewAction: .appeared) }
+    }
+
+    private var isWaitingForEmojis: Bool {
+        context.viewState.detailState == .waitingForEmojis
     }
 
     // MARK: - Header
@@ -68,12 +82,12 @@ struct VerificationDetailScreen: View {
     private var requesterRow: some View {
         if !context.viewState.requesterUserID.isEmpty {
             VStack(spacing: 2) {
-                Text(context.viewState.requesterUserID)
+                Text(identifier: context.viewState.requesterUserID)
                     .font(.compound.bodyMDSemibold)
                     .foregroundStyle(.compound.textPrimary)
                 if let deviceID = context.viewState.requesterDeviceID,
                    !deviceID.isEmpty {
-                    Text(deviceID)
+                    Text(identifier: deviceID)
                         .font(.compound.bodySM)
                         .foregroundStyle(.compound.textSecondary)
                         .monospaced()
@@ -222,7 +236,7 @@ struct VerificationDetailScreen: View {
         case .loading, .waitingForEmojis:
             Button(L10n.actionRetry) { context.send(viewAction: .refresh) }
                 .buttonStyle(.compound(.secondary))
-                .disabled(context.viewState.detailState.isInFlight)
+                .disabled(context.viewState.detailState.isInFlight || context.viewState.isRefreshing)
         case .awaitingRemoteDone, .confirmed, .rejected, .cancelled:
             Button(L10n.actionDone) { context.send(viewAction: .done) }
                 .buttonStyle(.compound(.primary))
@@ -284,8 +298,7 @@ struct VerificationDetailScreen: View {
                 Text(emoji.symbol)
                     .font(.compound.headingXLBold)
                     .accessibilityHidden(true)
-                Text(SASL10n.localizedDescription(for: emoji.description.lowercased())
-                    .capitalized)
+                Text(emoji.localizedDescription)
                     .font(.compound.bodyMD)
                     .foregroundStyle(.compound.textSecondary)
             }
@@ -360,7 +373,7 @@ struct VerificationDetailScreen_Previews: PreviewProvider, TestablePreview {
         // Provide a hung fetch so .onAppear doesn't overwrite
         // the preview's seeded state with a real result.
         service.fetchVerificationIdClosure = { _ in
-            try? await Task.sleep(for: .seconds(60))
+            await PreviewRequest.neverAnswers()
             return .failure(.serverError(status: 0))
         }
         let viewModel = VerificationDetailScreenViewModel(verificationID: "preview",

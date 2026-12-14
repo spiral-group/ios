@@ -13,14 +13,15 @@ let package = Package(
         // spiral-group/compound-design-tokens (Brief 0032, decision 203). The
         // fork is generated from Spiral's colour tokens — never hand-edited.
         // Upstream pin is: element-hq/compound-design-tokens exact 11.3.1.
-        .package(url: "https://github.com/spiral-group/compound-design-tokens", exact: "11.3.1-spiral.4"),
+        // AGENT-PLATFORM (1.0.4): the published 11.3.1-spiral.5 (contrast fix, operator 2026-11-29).
+        .package(url: "https://github.com/spiral-group/compound-design-tokens", exact: "11.3.1-spiral.5"),
         // .package(path: "../../compound-design-tokens"),
         // AGENT-PLATFORM (Brief 0083 phase 3, decision 293): Spiral's own tokens, for what the fork
         // has no token for (the list row's counter fill, decision 307). Generated, never hand-edited.
         .package(path: "../SpiralUI"),
         .package(url: "https://github.com/siteline/SwiftUI-Introspect", exact: "27.1.0"),
         .package(url: "https://github.com/SFSafeSymbols/SFSafeSymbols", exact: "7.0.0"),
-        .package(url: "https://github.com/pointfreeco/swift-snapshot-testing", exact: "1.19.6")
+        .package(url: "https://github.com/pointfreeco/swift-snapshot-testing", exact: "1.19.7")
     ],
     targets: [
         .target(

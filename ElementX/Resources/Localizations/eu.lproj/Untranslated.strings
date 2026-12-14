@@ -1,11 +1,3 @@
-"soft_logout_clear_data_dialog_content" = "Gailu honetan gordeta dauden datu guztiak garbitu?\nHasi saioa berriro zure kontuko datuak eta mezuak atzitzeko.";
-"soft_logout_clear_data_dialog_title" = "Garbitu datuak";
-"soft_logout_clear_data_notice" = "Abisua: Zure datu pertsonalak (zifratze-gakoak barne) oraindik gailu honetan gordeta daude.\n\nGarbitu gailu hau erabiltzen amaitu baduzu, edo beste kontu batean saioa hasi nahi baduzu.";
-"soft_logout_clear_data_submit" = "Garbitu datu guztiak";
-"soft_logout_clear_data_title" = "Garbitu datu pertsonalak";
-"soft_logout_signin_e2e_warning_notice" = "Hasi saioa gailu honetan soilik gordeta dauden zifratze-gakoak berreskuratzeko. Beharrezkoak dituzu zure mezu seguru guztiak edozein gailutan irakurtzeko.";
-"soft_logout_signin_notice" = "Zure zerbitzari nagusiko (%1$s) administratzaileak zure %2$s (%3$s) kontuko saioa itxi du.";
-"soft_logout_signin_title" = "Hasi saioa";
 "screen_home_tab_agents" = "Agenteak";
 "screen_agent_spaces_title" = "Agenteak";
 "screen_agent_spaces_kind_personal" = "Pertsonala";
@@ -17,6 +9,7 @@
 "screen_agent_detail_error_title" = "Ezin izan da agente hau kargatu";
 /* AGENT-PLATFORM (1.0.2 critic polish): Spiral's “Couldn't load …” for each failed read, the recovery key's unknown state, the catalogue's setting-up and update actions, and a room's name in quotes. Localazy: change %1$@ -> %1$s */
 "screen_add_tool_load_failed" = "Ezin izan dira tresnak kargatu";
+"screen_add_tool_agent_joining" = "Laguntzailea txat honetan sartzen ari da…";
 "screen_agent_sheet_load_failed" = "Ezin izan dira txat honetako agenteak kargatu";
 "screen_agent_activity_load_failed" = "Ezin izan da jarduera kargatu";
 "screen_notifications_hub_load_failed" = "Ezin izan dira zure jakinarazpenak kargatu";
@@ -30,7 +23,6 @@
 "screen_interactive_catalog_room_name_quoted" = "«%1$@»";
 "screen_agent_detail_no_rooms" = "Oraindik ez dago inongo txatetan. Sakatu «Gehitu txatera» txat batera ekartzeko.";
 "screen_agent_detail_no_tools" = "Tresnarik ez";
-"screen_agent_detail_verification_banner" = "%1$d egiaztatze-eskaerak zure beharra du";
 "screen_agent_in_room_section_title" = "Tresnak";
 "screen_agent_in_room_remove" = "Kendu agentea txatetik";
 "screen_agent_in_room_remove_alert_title" = "Kendu agentea?";
@@ -104,7 +96,17 @@
 "screen_approval_detail_action_edit" = "Editatu zirriborroa";
 "screen_approval_detail_action_save" = "Gorde eta bidali";
 "screen_approval_detail_send_failed_title" = "Ezin izan da mezua entregatu";
-"screen_approval_detail_send_failed_subtitle" = "Zure erabakia gorde da, baina mezua ez da gelara iritsi. Berriz saia zaitezke, edo baztertu eta orkestratzaileak automatikoki saiatuko da berriz.";
+"screen_approval_detail_send_failed_message" = "Mezua ez da bidali. Txatean berriro idatz dezakezu.";
+"screen_approval_detail_send_failed_message_not_in_chat" = "Mezua ez da bidali.";
+"screen_approval_detail_closed_approved" = "Hau onartu duzu.";
+"screen_approval_detail_closed_edited" = "Zure aldaketekin onartu duzu.";
+"screen_approval_detail_closed_rejected" = "Hau baztertu duzu.";
+"screen_approval_detail_closed_not_blocked" = "Pertsona hau ez blokeatzea erabaki duzu.";
+"screen_approval_detail_closed_expired" = "Eskaera hau itxi da. Ez da ezer bidali.";
+"screen_approval_detail_closed_approved_not_sent" = "Hau onartu duzu, baina mezua ez da bidali.";
+"screen_approval_detail_closed_edited_not_sent" = "Zure aldaketekin onartu duzu, baina mezua ez da bidali.";
+"screen_approval_detail_closed_expired_block" = "Eskaera hau itxi da. Ez da inor blokeatu.";
+"screen_approval_detail_sent_section_title" = "Mezua bidali da";
 "action_approval_approve" = "Onartu";
 "action_approval_reject" = "Baztertu";
 "notification_approval_action_failed_title" = "Ezin izan da erabakia entregatu";
@@ -278,7 +280,7 @@
 "screen_identity_confirmation_cannot_confirm_spiral" = "Ez duzu gailurik edo berreskuratze-gakorik?";
 "screen_identity_confirmation_sign_out_spiral" = "Amaitu saioa";
 "screen_identity_confirmation_sign_out_title_spiral" = "Saioa amaitu?";
-"screen_identity_confirmation_sign_out_content_spiral" = "Gailu honetako Spiral saioa amaituko da. Saio-hasierako esaldiarekin has dezakezu saioa berriro.";
+"screen_identity_confirmation_sign_out_content_spiral" = "Gailu honetako Spiral saioa amaituko da. Kontua hemen erabiltzeko, saioa berriro hasi beharko duzu.";
 "screen_identity_confirmation_sign_out_submit_spiral" = "Amaitu saioa";
 "screen_recovery_key_confirm_title_spiral" = "Desblokeatu zure mezuak";
 "screen_recovery_key_confirm_description_spiral" = "Sartu zure berreskuratze-gakoa. Ziurtatu inork ezin duela zure pantaila ikusi.";
@@ -290,13 +292,10 @@
 "screen_recovery_key_confirm_success_spiral" = "Mezuak desblokeatu dira";
 "screen_recovery_key_setup_title_spiral" = "Sortu zure berreskuratze-gakoa";
 "screen_recovery_key_setup_description_spiral" = "Mezuen historia desblokeatzen du gailu berri batean. Galtzen baduzu, beste bat sor dezakezu Ezarpenak atalean.";
-"screen_recovery_key_setup_generate_key_spiral" = "Sortu berreskuratze-gakoa";
 "screen_recovery_key_setup_generate_key_description_spiral" = "Ez partekatu inorekin.";
 "screen_recovery_key_change_title_spiral" = "Berreskuratze-gako berria sortu?";
 "screen_recovery_key_change_description_spiral" = "Egin hau uneko gakoa galdu baduzu. Berria sortzen duzunean, zaharrak ez du gehiago funtzionatuko.";
-"screen_recovery_key_change_generate_key_spiral" = "Sortu gako berria";
 "screen_recovery_key_change_generate_key_description_spiral" = "Ez partekatu inorekin.";
-"screen_recovery_key_generating_key_spiral" = "Sortzen…";
 "screen_recovery_key_save_title_spiral" = "Gorde gakoa leku seguru batean";
 "screen_recovery_key_save_description_spiral" = "Gorde pasahitz-kudeatzaile batean edo ohar zifratu batean, edo idatzi eta gorde leku seguru batean.";
 "screen_recovery_key_save_key_description_spiral" = "Kopiatu edo gorde jarraitu aurretik.";
@@ -304,8 +303,6 @@
 "screen_recovery_key_copied_to_clipboard_spiral" = "Berreskuratze-gakoa kopiatu da";
 "screen_recovery_key_setup_confirmation_title_spiral" = "Gakoa gorde duzu?";
 "screen_recovery_key_setup_confirmation_description_spiral" = "Urrats honen ondoren, ezingo duzu gako hau berriro ikusi.";
-"screen_recovery_key_setup_success_spiral" = "Berreskuratze-gakoa sortu da";
-"screen_recovery_key_change_success_spiral" = "Berreskuratze-gako berria sortu da";
 "screen_encryption_reset_title_spiral" = "Berrezarri zifratzea";
 "screen_encryption_reset_footer_spiral" = "Berrezarri soilik beste gailu batean berretsi ezin baduzu eta berreskuratze-gakoa ez baduzu.";
 "screen_encryption_reset_bullet_1_spiral" = "Zure kontua, kontaktuak, ezarpenak eta txat-zerrenda mantendu egingo dira.";
@@ -349,7 +346,7 @@
 "confirm_recovery_key_banner_secondary_button_title_spiral" = "Gakoa galdu duzu?";
 /* AGENT-PLATFORM (Brief 0083): Settings' sign-out alert, in the identity screen's words, and the profile, call and filter labels that fell back to English. */
 "screen_signout_confirmation_dialog_title_spiral" = "Saioa amaitu?";
-"screen_signout_confirmation_dialog_content_spiral" = "Gailu honetako Spiral saioa amaituko da. Saio-hasierako esaldiarekin has dezakezu saioa berriro.";
+"screen_signout_confirmation_dialog_content_spiral" = "Gailu honetako Spiral saioa amaituko da. Kontua hemen erabiltzeko, saioa berriro hasi beharko duzu.";
 "screen_signout_confirmation_dialog_submit_spiral" = "Amaitu saioa";
 "screen_profile_action_call" = "Deia";
 "screen_profile_action_more" = "Gehiago";
@@ -418,6 +415,11 @@
 "spiral_app_open_full_screen" = "Ireki pantaila osoan";
 "a11y_spiral_app_post" = "Interaktiboa, %1$@";
 "spiral_app_needs_update" = "Eguneratu aplikazioa irekitzeko";
+/* AGENT-PLATFORM (1.0.4, lane AY; operator, 2026-12-05): a live post that fails. failed_to_start: its code didn't load or come up, with Retry; try_again_later: a temporary failure; tap_to_open: Android's waiting card only, unused on iOS. */
+"screen_post_failed_to_start" = "Ezin izan da argitalpen hau abiarazi";
+"screen_post_tap_to_open" = "Sakatu irekitzeko";
+"screen_post_try_again_later" = "Ezin izan da argitalpena orain ireki. Saiatu berriro";
+"screen_interactive_post_move_not_counted" = "Norbaitek lehenago mugitu du, eta zure mugimendua ez da kontatu.";
 "screen_interactive_catalog_all_count" = "Guztiak (%1$d)";
 "screen_interactive_catalog_error_title" = "Ezin izan da katalogoa kargatu";
 "screen_interactive_catalog_error_hint" = "Egiaztatu konexioa eta saiatu berriro.";
@@ -608,6 +610,7 @@
 "screen_native_call_assistants_new_translation_others" = "Zure laguntzaileak itzultzen ditu: %1$@. Besteak dagoeneko itzultzen ari dira, doan.";
 "screen_native_call_assistants_start_translation" = "Hasi itzulpena";
 "screen_native_call_assistants_start_translation_detail" = "Zure muga erabiltzen du. Hizkuntza hau aukeratzen duenak doan entzuten du.";
+"screen_native_call_assistants_start_translation_alone" = "Norbait sartzen denean hasi ahalko duzu itzulpena.";
 "screen_native_call_assistants_listen_language" = "Entzun: %1$@";
 "screen_native_call_assistants_listen_free_by" = "Doan: %1$@ erabiltzailearen laguntzailea itzultzen ari da dagoeneko.";
 "screen_native_call_assistants_listen_free" = "Doan: beste laguntzaile bat itzultzen ari da dagoeneko.";
@@ -755,6 +758,9 @@
 "screen_feed_author_block_message" = "Ez duzue elkarren argitalpenik ikusiko, eta ezin izango dizu mezurik bidali. Spiral osoan blokeatzen du, ez jarioan bakarrik. Ezarpenetan desblokea dezakezu.";
 "screen_feed_author_block_failed" = "Ezin izan da blokeatu. Saiatu berriro.";
 "screen_feed_author_chat_failed" = "Ezin izan da txata ireki. Saiatu berriro.";
+"screen_feed_author_chat_agent_paused" = "Zure agentea pausatuta dago. Jarraitu ezazu harekin txateatzeko.";
+"screen_feed_author_chat_rate_limited" = "Saiakera gehiegi. Itxaron minutu bat eta saiatu berriro.";
+"screen_feed_author_chat_setup_failed" = "Ezin izan da zure agentearekiko txata konfiguratu. Idatzi support@spiral.md helbidera.";
 "screen_feed_author_no_posts" = "Oraindik ez dago argitalpenik";
 "screen_feed_author_not_available" = "Kontu honen argitalpenak ez daude erabilgarri.";
 "screen_feed_author_posts_load_failed" = "Ezin izan dira argitalpenak kargatu";
@@ -1024,6 +1030,8 @@
 "screen_your_data_export_failed" = "Ezin izan dira zure datuak esportatu. Saiatu berriro.";
 "screen_native_call_tile_incoming" = "Sarrerako deia";
 "screen_room_interactive_post_publish_new" = "Argitaratu berri gisa";
+"screen_room_interactive_draft_checking" = "Egiaztatzen…";
+"screen_room_interactive_draft_live_post_unknown" = "Ezin izan da egiaztatu";
 "screen_approval_detail_not_found_message" = "Itxi egin zen, eta ez zen ezer bidali.";
 "screen_room_interactive_draft_by_agent" = "Zure agenteak sortua";
 "screen_your_data_call_ongoing" = "Abian direnak";
@@ -1042,7 +1050,6 @@
 "notification_interactive_post_result" = "Jokoa amaitu da";
 "screen_agent_tools_list_needs_update_title" = "Eguneratu aplikazioa tresna hau editatzeko";
 "screen_agent_activity_action_summarised_chat" = "Txat bat laburbildu du";
-"notification_spiral_app_post" = "Interaktiboa: %1$@";
 "notification_interactive_post_mention" = "Aipatu egin zaituzte";
 "screen_approval_detail_target_blocked_title" = "Ez da bidali — pertsona hau blokeatu duzu";
 "screen_agent_detail_add_to_chat_empty_title" = "Ez dago gehitzeko txatik";
@@ -1068,6 +1075,8 @@
 "screen_room_interactive_post_pick_agent_title" = "Nork eraiki behar du?";
 "screen_agent_settings_visitor_ask_first_description" = "Pertsona berri batek itxaron egiten du zuk onartu arte";
 "screen_ai_consent_prompt_failed" = "Ezin izan da zure aukera gorde. Egiaztatu konexioa eta saiatu berriro.";
+/* AGENT-PLATFORM (operator, 2026-12-03): the consent sheet over a room tool's arm, the line on top; %1$@ is the tool's name. English until translated. Localazy: change %1$@ -> %1$s */
+"screen_ai_consent_prompt_tool_context" = "«%1$@» tresnak AArekin funtzionatzen du. Aktibatzeko, baimendu AA.";
 "screen_legal_information_source_request_spiral" = "Eskatu iturburu-kodea";
 "screen_notifications_hub_visitor_missed_call" = "Dei galdua";
 "screen_native_call_status_on_hold_detail" = "Telefono-dei batek eten du hau. Eskegitzean jarraituko du.";
@@ -1096,6 +1105,7 @@
 "a11y_native_call_disable_speaker" = "Desgaitu bozgorailua";
 "a11y_native_call_end" = "Amaitu deia";
 "screen_agent_activity_action_published_post" = "Argitalpen bat argitaratu du";
+"screen_agent_activity_action_record_call" = "Deiaren grabazioa";
 "screen_arm_tool_turn_off_confirm_message" = "Agenteak txat honetan hau egiteari utziko dio guztientzat. Edozein unetan piz dezakezu berriro.";
 "spiral_app_card_line_by" = "Egilea: %1$@";
 "state_event_spiral_tool_language_changed_by_you" = "«Itzuli» aldatu duzu: %1$@ → %2$@";
@@ -1103,6 +1113,13 @@
 "screen_room_thread_list_load_failed" = "Ezin izan dira hariak kargatu";
 "screen_agent_activity_action_unblocked_someone" = "Norbait desblokeatu du";
 "screen_room_interactive_post_no_origin" = "Argitalpen hau bere haritik aldatu ahal izan aurretik egin zen.";
+"screen_room_interactive_post_change_too_large" = "Argitalpen hau handiegia da zure laguntzaileari bidaltzeko.";
+"screen_room_interactive_post_update_too_large" = "Eguneraketa hau handiegia da bidaltzeko.";
+"screen_room_interactive_post_update_deleted" = "Argitalpen hau ezabatu egin da, beraz ezin da eguneratu.";
+"screen_room_interactive_post_update_not_possible" = "Argitalpen hau ezin da eguneratu.";
+"screen_room_interactive_post_publish_too_large" = "Argitalpen hau handiegia da argitaratzeko.";
+"screen_room_spiral_post_moves_paused" = "Txat honetako zure mugimenduak pausatuta daude segurtasun-aldaketa baten ondorioz.";
+"screen_room_spiral_post_moves_paused_review" = "Berrikusi";
 "screen_native_call_tile_cancelled" = "Bertan behera utzitako deia";
 "screen_agent_detail_add_to_chat_failure" = "Ezin izan da agentea txat honetara gehitu";
 "screen_agent_activity_reason_already_asked_owner" = "Dagoeneko galdetu dizu";
@@ -1115,6 +1132,7 @@
 "notice_summary_moved_body" = "Ezin izan dut deiaren gelan argitaratu, beraz hemen duzu.";
 "spiral_app_viewer_subtitle" = "Argitalpen interaktiboa";
 "screen_native_call_agent_center_error_gone" = "Agente-saio hori amaitu da jada.";
+"screen_native_call_agent_center_error_agent_left" = "Laguntzailea txat honetatik irten da.";
 "a11y_native_call_agent_block_airing" = "%1$@, itzultzen: %2$@";
 "state_event_spiral_tool_on_by_you" = "%1$@ piztu duzu";
 "screen_native_call_agent_block_recording" = "Grabatzen";
@@ -1122,6 +1140,11 @@
 "screen_agent_detail_pause" = "Eten";
 "screen_security_messages_section" = "Mezuak";
 "screen_agent_activity_reason_relationship_unavailable" = "Ezin izan da kontaktua egiaztatu";
+"screen_agent_activity_reason_recording_covered" = "Beste laguntzaile bat deia grabatzen ari da";
+"screen_agent_activity_reason_e2ee_state_unknown" = "Ezin izan da txataren zifratzea egiaztatu";
+"screen_agent_activity_reason_owner_dm_unreachable" = "Ez zinen zure laguntzailearekin txatean";
+"screen_agent_activity_reason_agent_not_joined" = "Zure laguntzailea ez zen oraindik txatera batu";
+"screen_agent_activity_reason_tool_member_unavailable" = "Bere zerrendako pertsona bat ez dago eskuragarri jada";
 "screen_ai_consent_prompt_allow" = "Baimendu";
 "screen_arm_tool_turn_off_confirm_title" = "Tresna hau itzali?";
 "screen_agent_activity_action_replied_in_chat" = "Txat batean erantzun du";
@@ -1146,6 +1169,7 @@
 "notice_referral_joined_hint" = "Bere profila irekitzen du";
 "screen_agent_blocked_load_failure" = "Ezin izan da kargatu nor dagoen blokeatuta";
 "screen_room_interactive_draft_published_into" = "%1$@ txatean argitaratuta";
+"screen_room_interactive_draft_updated_into" = "%1$@ txatean eguneratuta";
 "state_event_spiral_tool_off_by_system" = "%1$@ itzali da %2$@(r)entzat";
 "a11y_native_call_swap_to_held_call" = "Aldatu %@(r)ekin duzun deira";
 "screen_native_call_audio_route_iphone" = "iPhone";
@@ -1220,6 +1244,8 @@
 "screen_agent_settings_visitor_off_description" = "Behin esaten du mezua zuri helarazi dizula, eta Jakinarazpenetan ikusiko duzu";
 "action_add_agent_to_chat" = "Gehitu txatera";
 "screen_deactivate_account_spiral_failed" = "Ezin izan da kontua ezabatu. Saiatu berriro minutu bat barru.";
+"screen_deactivate_account_spiral_confirmation" = "%1$@ kontua ezabatu? Ezin da desegin.";
+"screen_deactivate_account_spiral_account_header" = "Hau ezabatuko da";
 "screen_agent_activity_action_changed_call_mode" = "Dei batean parte hartzeko modua aldatu du";
 "a11y_native_call_unmute_microphone" = "Aktibatu mikrofonoa";
 "screen_media_viewer_position" = "%1$d / %2$d";
@@ -1232,6 +1258,9 @@
 "screen_approval_detail_block_explainer" = "Blokeatzen baduzu, zure agenteak ez die jaramonik egingo haren mezuei inon. Ez zaio jakinaraziko.";
 "screen_start_invited" = "Spiralera gonbidatu zaituzte";
 "screen_agent_tools_list_unavailable_message" = "Tresna hau ez dabil agente honentzat txat honetan. Itzal dezakezu.";
+"screen_agent_tools_list_not_editable_subtitle" = "Ezin da hemen aldatu";
+"screen_agent_tools_list_not_editable_title" = "Tresna hau ezin da hemen aldatu";
+"screen_agent_tools_list_not_editable_message" = "Pantaila honek erakutsi ezin duen moduan konfiguratu da. Desaktibatu dezakezu.";
 "screen_agent_in_room_tool_unavailable_message" = "Bere ezarpenak txatetik bertatik irakur daitezke. Ireki txata Txatak ataletik eta aldatu tresna han.";
 "screen_agent_settings_visitor_ask_first" = "Galdetu niri";
 "screen_room_interactive_post_marker_published" = "«%1$@» txatean argitaratuta";
@@ -1290,7 +1319,7 @@
 "screen_agent_activity_action_left_call" = "Dei bat utzi du";
 "screen_your_data_memory_description" = "Zure laguntzaileek norbaiti buruz dakitena ezabatzeko, ireki haren profila.";
 "screen_room_interactive_generating_failed" = "Ezin izan da sortu";
-"screen_settings_new_phrase_message" = "Erabili hau saio-hasierako esaldia galdu baduzu. 12 hitz berri aukeratuko dituzu, eta esaldi zaharrak funtzionatzeari utziko dio. Saio-hasierako gakoak (passkey-ak) baliogabetu egingo dira. Gailu honetan saioa hasita jarraituko duzu, eta zure mezuei ez zaie eragingo.";
+"screen_settings_new_phrase_message" = "Erabili hau saio-hasierako esaldia galdu baduzu. 12 hitz berri aukeratuko dituzu, eta esaldi zaharrak funtzionatzeari utziko dio. Saio-hasierako gakoak (passkey-ak) baliogabetu egingo dira, eta Google edo Apple-rekin saioa hastea deskonektatu egingo da; hemen berriro gehi dezakezu. Gailu honetan saioa hasita jarraituko duzu, eta zure mezuei ez zaie eragingo.";
 "screen_security_this_device_section" = "Gailu hau";
 "screen_room_interactive_draft_version" = "Zirriborroa v%1$d";
 "screen_agent_activity_action_remembered" = "Kontaktu bati buruzko zerbait gogoratu du";
@@ -1325,9 +1354,10 @@
 "screen_agent_spaces_assistant_pending" = "Zure laguntzailea prestatzen ari gara oraindik";
 "screen_room_member_details_erase_assistant_memory_alert_title" = "Ezabatu zure laguntzaileek %1$@(r)i buruz dakitena?";
 "screen_settings_new_phrase_failed" = "Ezin izan da esaldiaren aldaketa hasi. Saiatu berriro.";
+"screen_settings_new_phrase_unconfirmed" = "Ezin izan da aldaketa berretsi. Esaldi berri bat gorde baduzu, erabili saioa hasteko.";
 /* AGENT-PLATFORM (1.0.3): sign-in methods — the first phrase for an account made with Apple, Sign in with Apple for a phrase account. */
 "screen_settings_add_phrase_title" = "Gehitu saio-hasierako esaldia";
-"screen_settings_add_phrase_message" = "12 hitz aukeratuko dituzu. Zure kontua edozein gailutan irekitzen dute, Hasi saioa Apple-rekin aukeraz gain. Gailu honetan saioa hasita jarraituko duzu, eta zure mezuei ez zaie eragingo.";
+"screen_settings_add_phrase_message" = "12 hitz aukeratuko dituzu. Zure kontua edozein gailutan irekitzen dute, saioa hasteko dituzun beste moduez gain. Gailu honetan saioa hasita jarraituko duzu, eta zure mezuei ez zaie eragingo.";
 "screen_settings_add_phrase_auth_reason" = "Berretsi zu zarela saio-hasierako esaldia gehitzeko";
 "screen_settings_add_phrase_done" = "Saio-hasierako esaldia gehitu da";
 "screen_settings_add_phrase_failed" = "Ezin izan da esaldia gehitzen hasi. Saiatu berriro.";
@@ -1337,8 +1367,16 @@
 "screen_settings_apple_add_title" = "Gehitu Hasi saioa Apple-rekin";
 "screen_settings_apple_auth_reason" = "Berretsi zu zarela Hasi saioa Apple-rekin gehitzeko";
 "screen_settings_apple_linked" = "Hasi saioa Apple-rekin gehitu da";
-"screen_settings_apple_taken" = "Apple ID hau beste Spiral kontu batek erabiltzen du dagoeneko";
+"screen_settings_apple_taken" = "Apple ID hau beste Spiral kontu bati lotuta dago jada.";
 "screen_settings_apple_failed" = "Ezin izan da Hasi saioa Apple-rekin gehitzen hasi. Saiatu berriro.";
+/* AGENT-PLATFORM (1.0.4, G7): Sign in with Google for an account, shaped like the Apple keys. */
+"screen_settings_google_title" = "Hasi saioa Google-rekin";
+"screen_settings_google_connected" = "Konektatuta";
+"screen_settings_google_add_title" = "Gehitu Hasi saioa Google-rekin";
+"screen_settings_google_auth_reason" = "Berretsi zu zarela Hasi saioa Google-rekin gehitzeko";
+"screen_settings_google_linked" = "Hasi saioa Google-rekin gehitu da";
+"screen_settings_google_taken" = "Google kontu hau beste Spiral kontu bati lotuta dago jada.";
+"screen_settings_google_failed" = "Ezin izan da Hasi saioa Google-rekin gehitzen hasi. Saiatu berriro.";
 "screen_deactivate_account_spiral_description" = "Zure kontua ezabatzea %1$@. Honakoa eragingo du:";
 "screen_agent_activity_action_set_reminder" = "Oroigarri bat ezarri du";
 "screen_agent_activity_action_cancelled_reminder" = "Oroigarri bat bertan behera utzi du";
@@ -1355,18 +1393,36 @@
 "screen_native_call_agent_block_not_delivered" = "Ez da entregatu";
 "screen_native_call_participant_reconnecting" = "Berriro konektatzen…";
 "notification_approval_action_agent_paused_body" = "Ez da ezer bidali. Kendu pausa, eta onartu berriro.";
+"notification_approval_action_unconfirmed_title" = "Baliteke zure erabakia ez iristea";
+"notification_approval_action_unconfirmed_body" = "Ireki eskaera egiaztatzeko.";
+"notification_approval_action_send_failed_title" = "Onartuta, baina mezua ez da bidali.";
+"notification_approval_action_not_sent_title" = "Zure erabakia ez da bidali";
+"notification_approval_action_not_sent_signed_out_body" = "Hau iritsi zen kontuko saioa itxi duzu. Hasi saioa bertan, eta ireki eskaera.";
+"notification_approval_action_not_sent_no_account_body" = "Ireki eskaera Spiral-en erabakitzeko.";
+"screen_account_route_end_call_to_switch" = "Amaitu deia kontuz aldatzeko.";
+"screen_call_back_sign_in_to_account" = "Hasi saioa kontu horretan deia itzultzeko.";
+"screen_call_back_open_chat" = "Ireki txata deia itzultzeko.";
+"screen_account_route_not_opened" = "Aldatu kontu horretara ikusteko.";
+"screen_account_route_still_loading" = "Kontu hori kargatzen ari da oraindik. Saiatu berriro une batean.";
+"screen_account_switcher_title" = "Kontuak";
+"screen_add_account_already_signed_in" = "Dagoeneko %1$@ gisa saioa hasita duzu. Aukeratu beste kontu bat gehitzeko.";
+"common_add_another_account" = "Gehitu kontua";
 "screen_invite_people_share_message" = "Batu nirekin Spiralen — %1$@";
+"screen_invite_people_share_message_with_clip" = "Batu nirekin Spiralen — %1$@\niPhonen: %2$@";
 "screen_native_call_status_everyone_left" = "Denak joan dira";
 "screen_approval_detail_block_action_block" = "Blokeatu";
 "screen_agent_activity_action_answered_call" = "Dei bati erantzun dio";
 "screen_agent_activity_action_said_reply_not_sent" = "Erantzun bat ez dela bidali esan du";
 "notice_ai_consent_needed_title" = "Erantzunek AA behar dute";
+"notice_ai_consent_needed_allowed_title" = "AA aktibatuta dago";
 "screen_advanced_settings_ai_consent_title" = "Hirugarrenen AA";
 "screen_native_call_camera_denied_settings" = "Ireki Ezarpenak";
 "notification_approval_action_agent_paused_title" = "Agentea pausatuta dago";
 "screen_room_thread_list_empty_title" = "Oraindik ez dago harik";
 "screen_agent_edit_persona_empty" = "Derrigorrezkoa. Bete ezazu gordetzeko.";
 "screen_native_call_failure_join" = "Ezin izan da deian sartu.";
+"screen_native_call_failure_join_connection" = "Ezin izan da deia hasi: egiaztatu konexioa.";
+"screen_native_call_failure_joining_connection" = "Ezin izan da deian sartu: egiaztatu konexioa.";
 "screen_native_call_control_sound" = "Soinua";
 "screen_native_call_status_reconnecting" = "Berriro konektatzen…";
 "notice_phrase_changed_body" = "Esaldi zaharrarekin ezin da saioa hasi jada.";
@@ -1375,6 +1431,7 @@
 "screen_settings_new_phrase_passcode_required" = "Ezarri gailuaren pasakodea lehenik — esaldiaren aldaketa babesten du";
 "screen_deactivate_account_spiral_handle_prompt" = "Telefono honek ez du pasakoderik; beraz, idatzi zure erabiltzaile-izena, %1$@, zure kontua ezabatzeko.";
 "screen_security_sign_in_footer" = "Saio-hasierako esaldiak zure kontua irekitzen du gailu berri batean. Gailuak eta saioak aukerak zure kontuaren orria irekitzen du nabigatzailean.";
+"screen_security_sign_in_footer_no_phrase" = "Saioa hasteko dituzun moduek zure kontua irekitzen dute gailu berri batean. Gailuak eta saioak aukerak zure kontuaren orria irekitzen du nabigatzailean.";
 "screen_agent_settings_visitor_reply" = "Erantzun berehala";
 "screen_agent_activity_action_formatted_reply" = "Formatudun erantzun bat bidali du";
 "common_terms_of_use_spiral" = "Erabilera-baldintzak";
@@ -1442,9 +1499,12 @@
 "screen_arm_tool_error_agent_does_not_join_calls" = "Agente hau ez da deietara sartzen, beraz dei-tresnak ez daude erabilgarri harentzat.";
 "screen_room_interactive_generating_hint" = "Normalean minutu bat baino gutxiago";
 "notice_phrase_changed_on_device" = "«%1$@» gailuan aldatua.";
-/* AGENT-PLATFORM (1.0.3): the owner-DM card when Sign in with Apple is added. It names no device (security review); a new phrase disconnects Apple. */
+/* AGENT-PLATFORM (1.0.3): the owner-DM card when Sign in with Apple is added. It names no device (security review); changing the phrase disconnects Apple, adding a first one doesn't (1.0.4). */
 "notice_apple_linked_title" = "Hasi saioa Apple-rekin gehitu da";
-"notice_apple_linked_body" = "Ez bazara zu izan, aldatu saio-hasierako esaldia: horrek Apple deskonektatzen du.";
+"notice_apple_linked_body" = "Ez bazara zu izan, ireki Segurtasuna eta ezarri saio-hasierako esaldi berri bat (ez baduzu, gehitu bat eta gero aldatu): horrek Apple deskonektatzen du.";
+/* AGENT-PLATFORM (1.0.4, G7): the owner-DM card when Sign in with Google is added. It names no device; changing the phrase disconnects Google, adding a first one doesn't. */
+"notice_google_linked_title" = "Hasi saioa Google-rekin gehitu da";
+"notice_google_linked_body" = "Ez bazara zu izan, ireki Segurtasuna eta ezarri saio-hasierako esaldi berri bat (ez baduzu, gehitu bat eta gero aldatu): horrek Google deskonektatzen du.";
 "screen_ai_consent_prompt_openai" = "OpenAI: laguntzaileek irakurtzen dituzten mezuak, haiekin dituzun deietako zure ahotsa eta transkribatzen dituzten grabazioak.";
 "screen_agent_activity_action_used_tool" = "Tresna bat erabili du mezu batean";
 "screen_approval_detail_escalation_first_contact" = "Norbaitek lehen aldiz idatzi dio zure agenteari, beraz zuri galdetzen dizu erantzun aurretik.";
@@ -1458,6 +1518,8 @@
 "screen_agent_room_tool_audience_anyone" = "guztientzat";
 "screen_native_call_video_paused" = "Bideoa pausatuta";
 "screen_room_interactive_post_updated" = "Argitalpena eguneratu da";
+"screen_room_interactive_post_too_large" = "Argitalpen hau 2 MB baino handiagoa da, eta inork ezingo luke ireki. Ez da argitaratu.";
+"screen_room_interactive_post_too_large_to_send" = "Argitalpen hau 2 MB baino handiagoa da, eta ezin da bidali.";
 "screen_native_call_camera_failed_message" = "Ezin izan da kamera abiarazi, beraz deiak audioarekin jarraituko du. Saiatu berriro kamera-botoiarekin une batean.";
 "screen_media_viewer_open" = "Ireki";
 "screen_agent_room_tool_audience_except_named" = "guztientzat, %1$@ izan ezik";
@@ -1485,6 +1547,7 @@
 "screen_room_details_agents" = "Agenteak";
 "state_event_spiral_tool_off_by_you" = "%1$@ itzali duzu";
 "screen_agent_detail_control_section" = "Kontrola";
+"screen_agent_detail_owner_dm_unreachable" = "%1$@ laguntzailearekin zenuen txatetik irten zara; beraz, ezin da zurekin harremanetan jarri. Sakatu «Bidali mezua» txatera itzultzeko.";
 "screen_agent_activity_reason_escalation_rule_match" = "Arau batek lehenik zuri galdetzeko dio";
 "screen_room_member_details_erase_assistant_memory_alert_message" = "Zure laguntzaileek betiko ezabatuko dute %1$@(r)i buruz dutena — oharrak, harremanetarako mezuak, onespenak eta zure dei-transkripzioetako haren lerroak — eta zure gelako tresnetatik aterako dute. Harekin dituzun txatak geratu egingo dira. Ezin da desegin.";
 "screen_notifications_hub_visitors_section" = "Jendearengandik";
@@ -1548,3 +1611,9 @@
 "screen_invites_assistant_decline_warning_spiral" = "Zure laguntzailea bada, ezin izango da haren txata berreskuratu baztertu ondoren.";
 "a11y_roomlist_remove_filter" = "Kendu iragazkia: %1$@";
 "a11y_settings_share_profile" = "Partekatu nire profila";
+"screen_room_agents_cancel_invite_message" = "Gonbidapena bertan behera uzten du (%1$@). Bere jabeak berriro gonbida dezake.";
+"screen_room_agents_remove_from_chat_message" = "%1$@ kentzen du txat honetatik. Txat honetako bere tresnak gelditzen dira. Bere jabeak berriro gehitu dezake.";
+"screen_room_timeline_not_translated" = "Itzuli gabe";
+"crypto_identity_change_pin_violation_got_it_spiral" = "Ulertuta";
+"screen_room_interactive_post_accept_invite_first" = "Onartu zure laguntzailearen gonbidapena, eta sortu berriro argitalpena.";
+"screen_room_header_connecting" = "Konektatzen…";

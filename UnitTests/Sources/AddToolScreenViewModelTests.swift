@@ -47,6 +47,92 @@ struct AddToolScreenViewModelTests {
         try await loaded.fulfill()
     }
     
+    /// 1.0.4 (dev walk 2026-12-07): while the platform waits for the agent to join, the screen says so, not "loading".
+    @Test
+    func theScreenSaysTheAgentIsJoiningWhileThePlatformWaits() async throws {
+        let service = AgentPlatformServiceMock()
+        let joined = AsyncStream.makeStream(of: Void.self)
+        service.fetchToolsCatalogAgentIDRoomIDClosure = { [catalog = catalog(["simplify"])] _, _ in
+            RoomKindWait.current?.startWaiting()
+            for await _ in joined.stream {
+                break
+            }
+            return .success(catalog)
+        }
+        let viewModel = makeViewModel(service: service)
+        
+        let joining = deferFulfillment(viewModel.context.observe(\.viewState.listState)) { $0 == .joining }
+        try await joining.fulfill()
+        
+        let loaded = deferFulfillment(viewModel.context.observe(\.viewState.listState)) { $0 == .loaded(text: [.simplify], calls: []) }
+        joined.continuation.yield()
+        try await loaded.fulfill()
+    }
+
+    /// 1.0.4: an agent that never joins within the retries' bound ends in the error and its Try again, not in the
+    /// joining line for ever.
+    @Test
+    func anAgentThatNeverJoinsEndsInTheError() async throws {
+        let service = AgentPlatformServiceMock()
+        let retriesSpent = AsyncStream.makeStream(of: Void.self)
+        service.fetchToolsCatalogAgentIDRoomIDClosure = { _, _ in
+            RoomKindWait.current?.startWaiting()
+            for await _ in retriesSpent.stream {
+                break
+            }
+            return .failure(.serverError(status: 503))
+        }
+        let viewModel = makeViewModel(service: service)
+
+        let joining = deferFulfillment(viewModel.context.observe(\.viewState.listState)) { $0 == .joining }
+        try await joining.fulfill()
+
+        let failed = deferFulfillment(viewModel.context.observe(\.viewState.listState)) { $0 == .failed }
+        retriesSpent.continuation.yield()
+        try await failed.fulfill()
+    }
+
+    /// 1.0.4: the platform's 503 for an agent the room already shows joined (its kind unreadable, or the platform not
+    /// caught up) never says the agent is joining: an assistant in the chat for weeks isn't joining it.
+    @Test
+    func anAgentAlreadyInTheChatIsNeverShownJoining() async throws {
+        let service = AgentPlatformServiceMock()
+        service.fetchRoomToolsRoomIDReturnValue = .success(RoomToolsView(roomID: "!r:host", agents: [
+            RoomToolAgentEntry(agentID: "a", matrixUserID: "@assistant-a:host", displayName: "Aria · assistant",
+                               ownerUserID: "@ann:host", isMine: true, tools: [])
+        ]))
+        let waited = AsyncStream.makeStream(of: Void.self)
+        let answer = AsyncStream.makeStream(of: Void.self)
+        service.fetchToolsCatalogAgentIDRoomIDClosure = { _, _ in
+            RoomKindWait.current?.startWaiting()
+            waited.continuation.yield()
+            for await _ in answer.stream {
+                break
+            }
+            return .failure(.serverError(status: 503))
+        }
+        let store = AgentsStore.standalone(service: service)
+        let screen = NSObject()
+        store.show(.roomTools(roomID: "!r:host"), by: screen)
+        let deadline = ContinuousClock.now + .seconds(5)
+        while store.value(.roomTools(roomID: "!r:host")) == nil, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        store.roomAgentsChanged(roomID: "!r:host", joined: ["@assistant-a:host"])
+
+        let viewModel = AddToolScreenViewModel(roomID: "!r:host", agentID: "a", agentDisplayName: "Aria", store: store)
+        for await _ in waited.stream {
+            break
+        }
+        #expect(!store.isWaitingForTheAgentToJoin(.toolsCatalog(agentID: "a", roomID: "!r:host")))
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(viewModel.context.viewState.listState == .loading, "The room shows the agent joined: no joining line")
+
+        let failed = deferFulfillment(viewModel.context.observe(\.viewState.listState)) { $0 == .failed }
+        answer.continuation.yield()
+        try await failed.fulfill()
+    }
+
     @Test
     func aKindOpensItsForm() async throws {
         let viewModel = makeViewModel(.success(catalog(["simplify"])))
@@ -59,8 +145,7 @@ struct AddToolScreenViewModelTests {
     // MARK: - Helpers
     
     private func catalog(_ kinds: [String]) -> ToolsCatalogView {
-        ToolsCatalogView(agentID: "a", roomID: "!r:host", paramsSchema: [:], triggerSchema: [:],
-                         textTranslationLanguages: [], voiceTranslationLanguages: [], availableToolKinds: kinds)
+        ToolsCatalogView(textTranslationLanguages: [], voiceTranslationLanguages: [], availableToolKinds: kinds)
     }
     
     private func makeViewModel(_ result: Result<ToolsCatalogView, AgentPlatformError>) -> AddToolScreenViewModel {
@@ -70,6 +155,6 @@ struct AddToolScreenViewModelTests {
     }
     
     private func makeViewModel(service: AgentPlatformServiceMock) -> AddToolScreenViewModel {
-        AddToolScreenViewModel(roomID: "!r:host", agentID: "a", agentDisplayName: "Aria", store: AgentsStore(service: service))
+        AddToolScreenViewModel(roomID: "!r:host", agentID: "a", agentDisplayName: "Aria", store: AgentsStore.standalone(service: service))
     }
 }

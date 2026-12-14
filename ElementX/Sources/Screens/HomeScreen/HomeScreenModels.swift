@@ -19,7 +19,6 @@ enum HomeScreenViewModelAction {
     case presentSpace(SpaceRoomListProxyProtocol)
     case roomLeft(roomIdentifier: String)
     case transferOwnership(roomIdentifier: String)
-    case presentSecureBackupSettings
     case presentRecoveryKeyScreen
     case presentEncryptionResetScreen
     case presentFeedbackScreen
@@ -99,6 +98,8 @@ struct HomeScreenViewState: BindableState {
     
     var securityBannerMode = HomeScreenSecurityBannerMode.none
     var shouldShowNewSoundBanner = false
+    /// AGENT-PLATFORM (operator 2026-12-12): the title says «Connecting…» while sync isn't live, as in Telegram.
+    var isConnecting = false
     
     var rooms: [HomeScreenRoom] = []
     var roomListMode: HomeScreenRoomListMode = .awaitingCachedRooms

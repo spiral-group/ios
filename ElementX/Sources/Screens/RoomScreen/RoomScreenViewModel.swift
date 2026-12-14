@@ -34,7 +34,37 @@ class RoomScreenViewModel: RoomScreenViewModelType, RoomScreenViewModelProtocol 
     /// timeline window) still shows. The timeline is authoritative for any
     /// agent it mentions; the seed only fills in agents the timeline window
     /// says nothing about. Empty until the snapshot resolves.
-    private var restSeedEvents: [SpiralToolsStateReader.ParsedEvent] = []
+    private var restSeed: [SpiralToolsSeedAgent] = []
+    /// The phone's clock when the read `restSeed` came from started (ms).
+    private var restSeedAtMs: Int64 = 0
+    /// AGENT-PLATFORM (W6 § 6): the loaded window's events as Rust reads them, one per event.
+    private let toolsWindow: SpiralToolsTimelineWindow
+    /// AGENT-PLATFORM (1.0.4, lane CG): the banner being made from the latest window. A redacted membership is read
+    /// by the room, so a newer window replaces it rather than waits for it; `stop()` cancels it.
+    private var toolsBannerBuild: Task<Void, Never>?
+    /// AGENT-PLATFORM (defect 13, W6 § 6.2): the seed is read again for each
+    /// local agent's re-join, told apart by event id. `restSeedGeneration`
+    /// numbers the reads, so only the latest one lands; the joins it covers
+    /// count as read only once it succeeds. `restSeedJoinFloor` is the
+    /// server's time of the newest event at the first read: an older join is
+    /// history paginated in.
+    /// `restSeedHandledJoinIDs` are the joins a landed read covered, or whose
+    /// read gave up. A cold open (an empty window) sets the floor and the
+    /// handled joins from the first window that arrives.
+    private var restSeedGeneration = 0
+    private var restSeedHandledJoinIDs: Set<String> = []
+    private var restSeedPendingJoinIDs: Set<String>?
+    private var restSeedJoinFloor: Int64?
+    private var restSeedWindowAnchored = false
+    /// The read in flight or waiting to retry: replacing it, `stop()` or the
+    /// view model going away cancels it.
+    private var restSeedRead: AnyCancellable?
+    private var isStopped = false
+    /// AGENT-PLATFORM (defect 13): a failed read, the first one or a re-join's,
+    /// waits these out in turn, then gives up until a new re-join; the sleep is
+    /// injected so tests need not wait.
+    private static let restSeedRetryDelays: [Duration] = [.seconds(2), .seconds(8), .seconds(30)]
+    private let restSeedRetrySleep: @Sendable (Duration) async -> Void
     
     private var initialSelectedPinnedEventID: String?
     private let pinnedEventStringBuilder: RoomEventStringBuilder
@@ -70,8 +100,14 @@ class RoomScreenViewModel: RoomScreenViewModelType, RoomScreenViewModelProtocol 
          initialSelectedPinnedEventID: String?,
          ongoingCallRoomIDPublisher: CurrentValuePublisher<String?, Never>,
          analyticsService: AnalyticsServiceProtocol,
-         userIndicatorController: UserIndicatorControllerProtocol) {
+         userIndicatorController: UserIndicatorControllerProtocol,
+         restSeedRetrySleep: @escaping @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) }) {
         clientProxy = userSession.clientProxy
+        self.restSeedRetrySleep = restSeedRetrySleep
+        // AGENT-PLATFORM (1.0.4, lane CG): a membership redacted live is read by the room.
+        toolsWindow = SpiralToolsTimelineWindow(ownUserID: roomProxy.ownUserID) { [roomProxy] eventID, userID, timestamp in
+            await roomProxy.spiralToolsRedactedMembership(eventID: eventID, userID: userID, originServerTimestamp: timestamp)
+        }
         presenceObserverService = userSession.presenceObserverService
         agentsStore = userSession.agentsStore
         self.roomProxy = roomProxy
@@ -107,7 +143,8 @@ class RoomScreenViewModel: RoomScreenViewModelType, RoomScreenViewModelProtocol 
         // read from each item's raw `debugInfo.originalJSON`) is the LIVE
         // source: one `updatePublisher` subscription covers arming/disabling a
         // tool, an agent leaving (its tools drop out), and an agent rejoining +
-        // re-arming (its tools reappear the instant those events land). We do
+        // re-arming (its tools reappear the instant those events land; its
+        // tools from before the removal stay off, defect 13). We do
         // NOT use `roomProxy.membersPublisher` — it isn't reactive to
         // mid-session membership changes (only refreshed on room entry /
         // member-list open), which left the banner stale after a leave→rejoin.
@@ -119,8 +156,8 @@ class RoomScreenViewModel: RoomScreenViewModelType, RoomScreenViewModelProtocol 
         // snapshot of every in-room agent's current tools. The timeline stays
         // authoritative for any agent it mentions; the seed only fills in
         // agents whose event scrolled out of the window. Snapshot is read once
-        // on open (timeline keeps it live thereafter). See `SpiralToolsState
-        // Reader.aggregate(rawEventJSONs:seed:)`.
+        // on open (timeline keeps it live thereafter). Rust's
+        // `spiralToolsBanner` makes the banner from both.
         buildActiveToolsBanner(timelineItems: roomProxy.timeline.timelineItemProvider.itemProxies)
         roomProxy.timeline.timelineItemProvider.updatePublisher
             .debounce(for: .milliseconds(300), scheduler: DispatchQueue.main)
@@ -131,53 +168,137 @@ class RoomScreenViewModel: RoomScreenViewModelType, RoomScreenViewModelProtocol 
         seedActiveToolsBanner()
     }
 
-    /// Read the REST snapshot once and rebuild the banner with it as the
-    /// seed. Best-effort: a failed snapshot just leaves the banner
-    /// timeline-only (its previous behaviour).
+    /// Read the REST snapshot and rebuild the banner with it as the seed.
+    /// A failed read is retried like a re-join's; until one lands, or once
+    /// they give up, the banner is timeline-only. The joins already in the
+    /// window are what this read is for; a later re-join reads it again
+    /// (`rereadSeedForNewAgentJoins`).
     private func seedActiveToolsBanner() {
-        guard let agentPlatformService else { return }
-        Task { [weak self] in
+        guard agentPlatformService != nil else { return }
+        restSeedRead = Task { [weak self] in
             guard let self else { return }
-            guard case let .success(roomTools) = await agentPlatformService.fetchRoomTools(roomID: roomProxy.id) else {
-                return
-            }
-            restSeedEvents = SpiralToolsStateReader.seedEvents(fromRoomTools: roomTools, seedTime: Date())
-            buildActiveToolsBanner(timelineItems: roomProxy.timeline.timelineItemProvider.itemProxies)
+            let events = await toolsWindow.events(of: roomProxy.timeline.timelineItemProvider.itemProxies)
+            guard !Task.isCancelled else { return }
+            anchorSeedWindow(events: events)
+            readSeed(forJoins: [])
         }
+        .asCancellable()
+    }
+
+    /// AGENT-PLATFORM (defect 13): the window the first read is for. Its joins
+    /// count as handled, and the server's time of its newest event is the
+    /// floor below which a join is history paginated in. An empty window (a
+    /// cold open) waits for the first one that has events.
+    private func anchorSeedWindow(events: [SpiralToolsTimelineEvent]) {
+        guard let newest = spiralToolsNewestServerTime(events: events) else { return }
+        restSeedWindowAnchored = true
+        restSeedJoinFloor = newest
+        restSeedHandledJoinIDs.formUnion(spiralToolsSeedRejoins(events: events, ownUserId: roomProxy.ownUserID, notBeforeMs: nil))
+    }
+
+    /// AGENT-PLATFORM (defect 13): one read of the snapshot, for `joinIDs`, replacing any read before it.
+    /// Only the latest read lands: an older one finishing after it would put
+    /// back the seed it replaced. A failed read, the first one included, is
+    /// tried again after `restSeedRetryDelays` in turn, with no new read
+    /// meanwhile for the same joins; a 403/404 or the last failure gives up on
+    /// them until a new re-join. A re-join's read replaces the first read's
+    /// retries.
+    private func readSeed(forJoins joinIDs: Set<String>) {
+        guard let agentPlatformService, !isStopped else { return }
+        restSeedGeneration += 1
+        let generation = restSeedGeneration
+        restSeedPendingJoinIDs = joinIDs
+        let roomID = roomProxy.id
+        let delays = Self.restSeedRetryDelays
+        let sleep = restSeedRetrySleep
+        restSeedRead = Task { [weak self] in
+            for attempt in 0... {
+                // Stamped when the read starts: a removal during the read may be
+                // missing from it (defect 13).
+                let readStartedAt = Date()
+                let result = await agentPlatformService.fetchRoomTools(roomID: roomID)
+                guard !Task.isCancelled,
+                      let delay = self?.landSeedRead(result, readStartedAt: readStartedAt, generation: generation,
+                                                     joinIDs: joinIDs, retryDelay: delays[safe: attempt]) else {
+                    return
+                }
+                await sleep(delay)
+                guard !Task.isCancelled else { return }
+            }
+        }
+        .asCancellable()
+    }
+
+    /// AGENT-PLATFORM (defect 13): the outcome of one read; the delay before trying it again, or nil.
+    private func landSeedRead(_ result: Result<RoomToolsView, AgentPlatformError>,
+                              readStartedAt: Date,
+                              generation: Int,
+                              joinIDs: Set<String>,
+                              retryDelay: Duration?) -> Duration? {
+        guard generation == restSeedGeneration else { return nil }
+        switch result {
+        case .success(let roomTools):
+            restSeedPendingJoinIDs = nil
+            restSeedHandledJoinIDs.formUnion(joinIDs)
+            restSeed = spiralToolsSeed(roomTools: roomTools.rustValue)
+            restSeedAtMs = Int64(readStartedAt.timeIntervalSince1970 * 1000)
+            buildActiveToolsBanner(timelineItems: roomProxy.timeline.timelineItemProvider.itemProxies)
+            return nil
+        case .failure(let error):
+            switch (error, retryDelay) {
+            case (.forbidden, _), (.notFound, _), (_, nil):
+                restSeedPendingJoinIDs = nil
+                restSeedHandledJoinIDs.formUnion(joinIDs)
+                return nil
+            case (_, .some(let delay)):
+                return delay
+            }
+        }
+    }
+
+    /// AGENT-PLATFORM (defect 13): a local agent's re-join the seed wasn't read for: the seed may predate
+    /// a kick and re-add the backend publishes nothing for, so read it again,
+    /// once per such join, by timeline arrival rather than by comparing the
+    /// phone's clock with the server's (defect 13, W6 § 6.2). A read already
+    /// on its way (or waiting to retry) for all of them is left alone; one
+    /// that misses a newer join is replaced.
+    private func rereadSeedForNewAgentJoins(events: [SpiralToolsTimelineEvent]) {
+        guard restSeedGeneration > 0, !isStopped else { return }
+        guard restSeedWindowAnchored else {
+            anchorSeedWindow(events: events)
+            return
+        }
+        let unread = Set(spiralToolsSeedRejoins(events: events, ownUserId: roomProxy.ownUserID, notBeforeMs: restSeedJoinFloor))
+            .subtracting(restSeedHandledJoinIDs)
+        guard !unread.isEmpty else { return }
+        if let pending = restSeedPendingJoinIDs, unread.isSubset(of: pending) { return }
+        readSeed(forJoins: unread.union(restSeedPendingJoinIDs ?? []))
     }
 
     // MARK: - Agent tools banner (Brief 0044 / ADR-0058, hybrid seed + timeline)
 
-    /// Aggregate the REST snapshot seed + the room timeline's
-    /// `com.spiral.tools` events into ONE banner item per active tool. The
-    /// seed (read once at open) covers tools whose event scrolled out of the
-    /// live window; live timeline deltas override it by timestamp. Drops
-    /// agents whose latest event cleared all tools or who have departed the
-    /// room, then unrolls every remaining agent's tools so the banner tap
-    /// rotates through each tool.
+    /// One banner item per active tool, as Rust's `spiralToolsBanner` makes it from the window's events, in timeline
+    /// order, and the room's read: the timeline speaks for any agent it mentions, the read fills in the rest, and a
+    /// departed agent's tools drop out. The banner tap rotates through each tool.
     private func buildActiveToolsBanner(timelineItems: [TimelineItemProxy]) {
-        let rawJSONs: [String] = timelineItems.compactMap { item in
-            guard case let .event(eventProxy) = item else { return nil }
-            return eventProxy.debugInfo.originalJSON
+        guard !isStopped else { return }
+        toolsBannerBuild?.cancel()
+        toolsBannerBuild = Task { [weak self] in
+            guard let self else { return }
+            let events = await toolsWindow.events(of: timelineItems)
+            guard !Task.isCancelled else { return }
+            showActiveToolsBanner(events: events)
         }
-        // AGENT-PLATFORM (Brief 0066 § 5.89): `ownUserID` lets the agent-tools
-        // fallback count, from this server's agents only.
-        let entries = SpiralToolsStateReader.aggregate(rawEventJSONs: rawJSONs,
-                                                       seed: restSeedEvents,
-                                                       ownUserID: roomProxy.ownUserID)
-        // Drop agents whose LATEST timeline membership is leave/ban — a
-        // departed agent's stale `com.spiral.tools` event must not keep its
-        // tools in the banner. Derived from the same timeline (see
-        // `departedMemberIDs`), so a rejoining agent reappears the instant
-        // its join event lands.
-        let departed = SpiralToolsStateReader.departedMemberIDs(rawEventJSONs: rawJSONs)
-        let liveEntries = SpiralToolsStateReader.filterDeparted(entries: entries, departedMemberIDs: departed)
-        let items = SpiralToolsStateReader.flatten(entries: liveEntries).map { flat in
-            BannerToolItem(id: flat.id,
-                           title: toolTitle(for: flat.tool),
-                           icon: ToolDisplayName.icon(forKind: flat.tool.kind),
-                           agentMatrixUserID: flat.entry.agentMatrixUserID)
+    }
+
+    private func showActiveToolsBanner(events: [SpiralToolsTimelineEvent]) {
+        let items = spiralToolsBanner(events: events, seed: restSeed, seedAtMs: restSeedAtMs).map { item in
+            BannerToolItem(id: item.id,
+                           title: spiralToolPublicLabel(kind: item.tool.kind, targetLanguage: item.tool.targetLanguage).title,
+                           icon: ToolDisplayName.icon(forKind: item.tool.kind),
+                           agentMatrixUserID: item.agentUserId)
         }
+        rereadSeedForNewAgentJoins(events: events)
         guard !items.isEmpty else {
             state.activeToolsBannerState = .loading
             return
@@ -185,17 +306,15 @@ class RoomScreenViewModel: RoomScreenViewModelType, RoomScreenViewModelProtocol 
         state.activeToolsBannerState.setItems(items)
     }
 
-    /// A compact, localized line for a single tool — its name only.
-    /// Translate shows the target language ("Translating to English"); every
-    /// other kind (including the call-artifact tools) shows its localized name
-    /// via `ToolDisplayName`, so a call summary / recording tool never falls
-    /// back to a raw "Call_summary" tag.
-    private func toolTitle(for tool: ToolsBannerEntry.Tool) -> String {
-        if tool.kind == "translate" || tool.kind == "live_translate",
-           let language = tool.targetLanguage {
-            return UntranslatedL10n.screenAgentToolsListTitleTranslate(TranslationLanguageDisplayName.localizedName(for: language))
-        }
-        return ToolDisplayName.name(forKind: tool.kind)
+    // AGENT-PLATFORM (1.0.4, SDK spiral.28; docs DESIGNS/posts-moves-simplified.md): every refused post move shows the
+    // banner, a new one replacing it; nothing is remembered. It shows over Element's identity banner, which doesn't
+    // resolve every refusal (an unsigned device, this session unverified); theirs comes back once ours goes.
+    func showSpiralMovesPaused(_ paused: SpiralMovesPaused) {
+        state.spiralMovesPaused = paused
+    }
+    
+    func hideSpiralMovesPaused() {
+        state.spiralMovesPaused = nil
     }
 
     override func process(viewAction: RoomScreenViewAction) {
@@ -221,6 +340,12 @@ class RoomScreenViewModel: RoomScreenViewModelType, RoomScreenViewModelProtocol 
                 Task { await resolveIdentityPinningViolation(userID) }
             case .resolveVerificationViolation(let userID):
                 Task { await resolveIdentityVerificationViolation(userID) }
+            case .reviewSpiralMovesPaused: // AGENT-PLATFORM (1.0.4, SDK spiral.28)
+                if let paused = state.spiralMovesPaused {
+                    actionsSubject.send(.displaySpiralMovesPausedReview(paused))
+                }
+            case .closeSpiralMovesPaused:
+                state.spiralMovesPaused = nil
             }
         case .acceptKnock(let eventID):
             Task { await acceptKnock(eventID: eventID) }
@@ -242,6 +367,10 @@ class RoomScreenViewModel: RoomScreenViewModelType, RoomScreenViewModelProtocol 
     func stop() {
         // AGENT-PLATFORM (Brief 0072, ADR-0083)
         dmPresenceObservation = nil
+        // AGENT-PLATFORM (defect 13): no tools seed read outlives the room.
+        isStopped = true
+        restSeedRead = nil
+        toolsBannerBuild?.cancel() // AGENT-PLATFORM (1.0.4, lane CG)
         // Work around QLPreviewController dismissal issues, see the InteractiveQuickLookModifier.
         state.bindings.mediaPreviewViewModel = nil
     }
@@ -299,6 +428,16 @@ class RoomScreenViewModel: RoomScreenViewModelType, RoomScreenViewModelProtocol 
             }
             .store(in: &cancellables)
         
+        // AGENT-PLATFORM (1.0.4): once the members are read, they say exactly who of the joined the hint names.
+        roomProxy.membersPublisher
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] members in
+                guard let self else { return }
+                updateMemberCount(roomInfo: roomProxy.infoPublisher.value, members: members)
+            }
+            .store(in: &cancellables)
+        
         let identityStatusChangesPublisher = roomProxy.identityStatusChangesPublisher.receive(on: DispatchQueue.main)
         
         Task { [weak self] in
@@ -312,6 +451,15 @@ class RoomScreenViewModel: RoomScreenViewModelType, RoomScreenViewModelProtocol 
             }
         }
         .store(in: &cancellables)
+        
+        // AGENT-PLATFORM (operator 2026-12-12): «Connecting…» in the header while sync isn't live. A room opened offline
+        // says so at once, never a stale «online» first.
+        clientProxy.isConnectingPublisher
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] isConnecting in
+                self?.state.isConnecting = isConnecting
+            }
+            .store(in: &cancellables)
         
         clientProxy.homeserverReachabilityPublisher
             .filter { $0 == .reachable }
@@ -468,8 +616,7 @@ class RoomScreenViewModel: RoomScreenViewModelType, RoomScreenViewModelProtocol 
         state.roomAvatar = roomInfo.avatar
         state.dmRecipientDetails.statusEmoji = roomInfo.statusEmoji
         observeDMPresence(roomInfo.dmUserID)
-        // AGENT-PLATFORM (Brief 0083, question 392): no count yet is no line, never «0 members».
-        state.memberCount = roomInfo.isDM || roomInfo.joinedMembersCount < 1 ? nil : roomInfo.joinedMembersCount
+        updateMemberCount(roomInfo: roomInfo, members: roomProxy.membersPublisher.value) // AGENT-PLATFORM (1.0.4)
         state.hasOngoingCall = roomInfo.hasRoomCall
         state.activeRoomCallIntent = roomInfo.activeRoomCallIntent
         state.hasSuccessor = roomInfo.successor != nil
@@ -491,7 +638,7 @@ class RoomScreenViewModel: RoomScreenViewModelType, RoomScreenViewModelProtocol 
         }
         
         if let powerLevels = roomInfo.powerLevels {
-            state.canSendMessage = powerLevels.canOwnUser(sendMessage: .roomMessage)
+            state.canSendMessage = powerLevels.canOwnUserSendMessage(isEncrypted: roomInfo.isEncrypted)
             state.canJoinCall = powerLevels.canOwnUserJoinCall()
             state.canAcceptKnocks = powerLevels.canOwnUserInvite()
             state.canDeclineKnocks = powerLevels.canOwnUserKick()
@@ -499,6 +646,13 @@ class RoomScreenViewModel: RoomScreenViewModelType, RoomScreenViewModelProtocol 
         }
         
         state.roomHistorySharingState = roomInfo.historySharingState
+    }
+    
+    // AGENT-PLATFORM (Brief 0083, question 392): no count yet is no line, never «0 members». AGENT-PLATFORM (1.0.4):
+    // people only, the agents the room's member hint names left out.
+    private func updateMemberCount(roomInfo: RoomInfoProxyProtocol, members: [RoomMemberProxyProtocol]) {
+        let count = SpiralRoomPeople.joinedCount(of: roomInfo, members: members)
+        state.memberCount = roomInfo.isDM || count < 1 ? nil : count
     }
     
     private func setupPinnedEventsTimelineItemProviderIfNeeded() {

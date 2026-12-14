@@ -5,6 +5,7 @@
 // not go through the send queue, and that its queue behaviour did not move.
 //
 
+import Foundation
 @testable import Spiral
 import Testing
 
@@ -35,171 +36,399 @@ struct VerifiedUserSendFailureResolverTests {
 
     // MARK: - A raw send
 
-    /// One user at a time, and ONE send after the last answer: a raw send has
-    /// no queue item, and sending after each answer would repeat the event
-    /// once it went through.
+    /// One user at a time, and nothing sent from the sheet: the send goes again once, after the last answer and once
+    /// the sheet has gone, in the caller's own task (1.0.4, agreed with Android). A raw send has no queue item, and
+    /// sending after each answer would repeat the event once it went through.
     @Test
-    func aRawSendAsksEachUserAndSendsOnce() async throws {
+    func aRawSendAsksEachUserThenSendsOnceTheSheetHasGone() async throws {
         let roomProxy = JoinedRoomProxyMock(.init())
-        var attempts = 0
-        let resolution = RawSendResolution<String>(roomProxy: roomProxy) {
-            attempts += 1
-            return .success("$sent")
-        }
-        let viewModel = ResolveVerifiedUserSendFailureScreenViewModel(failure: .hasUnsignedDevice(devices: [alice: ["A1"], bob: ["B1"]]),
-                                                                      resolver: resolution.resolver,
-                                                                      userIndicatorController: UserIndicatorControllerMock())
+        let attempts = Attempts([.failure(.verifiedUser(.hasUnsignedDevice(devices: [alice: ["A1"], bob: ["B1"]]))), .success("$sent")])
+        let presented = Presented()
+        let send = Task { await RawSendResolution.send(roomProxy: roomProxy, present: presented.record, attempt: attempts.next) }
+        try await waitUntil { presented.resolver != nil }
+        let viewModel = try ResolveVerifiedUserSendFailureScreenViewModel(failure: #require(presented.failure),
+                                                                          resolver: #require(presented.resolver),
+                                                                          userIndicatorController: UserIndicatorControllerMock())
 
         let deferredFailure = deferFailure(viewModel.actionsPublisher, timeout: .seconds(1)) { $0 == .dismiss }
         viewModel.context.send(viewAction: .resolveAndResend)
         try await deferredFailure.fulfill()
         #expect(roomProxy.ignoreDeviceTrustDevicesReceivedInvocations.count == 1)
         #expect(roomProxy.ignoreDeviceTrustDevicesReceivedInvocations.first?.count == 1, "only the user on screen")
-        #expect(attempts == 0, "nobody sends before everyone is answered")
 
         let deferred = deferFulfillment(viewModel.actionsPublisher) { $0 == .dismiss }
         viewModel.context.send(viewAction: .resolveAndResend)
         try await deferred.fulfill()
         let answered = roomProxy.ignoreDeviceTrustDevicesReceivedInvocations.flatMap(\.keys)
         #expect(Set(answered) == [alice, bob])
-        #expect(attempts == 1)
+        #expect(attempts.count == 1, "nothing is sent while the sheet is up")
         #expect(!roomProxy.ignoreDeviceTrustAndResendDevicesSendHandleCalled)
 
-        resolution.resolver.finished()
-        #expect(await resolution.outcome() == "$sent")
+        try #require(presented.resolver).finished()
+        guard case .sent("$sent") = await send.value else {
+            Issue.record("expected the resend's event")
+            return
+        }
+        #expect(attempts.count == 2)
     }
 
     @Test
     func aChangedIdentityIsWithdrawnThenSent() async throws {
         let roomProxy = JoinedRoomProxyMock(.init())
-        var attempts = 0
-        let resolution = RawSendResolution<String>(roomProxy: roomProxy) {
-            attempts += 1
-            return .success("$sent")
-        }
+        let resolution = RawSendResolution(roomProxy: roomProxy)
         let viewModel = ResolveVerifiedUserSendFailureScreenViewModel(failure: .changedIdentity(users: [alice]),
                                                                       resolver: resolution.resolver,
                                                                       userIndicatorController: UserIndicatorControllerMock())
 
         try await answerEveryone(viewModel, count: 1)
+        resolution.resolver.finished()
 
         #expect(roomProxy.withdrawVerificationUserIDsReceivedInvocations == [[alice]])
-        #expect(attempts == 1)
+        #expect(await resolution.decision() == .sendAgain)
     }
 
-    /// «Cancel for now», or the sheet swiped away: nothing is sent, and the
-    /// caller learns it so it can stop waiting.
+    /// «Retry» changes nothing and sends again once the sheet has gone.
     @Test
-    func aCancelledRawSendSendsNothing() async {
+    func retryIsADecisionToSendAgain() async throws {
         let roomProxy = JoinedRoomProxyMock(.init())
-        var attempts = 0
-        let resolution = RawSendResolution<String>(roomProxy: roomProxy) {
-            attempts += 1
-            return .success("$sent")
-        }
+        let resolution = RawSendResolution(roomProxy: roomProxy)
+        let viewModel = ResolveVerifiedUserSendFailureScreenViewModel(failure: .changedIdentity(users: [alice]),
+                                                                      resolver: resolution.resolver,
+                                                                      userIndicatorController: UserIndicatorControllerMock())
 
+        let deferred = deferFulfillment(viewModel.actionsPublisher) { $0 == .dismiss }
+        viewModel.context.send(viewAction: .resend)
+        try await deferred.fulfill()
         resolution.resolver.finished()
-        resolution.resolver.finished() // the sheet's two ways out, both taken
 
-        #expect(await resolution.outcome() == nil)
-        #expect(attempts == 0)
-        #expect(!roomProxy.ignoreDeviceTrustDevicesCalled)
+        #expect(!roomProxy.withdrawVerificationUserIDsCalled)
+        #expect(await resolution.decision() == .sendAgain)
+    }
+
+    /// «Cancel for now», or the sheet swiped away before any decision: «Not now», and nothing is sent again.
+    @Test
+    func aDismissalBeforeSendAnywayIsNotNow() async throws {
+        let roomProxy = JoinedRoomProxyMock(.init())
+        let attempts = Attempts([.failure(.verifiedUser(.changedIdentity(users: [alice]))), .success("$sent")])
+        let presented = Presented()
+        let send = Task { await RawSendResolution.send(roomProxy: roomProxy, present: presented.record, attempt: attempts.next) }
+        try await waitUntil { presented.resolver != nil }
+
+        let resolver = try #require(presented.resolver)
+        resolver.finished()
+        resolver.finished() // the sheet's two ways out, both taken
+
+        guard case .notNow = await send.value else {
+            Issue.record("expected «not now»")
+            return
+        }
+        #expect(attempts.count == 1)
+        #expect(!roomProxy.withdrawVerificationUserIDsCalled)
+    }
+
+    /// «Send anyway», the sheet gone, and the dismissal coming again while the resend runs: the caller gets that
+    /// resend's own result, success or failure. A swipe mid-resend used to answer «not sent» for a post that went out.
+    @Test(arguments: [true, false])
+    func aDismissalDuringTheResendKeepsTheResendsResult(resendSucceeds: Bool) async throws {
+        let roomProxy = JoinedRoomProxyMock(.init())
+        let refusal = TimelineItemSendFailure.VerifiedUser.changedIdentity(users: [alice])
+        let attempts = Attempts([.failure(.verifiedUser(refusal)), resendSucceeds ? .success("$second") : .failure(.eventNotFound)])
+        let hold = Hold()
+        attempts.holdFrom = 2
+        attempts.hold = hold
+        let presented = Presented()
+        let send = Task { await RawSendResolution.send(roomProxy: roomProxy, present: presented.record, attempt: attempts.next) }
+        try await waitUntil { presented.resolver != nil }
+        let viewModel = try ResolveVerifiedUserSendFailureScreenViewModel(failure: refusal,
+                                                                          resolver: #require(presented.resolver),
+                                                                          userIndicatorController: UserIndicatorControllerMock())
+
+        try await answerEveryone(viewModel, count: 1) // «Send anyway»: the sheet closes
+        try #require(presented.resolver).finished()
+        try await waitUntil { hold.isWaiting }
+        try #require(presented.resolver).finished() // a swipe, while the resend runs
+        hold.release()
+
+        switch await send.value {
+        case .sent(let eventID):
+            #expect(resendSucceeds)
+            #expect(eventID == "$second")
+        case .failed(.eventNotFound):
+            #expect(!resendSucceeds)
+        default:
+            Issue.record("expected the resend's own result")
+        }
+        #expect(attempts.count == 2)
     }
 
     /// Only a refusal for a verified user asks; any other failure is returned
     /// as it was, and a send that works asks nothing.
     @Test
-    func onlyAVerifiedUserRefusalAsks() async throws {
+    func onlyAVerifiedUserRefusalAsks() async {
         let roomProxy = JoinedRoomProxyMock(.init())
         var asked = 0
 
-        let sent = await RawSendResolution<String>.send(roomProxy: roomProxy,
-                                                        present: { _, _ in asked += 1 },
-                                                        attempt: { .success("$sent") })
-        #expect(try sent.get() == "$sent")
+        let sent: RawSendOutcome<String> = await RawSendResolution.send(roomProxy: roomProxy,
+                                                                        present: { _, _ in asked += 1 },
+                                                                        attempt: { .success("$sent") })
+        guard case .sent("$sent") = sent else {
+            Issue.record("expected the event, got \(sent)")
+            return
+        }
 
-        let failed = await RawSendResolution<String>.send(roomProxy: roomProxy,
-                                                          present: { _, _ in asked += 1 },
-                                                          attempt: { .failure(.eventNotFound) })
-        guard case .failure(.eventNotFound) = failed else {
+        let failed: RawSendOutcome<String> = await RawSendResolution.send(roomProxy: roomProxy,
+                                                                          present: { _, _ in asked += 1 },
+                                                                          attempt: { .failure(.eventNotFound) })
+        guard case .failed(.eventNotFound) = failed else {
             Issue.record("expected the failure as it was, got \(failed)")
             return
         }
         #expect(asked == 0)
     }
 
-    /// The whole road: refused, asked, the user agrees, sent — and the
-    /// caller gets the event id the second attempt produced.
-    @Test
-    func aRefusedSendIsSentOnceTheUserAgrees() async throws {
+    /// A refusal that names no one asks no one (Element's resolve screen stops the app for it): it is the send's
+    /// failure, said as one, as on Android.
+    @Test(arguments: [TimelineItemSendFailure.VerifiedUser.hasUnsignedDevice(devices: [:]), .changedIdentity(users: [])])
+    func aRefusalNamingNoOneFailsWithoutAsking(failure: TimelineItemSendFailure.VerifiedUser) async {
         let roomProxy = JoinedRoomProxyMock(.init())
         var attempts = 0
-        let result = await RawSendResolution<String>.send(roomProxy: roomProxy,
-                                                          present: { failure, resolver in
-                                                              Task {
-                                                                  _ = await resolver.resolve(failure, failure, true)
-                                                                  resolver.finished()
-                                                              }
-                                                          },
-                                                          attempt: {
-                                                              attempts += 1
-                                                              return attempts == 1 ? .failure(.verifiedUser(.hasUnsignedDevice(devices: [alice: ["A1"]]))) : .success("$second")
-                                                          })
+        var asked = 0
+        let result: RawSendOutcome<String> = await RawSendResolution.send(roomProxy: roomProxy,
+                                                                          present: { _, _ in asked += 1 },
+                                                                          attempt: {
+                                                                              attempts += 1
+                                                                              return .failure(.verifiedUser(failure))
+                                                                          })
 
-        #expect(try result.get() == "$second")
-        #expect(attempts == 2)
-        #expect(roomProxy.ignoreDeviceTrustDevicesReceivedInvocations == [[alice: ["A1"]]])
-    }
-
-    // MARK: - A post's actions
-
-    /// Two moves refused for the same reason ask ONE question, and both go
-    /// out once the user agrees.
-    @Test
-    func refusedActionsAskOnceAndAllGoOutWhenAgreed() async {
-        let roomProxy = JoinedRoomProxyMock(.init())
-        var presented: [VerifiedUserSendFailureResolver] = []
-        let refusals = SpiralAppSendRefusals(roomProxy: roomProxy) { _, resolver in presented.append(resolver) }
-        var resolved = false
-        let refusalUntilResolved: () async -> Result<Void, RoomProxyError> = {
-            resolved ? .success(()) : .failure(.verifiedUser(.hasUnsignedDevice(devices: [alice: ["A1"]])))
-        }
-
-        let first = Task { await refusals.send(refusalUntilResolved) }
-        let second = Task { await refusals.send(refusalUntilResolved) }
-        while presented.isEmpty {
-            await Task.yield()
-        }
-        // Give the second refusal its turn to wait on the first question.
-        for _ in 0..<10 {
-            await Task.yield()
-        }
-        resolved = true
-        _ = await presented[0].resolve(.hasUnsignedDevice(devices: [alice: ["A1"]]), .hasUnsignedDevice(devices: [alice: ["A1"]]), true)
-        presented[0].finished()
-
-        let results = await [first.value, second.value]
-        #expect(presented.count == 1, "one question for the room")
-        #expect(results.allSatisfy { if case .success = $0 { true } else { false } })
-    }
-
-    @Test
-    func refusedActionsAllFailWhenTheUserSaysNotNow() async {
-        let roomProxy = JoinedRoomProxyMock(.init())
-        var presented: [VerifiedUserSendFailureResolver] = []
-        let refusals = SpiralAppSendRefusals(roomProxy: roomProxy) { _, resolver in presented.append(resolver) }
-
-        let alice = alice
-        let result = Task { await refusals.send { .failure(.verifiedUser(.hasUnsignedDevice(devices: [alice: ["A1"]]))) } }
-        while presented.isEmpty {
-            await Task.yield()
-        }
-        presented[0].finished()
-
-        guard case .failure(.verifiedUser) = await result.value else {
-            Issue.record("a move the user did not agree to must fail")
+        guard case .failed(.verifiedUser) = result else {
+            Issue.record("expected the refusal as the failure, got \(result)")
             return
         }
+        #expect(asked == 0)
+        #expect(attempts == 1)
+    }
+
+    /// Refused again after each «Send anyway» (a new device each time): asked at most three times, then the refusal
+    /// is the send's failure, said as one, as on Android.
+    @Test
+    func aSendRefusedAgainIsAskedAtMostThreeTimes() async {
+        let roomProxy = JoinedRoomProxyMock(.init())
+        var attempts = 0
+        var asked = 0
+        let result: RawSendOutcome<String> = await RawSendResolution.send(roomProxy: roomProxy,
+                                                                          present: { failure, resolver in
+                                                                              asked += 1
+                                                                              Task {
+                                                                                  _ = await resolver.resolve(failure, failure, true)
+                                                                                  resolver.finished()
+                                                                              }
+                                                                          },
+                                                                          attempt: {
+                                                                              attempts += 1
+                                                                              return .failure(.verifiedUser(.hasUnsignedDevice(devices: [alice: ["A\(attempts)"]])))
+                                                                          })
+
+        guard case .failed(.verifiedUser) = result else {
+            Issue.record("expected the last refusal as the failure, got \(result)")
+            return
+        }
+        #expect(asked == 3, "as on Android")
+        #expect(attempts == 4)
+    }
+
+    /// A send refused again with another failure asks about that one: the second sheet carries the new failure.
+    @Test
+    func aReAskCarriesTheNewFailure() async {
+        let roomProxy = JoinedRoomProxyMock(.init())
+        let first = TimelineItemSendFailure.VerifiedUser.hasUnsignedDevice(devices: [alice: ["A1"]])
+        let second = TimelineItemSendFailure.VerifiedUser.changedIdentity(users: [bob])
+        let attempts = Attempts([.failure(.verifiedUser(first)), .failure(.verifiedUser(second)), .success("$third")])
+        var asked: [TimelineItemSendFailure.VerifiedUser] = []
+
+        let result = await RawSendResolution.send(roomProxy: roomProxy,
+                                                  present: { failure, resolver in
+                                                      asked.append(failure)
+                                                      Task {
+                                                          _ = await resolver.resolve(failure, failure, true)
+                                                          resolver.finished()
+                                                      }
+                                                  },
+                                                  attempt: attempts.next)
+
+        guard case .sent("$third") = result else {
+            Issue.record("expected the third attempt's event, got \(result)")
+            return
+        }
+        #expect(asked == [first, second])
+        #expect(roomProxy.ignoreDeviceTrustDevicesReceivedInvocations == [[alice: ["A1"]]])
+        #expect(roomProxy.withdrawVerificationUserIDsReceivedInvocations == [[bob]])
+    }
+
+    // MARK: - The sheet's presentation (1.0.4)
+
+    /// A sheet that never appears (a presentation SwiftUI dropped) is given up at its deadline: taken down, and the
+    /// refusal is the send's failure, since the person decided nothing. The send never waits for ever.
+    @Test
+    func aSheetThatNeverAppearsIsTakenDownAndTheSendFailed() async {
+        let roomProxy = JoinedRoomProxyMock(.init())
+        let refusal = TimelineItemSendFailure.VerifiedUser.changedIdentity(users: [alice])
+        let attempts = Attempts([.failure(.verifiedUser(refusal)), .success("$sent")])
+        var takeDowns = 0
+
+        let result = await RawSendResolution.send(roomProxy: roomProxy,
+                                                  present: { _, resolver in resolver.setTakeDown { takeDowns += 1 } },
+                                                  appearanceDeadline: .milliseconds(50),
+                                                  attempt: attempts.next)
+
+        guard case .failed(.verifiedUser(refusal)) = result else {
+            Issue.record("expected the refusal as the failure, got \(result)")
+            return
+        }
+        #expect(attempts.count == 1)
+        #expect(takeDowns == 1)
+    }
+
+    /// A sheet that couldn't be shown at all (no host, or the room's state refused it) is a failure too, at once.
+    @Test
+    func aSheetThatCouldntBeShownIsTheSendsFailure() async {
+        let roomProxy = JoinedRoomProxyMock(.init())
+        let refusal = TimelineItemSendFailure.VerifiedUser.changedIdentity(users: [alice])
+        let attempts = Attempts([.failure(.verifiedUser(refusal)), .success("$sent")])
+
+        let result = await RawSendResolution.send(roomProxy: roomProxy,
+                                                  present: { _, resolver in resolver.notShown() },
+                                                  attempt: attempts.next)
+
+        guard case .failed(.verifiedUser(refusal)) = result else {
+            Issue.record("expected the refusal as the failure, got \(result)")
+            return
+        }
+        #expect(attempts.count == 1)
+    }
+
+    /// A sheet that appeared is the person's to answer: the deadline neither takes it down nor ends the question.
+    @Test
+    func aSheetThatAppearedIsNotTakenDownAtTheDeadline() async throws {
+        let roomProxy = JoinedRoomProxyMock(.init())
+        let refusal = TimelineItemSendFailure.VerifiedUser.changedIdentity(users: [alice])
+        let attempts = Attempts([.failure(.verifiedUser(refusal)), .success("$sent")])
+        let presented = Presented()
+        var takeDowns = 0
+        let send = Task {
+            await RawSendResolution.send(roomProxy: roomProxy,
+                                         present: { failure, resolver in
+                                             presented.record(failure, resolver)
+                                             resolver.setTakeDown { takeDowns += 1 }
+                                             resolver.appeared()
+                                         },
+                                         appearanceDeadline: .milliseconds(50),
+                                         attempt: attempts.next)
+        }
+        try await waitUntil { presented.resolver != nil }
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(takeDowns == 0)
+        #expect(attempts.count == 1)
+
+        let resolver = try #require(presented.resolver)
+        _ = await resolver.resolve(refusal, refusal, true)
+        resolver.finished()
+        resolver.disappeared()
+        guard case .sent("$sent") = await send.value else {
+            Issue.record("expected the resend's event")
+            return
+        }
+    }
+
+    /// The sheet appearing after the question gave up on it changes nothing: still the failure, one take-down.
+    @Test
+    func appearingAfterTheGiveUpChangesNothing() async throws {
+        let roomProxy = JoinedRoomProxyMock(.init())
+        let refusal = TimelineItemSendFailure.VerifiedUser.changedIdentity(users: [alice])
+        let attempts = Attempts([.failure(.verifiedUser(refusal)), .success("$sent")])
+        let presented = Presented()
+        var takeDowns = 0
+
+        let result = await RawSendResolution.send(roomProxy: roomProxy,
+                                                  present: { failure, resolver in
+                                                      presented.record(failure, resolver)
+                                                      resolver.setTakeDown { takeDowns += 1 }
+                                                  },
+                                                  appearanceDeadline: .milliseconds(50),
+                                                  attempt: attempts.next)
+        let resolver = try #require(presented.resolver)
+        resolver.appeared()
+        _ = await resolver.resolve(refusal, refusal, true)
+        resolver.finished()
+        try await Task.sleep(for: .milliseconds(100))
+
+        guard case .failed(.verifiedUser(refusal)) = result else {
+            Issue.record("expected the refusal as the failure, got \(result)")
+            return
+        }
+        #expect(attempts.count == 1)
+        #expect(takeDowns == 1)
+    }
+
+    /// A sheet on screen waits for the person however long they take, and the resend goes only once its view has
+    /// left the screen: the next sheet, if the resend is refused again, can't be shown while this one animates out.
+    @Test
+    func theResendWaitsForASheetOnScreenToLeaveIt() async throws {
+        let roomProxy = JoinedRoomProxyMock(.init())
+        let refusal = TimelineItemSendFailure.VerifiedUser.changedIdentity(users: [alice])
+        let attempts = Attempts([.failure(.verifiedUser(refusal)), .success("$sent")])
+        let presented = Presented()
+        let send = Task {
+            await RawSendResolution.send(roomProxy: roomProxy,
+                                         present: presented.record,
+                                         appearanceDeadline: .milliseconds(50),
+                                         disappearanceDeadline: .seconds(30),
+                                         attempt: attempts.next)
+        }
+        try await waitUntil { presented.resolver != nil }
+        let resolver = try #require(presented.resolver)
+        resolver.appeared()
+
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(attempts.count == 1, "a sheet on screen has no deadline")
+        _ = await resolver.resolve(refusal, refusal, true)
+        resolver.finished() // the dismissal starts
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(attempts.count == 1, "nothing is sent while the sheet animates out")
+
+        resolver.disappeared()
+        guard case .sent("$sent") = await send.value else {
+            Issue.record("expected the resend's event")
+            return
+        }
+        #expect(attempts.count == 2)
+    }
+
+    /// A sheet whose view never reports leaving the screen holds the resend only until its own deadline.
+    @Test
+    func aSheetThatNeverLeavesHoldsTheResendOnlyUntilItsDeadline() async throws {
+        let roomProxy = JoinedRoomProxyMock(.init())
+        let refusal = TimelineItemSendFailure.VerifiedUser.changedIdentity(users: [alice])
+        let attempts = Attempts([.failure(.verifiedUser(refusal)), .success("$sent")])
+        let presented = Presented()
+        let send = Task {
+            await RawSendResolution.send(roomProxy: roomProxy,
+                                         present: presented.record,
+                                         disappearanceDeadline: .milliseconds(100),
+                                         attempt: attempts.next)
+        }
+        try await waitUntil { presented.resolver != nil }
+        let resolver = try #require(presented.resolver)
+        resolver.appeared()
+        _ = await resolver.resolve(refusal, refusal, true)
+        let finishedAt = ContinuousClock.now
+        resolver.finished()
+
+        guard case .sent("$sent") = await send.value else {
+            Issue.record("expected the resend's event")
+            return
+        }
+        #expect(attempts.count == 2)
+        #expect(ContinuousClock.now - finishedAt < .seconds(2), "held for its deadline, not longer")
     }
 
     // MARK: - Helpers
@@ -213,5 +442,65 @@ struct VerifiedUserSendFailureResolverTests {
         let deferred = deferFulfillment(viewModel.actionsPublisher) { $0 == .dismiss }
         viewModel.context.send(viewAction: .resolveAndResend)
         try await deferred.fulfill()
+    }
+
+    private func waitUntil(_ condition: () -> Bool) async throws {
+        for _ in 0..<500 where !condition() {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try #require(condition())
+    }
+}
+
+/// The sheet a raw send asked for.
+@MainActor
+private final class Presented {
+    var failure: TimelineItemSendFailure.VerifiedUser?
+    var resolver: VerifiedUserSendFailureResolver?
+
+    func record(_ failure: TimelineItemSendFailure.VerifiedUser, _ resolver: VerifiedUserSendFailureResolver) {
+        self.failure = failure
+        self.resolver = resolver
+    }
+}
+
+/// A raw send's attempts, answered in order; from `holdFrom` on, each waits on `hold` first.
+@MainActor
+private final class Attempts {
+    private let results: [Result<String, RoomProxyError>]
+    private(set) var count = 0
+    var holdFrom = Int.max
+    var hold: Hold?
+
+    init(_ results: [Result<String, RoomProxyError>]) {
+        self.results = results
+    }
+
+    func next() async -> Result<String, RoomProxyError> {
+        count += 1
+        let result = results[min(count, results.count) - 1]
+        if count >= holdFrom, let hold {
+            await hold.wait()
+        }
+        return result
+    }
+}
+
+/// A call held until the test lets it go.
+@MainActor
+private final class Hold {
+    private var continuations: [CheckedContinuation<Void, Never>] = []
+
+    var isWaiting: Bool {
+        !continuations.isEmpty
+    }
+
+    func wait() async {
+        await withCheckedContinuation { continuations.append($0) }
+    }
+
+    func release() {
+        continuations.forEach { $0.resume() }
+        continuations = []
     }
 }

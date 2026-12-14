@@ -11,6 +11,10 @@
 // are upper-case words, so the grammar here is the wide
 // `[A-Za-z0-9_-]{4,64}` that identity-login also accepts.
 //
+// 1.0.4: Apple's default App Clip link
+// `https://appclip.apple.com/id?p=<clip bundle id>&invite={token}` carries
+// it too (docs/DESIGNS/app-clip-from-telegram.md); `ClipInviteLink` reads it.
+//
 
 import Foundation
 
@@ -45,12 +49,29 @@ nonisolated struct SpiralInviteLink: Equatable, Hashable, CustomStringConvertibl
         URL(string: Self.schemeBase + token)!
     }
     
+    /// The text an invitation is shared with: the web link, and in a build whose Clip is on the App Store a second line
+    /// with Apple's default App Clip link, which opens the Clip's card from Telegram (its own browser shows neither the
+    /// card nor the banner for `/join/`).
+    func shareMessage(in environment: SpiralEnvironment = .current) -> String {
+        guard environment.sharesAppClipLink, let clipURL = ClipInviteLink.defaultLinkURL(token: token) else {
+            return UntranslatedL10n.screenInvitePeopleShareMessage(webURL.absoluteString)
+        }
+        return UntranslatedL10n.screenInvitePeopleShareMessageWithClip(webURL.absoluteString, clipURL.absoluteString)
+    }
+    
     // MARK: - Parsing
     
-    /// Parses an HTTPS universal link or a `spiral://join/…` URL.
-    /// Returns nil for any other scheme, host, or shape.
-    static func parse(_ url: URL) -> SpiralInviteLink? {
+    /// Parses an HTTPS universal link, a `spiral://join/…` URL or, in a build that shares it, Apple's default App Clip
+    /// link carrying the token. Returns nil for any other scheme, host, or shape.
+    static func parse(_ url: URL, environment: SpiralEnvironment = .current) -> SpiralInviteLink? {
         guard let scheme = url.scheme?.lowercased() else { return nil }
+        
+        // 1.0.4: the installed app replaces the Clip for every invocation, the default link's too (Apple,
+        // "Responding to invocations"), so it reads the token the way the Clip does. Only where it is shared: the
+        // link opens prod's Clip, so a Staging or dev-stack build must not take a prod token for its own server.
+        if environment.sharesAppClipLink, let token = ClipInviteLink.defaultLinkToken(from: url) {
+            return SpiralInviteLink(token: token)
+        }
         
         let segments: [String]
         switch scheme {
@@ -74,17 +95,17 @@ nonisolated struct SpiralInviteLink: Equatable, Hashable, CustomStringConvertibl
     
     /// Pulls an invitation out of whatever the person pasted: a full
     /// link in either form, or the bare token.
-    static func parse(pastedText: String) -> SpiralInviteLink? {
+    static func parse(pastedText: String, environment: SpiralEnvironment = .current) -> SpiralInviteLink? {
         let trimmed = pastedText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
         
         if let url = URL(string: trimmed), url.scheme != nil {
-            return parse(url)
+            return parse(url, environment: environment)
         }
         
         // A link typed without a scheme — `spiral.md/join/T`.
         if trimmed.lowercased().hasPrefix("\(SpiralLink.serverName)/"), let url = URL(string: "https://" + trimmed) {
-            return parse(url)
+            return parse(url, environment: environment)
         }
         
         return SpiralInviteLink(token: trimmed)

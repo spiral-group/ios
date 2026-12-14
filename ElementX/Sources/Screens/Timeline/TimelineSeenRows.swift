@@ -23,7 +23,7 @@ struct TimelineSeenRows {
     struct Moment {
         /// At the end of the live timeline, whether or not anyone's looking.
         var isAtEnd = false
-        /// At the end of the live timeline, with the app active.
+        /// At the end of the live timeline, with the app active and the chat the screen on top.
         let isWatching: Bool
         /// When the chat opened or the app last became active. A row older than this was sent while you were away, however
         /// late it reaches the timeline: a suspended app only hears of it from the sync that follows.
@@ -230,5 +230,13 @@ struct TimelineSeenRows {
         default:
             []
         }
+    }
+}
+
+extension TimelineSeenRows.Moment {
+    /// 1.0.4 low defect #30 (W3 Q8): watching is being at the end, with the app active, and with the chat the screen on
+    /// top. A sheet or a pushed screen over the chat covers it, so a row arriving then wasn't watched.
+    init(isAtEnd: Bool, isAppActive: Bool, isChatOnTop: Bool, cameBackAt: Date, isNewShowing: Bool) {
+        self.init(isAtEnd: isAtEnd, isWatching: isAtEnd && isAppActive && isChatOnTop, cameBackAt: cameBackAt, isNewShowing: isNewShowing)
     }
 }

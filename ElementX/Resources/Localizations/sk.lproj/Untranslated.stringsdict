@@ -457,6 +457,26 @@
 			<string>%1$d čaká</string>
 		</dict>
 	</dict>
+	<key>a11y_tab_badge_other_accounts</key>
+	<dict>
+		<key>COUNT</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%1$d neprečítaná v iných účtoch</string>
+			<key>few</key>
+			<string>%1$d neprečítané v iných účtoch</string>
+			<key>many</key>
+			<string>%1$d neprečítaných v iných účtoch</string>
+			<key>other</key>
+			<string>%1$d neprečítaných v iných účtoch</string>
+		</dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@COUNT@</string>
+	</dict>
 	<key>screen_agents_chat_count</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
@@ -515,6 +535,26 @@
 			<string>Nástroje sa zmenili %1$d-krát</string>
 			<key>other</key>
 			<string>Nástroje sa zmenili %1$d-krát</string>
+		</dict>
+	</dict>
+	<key>screen_agent_detail_verification_banner</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@COUNT@</string>
+		<key>COUNT</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%1$d žiadosť o overenie vyžaduje vašu pozornosť</string>
+			<key>few</key>
+			<string>%1$d žiadosti o overenie vyžadujú vašu pozornosť</string>
+			<key>many</key>
+			<string>%1$d žiadosti o overenie vyžaduje vašu pozornosť</string>
+			<key>other</key>
+			<string>%1$d žiadostí o overenie vyžaduje vašu pozornosť</string>
 		</dict>
 	</dict>
 </dict>

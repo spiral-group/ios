@@ -36,12 +36,15 @@ enum TimelineViewModelAction {
     case presentCallScreen(isVoiceCall: Bool)
     // AGENT-PLATFORM (Brief 0066 step 6): a draft was published into
     // `roomID` — the generation sheet closes on it.
-    case interactivePostPublished(roomID: String)
+    /// AGENT-PLATFORM (1.0.4): `outcome` says whether the post was new or updated, for the toast that says so.
+    case interactivePostPublished(roomID: String, outcome: SpiralDraftPublishOutcome)
     // AGENT-PLATFORM (decision 150): the AI consent notice's button. An action,
     // not a URL: no link in a message can produce it.
     case displayAIConsentSettings
     // AGENT-PLATFORM (§ 5.55): change a published post from its thread.
     case editInteractivePost(eventID: String, post: SpiralAppPost, title: String)
+    // AGENT-PLATFORM (1.0.4, SDK spiral.28): encryption refused a post's move; the room shows its banner.
+    case spiralMovesPaused(SpiralMovesPaused)
 }
 
 enum TimelineViewPollAction {
@@ -56,7 +59,18 @@ enum TimelineAudioPlayerAction {
     case changePlaybackSpeed(itemID: TimelineItemIdentifier)
 }
 
+/// AGENT-PLATFORM (1.0.4 low defect #30): what the room's own screen shows over the chat, so a row arriving isn't watched.
+enum TimelineCoveringScreen: Hashable {
+    /// A photo or a video, full screen.
+    case mediaViewer
+    /// An interactive post played full screen.
+    case postViewer
+    /// One of the timeline's sheets: the message menu, reactions, read receipts, a member.
+    case timelineSheet
+}
+
 enum TimelineViewAction {
+    case coveringScreen(TimelineCoveringScreen, isShowing: Bool) // AGENT-PLATFORM (1.0.4 low defect #30)
     case itemAppeared(itemID: TimelineItemIdentifier)
     case itemDisappeared(itemID: TimelineItemIdentifier)
     
@@ -69,7 +83,12 @@ enum TimelineViewAction {
     case publishInteractiveDraft(itemID: TimelineItemIdentifier)
     /// A live post's thread, choosing a new post over updating it.
     case publishInteractiveDraftAsNew(itemID: TimelineItemIdentifier)
+    /// AGENT-PLATFORM (1.0.4, spiral.21): «Couldn't check» — read the thread's live post again.
+    case retrySpiralLivePostCheck(itemID: TimelineItemIdentifier)
+    /// AGENT-PLATFORM (1.0.4, spiral.21): a draft's card is on screen — the first one in a thread reads its live post.
+    case spiralDraftCardAppeared(itemID: TimelineItemIdentifier)
     case toggleReaction(key: String, itemID: TimelineItemIdentifier)
+    case playReactionEffect(origin: CGPoint?)
     case sendReadReceiptIfNeeded(TimelineItemIdentifier)
     case paginateBackwards
     case paginateForwards
@@ -140,6 +159,7 @@ struct TimelineViewState: BindableState {
     }
     let membersRevision = TimelineMembersRevision()
     let rowMotion = TimelineRowMotion() // AGENT-PLATFORM (Brief 0083, question 359)
+    let today = TimelineToday() // AGENT-PLATFORM (1.0.4)
     var typingMembers: [String] = []
     var headerTyping: RoomHeaderView.Typing { // AGENT-PLATFORM (Brief 0083, question 359)
         .init(members: typingMembers, isDM: isDM)
@@ -205,20 +225,53 @@ struct TimelineViewState: BindableState {
     /// AGENT-PLATFORM (1.0.3 A3): what the assistant's welcome offers under its hello.
     var spiralWelcomeExtras = SpiralWelcomeExtras.none
     
-    /// The published post this thread's drafts update, read off the newest
-    /// `com.spiral.live_post` marker in it (§ 5.55). Nil anywhere else.
-    var spiralLivePost: SpiralLivePost?
+    /// AGENT-PLATFORM (1.0.4, spiral.21): what this thread's drafts know of its live post (§ 5.55), read from the
+    /// server (`Room.spiralPostLivePost`) when the first draft card appears and on a tap of «Send», or set by this
+    /// screen's own publish.
+    var spiralDraftLivePost = SpiralDraftLivePost.unread
     
     /// Set when the thread was opened from the catalogue in another room:
     /// its drafts publish THERE (§ 5.56).
     var spiralPublishRoom: SpiralPublishRoom?
     
-    /// The live post a draft here updates — none when the thread was opened
-    /// to publish into a room other than the live post's.
-    var spiralUpdatableLivePost: SpiralLivePost? {
-        guard let live = spiralLivePost else { return nil }
-        if let room = spiralPublishRoom, room.id != live.roomID { return nil }
-        return live
+    /// Where a draft here goes, as Rust decides it (`spiralPostPublishDestination`, P3b): the live post
+    /// it updates (`update`) — none for a new post, or when the thread was opened to publish into a room
+    /// other than the live post's — else the catalogue's room, the local agent's target, or here.
+    /// The live post is what the thread knows of it (`spiralDraftLivePost`): the server's answer to the last tap, or
+    /// this screen's own publish.
+    func spiralDraftDestination(hereRoomID: String? = nil, asNew: Bool = false, draftTargetRoomID: String? = nil,
+                                draftSender: String? = nil, ownUserID: String? = nil) -> SpiralPublishDestination {
+        let ownUserID = ownUserID ?? self.ownUserID
+        let live = asNew ? nil : spiralDraftLivePost.livePost
+        return spiralPostPublishDestination(hereRoomId: hereRoomID ?? roomID,
+                                            livePost: live.map { SpiralLivePostMarker(roomId: $0.roomID, eventId: $0.eventID, roomName: $0.roomName) },
+                                            publishRoomId: spiralPublishRoom?.id,
+                                            draftTargetRoomId: draftTargetRoomID,
+                                            draftSender: draftSender ?? ownUserID,
+                                            ownUserId: ownUserID)
+    }
+    
+    /// AGENT-PLATFORM (1.0.4, spiral.19): the room a draft's preview reads its people from — the room
+    /// the publish lands in (`spiralDraftDestination`): the live post's when it updates one, else the
+    /// room a new post goes into.
+    func spiralDraftPreviewRoomID(draftTargetRoomID: String?, draftSender: String) -> String {
+        let destination = spiralDraftDestination(draftTargetRoomID: draftTargetRoomID, draftSender: draftSender)
+        return destination.update?.roomId ?? destination.publishRoomId
+    }
+    
+    /// AGENT-PLATFORM (1.0.4, spiral.21): what a draft's card offers, as one value its row compares.
+    var spiralDraftOffer: SpiralDraftOffer {
+        switch spiralDraftLivePost {
+        case .unread:
+            return .send
+        case .checking(let read):
+            return read.isRetry ? .rechecking : .checking
+        case .couldNotCheck:
+            return .couldNotCheck
+        case .live:
+            // A thread opened to publish into another room than the live post's makes a new post there.
+            return spiralDraftDestination().update != nil ? .update : .send
+        }
     }
     
     /// A closure that returns the associated room name give its alias
@@ -232,7 +285,16 @@ struct TimelineViewState: BindableState {
     
     var stoppedLiveLocationIDs: Set<TimelineItemIdentifier> = []
     
+    var pendingReactionEffect: PendingReactionEffect?
+    var particleEffect: ParticleEffect?
+    
     var bindings: TimelineViewStateBindings
+    
+    struct PendingReactionEffect: Equatable {
+        let itemID: TimelineItemIdentifier
+        let key: String
+        let type: ParticleEmitterType
+    }
 }
 
 struct TimelineViewStateBindings {
@@ -442,6 +504,8 @@ struct TimelineState {
     var readProgress = TimelineReadProgress()
     /// The own messages that show two ticks, worked out once per update and not per row.
     var readOwnItemIDs = Set<TimelineItemIdentifier.UniqueID>()
+    /// AGENT-PLATFORM (1.0.4, lane AU): the messages that show «Not translated».
+    var notTranslatedEventIDs = Set<String>()
     
     /// Recomputes ``readMarkerUniqueID`` from ``itemsDictionary``. Call after assigning a new
     /// value to ``itemsDictionary``.

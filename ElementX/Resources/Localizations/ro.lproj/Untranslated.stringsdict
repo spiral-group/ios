@@ -411,6 +411,24 @@
 			<string>%1$d în așteptare</string>
 		</dict>
 	</dict>
+	<key>a11y_tab_badge_other_accounts</key>
+	<dict>
+		<key>COUNT</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%1$d necitit în alte conturi</string>
+			<key>few</key>
+			<string>%1$d necitite în alte conturi</string>
+			<key>other</key>
+			<string>%1$d de necitite în alte conturi</string>
+		</dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@COUNT@</string>
+	</dict>
 	<key>screen_agents_chat_count</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
@@ -463,6 +481,24 @@
 			<string>%1$d modificări ale instrumentelor</string>
 			<key>other</key>
 			<string>%1$d de modificări ale instrumentelor</string>
+		</dict>
+	</dict>
+	<key>screen_agent_detail_verification_banner</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@COUNT@</string>
+		<key>COUNT</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%1$d cerere de verificare vă așteaptă</string>
+			<key>few</key>
+			<string>%1$d cereri de verificare vă așteaptă</string>
+			<key>other</key>
+			<string>%1$d de cereri de verificare vă așteaptă</string>
 		</dict>
 	</dict>
 </dict>

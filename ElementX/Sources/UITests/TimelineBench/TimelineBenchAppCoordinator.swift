@@ -77,13 +77,9 @@ final class TimelineBenchAppCoordinator: AppCoordinatorProtocol, SecureWindowMan
 nonisolated struct TimelineBenchMediaLoader: MediaLoaderProtocol {
     let thumbnail: Data
     let avatar: Data
-    let artifact: Data
     
     func loadMediaContentForSource(_ source: MediaSourceProxy) async throws -> Data {
-        if source.url.absoluteString.contains("post-artifact") {
-            return artifact
-        }
-        return try await loadMediaThumbnailForSource(source, width: 0, height: 0)
+        try await loadMediaThumbnailForSource(source, width: 0, height: 0)
     }
     
     func loadMediaThumbnailForSource(_ source: MediaSourceProxy, width: UInt, height: UInt) async throws -> Data {
@@ -109,10 +105,12 @@ final class TimelineBenchSession {
         fixture = TimelineBenchFixture(postDigest: artifact.digest)
         
         let loader = TimelineBenchMediaLoader(thumbnail: Self.jpeg(named: "preview_image", width: 800),
-                                              avatar: Self.jpeg(named: "preview_avatar_user", width: 160),
-                                              artifact: artifact.data)
+                                              avatar: Self.jpeg(named: "preview_avatar_user", width: 160))
         let clientProxy = ClientProxyMock(.init(userID: RoomMemberProxyMock.mockMe.userID))
         clientProxy.mediaLoader = loader
+        // A post's artifact is read through Rust's bounded download (`spiralPostArtifact`), not the media loader; the
+        // fixture's posts all point at the one artifact.
+        clientProxy.spiralPostArtifactSourceReturnValue = .success(artifact.data)
         
         let userSettings = UserSettings.mock()
         userSettings.app.threadsEnabled = true

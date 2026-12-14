@@ -4,7 +4,7 @@
 # Two things have to be true at once for a snapshot to match, and the tooling
 # guarantees neither on its own:
 #
-#   1. The DEVICE must be an iPhone SE 3rd gen on iOS 27.0.
+#   1. The DEVICE must be an iPhone SE 3rd gen on iOS 27.2.
 #      `PreviewTests.checkEnvironments` calls `fatalError` otherwise — which
 #      surfaces as a macOS crash dialog with zero tests run, and reads like a
 #      broken build rather than a wrong destination.
@@ -36,12 +36,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-# iOS 27.0 since the Element X 1.0.2 sync (upstream's `checkEnvironments`
+# iOS 27.2 since the Element X 26.11.3 sync (27.0 from the 1.0.2 sync) (upstream's `checkEnvironments`
 # wants 27.0). Branches still on 26.5 keep their own "Spiral-PreviewTests-SE";
 # this one is a separate simulator so neither run disturbs the other.
 SIM_NAME="Spiral-PreviewTests-SE-27"
 DEVICE_TYPE="iPhone SE (3rd generation)"
-RUNTIME="com.apple.CoreSimulator.SimRuntime.iOS-27-0"
+RUNTIME="com.apple.CoreSimulator.SimRuntime.iOS-27-2"
 
 RECORD=false
 PRE_GLASS=false
@@ -81,7 +81,12 @@ fi
 echo "Running PreviewTests on $SIM_NAME ($UDID)…"
 LOG=$(mktemp -t spiral-previewtests)
 
+# AGENT-PLATFORM (1.0.4): the upstream previews rendered on the iPhone in English only must still be the ones Spiral
+# doesn't touch; a screen Spiral now changes would otherwise lose its iPad and pseudo-language checks unnoticed.
+"$(dirname "$0")/upstream-only-previews.sh" --check
+
 set +e
+START=$(date +%s)
 xcodebuild test \
     -project ElementX.xcodeproj \
     -scheme PreviewTests \
@@ -95,6 +100,9 @@ set -e
 
 # The fewest tests any test plan configuration ran.
 RAN=$(grep -oE "Test run with [0-9]+ tests?" "$LOG" | grep -oE "[0-9]+" | sort -n | head -1 || true)
+# AGENT-PLATFORM (1.0.4): failed tests over every configuration, and the run's time.
+FAILED=$(grep -cE '^✘ Test [a-zA-Z_]+\(\) failed' "$LOG" || true)
+echo "Tests run: ${RAN:-0}, failed over all configurations: ${FAILED:-0}, in $(( $(date +%s) - START )) s."
 
 echo
 echo "Full log: $LOG"

@@ -57,6 +57,53 @@ struct SpiralInviteLinkTests {
         #expect(parser.route(from: try #require(URL(string: "https://spiral.md/@alice"))) == .userProfile(userID: "@alice:spiral.md"))
     }
     
+    @Test("A prod invitation adds a line with Apple's default App Clip link")
+    func shareMessageWithTheClip() throws {
+        let link = try #require(SpiralInviteLink(token: "Qz8Hf72Kd91"))
+        #expect(link.shareMessage(in: .production) == """
+        Join me on Spiral — https://spiral.md/join/Qz8Hf72Kd91
+        On iPhone: https://appclip.apple.com/id?p=com.veruslogistics.messenger.Clip&invite=Qz8Hf72Kd91
+        """)
+    }
+    
+    @Test("A Staging or dev-stack invitation has no App Clip line: the App Store's Clip is prod's")
+    func shareMessageWithoutTheClip() throws {
+        let link = try #require(SpiralInviteLink(token: "Qz8Hf72Kd91"))
+        #expect(link.shareMessage(in: .staging) == "Join me on Spiral — \(link.webURL.absoluteString)")
+        #expect(link.shareMessage(in: .localDev) == "Join me on Spiral — \(link.webURL.absoluteString)")
+    }
+    
+    @Test("A prod app takes Apple's default App Clip link as the invitation it carries")
+    func routesTheDefaultAppClipLink() throws {
+        let parser = AppRouteURLParser(appSettings: AppSettings.volatile(), environment: .production)
+        let invite = try #require(SpiralInviteLink(token: "Qz8Hf72Kd91"))
+        let route = try parser.route(from: #require(URL(string: "https://appclip.apple.com/id?p=com.veruslogistics.messenger.Clip&invite=Qz8Hf72Kd91")))
+        #expect(route == .inviteLink(invite))
+        #expect(route?.isAuthenticationRoute == true)
+        #expect(SpiralInviteLink.parse(pastedText: "https://appclip.apple.com/id?p=com.veruslogistics.messenger.Clip&invite=Qz8Hf72Kd91",
+                                       environment: .production) == invite)
+        
+        // Another app's Clip, or our Clip's link without an invitation, is no invitation.
+        #expect(try parser.route(from: #require(URL(string: "https://appclip.apple.com/id?p=com.example.Clip&invite=Qz8Hf72Kd91"))) == nil)
+        #expect(try parser.route(from: #require(URL(string: "https://appclip.apple.com/id?p=com.veruslogistics.messenger.Clip"))) == nil)
+    }
+    
+    @Test("A Staging or dev-stack app routes Apple's default App Clip link nowhere: it opens prod's Clip")
+    func aNonProdAppDoesNotRouteTheDefaultAppClipLink() throws {
+        let url = try #require(URL(string: "https://appclip.apple.com/id?p=com.veruslogistics.messenger.Clip&invite=Qz8Hf72Kd91"))
+        for environment in [SpiralEnvironment.staging, .localDev] {
+            #expect(AppRouteURLParser(appSettings: AppSettings.volatile(), environment: environment).route(from: url) == nil, "\(environment)")
+            #expect(SpiralInviteLink.parse(pastedText: url.absoluteString, environment: environment) == nil, "\(environment)")
+        }
+    }
+    
+    @Test("A whole pasted invitation is no code, with the App Clip line or without it, as the bare link is")
+    func aPastedShareMessageIsNoCode() throws {
+        let link = try #require(SpiralInviteLink(token: "Qz8Hf72Kd91"))
+        #expect(SpiralInviteLink.parse(pastedText: link.shareMessage(in: .staging), environment: .production) == nil)
+        #expect(SpiralInviteLink.parse(pastedText: link.shareMessage(in: .production), environment: .production) == nil)
+    }
+    
     @Test
     func authorizationURLCarriesTheInvitation() throws {
         // The SDK's `OAuthAuthorizationData` cannot be constructed in tests;

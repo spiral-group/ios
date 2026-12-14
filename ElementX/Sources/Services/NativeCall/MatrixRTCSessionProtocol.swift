@@ -10,6 +10,9 @@ import Foundation
 
 enum MatrixRTCSessionError: Error {
     case roomInvalid
+    /// AGENT-PLATFORM (1.0.4, the ring bound): the join couldn't read the room's members in time, or didn't start
+    /// its ring (or publish its membership) in time. Rust rang nobody and withdrew what it may have published.
+    case joinConnection
     case sdkError(Error)
 }
 
@@ -68,9 +71,10 @@ struct NativeCallConfiguration: Equatable {
     /// they load).
     init(media: NativeCallMedia, roomInfo: RoomInfoProxyProtocol, members: [RoomMemberProxyProtocol], ownUserID: String) {
         self.media = media
+        let activeAgentHintsCount = Self.activeAgentHintsCount(roomInfo: roomInfo, members: members, ownUserID: ownUserID)
         scope = Self.scope(isDM: roomInfo.isDM,
                            joinedMembersCount: roomInfo.joinedMembersCount,
-                           activeServiceMembersCount: roomInfo.activeServiceMembersCount,
+                           activeAgentHintsCount: activeAgentHintsCount,
                            otherMemberIDs: Self.otherMemberIDs(members: members,
                                                                ownUserID: ownUserID,
                                                                heroIDs: roomInfo.heroes.map(\.userId),
@@ -79,7 +83,54 @@ struct NativeCallConfiguration: Equatable {
         freshCallNotification = Self.freshCallNotification(isDM: roomInfo.isDM,
                                                            isSpace: roomInfo.isSpace,
                                                            isPrivate: roomInfo.isPrivate,
-                                                           joinedMembersCount: roomInfo.joinedMembersCount - roomInfo.activeServiceMembersCount)
+                                                           joinedMembersCount: roomInfo.joinedMembersCount - activeAgentHintsCount)
+    }
+
+    /// How many of this server's agents the room's member hints name that have joined: an agent only invited doesn't
+    /// make a call the assistant's (operator, 2026-11-29, «Лише приєднаних»). Only this server's agents count: adding
+    /// an agent opens `io.element.functional_members` to default-level members (defect 4, adjacent), so in Alice and
+    /// Bob's DM with Alice's assistant, Bob naming himself would make the DM read as the assistant's and keep him off
+    /// the ring count. Before the members load, a DM has only the SDK's `activeServiceMembersCount` (hinted members
+    /// joined or invited), held to the hinted agents; where that is ambiguous (`isAgentCountAmbiguousBeforeMembersLoad`)
+    /// a DM dialled from a profile waits longer for its members. A group counts none until they load.
+    static func activeAgentHintsCount(roomInfo: RoomInfoProxyProtocol,
+                                      members: [RoomMemberProxyProtocol],
+                                      ownUserID: String) -> Int {
+        let hintedAgents = roomInfo.serviceMembers.filter { isAgent($0, ownUserID: ownUserID) }
+        guard membersAreLoaded(members, joinedMembersCount: roomInfo.joinedMembersCount) else {
+            // AGENT-PLATFORM (1.0.4, lane BA): the SDK counts a hinted id with no stored member event as active, so
+            // outside a DM made-up `@agent-…` ids would come off the ring limit and ring everyone. Ring too few instead.
+            guard roomInfo.isDM else { return 0 }
+            return min(roomInfo.activeServiceMembersCount, hintedAgents.count)
+        }
+        return members.count { hintedAgents.contains($0.userID) && $0.membership == .join }
+    }
+
+    /// How long a call dialled from a profile waits for an ambiguous DM's members (`awaitFirstMembers`).
+    static let ambiguousMembersWait: DispatchQueue.SchedulerTimeType.Stride = .seconds(5)
+
+    /// Whether the SDK's count can't say how many hinted agents joined before the members load: it counts hinted
+    /// members joined or invited, so with someone invited, or a hinted member who isn't an agent, an agent invited
+    /// or one that left reads like one that joined (review, 2026-11-30). The room info names neither the invited nor
+    /// the hinted members' memberships. AGENT-PLATFORM (1.0.4, lane AZ): since SDK spiral.8 it also counts a hinted
+    /// user whose member event isn't stored, so a made-up `@agent-…` id that whoever may write the hint names reads as
+    /// a joined agent too: any hinted agent leaves the count ambiguous until the members say who joined.
+    nonisolated static func isAgentCountAmbiguousBeforeMembersLoad(roomInfo: RoomInfoProxyProtocol, ownUserID: String) -> Bool {
+        roomInfo.serviceMembers.contains { isAgent($0, ownUserID: ownUserID) }
+    }
+    
+    /// AGENT-PLATFORM (1.0.4, lane AZ): whether a group's fresh call rings or notifies only because of the hinted
+    /// agents its ring limit could leave out. Before the members load those can't be told from made-up ids, so the
+    /// limit counts none (lane BA); such a group waits for its members like a DM (`awaitFirstMembers`) to know.
+    static func ringDependsOnAgentHints(roomInfo: RoomInfoProxyProtocol, ownUserID: String) -> Bool {
+        guard !roomInfo.isDM else { return false }
+        let hintedAgentsCount = min(roomInfo.activeServiceMembersCount, roomInfo.serviceMembers.count { isAgent($0, ownUserID: ownUserID) })
+        guard hintedAgentsCount > 0 else { return false }
+        let withHints = freshCallNotification(isDM: false, isSpace: roomInfo.isSpace, isPrivate: roomInfo.isPrivate,
+                                              joinedMembersCount: roomInfo.joinedMembersCount - hintedAgentsCount)
+        let withoutHints = freshCallNotification(isDM: false, isSpace: roomInfo.isSpace, isPrivate: roomInfo.isPrivate,
+                                                 joinedMembersCount: roomInfo.joinedMembersCount)
+        return withHints != withoutHints
     }
     
     /// Who else is in the room, for the scope: the joined members other than
@@ -108,12 +159,24 @@ struct NativeCallConfiguration: Equatable {
     /// without them a renamed DM's scope falls back to heroes it does not
     /// have. Waits until they are loaded (`membersAreLoaded` — a partial
     /// first list does not end the wait), at most `timeout`, and only for a
-    /// DM: a room whose members are loaded, or a group, calls at once.
+    /// DM: a room whose members are loaded, or a group, calls at once (but a
+    /// group whose ring turns on its hinted agents, `ringDependsOnAgentHints`). Given
+    /// an `ambiguousTimeout` — a call dialled from a profile, which shows its
+    /// loading indicator meanwhile — a room (a profile dials DMs) whose agent count is ambiguous
+    /// without them (`isAgentCountAmbiguousBeforeMembersLoad`) waits up to
+    /// that instead, then calls on the SDK's count. An answer doesn't: CallKit
+    /// already shows a live call, and a longer blank start is worse.
     static func awaitFirstMembers(of roomProxy: JoinedRoomProxyProtocol,
-                                  timeout: DispatchQueue.SchedulerTimeType.Stride = .seconds(1)) async {
-        let joinedMembersCount = roomProxy.infoPublisher.value.joinedMembersCount
-        guard roomProxy.infoPublisher.value.isDM,
-              !membersAreLoaded(roomProxy.membersPublisher.value, joinedMembersCount: joinedMembersCount) else { return }
+                                  timeout: DispatchQueue.SchedulerTimeType.Stride = .seconds(1),
+                                  ambiguousTimeout: DispatchQueue.SchedulerTimeType.Stride? = nil) async {
+        guard waitsForMembers(of: roomProxy) else { return }
+        let roomInfo = roomProxy.infoPublisher.value
+        let joinedMembersCount = roomInfo.joinedMembersCount
+        let timeout = if let ambiguousTimeout, isAgentCountAmbiguousBeforeMembersLoad(roomInfo: roomInfo, ownUserID: roomProxy.ownUserID) {
+            ambiguousTimeout
+        } else {
+            timeout
+        }
         var iterator = roomProxy.membersPublisher
             .first { membersAreLoaded($0, joinedMembersCount: joinedMembersCount) }
             .timeout(timeout, scheduler: DispatchQueue.main)
@@ -126,6 +189,14 @@ struct NativeCallConfiguration: Equatable {
             members \(roomProxy.membersPublisher.value.count), heroes \(roomProxy.infoPublisher.value.heroes.count)
             """)
         }
+    }
+
+    /// Whether `awaitFirstMembers` waits at all: a DM, or a group whose ring turns on its hinted agents
+    /// (AGENT-PLATFORM, 1.0.4, lane AZ), whose members aren't loaded yet.
+    static func waitsForMembers(of roomProxy: JoinedRoomProxyProtocol) -> Bool {
+        let roomInfo = roomProxy.infoPublisher.value
+        guard roomInfo.isDM || ringDependsOnAgentHints(roomInfo: roomInfo, ownUserID: roomProxy.ownUserID) else { return false }
+        return !membersAreLoaded(roomProxy.membersPublisher.value, joinedMembersCount: roomInfo.joinedMembersCount)
     }
 
     /// Who a call takes for an agent — the one rule the scope and the
@@ -143,8 +214,8 @@ struct NativeCallConfiguration: Equatable {
     /// attaches.
     ///
     /// AGENT-PLATFORM: an agent is known two ways. The member hints say it
-    /// (service members, the same joined-minus-service arithmetic the ring
-    /// limit uses) — but since backend `02043c5e` (2026-10-08) an agent is a
+    /// (`activeAgentHintsCount`, the same joined-minus-agents arithmetic the
+    /// ring limit uses) — but since backend `02043c5e` (2026-10-08) an agent is a
     /// service member only beside two people, so a DM with one's own
     /// assistant has no hints and is named after the agent rather than
     /// «Empty Room». There the other members say it, by `isAgent`. The
@@ -153,12 +224,12 @@ struct NativeCallConfiguration: Equatable {
     /// answer.
     static func scope(isDM: Bool,
                       joinedMembersCount: Int,
-                      activeServiceMembersCount: Int,
+                      activeAgentHintsCount: Int,
                       otherMemberIDs: [String],
                       ownUserID: String) -> NativeCallScope {
         guard isDM else { return .group }
-        let humansBesidesMe = joinedMembersCount - activeServiceMembersCount - 1
-        if activeServiceMembersCount > 0, humansBesidesMe <= 0 {
+        let humansBesidesMe = joinedMembersCount - activeAgentHintsCount - 1
+        if activeAgentHintsCount > 0, humansBesidesMe <= 0 {
             return .assistant
         }
         let othersJoined = joinedMembersCount - 1

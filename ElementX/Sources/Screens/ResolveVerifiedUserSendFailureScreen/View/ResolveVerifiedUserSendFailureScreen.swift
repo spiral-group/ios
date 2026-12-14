@@ -52,7 +52,7 @@ struct ResolveVerifiedUserSendFailureScreen: View {
             }
             .buttonStyle(.compound(.primary))
             
-            Button(L10n.actionRetry) {
+            Button(context.viewState.resendButtonTitle) { // AGENT-PLATFORM (1.0.4, SDK spiral.28): was `L10n.actionRetry`
                 context.send(viewAction: .resend)
             }
             .buttonStyle(.compound(.secondary))

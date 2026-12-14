@@ -140,7 +140,7 @@ struct SpiralProfileHero<Actions: View, Footer: View>: View {
     private var name: some View {
         HStack(alignment: .firstTextBaseline, spacing: CompoundDesignTokens.space1_5X) {
             // A wrapped name never starts its second line with the separator ("Anna Sampleton · assistant"), as the role line.
-            Text(title.keepingSeparators)
+            Text(identifier: title.keepingSeparators, isEnabled: title.looksLikeMatrixIdentifier) // A person with no name shows their ID.
                 .textSelection(.enabled)
                 .accessibilityAddTraits(.isHeader)
 
@@ -156,7 +156,7 @@ struct SpiralProfileHero<Actions: View, Footer: View>: View {
     private var statusLines: some View {
         // An agent's handle, which a person's page keeps in its first card, comes right under the name.
         if presence == nil, let subtitle {
-            Text(subtitle)
+            Text(identifier: subtitle, isEnabled: subtitle.looksLikeMatrixIdentifier)
                 .font(.compound.bodyMD)
                 .foregroundStyle(.compound.textPrimary)
                 .textSelection(.enabled)
@@ -189,7 +189,8 @@ struct SpiralProfileHero<Actions: View, Footer: View>: View {
         }
 
         if let displayedStatus = userStatus?.displayed {
-            HStack(spacing: CompoundDesignTokens.space1_5X) {
+            // The emoji stays on the first line when a long status wraps (AX3).
+            HStack(alignment: .firstTextBaseline, spacing: CompoundDesignTokens.space1_5X) {
                 Text(String(displayedStatus.emoji))
                 Text(displayedStatus.text)
             }

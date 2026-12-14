@@ -95,9 +95,19 @@ final class ArmToolScreenCoordinator: CoordinatorProtocol {
         .store(in: &cancellables)
     }
 
-    /// Feed a member selection back from the room-member picker.
-    func applyMemberSelection(_ members: [String]) {
-        viewModel.applyMemberSelection(members)
+    func stop() {
+        viewModel.stop()
+    }
+
+    /// Feed a member selection back from the room-member picker, with the names it knows them by.
+    func applyMemberSelection(_ members: [String], displayNames: [String: String]) {
+        viewModel.applyMemberSelection(members, displayNames: displayNames)
+    }
+
+    /// 1.0.4 low defect #25: the form's people go by the names they have in the room, an edited tool's too. Follows the
+    /// room's members for as long as the form is up; a list not loaded yet is asked for, as the picker does.
+    func showMemberNames(from roomProxy: JoinedRoomProxyProtocol) {
+        viewModel.showMemberNames(from: roomProxy)
     }
 
     /// Feed a language selection back from the language picker.

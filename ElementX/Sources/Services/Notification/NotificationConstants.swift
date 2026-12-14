@@ -29,6 +29,9 @@ nonisolated enum NotificationConstants {
         // names, and the post a like, comment or reply push is about.
         static let feedNoticeIdentifier = "feed_notice_id"
         static let feedPostIdentifier = "feed_post_id"
+        // 1.0.4 (defects 2026-11-25 # 18): the comment a comment or reply
+        // push is about (its payload's `id`), which the post opens at.
+        static let feedCommentIdentifier = "feed_comment_id"
     }
     
     enum Category {
@@ -52,6 +55,11 @@ nonisolated enum NotificationConstants {
         // question 88). Tap-only: the owner sees whom it blocks on the card
         // before deciding, so the lock screen offers no Approve or Reject.
         static let blockRequest = "agent-platform.approval.block-request"
+        // AGENT-PLATFORM: what a lock-screen decision left behind (defect 8 a,
+        // d; AD48, AD49): it may not have gone, or it was recorded but its
+        // message wasn't sent. Tap-only, the tap opens the card: nothing
+        // resends a decision, so the notice offers no Approve, Reject or Retry.
+        static let approvalNotice = "agent-platform.approval.notice"
         // AGENT-PLATFORM: feed (Brief 0082): tap-only; a notice opens the
         // notices, a like, comment or reply its post.
         static let feedNotice = "agent-platform.feed.notice"

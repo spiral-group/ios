@@ -17,6 +17,8 @@ enum ReportContentScreenViewModelAction: Equatable {
 
 struct ReportContentScreenViewState: BindableState {
     var bindings: ReportContentScreenViewStateBindings
+    /// AGENT-PLATFORM (1.0.4, AD63): whether «Block user» is offered; not for an agent whose owner isn't known.
+    var offersBlock = true
 }
 
 struct ReportContentScreenViewStateBindings {

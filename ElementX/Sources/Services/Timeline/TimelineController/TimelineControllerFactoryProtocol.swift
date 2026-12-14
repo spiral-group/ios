@@ -19,12 +19,20 @@ protocol TimelineControllerFactoryProtocol {
                                  timelineItemFactory: RoomTimelineItemFactoryProtocol,
                                  mediaProvider: MediaProviderProtocol) -> TimelineControllerProtocol
     
+    // AGENT-PLATFORM (1.0.4): the precondition lane AU's markers added.
+    /// A controller for the thread at `threadRootEventID`.
+    ///
+    /// `roomProxy.timeline` must be subscribed for updates first: the controller reads the room's live timeline.
     func buildThreadTimelineController(threadRootEventID: String,
                                        initialFocussedEventID: String?,
                                        roomProxy: JoinedRoomProxyProtocol,
                                        timelineItemFactory: RoomTimelineItemFactoryProtocol,
                                        mediaProvider: MediaProviderProtocol) async -> Result<TimelineControllerProtocol, TimelineFactoryControllerError>
     
+    // AGENT-PLATFORM (1.0.4): the precondition lane AU's markers added.
+    /// A controller for the room's pinned events.
+    ///
+    /// `roomProxy.timeline` must be subscribed for updates first: the controller reads the room's live timeline.
     func buildPinnedEventsTimelineController(roomProxy: JoinedRoomProxyProtocol,
                                              timelineItemFactory: RoomTimelineItemFactoryProtocol,
                                              mediaProvider: MediaProviderProtocol) async -> Result<TimelineControllerProtocol, TimelineFactoryControllerError>

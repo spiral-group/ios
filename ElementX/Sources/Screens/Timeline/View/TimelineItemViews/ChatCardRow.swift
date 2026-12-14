@@ -57,6 +57,8 @@ struct ChatCardRow<Content: View>: View {
     /// An SF Symbol Compound has no key for (Apple's logo, 1.0.3), drawn instead of `icon` the way
     /// Spiral draws Compound's keys; `icon` stays the fallback.
     var systemSymbol: (name: String, label: String)?
+    /// A logo that may only appear in its own colours (Google's G, 1.0.4), drawn on a white disc instead of `icon`.
+    var brandMark: Image?
     var isCritical = false
     /// In a group, who a card that isn't yours came from.
     var sender: TimelineItemSender?
@@ -85,11 +87,21 @@ struct ChatCardRow<Content: View>: View {
     }
     
     private var disc: some View {
-        glyph
-            .foregroundStyle(glyphColor)
+        discContent
             .frame(width: min(discSize, 57), height: min(discSize, 57)) // Unbounded, AX3 made it a third of the card.
             .background(discFill, in: .circle)
             .accessibilityHidden(true)
+    }
+    
+    @ViewBuilder
+    private var discContent: some View {
+        if let brandMark {
+            // The asset is inset like a symbol, so a larger frame draws the mark at the glyphs' size.
+            CompoundIcon(customImage: brandMark, size: .custom(23), relativeTo: .compound.bodyMD)
+        } else {
+            glyph
+                .foregroundStyle(glyphColor)
+        }
     }
     
     private var glyph: CompoundIcon {
@@ -106,13 +118,15 @@ struct ChatCardRow<Content: View>: View {
         } else if isCritical, colorScheme == .light {
             .compound.textCriticalPrimary
         } else {
-            // Dark's red read 3.66:1 on the card (#E06060 on #323234) and no red token reaches 4.5:1: the disc says it.
+            // In dark the disc says it and the title stays white. Dark's red, #E57B7B since 2026-11-29, reads 4.54:1 on
+            // the card (#323234), so a red title would now pass; keeping it white is a design call, not a contrast one.
             .compound.textPrimary
         }
     }
     
     private var discFill: Color {
         switch (isCritical, ink) {
+        case _ where brandMark != nil: .white // Google's G sits on white in both themes.
         case (true, .some(let ink)): ink.criticalMarkDisc ?? .compound.bgCriticalPrimary
         case (true, .none): .compound.bgCriticalPrimary
         case (false, .some): .white.opacity(0.2)
@@ -121,6 +135,6 @@ struct ChatCardRow<Content: View>: View {
     }
     
     private var glyphColor: Color {
-        isCritical && ink?.criticalMarkDisc != nil ? .compound.iconCriticalPrimary : .compound.iconOnSolidPrimary
+        isCritical && ink?.criticalMarkDisc != nil ? OwnBubbleStyle.criticalMark : .compound.iconOnSolidPrimary
     }
 }

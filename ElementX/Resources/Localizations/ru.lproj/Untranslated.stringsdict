@@ -22,6 +22,26 @@
 		<key>NSStringLocalizedFormatKey</key>
 		<string>%#@COUNT@</string>
 	</dict>
+	<key>a11y_tab_badge_other_accounts</key>
+	<dict>
+		<key>COUNT</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%1$d непрочитанное в других аккаунтах</string>
+			<key>few</key>
+			<string>%1$d непрочитанных в других аккаунтах</string>
+			<key>many</key>
+			<string>%1$d непрочитанных в других аккаунтах</string>
+			<key>other</key>
+			<string>%1$d непрочитанных в других аккаунтах</string>
+		</dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@COUNT@</string>
+	</dict>
 	<key>screen_native_call_assistants_count</key>
 	<dict>
 		<key>COUNT</key>
@@ -575,6 +595,26 @@
 			<string>Альбом, %1$d элементов</string>
 			<key>other</key>
 			<string>Альбом, %1$d элемента</string>
+		</dict>
+	</dict>
+	<key>screen_agent_detail_verification_banner</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@COUNT@</string>
+		<key>COUNT</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%1$d запрос на подтверждение ждёт вас</string>
+			<key>few</key>
+			<string>%1$d запроса на подтверждение ждут вас</string>
+			<key>many</key>
+			<string>%1$d запросов на подтверждение ждут вас</string>
+			<key>other</key>
+			<string>%1$d запроса на подтверждение ждут вас</string>
 		</dict>
 	</dict>
 </dict>

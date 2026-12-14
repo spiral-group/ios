@@ -8,13 +8,15 @@
 
 import Foundation
 
-enum IdentityConfirmationScreenViewModelAction {
+enum IdentityConfirmationScreenViewModelAction: Equatable {
     case otherDevice
     case recoveryKey
     /// Only possible in debug builds.
     case skip
-    case reset
-    case logoutConfirmed
+    case reset(hasConfirmationOptions: Bool)
+    case logoutWithoutConfirmation
+    /// AGENT-PLATFORM (1.0.4, SDK spiral.28): closed where it was opened over a room (`canSignOut` false).
+    case close
 }
 
 struct IdentityConfirmationScreenViewState: BindableState {
@@ -24,11 +26,17 @@ struct IdentityConfirmationScreenViewState: BindableState {
     }
     
     var availableActions: [AvailableActions]?
+    /// Until then only a loading indicator is shown, so the screen doesn't flash for sessions that turn out to be verified.
+    var isUnverified: Bool
     let learnMoreURL: URL
+    /// AGENT-PLATFORM (1.0.4, SDK spiral.28): «Sign out» in the toolbar, as on the first run; opened over a room to
+    /// review a post's paused moves it offers «Close» instead, the room's flow having no sign-out of its own.
+    var canSignOut = true
     
-    var bindings = IdentityConfirmationScreenBindings()
+    var bindings = IdentityConfirmationScreenBindings() // AGENT-PLATFORM (decision 314): the sign-out alert.
 }
 
+// AGENT-PLATFORM (decision 314): Sign out asks first, in Spiral's words, where upstream 26.11 signs out at once.
 struct IdentityConfirmationScreenBindings {
     var alertInfo: AlertInfo<IdentityConfirmationScreenAlertType>?
 }
@@ -44,4 +52,5 @@ enum IdentityConfirmationScreenViewAction {
     case skip
     case reset
     case logout
+    case close // AGENT-PLATFORM (1.0.4, SDK spiral.28)
 }

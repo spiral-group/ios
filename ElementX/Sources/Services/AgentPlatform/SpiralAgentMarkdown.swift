@@ -175,8 +175,9 @@ nonisolated enum SpiralAgentMarkdown {
 
             var result = ""
             for run in parsed.runs {
-                var piece = Self.escape(String(parsed[run.range].characters))
-                if let link = run.link, piece != Self.escape(link.absoluteString) {
+                let words = String(parsed[run.range].characters)
+                var piece = Self.escape(words)
+                if let link = run.link, !Self.wordsSayWhere(words, link: link) {
                     piece += " (\(Self.escape(link.absoluteString)))"
                 }
                 let intent = run.inlinePresentationIntent ?? []
@@ -188,6 +189,13 @@ nonisolated enum SpiralAgentMarkdown {
                 result += piece
             }
             return result
+        }
+
+        /// A link's words already say where it goes when they are its address: a bare URL, or a bare or angle-bracket
+        /// e-mail address, which the parser makes a `mailto:` link to itself (1.0.4 low defect #26, the A15 vectors).
+        private static func wordsSayWhere(_ words: String, link: URL) -> Bool {
+            let destination = link.absoluteString
+            return words == destination || (link.scheme == "mailto" && "mailto:" + words == destination)
         }
 
         private static func escape(_ text: String) -> String {

@@ -31,6 +31,9 @@ struct RoomMemberDetailsScreenViewState: BindableState {
     var canEraseAssistantMemory = false
     var isErasingAssistantMemory = false
     var agentOwnership = AgentOwnership.unknown(isReading: false) // AGENT-PLATFORM (Brief 0083, question 359)
+    /// AGENT-PLATFORM (1.0.4): without the agent platform nobody has agents here, so the owner-unknown rule for Block
+    /// doesn't apply (`SpiralBlockRule` with no ownership).
+    var hasAgentPlatform = true
     // AGENT-PLATFORM (decision 87): the person's agents that block them, and the one being unblocked.
     var agentBlocks: [AgentContactBlock] = []
     var unblockingAgentID: String?
@@ -69,7 +72,13 @@ struct RoomMemberDetailsScreenViewState: BindableState {
     // AGENT-PLATFORM (Brief 0083, question 359)
     var showBlockUserSection: Bool {
         guard !isOwnMemberDetails else { return false }
-        return agentProfile?.offersBlock(isBlocked: memberDetails?.isIgnored == true) ?? true
+        return offersBlock(isBlocked: memberDetails?.isIgnored == true)
+    }
+    
+    /// Block for this member, by `SpiralBlockRule`.
+    func offersBlock(isBlocked: Bool) -> Bool {
+        guard hasAgentPlatform else { return true }
+        return agentProfile?.offersBlock(isBlocked: isBlocked) ?? true
     }
 }
 

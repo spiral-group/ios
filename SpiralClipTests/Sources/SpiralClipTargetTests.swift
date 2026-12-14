@@ -27,6 +27,11 @@ struct SpiralClipTargetTests {
         #expect(Bundle.main.bundleIdentifier == "com.veruslogistics.messenger.Clip")
     }
 
+    @Test("The Clip's default link names the Clip itself")
+    func theClipReadsItsOwnBundleIdentifier() {
+        #expect(ClipInviteLink.clipBundleIdentifier == Bundle.main.bundleIdentifier)
+    }
+
     /// SPIRAL_ASSOCIATED_DOMAIN, as `app.yml` sets it per configuration.
     private static var buildServer: String {
         #if SPIRAL_STAGING

@@ -16,6 +16,7 @@
 
 import CryptoKit
 import Foundation
+import MatrixRustSDK
 @testable import Spiral
 import SpiralAppTestArtifacts
 
@@ -125,14 +126,14 @@ final class SpiralAppSpikeRunner {
         { [weak self] method, args, _ in
             switch method {
             case SpiralAppCapability.appContextRead.rawValue:
-                return SpiralAppBridge.success(["instanceId": "spike", "userId": "@spike:local"])
+                return SpiralAppBridge.ok(["instanceId": "spike", "userId": "@spike:local"])
 
             case "spike.report":
-                self?.ingestReport(args)
-                return SpiralAppBridge.success(nil)
+                self?.ingestReport(Data(args.utf8))
+                return SpiralAppBridge.ok(nil)
 
             default:
-                return SpiralAppBridge.failure(code: "unavailable", message: "not implemented in the spike host")
+                return spiralPostBridgeFailure(code: .unavailable, message: "not implemented in the spike host")
             }
         }
     }

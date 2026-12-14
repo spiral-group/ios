@@ -62,8 +62,6 @@ final class SpiralAppPrivateStore {
     static let shared = SpiralAppPrivateStore(directory: URL.applicationSupportDirectory
         .appending(path: "SpiralApp/Private", directoryHint: .isDirectory))
 
-    /// The most a post may keep — the shell refuses more before it gets here.
-    static let maxBytes = 8 * 1024
     /// Posts kept per account; the least recently written go first. A sealed
     /// game is long over by the time two hundred newer ones have been played.
     static let maxPosts = 200
@@ -72,6 +70,9 @@ final class SpiralAppPrivateStore {
     /// Per account: post → (the order it was last written in, what). Read
     /// once, then kept.
     private var accounts: [String: [String: [String: Any]]] = [:]
+    /// Accounts signed out since their state was removed: a post still open
+    /// for one writes nothing, or its file would come back (1.0.4).
+    private var removedUserIDs: Set<String> = []
 
     init(directory: URL) {
         self.directory = directory
@@ -82,6 +83,10 @@ final class SpiralAppPrivateStore {
     }
 
     func replace(userID: String, postID: String, with state: [String: Any]) {
+        guard !removedUserIDs.contains(userID) else {
+            MXLog.info("[SpiralApp] not keeping a post's private state for an account that signed out")
+            return
+        }
         var posts = posts(of: userID)
         // A counter, not a clock: two writes in one millisecond still have an
         // order, and it carries on from the file across launches.
@@ -104,6 +109,39 @@ final class SpiralAppPrivateStore {
             // Kept in memory for this run; a seal made now can still be opened
             // until the app is quit.
             MXLog.error("[SpiralApp] could not keep a post's private state: \(error)")
+        }
+    }
+
+    /// The account signed out (1.0.4): its posts' private objects go, on this
+    /// phone and in memory, and it keeps none until it signs in again; other
+    /// accounts keep theirs.
+    func removeState(of userID: String) {
+        removedUserIDs.insert(userID)
+        accounts[userID] = nil
+        remove(file(of: userID))
+    }
+
+    /// Every account's, the app's data being wiped. The accounts named still
+    /// keep nothing until they sign in again.
+    func removeAllState(of userIDs: some Sequence<String>) {
+        removedUserIDs.formUnion(userIDs)
+        removedUserIDs.formUnion(accounts.keys)
+        accounts.removeAll()
+        remove(directory)
+    }
+
+    /// The account signed in (again): its posts may keep their private objects.
+    func allowState(of userID: String) {
+        removedUserIDs.remove(userID)
+    }
+
+    private func remove(_ url: URL) {
+        do {
+            try FileManager.default.removeItem(at: url)
+        } catch CocoaError.fileNoSuchFile {
+            // Nothing was kept.
+        } catch {
+            MXLog.error("[SpiralApp] could not delete a post's private state: \(error)")
         }
     }
 

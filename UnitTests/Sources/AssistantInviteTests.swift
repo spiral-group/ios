@@ -38,7 +38,52 @@ struct AssistantInviteTests {
         #expect(AssistantInvite.none.allowsDecline)
     }
 
+    /// A14-3: a direct invite whose sender couldn't be read may be the person's own assistant's: it is never `none`, so
+    /// Decline can't reach the server for it. An invite that isn't direct stays an ordinary one.
+    @Test
+    func aDirectInviteWithNoInviterIsUnconfirmed() {
+        let invite = AssistantInvite.recognise(inviterID: nil, isDirect: true) { _ in .someoneElses }
+        #expect(invite == .unconfirmed(isReading: false))
+        #expect(!invite.allowsDecline)
+        #expect(AssistantInvite.recognise(inviterID: nil, isDirect: false) { _ in .someoneElses } == .none)
+    }
+    
+    @Test
+    func aDirectInviteWithNoInviterIsACandidate() {
+        #expect(AssistantInvite.isCandidate(inviterID: nil, isDirect: true))
+        #expect(!AssistantInvite.isCandidate(inviterID: nil, isDirect: false))
+    }
+    
+    /// No one can be checked, so no clock runs: it stays unconfirmed past the bound, never `undetermined` (as Android).
+    @Test
+    func theWatchKeepsADirectInviteWithNoInviterUnconfirmedPastTheBound() async throws {
+        let service = AgentPlatformServiceMock()
+        service.listMyAgentSpacesReturnValue = AgentProfileMock.spaces
+        let store = AgentsStore.standalone(service: service)
+        let watch = AssistantInviteSpacesWatch(store: store, unconfirmedLimit: .milliseconds(100)) { }
+        
+        #expect(watch.invite(inviterID: nil, isDirect: true) == .unconfirmed(isReading: false))
+        try await Task.sleep(for: .milliseconds(300))
+        let invite = watch.invite(inviterID: nil, isDirect: true)
+        #expect(invite == .unconfirmed(isReading: false))
+        #expect(!invite.allowsDecline)
+        #expect(watch.invite(inviterID: nil, isDirect: false) == .none)
+    }
+    
     // MARK: - Chats
+    
+    /// A14-3: Chats treats a direct invite with no inviter as one that may be the person's assistant's: no Decline.
+    @Test
+    func chatsOffersNoDeclineForADirectInviteWithNoInviter() async throws {
+        let viewModel = makeHomeScreenViewModel(inviterID: nil)
+        try await deferFulfillment(viewModel.context.$viewState) { state in
+            state.rooms.contains { $0.id == "!assistant-dm" && $0.assistantInvite == .unconfirmed(isReading: false) }
+        }.fulfill()
+        
+        let noAlert = deferFailure(viewModel.context.$viewState, timeout: .seconds(1)) { $0.bindings.alertInfo != nil }
+        viewModel.context.send(viewAction: .declineInvite(roomIdentifier: "!assistant-dm"))
+        try await noAlert.fulfill()
+    }
 
     @Test
     func theOwnAssistantsInviteIsPinnedOnTop() async throws {
@@ -103,7 +148,7 @@ struct AssistantInviteTests {
         try await noAlert.fulfill()
     }
 
-    /// Fable M2: spaces read before the new account's assistant existed answer «not yours» for it too. That answer is
+    /// review M2: spaces read before the new account's assistant existed answer «not yours» for it too. That answer is
     /// read again before it counts, with no Decline meanwhile.
     @Test
     func aNewAccountsOwnAssistantIsntTakenForSomeoneElses() async throws {
@@ -123,12 +168,12 @@ struct AssistantInviteTests {
         try await deferFulfillment(viewModel.context.$viewState) { $0.rooms.first?.assistantInvite == .own }.fulfill()
     }
     
-    /// Fable M1 (b): an owner that can't be told hides Decline within the bound, a read on its way or not.
+    /// review M1 (b): an owner that can't be told hides Decline within the bound, a read on its way or not.
     @Test
     func anOwnerThatCantBeToldHidesDeclineWithinTheBound() async throws {
         let service = AgentPlatformServiceMock()
         service.listMyAgentSpacesReturnValue = .failure(.serverError(status: 503))
-        let store = AgentsStore(service: service, retryDelays: [])
+        let store = AgentsStore.standalone(service: service)
         let watch = AssistantInviteSpacesWatch(store: store, unconfirmedLimit: .seconds(30)) { }
         
         #expect(watch.invite(inviterID: AgentProfileMock.assistant.matrixUserID, isDirect: true) == .unconfirmed(isReading: true))
@@ -136,13 +181,13 @@ struct AssistantInviteTests {
         #expect(!watch.invite(inviterID: AgentProfileMock.assistant.matrixUserID, isDirect: true).allowsDecline)
     }
     
-    /// Fable review of the 1.0.3 DEBT lane, M1: past the bound with no answer (a platform that keeps failing, another
+    /// review of the 1.0.3 DEBT lane, M1: past the bound with no answer (a platform that keeps failing, another
     /// server's assistant) Decline comes back, behind a warning that the person's own assistant's chat is lost with it.
     @Test
     func anOwnerThatCantBeToldOffersAWarnedDeclinePastTheBound() async throws {
         let service = AgentPlatformServiceMock()
         service.listMyAgentSpacesReturnValue = .failure(.serverError(status: 503))
-        let store = AgentsStore(service: service, retryDelays: [])
+        let store = AgentsStore.standalone(service: service)
         var changes = 0
         let watch = AssistantInviteSpacesWatch(store: store, unconfirmedLimit: .milliseconds(300)) { changes += 1 }
         
@@ -155,7 +200,7 @@ struct AssistantInviteTests {
         #expect(changes > 0, "The bound re-renders the screen holding the invite.")
     }
     
-    /// Fable follow-up M-B: a read on its way at the bound, or any later read, no longer hides the warned Decline, so the
+    /// review follow-up M-B: a read on its way at the bound, or any later read, no longer hides the warned Decline, so the
     /// join screen's wait can't stick on its spinner when the read ends without a change.
     @Test
     func aReadOnItsWayPastTheBoundStillOffersTheWarnedDecline() async throws {
@@ -164,7 +209,7 @@ struct AssistantInviteTests {
             try? await Task.sleep(for: .seconds(3600))
             return .failure(.serverError(status: 503))
         }
-        let store = AgentsStore(service: service, retryDelays: [])
+        let store = AgentsStore.standalone(service: service)
         let watch = AssistantInviteSpacesWatch(store: store, unconfirmedLimit: .milliseconds(100)) { }
         
         #expect(watch.invite(inviterID: Self.othersAssistantID, isDirect: true) == .unconfirmed(isReading: true))
@@ -177,7 +222,7 @@ struct AssistantInviteTests {
     func anOwnAnswerPastTheBoundTakesDeclineAway() async throws {
         let service = AgentPlatformServiceMock()
         service.listMyAgentSpacesReturnValue = .failure(.serverError(status: 503))
-        let store = AgentsStore(service: service, retryDelays: [])
+        let store = AgentsStore.standalone(service: service)
         let watch = AssistantInviteSpacesWatch(store: store, unconfirmedLimit: .milliseconds(100)) { }
         try await Self.waitUntil { watch.invite(inviterID: AgentProfileMock.assistant.matrixUserID, isDirect: true) == .undetermined }
         
@@ -203,7 +248,35 @@ struct AssistantInviteTests {
         #expect(viewModel.context.alertInfo?.message?.contains(UntranslatedL10n.screenInvitesAssistantDeclineWarningSpiral) == true)
     }
     
-    /// Fable follow-up: a warned Decline already on screen must not decline once the answer says it's the person's own.
+    /// review M1 (1.0.4): the store still says «someone else's» while the watch reads it again (a new account's first
+    /// read); the invite is told only once the reread answers, so the bound's warned Decline offers no block meanwhile.
+    @Test
+    func chatsOffersNoBlockForAnAssistantWhoseRecheckStalls() async throws {
+        let userSession = UserSessionMock(.init(userSettings: UserSettings.mock()))
+        let service = AgentProfileMock.configure(userSession, spacesRead: .answers)
+        let store = try #require(userSession.agentsStore)
+        await store.reread(.spaces)
+        #expect(store.ownership(matrixUserID: Self.othersAssistantID) == .someoneElses)
+        service.listMyAgentSpacesClosure = {
+            try? await Task.sleep(for: .seconds(3600))
+            return .failure(.serverError(status: 503))
+        }
+        let viewModel = makeHomeScreenViewModel(inviterID: Self.othersAssistantID, userSession: userSession, unconfirmedLimit: .milliseconds(200))
+        try await deferFulfillment(viewModel.context.$viewState, timeout: .seconds(5)) { state in
+            state.rooms.contains { $0.id == "!assistant-dm" && $0.assistantInvite == .undetermined }
+        }.fulfill()
+        #expect(store.ownership(matrixUserID: Self.othersAssistantID) == .someoneElses, "the store hasn't changed its answer")
+        
+        let alertShown = deferFulfillment(viewModel.context.$viewState) { $0.bindings.alertInfo != nil }
+        viewModel.context.send(viewAction: .declineInvite(roomIdentifier: "!assistant-dm"))
+        try await alertShown.fulfill()
+        let alert = try #require(viewModel.context.alertInfo)
+        #expect(alert.secondaryButton?.title == L10n.actionDecline)
+        #expect(alert.verticalButtons == nil)
+        #expect(alert.message?.contains(UntranslatedL10n.screenInvitesAssistantDeclineWarningSpiral) == true)
+    }
+    
+    /// review follow-up: a warned Decline already on screen must not decline once the answer says it's the person's own.
     @Test
     func aWarnedDeclineInChatsDoesNothingOnceTheAssistantIsKnownToBeOwn() async throws {
         let userSession = UserSessionMock(.init(userSettings: UserSettings.mock()))
@@ -266,7 +339,7 @@ struct AssistantInviteTests {
     }
     
     @Test
-    func theJoinScreenEndsItsWaitAtTheBoundAndWarnsBeforeDeclining() async throws {
+    func theJoinScreenEndsItsWaitAtTheBoundWarnsBeforeDecliningAndOffersNoBlock() async throws {
         let (viewModel, _) = makeJoinRoomScreenViewModel(inviterID: AgentProfileMock.assistant.matrixUserID, spacesRead: .hangs, unconfirmedLimit: .milliseconds(300))
         try await deferFulfillment(viewModel.context.$viewState) { $0.isReadingAssistantInvite }.fulfill()
         try await deferFulfillment(viewModel.context.$viewState, timeout: .seconds(5)) { $0.assistantInvite == .undetermined }.fulfill()
@@ -277,19 +350,20 @@ struct AssistantInviteTests {
         try await declineAlert.fulfill()
         #expect(viewModel.context.alertInfo?.message?.contains(UntranslatedL10n.screenInvitesAssistantDeclineWarningSpiral) == true)
         
+        // 1.0.4 (AD63): its owner still isn't known, so it may be the person's own: no block, on the button or the action.
         viewModel.context.alertInfo = nil
-        let blockAlert = deferFulfillment(viewModel.context.$viewState) { $0.bindings.alertInfo != nil }
+        #expect(!viewModel.context.viewState.offersBlockInviter)
+        let noAlert = deferFailure(viewModel.context.$viewState, timeout: .milliseconds(300)) { $0.bindings.alertInfo != nil }
         viewModel.context.send(viewAction: .declineInviteAndBlock(userID: AgentProfileMock.assistant.matrixUserID))
-        try await blockAlert.fulfill()
-        #expect(viewModel.context.alertInfo?.message?.contains(UntranslatedL10n.screenInvitesAssistantDeclineWarningSpiral) == true)
+        try await noAlert.fulfill()
     }
     
-    /// Fable M1 (a): Chats or the join screen showing again asks once more about an owner that couldn't be told.
+    /// review M1 (a): Chats or the join screen showing again asks once more about an owner that couldn't be told.
     @Test
     func showingAgainAsksAboutAnOwnerThatCouldntBeTold() async throws {
         let service = AgentPlatformServiceMock()
         service.listMyAgentSpacesReturnValue = .failure(.serverError(status: 503))
-        let store = AgentsStore(service: service, retryDelays: [])
+        let store = AgentsStore.standalone(service: service)
         let watch = AssistantInviteSpacesWatch(store: store) { }
         _ = watch.invite(inviterID: AgentProfileMock.assistant.matrixUserID, isDirect: true)
         try await Self.waitUntil { watch.invite(inviterID: AgentProfileMock.assistant.matrixUserID, isDirect: true) == .unconfirmed(isReading: false) }
@@ -324,7 +398,7 @@ struct AssistantInviteTests {
         #expect(clientProxy.joinRoomViaCalled || clientProxy.joinRoomAliasCalled)
     }
 
-    /// Fable L1: while it's told whose assistant asks, the join screen waits (a spinner) with nothing to decline.
+    /// review L1: while it's told whose assistant asks, the join screen waits (a spinner) with nothing to decline.
     @Test
     func theJoinScreenWaitsWhileItsToldWhoseAssistantAsks() async throws {
         let (viewModel, _) = makeJoinRoomScreenViewModel(inviterID: AgentProfileMock.assistant.matrixUserID, spacesRead: .hangs)
@@ -384,7 +458,7 @@ struct AssistantInviteTests {
         #expect(condition())
     }
 
-    private func makeHomeScreenViewModel(inviterID: String,
+    private func makeHomeScreenViewModel(inviterID: String?,
                                          spacesRead: AgentProfileMock.SpacesRead = .answers,
                                          userSession: UserSessionMock? = nil,
                                          unconfirmedLimit: Duration = .seconds(30)) -> HomeScreenViewModel {
@@ -428,8 +502,8 @@ struct AssistantInviteTests {
         return (viewModel, clientProxy)
     }
 
-    private static func assistantInviteSummary(inviterID: String) -> RoomSummary {
-        let inviter = RoomMemberProxyMock(with: .init(userID: inviterID, displayName: "Anna · assistant", membership: .join))
+    private static func assistantInviteSummary(inviterID: String?) -> RoomSummary {
+        let inviter = inviterID.map { RoomMemberProxyMock(with: .init(userID: $0, displayName: "Anna · assistant", membership: .join)) }
         return RoomSummary(room: RoomSDKMock(),
                            id: "!assistant-dm",
                            joinRequestType: .invite(inviter: inviter),
@@ -438,7 +512,7 @@ struct AssistantInviteTests {
                            isDirect: true,
                            isSpace: false,
                            avatarURL: nil,
-                           heroes: [.init(userID: inviterID)],
+                           heroes: inviterID.map { [UserProfile(userID: $0)] } ?? [],
                            activeMembersCount: 1,
                            lastMessage: nil,
                            lastMessageDate: nil,

@@ -36,7 +36,7 @@ final class PresenceObservation {
         self.agentsStore = SpiralAppPostSession.isAgent(userID) ? agentsStore : nil
         self.onChange = onChange
         
-        service.observe(userID)
+        service.observe(userID, by: ObjectIdentifier(self)) // AGENT-PLATFORM (1.0.4): by owner.
         cancellable = service.presencePublisher
             .map { $0[userID] }
             .removeDuplicates()
@@ -56,7 +56,7 @@ final class PresenceObservation {
         guard isObserving else { return }
         isObserving = false
         cancellable = nil
-        service.stopObserving(userID)
+        service.stopObserving(userID, by: ObjectIdentifier(self))
         agentsStore?.stopShowing(.spaces, by: self)
     }
     

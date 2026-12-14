@@ -23,6 +23,8 @@ enum RoomScreenViewModelAction: Equatable {
     case displayLiveLocation
     // AGENT-PLATFORM: open the chat's tools (Brief 0036).
     case displayAgentTools
+    // AGENT-PLATFORM (1.0.4, SDK spiral.28): «Review» on the banner for a post's refused move.
+    case displaySpiralMovesPausedReview(SpiralMovesPaused)
 }
 
 enum RoomScreenViewAction {
@@ -46,9 +48,12 @@ struct RoomScreenViewState: BindableState {
     var roomTitle = ""
     var roomAvatar: RoomAvatar
     var dmRecipientDetails = RoomHeaderView.DMRecipientDetails()
-    // AGENT-PLATFORM (Brief 0083, question 392): a group's joined members, agents too, as on the room's page.
+    // AGENT-PLATFORM (Brief 0083, question 392): a group's joined people, as on the room's page — the agents the
+    // room's member hint names left out (1.0.4).
     // Nil in a DM, where the line is the person's status, and while the room doesn't know yet.
     var memberCount: Int?
+    /// AGENT-PLATFORM (operator 2026-12-12): sync isn't live, so the header says «Connecting…» instead of presence or typing.
+    var isConnecting = false
     /// The header's line under a group's name, which typing takes over the way it does a DM's status.
     var headerSubtitle: String? {
         memberCount.map(L10n.commonMemberCount)
@@ -121,6 +126,14 @@ struct RoomScreenViewState: BindableState {
     var roomHistorySharingState: RoomHistorySharingState?
     
     var footerDetails: RoomScreenFooterViewDetails?
+    /// AGENT-PLATFORM (1.0.4, SDK spiral.28): the last refused post move's banner, until it is closed or reviewed, or
+    /// the room view closes. Shown over Element's identity banner, which comes back once it goes.
+    var spiralMovesPaused: SpiralMovesPaused?
+    
+    /// AGENT-PLATFORM (1.0.4, SDK spiral.28): the one banner above the composer.
+    var shownFooterDetails: RoomScreenFooterViewDetails? {
+        spiralMovesPaused.map { .spiralMovesPaused($0) } ?? footerDetails
+    }
     
     var bindings = RoomScreenViewStateBindings()
 }
@@ -138,11 +151,16 @@ enum RoomScreenAlertType {
 enum RoomScreenFooterViewAction {
     case resolvePinViolation(userID: String)
     case resolveVerificationViolation(userID: String)
+    // AGENT-PLATFORM (1.0.4, SDK spiral.28): the banner for a post's refused move.
+    case reviewSpiralMovesPaused
+    case closeSpiralMovesPaused
 }
 
 enum RoomScreenFooterViewDetails {
     case pinViolation(member: RoomMemberProxyProtocol, learnMoreURL: URL)
     case verificationViolation(member: RoomMemberProxyProtocol, learnMoreURL: URL)
+    // AGENT-PLATFORM (1.0.4, SDK spiral.28): a post's move refused for a security change.
+    case spiralMovesPaused(SpiralMovesPaused)
 }
 
 enum PinnedEventsBannerState: Equatable {

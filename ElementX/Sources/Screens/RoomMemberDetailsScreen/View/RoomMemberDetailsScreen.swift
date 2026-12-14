@@ -111,7 +111,7 @@ struct RoomMemberDetailsScreen: View {
         if profile.displayName != nil || context.viewState.memberDetails == nil {
             Section {
                 SpiralProfileInfoRow(caption: L10n.commonUsername) {
-                    Text(profile.id)
+                    Text(identifier: profile.id) // AGENT-PLATFORM (1.0.4): iOS 27 hyphenated the ID at AX sizes.
                         .textSelection(.enabled)
                 }
             }
@@ -351,7 +351,7 @@ struct RoomMemberDetailsScreen_Previews: PreviewProvider, TestablePreview, Spira
             .previewLayout(.sizeThatFits)
             .frame(height: 1100)
         
-        // A failed read: the safe page, with Verify and Block.
+        // A failed read: the safe page, with Verify and without Block: it may be the person's own (1.0.4, AD63).
         ElementNavigationStack { RoomMemberDetailsScreen(context: failedAgentViewModel.context) }
             .snapshotPreferences(expect: failedAgentViewModel.context.$viewState.map { $0.verificationState != nil && $0.agentOwnership == .unknown(isReading: false) })
             .previewDisplayName("Agent Failed Ownership")

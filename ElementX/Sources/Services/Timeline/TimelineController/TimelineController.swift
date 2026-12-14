@@ -14,6 +14,7 @@ import UIKit
 
 class TimelineController: TimelineControllerProtocol {
     private let roomProxy: JoinedRoomProxyProtocol
+    private let liveTimeline: TimelineProxyProtocol
     private let liveTimelineItemProvider: TimelineItemProviderProtocol
     private let timelineItemFactory: RoomTimelineItemFactoryProtocol
     private let mediaProvider: MediaProviderProtocol
@@ -30,6 +31,9 @@ class TimelineController: TimelineControllerProtocol {
     
     private(set) var timelineItems = [RoomTimelineItemProtocol]()
     private(set) var readProgress = TimelineReadProgress() // AGENT-PLATFORM (Brief 0083, question 357)
+    private(set) var notTranslatedEventIDs = Set<String>() // AGENT-PLATFORM (1.0.4, lane AU)
+    /// AGENT-PLATFORM (1.0.4, lane AU): what the «Not translated» scans read from events' raw JSON so far, by event ID.
+    private var knownSkippedEvents = [String: SpiralSkippedTranslation.KnownEvent]()
     
     private(set) var paginationState: TimelinePaginationState = .initial {
         didSet {
@@ -56,6 +60,7 @@ class TimelineController: TimelineControllerProtocol {
          allowedGalleryItemTypes: [TimelineAllowedGalleryItemType]? = nil) {
         self.allowedGalleryItemTypes = allowedGalleryItemTypes
         self.roomProxy = roomProxy
+        liveTimeline = timelineProxy
         liveTimelineItemProvider = timelineProxy.timelineItemProvider
         self.timelineItemFactory = timelineItemFactory
         self.mediaProvider = mediaProvider
@@ -100,7 +105,7 @@ class TimelineController: TimelineControllerProtocol {
     }
     
     func focusLive() {
-        activeTimeline = roomProxy.timeline
+        activeTimeline = liveTimeline
         activeTimelineItemProvider = liveTimelineItemProvider
     }
     
@@ -462,10 +467,13 @@ class TimelineController: TimelineControllerProtocol {
     func sendVoiceMessage(url: URL,
                           audioInfo: MatrixRustSDK.AudioInfo,
                           waveform: [Float],
+                          inReplyToEventID: String?,
                           requestHandle: @MainActor (SendAttachmentJoinHandleProtocol) -> Void) async -> Result<Void, TimelineControllerError> {
         switch await activeTimeline.sendVoiceMessage(url: url,
                                                      audioInfo: audioInfo,
-                                                     waveform: waveform, requestHandle: requestHandle).mapError(TimelineControllerError.timelineProxyError) {
+                                                     waveform: waveform,
+                                                     inReplyToEventID: inReplyToEventID,
+                                                     requestHandle: requestHandle).mapError(TimelineControllerError.timelineProxyError) {
         case .success:
             callbacks.send(.messageSentOrEdited)
             return .success(())
@@ -524,13 +532,19 @@ class TimelineController: TimelineControllerProtocol {
         
         // Inform the world that the initial items are loading from the store
         paginationState = TimelinePaginationState(backward: .paginating, forward: .paginating)
-        callbacks.send(.isLive(activeTimelineItemProvider.kind == .live))
+        callbacks.send(.isLive(activeTimelineItemProvider.kind == liveTimelineItemProvider.kind))
         
         let contentSizeChangePublisher = NotificationCenter.default.publisher(for: UIContentSizeCategory.didChangeNotification)
         // AGENT-PLATFORM: items bake in `isDM`, which flips when an agent joins or
         // leaves the room (agents are service members, excluded from the DM/group
         // boundary). Without this the call tile keeps the stale group wording.
         let isDMChangePublisher = roomProxy.infoPublisher.map(\.isDM).removeDuplicates().dropFirst()
+        // AGENT-PLATFORM (1.0.4, lane AU): «Not translated» trusts an agent's marker only while the agent is joined.
+        let ownUserID = roomProxy.ownUserID
+        let joinedAgentsChangePublisher = roomProxy.membersPublisher
+            .map { Self.joinedAgentIDs(in: $0, ownUserID: ownUserID) }
+            .removeDuplicates()
+            .dropFirst()
 
         // AGENT-PLATFORM: every source only asks for a rebuild, and a build reads
         // the provider's state when it starts. Carrying snapshots through
@@ -540,9 +554,13 @@ class TimelineController: TimelineControllerProtocol {
         // without the event the SDK had (dev E2E S04/S06). Keeping only the
         // newest request still guarantees one build after the last change.
         let provider = activeTimelineItemProvider
+        // AGENT-PLATFORM (1.0.4, lane AU): a thread's or the pinned list's markers arrive in the room's timeline.
+        let roomMarkersChangePublisher = roomEventsProvider(for: provider.kind)?.updatePublisher.map { _ in () }.eraseToAnyPublisher()
+            ?? Empty().eraseToAnyPublisher()
         let (rebuildRequests, rebuildContinuation) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
         let rebuildSubscription = provider.updatePublisher.map { _ in () }
-            .merge(with: contentSizeChangePublisher.map { _ in () }, isDMChangePublisher.map { _ in () })
+            .merge(with: contentSizeChangePublisher.map { _ in () }, isDMChangePublisher.map { _ in () }, joinedAgentsChangePublisher.map { _ in () })
+            .merge(with: roomMarkersChangePublisher)
             .sink { rebuildContinuation.yield() }
 
         let updateTask = Task { [weak self] in
@@ -569,11 +587,26 @@ class TimelineController: TimelineControllerProtocol {
         let displayName = roomProxy.infoPublisher.value.displayName
         let hasPredecessor = roomProxy.predecessorRoom != nil
         let ownUserID = roomProxy.ownUserID
+        // AGENT-PLATFORM (1.0.4, lane AU)
+        let joinedAgentIDs = Self.joinedAgentIDs(in: roomProxy.membersPublisher.value, ownUserID: ownUserID)
+        let roomEvents = roomEventsProvider(for: activeTimelineItemProvider.kind)?.itemProxies ?? []
+        let skippedEventsSoFar = knownSkippedEvents
         
         let built = await Task.detached { [timelineItemFactory, activeTimeline] in
             var newTimelineItems = [RoomTimelineItemProtocol]()
             
-            let collapsibleChunks = itemProxies.groupBy { $0.isItemCollapsible }
+            // AGENT-PLATFORM (1.0.4, lane AU): a «Not translated» marker is drawn under its message and has no row, so it
+            // doesn't split a run of state changes into two folds either.
+            let skippedTranslations = SpiralSkippedTranslation.scan(itemProxies,
+                                                                    roomEvents: roomEvents,
+                                                                    known: skippedEventsSoFar,
+                                                                    joinedUserIDs: joinedAgentIDs,
+                                                                    ownUserID: ownUserID)
+            let rowProxies = skippedTranslations.markerIDs.isEmpty ? itemProxies : itemProxies.filter { itemProxy in
+                guard case let .event(eventItem) = itemProxy else { return true }
+                return !skippedTranslations.markerIDs.contains(eventItem.id.uniqueID)
+            }
+            let collapsibleChunks = rowProxies.groupBy { $0.isItemCollapsible }
             
             // AGENT-PLATFORM: the SDK puts its read marker before the first event from
             // someone else, counting events with no row here (`m.call.member`, sent by
@@ -621,8 +654,13 @@ class TimelineController: TimelineControllerProtocol {
                 newTimelineItems.remove(at: readMarkerIndex)
             }
             
-            return (timelineItems: InteractiveGeneratingRoomTimelineItem.droppingSuperseded(newTimelineItems),
-                    readProgress: TimelineReadProgress(events: itemProxies.compactMap(\.readProgressEvent), ownUserID: ownUserID))
+            // AGENT-PLATFORM (1.0.4, lane AU): the SDK dates every event it has, a marker included, so a day whose only
+            // events have no row would show a divider over nothing. A receipt on an event with no row, a marker
+            // included, counts for every event before it: the read progress is built from every event, not the rows.
+            return (timelineItems: Self.droppingDividersWithoutRows(InteractiveGeneratingRoomTimelineItem.droppingSuperseded(newTimelineItems)),
+                    readProgress: TimelineReadProgress(events: itemProxies.compactMap(\.readProgressEvent), ownUserID: ownUserID),
+                    notTranslatedEventIDs: skippedTranslations.notTranslatedEventIDs,
+                    learntSkippedEvents: skippedTranslations.learnt)
         }.value
         
         // AGENT-PLATFORM: a build still running when the timeline was switched
@@ -634,11 +672,11 @@ class TimelineController: TimelineControllerProtocol {
         
         var newTimelineItems = built.timelineItems
         
-        // Check if we need to add anything to the top of the timeline.
+        // Kept while idle too, so the indicator doesn't flash between pages until the start of the timeline.
         switch paginationState.backward {
-        case .paginating:
+        case .idle, .paginating:
             newTimelineItems.insert(PaginationIndicatorRoomTimelineItem(position: .start), at: 0)
-        case .idle, .endReached:
+        case .endReached:
             break
         }
         
@@ -651,6 +689,8 @@ class TimelineController: TimelineControllerProtocol {
         
         timelineItems = newTimelineItems
         readProgress = built.readProgress
+        notTranslatedEventIDs = built.notTranslatedEventIDs // AGENT-PLATFORM (1.0.4, lane AU)
+        knownSkippedEvents.merge(built.learntSkippedEvents) { known, _ in known }
         
         callbacks.send(.updatedTimelineItems(timelineItems: newTimelineItems, isSwitchingTimelines: isNewTimeline))
         self.paginationState = paginationState
@@ -693,6 +733,45 @@ class TimelineController: TimelineControllerProtocol {
         case .unknown:
             return nil
         }
+    }
+    
+    /// AGENT-PLATFORM (1.0.4, lane AU): the room's live timeline, where a thread's or the pinned list's «Not translated»
+    /// markers are, and the Tools' replies: a marker references the message and names neither (1.0.4 hardening: pinned).
+    private func roomEventsProvider(for kind: TimelineKind) -> TimelineItemProviderProtocol? {
+        switch kind {
+        case .thread, .pinned: roomProxy.timeline.timelineItemProvider
+        case .live, .detached, .media: nil
+        }
+    }
+    
+    /// AGENT-PLATFORM (1.0.4, lane AU): this server's agents that are joined members of the room.
+    private nonisolated static func joinedAgentIDs(in members: [RoomMemberProxyProtocol], ownUserID: String) -> Set<String> {
+        Set(members.lazy
+            .filter { $0.membership == .join && SpiralAgentID.isLocalAgent($0.userID, ownUserID: ownUserID) }
+            .map(\.userID))
+    }
+    
+    /// AGENT-PLATFORM (1.0.4, lane AU): the items without a day divider that has no row under it before the next one.
+    nonisolated static func droppingDividersWithoutRows(_ items: [RoomTimelineItemProtocol]) -> [RoomTimelineItemProtocol] {
+        var kept = [RoomTimelineItemProtocol]()
+        kept.reserveCapacity(items.count)
+        var openDividerIndex: Int?
+        
+        for item in items {
+            if item is SeparatorRoomTimelineItem {
+                if let openDividerIndex {
+                    kept.remove(at: openDividerIndex)
+                }
+                openDividerIndex = kept.endIndex
+            } else if !(item is ReadMarkerRoomTimelineItem || item is TimelineStartRoomTimelineItem) {
+                openDividerIndex = nil
+            }
+            kept.append(item)
+        }
+        if let openDividerIndex {
+            kept.remove(at: openDividerIndex)
+        }
+        return kept
     }
     
     private nonisolated func fetchEventDetails(for timelineItem: EventBasedMessageTimelineItemProtocol,

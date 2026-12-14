@@ -1,11 +1,3 @@
-"soft_logout_clear_data_dialog_content" = "همهٔ داده‌های ذخیره‌شده روی این دستگاه پاک شوند؟\nبرای دسترسی به داده‌ها و پیام‌های حسابتان دوباره وارد شوید.";
-"soft_logout_clear_data_dialog_title" = "پاک کردن داده‌ها";
-"soft_logout_clear_data_notice" = "هشدار: داده‌های شخصی شما (از جمله کلیدهای رمزگذاری) هنوز روی این دستگاه ذخیره شده است.\n\nاگر کارتان با این دستگاه تمام شده یا می‌خواهید به حساب دیگری وارد شوید، آن را پاک کنید.";
-"soft_logout_clear_data_submit" = "پاک کردن همهٔ داده‌ها";
-"soft_logout_clear_data_title" = "پاک کردن داده‌های شخصی";
-"soft_logout_signin_e2e_warning_notice" = "برای بازیابی کلیدهای رمزگذاری که تنها روی این دستگاه ذخیره شده‌اند وارد شوید. برای خواندن همهٔ پیام‌های امن خود روی هر دستگاهی به آن‌ها نیاز دارید.";
-"soft_logout_signin_notice" = "مدیر کارساز خانگی شما (%1$s) شما را از حسابتان %2$s (%3$s) خارج کرده است.";
-"soft_logout_signin_title" = "ورود";
 "screen_home_tab_agents" = "عامل‌ها";
 "screen_agent_spaces_title" = "عامل‌ها";
 "screen_agent_spaces_kind_personal" = "شخصی";
@@ -17,6 +9,7 @@
 "screen_agent_detail_error_title" = "بارگذاری این عامل ممکن نشد";
 /* AGENT-PLATFORM (1.0.2 critic polish): Spiral's “Couldn't load …” for each failed read, the recovery key's unknown state, the catalogue's setting-up and update actions, and a room's name in quotes. Localazy: change %1$@ -> %1$s */
 "screen_add_tool_load_failed" = "بارگذاری ابزارها ممکن نشد";
+"screen_add_tool_agent_joining" = "دستیار در حال پیوستن به این گفتگو است…";
 "screen_agent_sheet_load_failed" = "بارگذاری عامل‌های این گفت‌وگو ممکن نشد";
 "screen_agent_activity_load_failed" = "بارگذاری فعالیت ممکن نشد";
 "screen_notifications_hub_load_failed" = "بارگذاری اعلان‌های شما ممکن نشد";
@@ -30,7 +23,6 @@
 "screen_interactive_catalog_room_name_quoted" = "«%1$@»";
 "screen_agent_detail_no_rooms" = "هنوز در هیچ گفت‌وگویی نیست. برای آوردنش به یک گفت‌وگو، روی «افزودن به گفت‌وگو» ضربه بزنید.";
 "screen_agent_detail_no_tools" = "بدون ابزار";
-"screen_agent_detail_verification_banner" = "%1$d درخواست تأیید به شما نیاز دارد";
 "screen_agent_in_room_section_title" = "ابزارها";
 "screen_agent_in_room_remove" = "حذف عامل از گفت‌وگو";
 "screen_agent_in_room_remove_alert_title" = "عامل حذف شود؟";
@@ -104,7 +96,17 @@
 "screen_approval_detail_action_edit" = "ویرایش پیش‌نویس";
 "screen_approval_detail_action_save" = "ذخیره و ارسال";
 "screen_approval_detail_send_failed_title" = "رساندن پیام ممکن نشد";
-"screen_approval_detail_send_failed_subtitle" = "تصمیم شما ثبت شد، اما پیام به اتاق نرسید. می‌توانید دوباره تلاش کنید، یا آن را ببندید تا هماهنگ‌کننده به‌طور خودکار دوباره تلاش کند.";
+"screen_approval_detail_send_failed_message" = "پیام ارسال نشد. می‌توانید آن را دوباره در گفتگو بنویسید.";
+"screen_approval_detail_send_failed_message_not_in_chat" = "پیام ارسال نشد.";
+"screen_approval_detail_closed_approved" = "این را تأیید کردید.";
+"screen_approval_detail_closed_edited" = "آن را با ویرایش‌های خودتان تأیید کردید.";
+"screen_approval_detail_closed_rejected" = "این را رد کردید.";
+"screen_approval_detail_closed_not_blocked" = "تصمیم گرفتید این شخص را مسدود نکنید.";
+"screen_approval_detail_closed_expired" = "این درخواست بسته شد. چیزی ارسال نشد.";
+"screen_approval_detail_closed_approved_not_sent" = "این را تأیید کردید، اما پیام ارسال نشد.";
+"screen_approval_detail_closed_edited_not_sent" = "آن را با ویرایش‌های خودتان تأیید کردید، اما پیام ارسال نشد.";
+"screen_approval_detail_closed_expired_block" = "این درخواست بسته شد. کسی مسدود نشد.";
+"screen_approval_detail_sent_section_title" = "پیام ارسال شد";
 "action_approval_approve" = "تأیید";
 "action_approval_reject" = "رد";
 "notification_approval_action_failed_title" = "رساندن تصمیم ممکن نشد";
@@ -278,7 +280,7 @@
 "screen_identity_confirmation_cannot_confirm_spiral" = "دستگاه یا کلید بازیابی ندارید؟";
 "screen_identity_confirmation_sign_out_spiral" = "خروج";
 "screen_identity_confirmation_sign_out_title_spiral" = "خارج می‌شوید؟";
-"screen_identity_confirmation_sign_out_content_spiral" = "این دستگاه از Spiral خارج می‌شود. با عبارت ورودتان می‌توانید دوباره وارد شوید.";
+"screen_identity_confirmation_sign_out_content_spiral" = "این دستگاه از Spiral خارج می‌شود. برای استفاده از حسابتان در اینجا باید دوباره وارد شوید.";
 "screen_identity_confirmation_sign_out_submit_spiral" = "خروج";
 "screen_recovery_key_confirm_title_spiral" = "پیام‌هایتان را باز کنید";
 "screen_recovery_key_confirm_description_spiral" = "کلید بازیابی‌تان را وارد کنید. مطمئن شوید کسی صفحه‌تان را نمی‌بیند.";
@@ -290,13 +292,10 @@
 "screen_recovery_key_confirm_success_spiral" = "پیام‌ها باز شدند";
 "screen_recovery_key_setup_title_spiral" = "کلید بازیابی‌تان را ایجاد کنید";
 "screen_recovery_key_setup_description_spiral" = "این کلید تاریخچهٔ پیام‌هایتان را در دستگاه تازه باز می‌کند. اگر گمش کنید، می‌توانید در تنظیمات کلید تازه‌ای ایجاد کنید.";
-"screen_recovery_key_setup_generate_key_spiral" = "ایجاد کلید بازیابی";
 "screen_recovery_key_setup_generate_key_description_spiral" = "آن را به هیچ‌کس نشان ندهید.";
 "screen_recovery_key_change_title_spiral" = "کلید بازیابی تازه ایجاد شود؟";
 "screen_recovery_key_change_description_spiral" = "اگر کلید فعلی‌تان را گم کرده‌اید، این کار را بکنید. وقتی کلید تازه ایجاد کنید، کلید قبلی دیگر کار نمی‌کند.";
-"screen_recovery_key_change_generate_key_spiral" = "ایجاد کلید تازه";
 "screen_recovery_key_change_generate_key_description_spiral" = "آن را به هیچ‌کس نشان ندهید.";
-"screen_recovery_key_generating_key_spiral" = "در حال ایجاد…";
 "screen_recovery_key_save_title_spiral" = "کلیدتان را جای امنی نگه دارید";
 "screen_recovery_key_save_description_spiral" = "آن را در مدیر گذرواژه یا یادداشتی رمزنگاری‌شده ذخیره کنید، یا بنویسیدش و جای امنی نگه دارید.";
 "screen_recovery_key_save_key_description_spiral" = "پیش از ادامه، آن را رونوشت یا ذخیره کنید.";
@@ -304,8 +303,6 @@
 "screen_recovery_key_copied_to_clipboard_spiral" = "کلید بازیابی رونوشت شد";
 "screen_recovery_key_setup_confirmation_title_spiral" = "کلید را ذخیره کردید؟";
 "screen_recovery_key_setup_confirmation_description_spiral" = "پس از این مرحله، دیگر نمی‌توانید این کلید را ببینید.";
-"screen_recovery_key_setup_success_spiral" = "کلید بازیابی ایجاد شد";
-"screen_recovery_key_change_success_spiral" = "کلید بازیابی تازه ایجاد شد";
 "screen_encryption_reset_title_spiral" = "بازنشانی رمزنگاری";
 "screen_encryption_reset_footer_spiral" = "فقط وقتی بازنشانی کنید که نمی‌توانید در دستگاهی دیگر تأیید کنید و کلید بازیابی‌تان را ندارید.";
 "screen_encryption_reset_bullet_1_spiral" = "حساب، آشنایان، تنظیمات و فهرست گپ‌هایتان می‌مانند.";
@@ -349,7 +346,7 @@
 "confirm_recovery_key_banner_secondary_button_title_spiral" = "کلید را گم کرده‌اید؟";
 /* AGENT-PLATFORM (Brief 0083): Settings' sign-out alert, in the identity screen's words, and the profile, call and filter labels that fell back to English. */
 "screen_signout_confirmation_dialog_title_spiral" = "خارج می‌شوید؟";
-"screen_signout_confirmation_dialog_content_spiral" = "این دستگاه از Spiral خارج می‌شود. با عبارت ورودتان می‌توانید دوباره وارد شوید.";
+"screen_signout_confirmation_dialog_content_spiral" = "این دستگاه از Spiral خارج می‌شود. برای استفاده از حسابتان در اینجا باید دوباره وارد شوید.";
 "screen_signout_confirmation_dialog_submit_spiral" = "خروج";
 "screen_profile_action_call" = "تماس";
 "screen_profile_action_more" = "بیشتر";
@@ -418,6 +415,11 @@
 "spiral_app_open_full_screen" = "باز کردن در تمام‌صفحه";
 "a11y_spiral_app_post" = "تعاملی، %1$@";
 "spiral_app_needs_update" = "برای باز کردن، برنامه را به‌روزرسانی کنید";
+/* AGENT-PLATFORM (1.0.4, lane AY; operator, 2026-12-05): a live post that fails. failed_to_start: its code didn't load or come up, with Retry; try_again_later: a temporary failure; tap_to_open: Android's waiting card only, unused on iOS. */
+"screen_post_failed_to_start" = "راه‌اندازی این پست ممکن نشد";
+"screen_post_tap_to_open" = "برای باز کردن ضربه بزنید";
+"screen_post_try_again_later" = "اکنون باز کردن این پست ممکن نشد. دوباره امتحان کنید";
+"screen_interactive_post_move_not_counted" = "کسی زودتر حرکت کرد، پس حرکت شما حساب نشد.";
 "screen_interactive_catalog_all_count" = "همه (%1$d)";
 "screen_interactive_catalog_error_title" = "بارگذاری کاتالوگ ممکن نشد";
 "screen_interactive_catalog_error_hint" = "اتصال خود را بررسی کنید و دوباره تلاش کنید.";
@@ -608,6 +610,7 @@
 "screen_native_call_assistants_new_translation_others" = "دستیار شما صحبت %1$@ را ترجمه می‌کند. بقیه از قبل رایگان ترجمه می‌شوند.";
 "screen_native_call_assistants_start_translation" = "شروع ترجمه";
 "screen_native_call_assistants_start_translation_detail" = "از سقف شما استفاده می‌کند. هر کس این زبان را انتخاب کند رایگان گوش می‌دهد.";
+"screen_native_call_assistants_start_translation_alone" = "وقتی کسی بپیوندد، می‌توانید ترجمه را شروع کنید.";
 "screen_native_call_assistants_listen_language" = "گوش دادن به %1$@";
 "screen_native_call_assistants_listen_free_by" = "رایگان: دستیار %1$@ از قبل ترجمه می‌کند.";
 "screen_native_call_assistants_listen_free" = "رایگان: دستیار دیگری از قبل ترجمه می‌کند.";
@@ -755,6 +758,9 @@
 "screen_feed_author_block_message" = "شما پست‌های یکدیگر را نخواهید دید و او نمی‌تواند به شما پیام بدهد. این کار او را در همه‌جای Spiral مسدود می‌کند، نه فقط در فید. می‌توانید در تنظیمات رفع انسداد کنید.";
 "screen_feed_author_block_failed" = "مسدود کردن ممکن نشد. دوباره تلاش کنید.";
 "screen_feed_author_chat_failed" = "باز کردن گپ ممکن نشد. دوباره تلاش کنید.";
+"screen_feed_author_chat_agent_paused" = "عامل شما متوقف شده است. برای گفتگو با آن، ادامه‌اش دهید.";
+"screen_feed_author_chat_rate_limited" = "تلاش‌های زیادی انجام شد. یک دقیقه صبر کنید و دوباره امتحان کنید.";
+"screen_feed_author_chat_setup_failed" = "راه‌اندازی گفتگو با عامل شما ممکن نشد. به support@spiral.md بنویسید.";
 "screen_feed_author_no_posts" = "هنوز پستی نیست";
 "screen_feed_author_not_available" = "پست‌های این حساب در دسترس نیستند.";
 "screen_feed_author_posts_load_failed" = "بارگذاری پست‌ها ممکن نشد";
@@ -1024,6 +1030,8 @@
 "screen_your_data_export_failed" = "خروجی گرفتن از داده‌هایتان ممکن نشد. دوباره تلاش کنید.";
 "screen_native_call_tile_incoming" = "تماس ورودی";
 "screen_room_interactive_post_publish_new" = "انتشار به‌عنوان پست جدید";
+"screen_room_interactive_draft_checking" = "در حال بررسی…";
+"screen_room_interactive_draft_live_post_unknown" = "بررسی ممکن نشد";
 "screen_approval_detail_not_found_message" = "بسته شد و چیزی ارسال نشد.";
 "screen_room_interactive_draft_by_agent" = "ساخته‌شده توسط عامل شما";
 "screen_your_data_call_ongoing" = "در جریان";
@@ -1042,7 +1050,6 @@
 "notification_interactive_post_result" = "بازی تمام شد";
 "screen_agent_tools_list_needs_update_title" = "برای ویرایش این ابزار، برنامه را به‌روزرسانی کنید";
 "screen_agent_activity_action_summarised_chat" = "گفت‌وگویی را خلاصه کرد";
-"notification_spiral_app_post" = "تعاملی: %1$@";
 "notification_interactive_post_mention" = "از شما نام برده شد";
 "screen_approval_detail_target_blocked_title" = "ارسال نشد — شما این فرد را مسدود کرده‌اید";
 "screen_agent_detail_add_to_chat_empty_title" = "گفت‌وگویی برای افزودن آن نیست";
@@ -1068,6 +1075,8 @@
 "screen_room_interactive_post_pick_agent_title" = "چه کسی آن را بسازد؟";
 "screen_agent_settings_visitor_ask_first_description" = "فرد جدید تا موافقت شما منتظر می‌ماند";
 "screen_ai_consent_prompt_failed" = "ذخیرهٔ انتخاب شما ممکن نشد. اتصال خود را بررسی کنید و دوباره تلاش کنید.";
+/* AGENT-PLATFORM (operator, 2026-12-03): the consent sheet over a room tool's arm, the line on top; %1$@ is the tool's name. English until translated. Localazy: change %1$@ -> %1$s */
+"screen_ai_consent_prompt_tool_context" = "ابزار «%1$@» با هوش مصنوعی کار می‌کند. برای روشن کردنش، به هوش مصنوعی اجازه دهید.";
 "screen_legal_information_source_request_spiral" = "درخواست کد منبع";
 "screen_notifications_hub_visitor_missed_call" = "تماس ازدست‌رفته";
 "screen_native_call_status_on_hold_detail" = "یک تماس تلفنی وسط این تماس آمد. وقتی آن را قطع کنید، این تماس ادامه پیدا می‌کند.";
@@ -1096,6 +1105,7 @@
 "a11y_native_call_disable_speaker" = "خاموش کردن بلندگو";
 "a11y_native_call_end" = "پایان تماس";
 "screen_agent_activity_action_published_post" = "پستی منتشر کرد";
+"screen_agent_activity_action_record_call" = "ضبط تماس";
 "screen_arm_tool_turn_off_confirm_message" = "عامل دیگر این کار را در این گفت‌وگو برای هیچ‌کس انجام نمی‌دهد. هر زمان می‌توانید دوباره آن را روشن کنید.";
 "spiral_app_card_line_by" = "از %1$@";
 "state_event_spiral_tool_language_changed_by_you" = "شما «ترجمه» را تغییر دادید: %1$@ → %2$@";
@@ -1103,6 +1113,13 @@
 "screen_room_thread_list_load_failed" = "بارگذاری رشته‌ها ممکن نشد";
 "screen_agent_activity_action_unblocked_someone" = "مسدودیت کسی را برداشت";
 "screen_room_interactive_post_no_origin" = "این پست پیش از آن ساخته شده که بتوان آن را از رشته‌اش تغییر داد.";
+"screen_room_interactive_post_change_too_large" = "این پست برای ارسال به دستیار شما بیش از حد بزرگ است.";
+"screen_room_interactive_post_update_too_large" = "این به‌روزرسانی برای ارسال بیش از حد بزرگ است.";
+"screen_room_interactive_post_update_deleted" = "این پست حذف شده است، بنابراین نمی‌توان آن را به‌روزرسانی کرد.";
+"screen_room_interactive_post_update_not_possible" = "این پست را نمی‌توان به‌روزرسانی کرد.";
+"screen_room_interactive_post_publish_too_large" = "این پست برای انتشار بیش از حد بزرگ است.";
+"screen_room_spiral_post_moves_paused" = "حرکت‌های شما در این گفتگو به دلیل یک تغییر امنیتی متوقف شده‌اند.";
+"screen_room_spiral_post_moves_paused_review" = "بررسی";
 "screen_native_call_tile_cancelled" = "تماس لغوشده";
 "screen_agent_detail_add_to_chat_failure" = "افزودن عامل به این گفت‌وگو ممکن نشد";
 "screen_agent_activity_reason_already_asked_owner" = "پیش‌تر از شما پرسیده است";
@@ -1115,6 +1132,7 @@
 "notice_summary_moved_body" = "نتوانستم آن را در اتاق تماس ارسال کنم، پس اینجاست.";
 "spiral_app_viewer_subtitle" = "پست تعاملی";
 "screen_native_call_agent_center_error_gone" = "آن جلسهٔ عامل پیش‌تر پایان یافته است.";
+"screen_native_call_agent_center_error_agent_left" = "دستیار از این گفتگو خارج شده است.";
 "a11y_native_call_agent_block_airing" = "%1$@، در حال ترجمه به %2$@";
 "state_event_spiral_tool_on_by_you" = "شما %1$@ را روشن کردید";
 "screen_native_call_agent_block_recording" = "در حال ضبط";
@@ -1122,6 +1140,11 @@
 "screen_agent_detail_pause" = "مکث";
 "screen_security_messages_section" = "پیام‌ها";
 "screen_agent_activity_reason_relationship_unavailable" = "بررسی مخاطب ممکن نشد";
+"screen_agent_activity_reason_recording_covered" = "دستیار دیگری در حال ضبط تماس است";
+"screen_agent_activity_reason_e2ee_state_unknown" = "رمزگذاری گفتگو بررسی نشد";
+"screen_agent_activity_reason_owner_dm_unreachable" = "شما در گفتگو با دستیارتان نبودید";
+"screen_agent_activity_reason_agent_not_joined" = "دستیار شما هنوز به گفتگو نپیوسته بود";
+"screen_agent_activity_reason_tool_member_unavailable" = "فردی از فهرست آن دیگر در دسترس نیست";
 "screen_ai_consent_prompt_allow" = "اجازه دادن";
 "screen_arm_tool_turn_off_confirm_title" = "این ابزار خاموش شود؟";
 "screen_agent_activity_action_replied_in_chat" = "در یک گفت‌وگو پاسخ داد";
@@ -1146,6 +1169,7 @@
 "notice_referral_joined_hint" = "نمایه‌اش را باز می‌کند";
 "screen_agent_blocked_load_failure" = "بارگذاری فهرست افراد مسدود ممکن نشد";
 "screen_room_interactive_draft_published_into" = "در %1$@ منتشر شد";
+"screen_room_interactive_draft_updated_into" = "در %1$@ به‌روز شد";
 "state_event_spiral_tool_off_by_system" = "%1$@ برای %2$@ خاموش شد";
 "a11y_native_call_swap_to_held_call" = "رفتن به تماس با %@";
 "screen_native_call_audio_route_iphone" = "iPhone";
@@ -1220,6 +1244,8 @@
 "screen_agent_settings_visitor_off_description" = "یک بار می‌گوید که پیام را به شما رسانده، و شما آن را در «اعلان‌ها» می‌بینید";
 "action_add_agent_to_chat" = "افزودن به گفت‌وگو";
 "screen_deactivate_account_spiral_failed" = "حذف حساب ممکن نشد. یک دقیقهٔ دیگر دوباره تلاش کنید.";
+"screen_deactivate_account_spiral_confirmation" = "حساب %1$@ حذف شود؟ این کار قابل بازگشت نیست.";
+"screen_deactivate_account_spiral_account_header" = "حذف می‌شود";
 "screen_agent_activity_action_changed_call_mode" = "نحوهٔ حضورش در یک تماس را تغییر داد";
 "a11y_native_call_unmute_microphone" = "روشن کردن میکروفون";
 "screen_media_viewer_position" = "%1$d از %2$d";
@@ -1232,6 +1258,9 @@
 "screen_approval_detail_block_explainer" = "اگر مسدودشان کنید، عامل شما پیام‌هایشان را همه‌جا نادیده می‌گیرد. به آن‌ها اطلاع داده نمی‌شود.";
 "screen_start_invited" = "شما به Spiral دعوت شده‌اید";
 "screen_agent_tools_list_unavailable_message" = "این ابزار برای این عامل در این گفت‌وگو اجرا نمی‌شود. می‌توانید خاموشش کنید.";
+"screen_agent_tools_list_not_editable_subtitle" = "اینجا قابل تغییر نیست";
+"screen_agent_tools_list_not_editable_title" = "این ابزار اینجا قابل تغییر نیست";
+"screen_agent_tools_list_not_editable_message" = "طوری تنظیم شده که این صفحه نمی‌تواند نشانش دهد. می‌توانید آن را خاموش کنید.";
 "screen_agent_in_room_tool_unavailable_message" = "تنظیماتش فقط از داخل گفت‌وگو خواندنی است. گفت‌وگو را از «گپ‌ها» باز کنید و ابزار را آنجا تغییر دهید.";
 "screen_agent_settings_visitor_ask_first" = "از من بپرس";
 "screen_room_interactive_post_marker_published" = "در «%1$@» منتشر شد";
@@ -1290,7 +1319,7 @@
 "screen_agent_activity_action_left_call" = "تماسی را ترک کرد";
 "screen_your_data_memory_description" = "برای پاک کردن آنچه دستیارهایتان دربارهٔ کسی می‌دانند، نمایهٔ او را باز کنید.";
 "screen_room_interactive_generating_failed" = "ساختن آن ممکن نشد";
-"screen_settings_new_phrase_message" = "اگر عبارت ورودتان را گم کرده‌اید، از این استفاده کنید. ۱۲ کلمهٔ جدید انتخاب می‌کنید و عبارت قبلی دیگر کار نمی‌کند. کلیدهای ورود (passkeys) لغو می‌شوند. در این دستگاه وارد باقی می‌مانید و پیام‌هایتان تحت تأثیر قرار نمی‌گیرند.";
+"screen_settings_new_phrase_message" = "اگر عبارت ورودتان را گم کرده‌اید، از این استفاده کنید. ۱۲ کلمهٔ جدید انتخاب می‌کنید و عبارت قبلی دیگر کار نمی‌کند. کلیدهای ورود (passkeys) لغو می‌شوند و اتصال ورود با Google یا Apple قطع می‌شود؛ می‌توانید دوباره آن را همین‌جا اضافه کنید. در این دستگاه وارد باقی می‌مانید و پیام‌هایتان تحت تأثیر قرار نمی‌گیرند.";
 "screen_security_this_device_section" = "این دستگاه";
 "screen_room_interactive_draft_version" = "پیش‌نویس v%1$d";
 "screen_agent_activity_action_remembered" = "چیزی دربارهٔ یک مخاطب به یاد سپرد";
@@ -1325,9 +1354,10 @@
 "screen_agent_spaces_assistant_pending" = "دستیار شما هنوز در حال راه‌اندازی است";
 "screen_room_member_details_erase_assistant_memory_alert_title" = "آنچه دستیارهایتان دربارهٔ %1$@ می‌دانند پاک شود؟";
 "screen_settings_new_phrase_failed" = "شروع تغییر عبارت ممکن نشد. دوباره تلاش کنید.";
+"screen_settings_new_phrase_unconfirmed" = "تأیید تغییر ممکن نشد. اگر عبارت جدیدی ذخیره کرده‌اید، برای ورود از آن استفاده کنید.";
 /* AGENT-PLATFORM (1.0.3): sign-in methods — the first phrase for an account made with Apple, Sign in with Apple for a phrase account. */
 "screen_settings_add_phrase_title" = "افزودن عبارت ورود";
-"screen_settings_add_phrase_message" = "۱۲ کلمه انتخاب می‌کنید. این کلمه‌ها حساب‌تان را در هر دستگاهی باز می‌کنند، در کنار ورود با Apple. در این دستگاه وارد باقی می‌مانید و پیام‌هایتان تحت تأثیر قرار نمی‌گیرند.";
+"screen_settings_add_phrase_message" = "۱۲ کلمه انتخاب می‌کنید. این کلمه‌ها حساب‌تان را در هر دستگاهی باز می‌کنند، در کنار دیگر روش‌های ورودتان. در این دستگاه وارد باقی می‌مانید و پیام‌هایتان تحت تأثیر قرار نمی‌گیرند.";
 "screen_settings_add_phrase_auth_reason" = "برای افزودن عبارت ورود تأیید کنید که خودتان هستید";
 "screen_settings_add_phrase_done" = "عبارت ورود افزوده شد";
 "screen_settings_add_phrase_failed" = "شروع افزودن عبارت ممکن نشد. دوباره تلاش کنید.";
@@ -1337,8 +1367,16 @@
 "screen_settings_apple_add_title" = "افزودن ورود با Apple";
 "screen_settings_apple_auth_reason" = "برای افزودن ورود با Apple تأیید کنید که خودتان هستید";
 "screen_settings_apple_linked" = "ورود با Apple افزوده شد";
-"screen_settings_apple_taken" = "این Apple ID قبلاً در حساب Spiral دیگری استفاده شده است";
+"screen_settings_apple_taken" = "این Apple ID از قبل به حساب Spiral دیگری پیوند داده شده است.";
 "screen_settings_apple_failed" = "شروع افزودن ورود با Apple ممکن نشد. دوباره تلاش کنید.";
+/* AGENT-PLATFORM (1.0.4, G7): Sign in with Google for an account, shaped like the Apple keys. */
+"screen_settings_google_title" = "ورود با Google";
+"screen_settings_google_connected" = "متصل";
+"screen_settings_google_add_title" = "افزودن ورود با Google";
+"screen_settings_google_auth_reason" = "برای افزودن ورود با Google تأیید کنید که خودتان هستید";
+"screen_settings_google_linked" = "ورود با Google افزوده شد";
+"screen_settings_google_taken" = "این حساب Google از قبل به حساب Spiral دیگری پیوند داده شده است.";
+"screen_settings_google_failed" = "شروع افزودن ورود با Google ممکن نشد. دوباره تلاش کنید.";
 "screen_deactivate_account_spiral_description" = "حذف حساب شما %1$@ است. این کار باعث می‌شود:";
 "screen_agent_activity_action_set_reminder" = "یادآوری تنظیم کرد";
 "screen_agent_activity_action_cancelled_reminder" = "یادآوری را لغو کرد";
@@ -1355,18 +1393,35 @@
 "screen_native_call_agent_block_not_delivered" = "تحویل نشد";
 "screen_native_call_participant_reconnecting" = "در حال اتصال دوباره…";
 "notification_approval_action_agent_paused_body" = "چیزی ارسال نشد. توقفش را خاموش کنید، سپس دوباره تأیید کنید.";
+"notification_approval_action_unconfirmed_title" = "ممکن است تصمیم شما نرسیده باشد";
+"notification_approval_action_unconfirmed_body" = "درخواست را باز کنید تا بررسی کنید.";
+"notification_approval_action_send_failed_title" = "تأیید شد، اما پیام فرستاده نشد.";
+"notification_approval_action_not_sent_title" = "تصمیم شما فرستاده نشد";
+"notification_approval_action_not_sent_signed_out_body" = "از حسابی که این به آن رسید خارج شده‌اید. وارد آن شوید، سپس درخواست را باز کنید.";
+"notification_approval_action_not_sent_no_account_body" = "درخواست را در Spiral باز کنید تا تصمیم بگیرید.";
+"screen_account_route_end_call_to_switch" = "برای تغییر حساب، تماس را تمام کنید.";
+"screen_call_back_sign_in_to_account" = "برای تماس دوباره، وارد آن حساب شوید.";
+"screen_call_back_open_chat" = "برای تماس دوباره، گفتگو را باز کنید.";
+"screen_account_route_not_opened" = "برای دیدن آن، به آن حساب بروید.";
+"screen_account_route_still_loading" = "آن حساب هنوز در حال بارگیری است. لحظه‌ای دیگر دوباره امتحان کنید.";
+"screen_account_switcher_title" = "حساب‌ها";
+"screen_add_account_already_signed_in" = "شما از قبل با %1$@ وارد شده‌اید. برای افزودن، حساب دیگری را انتخاب کنید.";
 "screen_invite_people_share_message" = "در Spiral به من بپیوندید — %1$@";
+"screen_invite_people_share_message_with_clip" = "در Spiral به من بپیوندید — %1$@\nدر iPhone: %2$@";
 "screen_native_call_status_everyone_left" = "همه رفتند";
 "screen_approval_detail_block_action_block" = "بلوک";
 "screen_agent_activity_action_answered_call" = "به تماسی پاسخ داد";
 "screen_agent_activity_action_said_reply_not_sent" = "گفت که پاسخی ارسال نشد";
 "notice_ai_consent_needed_title" = "پاسخ‌ها به هوش مصنوعی نیاز دارند";
+"notice_ai_consent_needed_allowed_title" = "هوش مصنوعی روشن است";
 "screen_advanced_settings_ai_consent_title" = "هوش مصنوعی شخص ثالث";
 "screen_native_call_camera_denied_settings" = "باز کردن تنظیمات";
 "notification_approval_action_agent_paused_title" = "عامل متوقف است";
 "screen_room_thread_list_empty_title" = "هنوز رشته‌ای نیست";
 "screen_agent_edit_persona_empty" = "الزامی. برای ذخیره، آن را پر کنید.";
 "screen_native_call_failure_join" = "پیوستن به تماس ممکن نشد.";
+"screen_native_call_failure_join_connection" = "شروع تماس ممکن نشد — اتصال خود را بررسی کنید.";
+"screen_native_call_failure_joining_connection" = "پیوستن به تماس ممکن نشد — اتصال خود را بررسی کنید.";
 "screen_native_call_control_sound" = "صدا";
 "screen_native_call_status_reconnecting" = "در حال اتصال دوباره…";
 "notice_phrase_changed_body" = "عبارت قبلی دیگر برای ورود کار نمی‌کند.";
@@ -1375,6 +1430,7 @@
 "screen_settings_new_phrase_passcode_required" = "ابتدا یک رمز دستگاه تنظیم کنید — از تغییر عبارت محافظت می‌کند";
 "screen_deactivate_account_spiral_handle_prompt" = "این تلفن رمز ندارد، پس برای حذف حسابتان شناسهٔ خود، %1$@، را وارد کنید.";
 "screen_security_sign_in_footer" = "عبارت ورود شما حسابتان را در دستگاه جدید باز می‌کند. «دستگاه‌ها و نشست‌ها» صفحهٔ حساب شما را در مرورگر باز می‌کند.";
+"screen_security_sign_in_footer_no_phrase" = "روش‌های ورود شما حسابتان را در دستگاه جدید باز می‌کنند. «دستگاه‌ها و نشست‌ها» صفحهٔ حساب شما را در مرورگر باز می‌کند.";
 "screen_agent_settings_visitor_reply" = "فوراً پاسخ بده";
 "screen_agent_activity_action_formatted_reply" = "پاسخی قالب‌بندی‌شده فرستاد";
 "common_terms_of_use_spiral" = "شرایط استفاده";
@@ -1442,9 +1498,12 @@
 "screen_arm_tool_error_agent_does_not_join_calls" = "این عامل به تماس‌ها نمی‌پیوندد، پس ابزارهای تماس برایش در دسترس نیستند.";
 "screen_room_interactive_generating_hint" = "معمولاً کمتر از یک دقیقه";
 "notice_phrase_changed_on_device" = "در «%1$@» تغییر کرد.";
-/* AGENT-PLATFORM (1.0.3): the owner-DM card when Sign in with Apple is added. It names no device (security review); a new phrase disconnects Apple. */
+/* AGENT-PLATFORM (1.0.3): the owner-DM card when Sign in with Apple is added. It names no device (security review); changing the phrase disconnects Apple, adding a first one doesn't (1.0.4). */
 "notice_apple_linked_title" = "ورود با Apple افزوده شد";
-"notice_apple_linked_body" = "اگر شما نبودید، عبارت ورودتان را تغییر دهید: این کار اتصال Apple را قطع می‌کند.";
+"notice_apple_linked_body" = "اگر شما نبودید، «امنیت» را باز کنید و عبارت ورود جدیدی تعیین کنید (اگر عبارتی ندارید، یکی اضافه کنید و سپس آن را تغییر دهید): این کار اتصال Apple را قطع می‌کند.";
+/* AGENT-PLATFORM (1.0.4, G7): the owner-DM card when Sign in with Google is added. It names no device; changing the phrase disconnects Google, adding a first one doesn't. */
+"notice_google_linked_title" = "ورود با Google افزوده شد";
+"notice_google_linked_body" = "اگر شما نبودید، «امنیت» را باز کنید و عبارت ورود جدیدی تعیین کنید (اگر عبارتی ندارید، یکی اضافه کنید و سپس آن را تغییر دهید): این کار اتصال Google را قطع می‌کند.";
 "screen_ai_consent_prompt_openai" = "OpenAI: پیام‌هایی که دستیارها می‌خوانند، صدای شما در تماس با آن‌ها، و ضبط‌هایی که به متن تبدیل می‌کنند.";
 "screen_agent_activity_action_used_tool" = "روی یک پیام از ابزاری استفاده کرد";
 "screen_approval_detail_escalation_first_contact" = "کسی برای نخستین بار به عامل شما پیام داد، پس پیش از پاسخ از شما می‌پرسد.";
@@ -1458,6 +1517,8 @@
 "screen_agent_room_tool_audience_anyone" = "برای همه";
 "screen_native_call_video_paused" = "ویدیو متوقف شد";
 "screen_room_interactive_post_updated" = "پست به‌روز شد";
+"screen_room_interactive_post_too_large" = "این پست بزرگ‌تر از 2 MB است، پس هیچ‌کس نمی‌توانست آن را باز کند. منتشر نشد.";
+"screen_room_interactive_post_too_large_to_send" = "این پست بزرگ‌تر از 2 MB است، پس نمی‌توان آن را فرستاد.";
 "screen_native_call_camera_failed_message" = "دوربین راه‌اندازی نشد، پس تماس با صدا ادامه پیدا می‌کند. کمی بعد دوباره دکمهٔ دوربین را امتحان کنید.";
 "screen_media_viewer_open" = "باز کردن";
 "screen_agent_room_tool_audience_except_named" = "برای همه به‌جز %1$@";
@@ -1485,6 +1546,7 @@
 "screen_room_details_agents" = "عامل‌ها";
 "state_event_spiral_tool_off_by_you" = "شما %1$@ را خاموش کردید";
 "screen_agent_detail_control_section" = "کنترل";
+"screen_agent_detail_owner_dm_unreachable" = "شما از گفتگوی خود با %1$@ خارج شدید، بنابراین نمی‌تواند با شما تماس بگیرد. برای بازگشت به گفتگو، روی «پیام» ضربه بزنید.";
 "screen_agent_activity_reason_escalation_rule_match" = "یک قاعده می‌گوید اول از شما بپرسد";
 "screen_room_member_details_erase_assistant_memory_alert_message" = "دستیارهای شما آنچه دربارهٔ %1$@ نگه می‌دارند را برای همیشه حذف می‌کنند — یادداشت‌ها، ارتباط‌گیری‌ها، تأییدها و سطرهای مربوط به او در متن تماس‌هایتان — و او را از ابزارهای اتاق شما بیرون می‌برند. گفت‌وگوهایتان با او باقی می‌مانند. این کار برگشت‌پذیر نیست.";
 "screen_notifications_hub_visitors_section" = "از افراد";
@@ -1548,3 +1610,9 @@
 "screen_invites_assistant_decline_warning_spiral" = "اگر این دستیار خودتان باشد، گفتگوی آن پس از رد کردن قابل بازیابی نیست.";
 "a11y_roomlist_remove_filter" = "حذف پالایه: %1$@";
 "a11y_settings_share_profile" = "هم‌رسانی نمایه من";
+"screen_room_agents_cancel_invite_message" = "دعوت %1$@ را لغو می‌کند. مالکش می‌تواند دوباره آن را دعوت کند.";
+"screen_room_agents_remove_from_chat_message" = "%1$@ را از این گفت‌وگو حذف می‌کند. ابزارهایش در این گفت‌وگو متوقف می‌شوند. مالکش می‌تواند دوباره آن را اضافه کند.";
+"screen_room_timeline_not_translated" = "ترجمه نشد";
+"crypto_identity_change_pin_violation_got_it_spiral" = "متوجه شدم";
+"screen_room_interactive_post_accept_invite_first" = "دعوت دستیارتان را بپذیرید و سپس پست را دوباره بسازید.";
+"screen_room_header_connecting" = "در حال اتصال…";

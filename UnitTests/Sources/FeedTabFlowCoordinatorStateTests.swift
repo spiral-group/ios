@@ -54,7 +54,6 @@ struct FeedTabFlowCoordinatorSheetTests {
     private let indicators = UserIndicatorControllerMock()
     private let splitCoordinator = NavigationSplitCoordinator(placeholderCoordinator: PlaceholderScreenCoordinator(hideBrandChrome: false))
     private let post = FeedPreviewData.textPost
-    private let sync = PlatformSyncServiceMock.unavailable()
 
     init() {
         feed.latestCursorLimitReturnValue = .success(FeedPage(items: [post], nextCursor: nil, pinned: nil))
@@ -276,10 +275,9 @@ struct FeedTabFlowCoordinatorSheetTests {
         clientProxy.ignoredUsersPublisher = CurrentValueSubject<[String]?, Never>([]).asCurrentValuePublisher()
         let platform = AgentPlatformServiceMock()
         platform.feed = feed
-        platform.sync = sync
         let userSession = UserSessionMock(.init(clientProxy: clientProxy))
         userSession.agentPlatformService = platform
-        userSession.feedStore = FeedStore(feedService: feed, currentUserID: "@me:spiral.md")
+        userSession.feedStore = FeedStore.standalone(feedService: feed, currentUserID: "@me:spiral.md")
 
         return CommonFlowParameters(userSession: userSession,
                                     availableSessionsPublisher: .init([.init(userSession: userSession)]),
@@ -291,6 +289,7 @@ struct FeedTabFlowCoordinatorSheetTests {
                                     appMediator: AppMediatorMock(.init()),
                                     analytics: AnalyticsServiceMock(.init()),
                                     userIndicatorController: indicators,
-                                    stateMachineFactory: StateMachineFactory())
+                                    stateMachineFactory: StateMachineFactory(),
+                                    signOutDeletedAccount: { _ in }) // AGENT-PLATFORM (1.0.4 R1)
     }
 }

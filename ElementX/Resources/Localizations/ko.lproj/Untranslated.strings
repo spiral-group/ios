@@ -1,11 +1,3 @@
-"soft_logout_clear_data_dialog_content" = "현재 이 기기에 저장된 모든 데이터를 지우시겠습니까?\n계정 데이터와 메시지에 접근하려면 다시 로그인하세요.";
-"soft_logout_clear_data_dialog_title" = "데이터 지우기";
-"soft_logout_clear_data_notice" = "경고: 개인 데이터(암호화 키 포함)가 여전히 이 기기에 저장되어 있습니다.\n\n이 기기 사용을 마쳤거나 다른 계정으로 로그인하려면 데이터를 지우세요.";
-"soft_logout_clear_data_submit" = "모든 데이터 지우기";
-"soft_logout_clear_data_title" = "개인 데이터 지우기";
-"soft_logout_signin_e2e_warning_notice" = "이 기기에만 저장된 암호화 키를 복구하려면 로그인하세요. 어떤 기기에서든 모든 보안 메시지를 읽으려면 이 키가 필요합니다.";
-"soft_logout_signin_notice" = "홈서버(%1$s) 관리자가 %2$s(%3$s) 계정에서 로그아웃했습니다.";
-"soft_logout_signin_title" = "로그인";
 "screen_home_tab_agents" = "에이전트";
 "screen_agent_spaces_title" = "에이전트";
 "screen_agent_spaces_kind_personal" = "개인";
@@ -17,6 +9,7 @@
 "screen_agent_detail_error_title" = "이 에이전트를 불러오지 못했습니다";
 /* AGENT-PLATFORM (1.0.2 critic polish): Spiral's “Couldn't load …” for each failed read, the recovery key's unknown state, the catalogue's setting-up and update actions, and a room's name in quotes. Localazy: change %1$@ -> %1$s */
 "screen_add_tool_load_failed" = "도구를 불러오지 못했습니다";
+"screen_add_tool_agent_joining" = "어시스턴트가 이 채팅에 참여하는 중…";
 "screen_agent_sheet_load_failed" = "이 채팅의 에이전트를 불러오지 못했습니다";
 "screen_agent_activity_load_failed" = "활동을 불러오지 못했습니다";
 "screen_notifications_hub_load_failed" = "알림을 불러오지 못했습니다";
@@ -30,7 +23,6 @@
 "screen_interactive_catalog_room_name_quoted" = "‘%1$@’";
 "screen_agent_detail_no_rooms" = "아직 어떤 채팅에도 없습니다. ‘채팅에 추가’를 탭해 채팅에 추가하세요.";
 "screen_agent_detail_no_tools" = "도구 없음";
-"screen_agent_detail_verification_banner" = "%1$d개의 검증 요청이 당신을 기다리고 있습니다";
 "screen_agent_in_room_section_title" = "도구";
 "screen_agent_in_room_remove" = "채팅에서 에이전트 제거";
 "screen_agent_in_room_remove_alert_title" = "에이전트를 제거할까요?";
@@ -104,7 +96,17 @@
 "screen_approval_detail_action_edit" = "초안 편집";
 "screen_approval_detail_action_save" = "저장하고 보내기";
 "screen_approval_detail_send_failed_title" = "메시지를 전달하지 못했습니다";
-"screen_approval_detail_send_failed_subtitle" = "결정은 기록되었지만 메시지가 방에 도착하지 않았습니다. 다시 시도하거나, 닫으면 오케스트레이터가 자동으로 다시 시도합니다.";
+"screen_approval_detail_send_failed_message" = "메시지가 전송되지 않았습니다. 채팅에서 다시 작성할 수 있습니다.";
+"screen_approval_detail_send_failed_message_not_in_chat" = "메시지가 전송되지 않았습니다.";
+"screen_approval_detail_closed_approved" = "이 요청을 승인했습니다.";
+"screen_approval_detail_closed_edited" = "편집한 내용으로 승인했습니다.";
+"screen_approval_detail_closed_rejected" = "이 요청을 거부했습니다.";
+"screen_approval_detail_closed_not_blocked" = "이 사람을 차단하지 않기로 했습니다.";
+"screen_approval_detail_closed_expired" = "이 요청은 종료되었습니다. 아무것도 전송되지 않았습니다.";
+"screen_approval_detail_closed_approved_not_sent" = "이 요청을 승인했지만 메시지가 전송되지 않았습니다.";
+"screen_approval_detail_closed_edited_not_sent" = "편집한 내용으로 승인했지만 메시지가 전송되지 않았습니다.";
+"screen_approval_detail_closed_expired_block" = "이 요청은 종료되었습니다. 아무도 차단되지 않았습니다.";
+"screen_approval_detail_sent_section_title" = "보낸 메시지";
 "action_approval_approve" = "승인";
 "action_approval_reject" = "거부";
 "notification_approval_action_failed_title" = "결정을 전달하지 못했습니다";
@@ -278,7 +280,7 @@
 "screen_identity_confirmation_cannot_confirm_spiral" = "기기도 복구 키도 없나요?";
 "screen_identity_confirmation_sign_out_spiral" = "로그아웃";
 "screen_identity_confirmation_sign_out_title_spiral" = "로그아웃할까요?";
-"screen_identity_confirmation_sign_out_content_spiral" = "이 기기가 Spiral에서 로그아웃됩니다. 로그인 문구로 다시 로그인할 수 있습니다.";
+"screen_identity_confirmation_sign_out_content_spiral" = "이 기기가 Spiral에서 로그아웃됩니다. 이 기기에서 계정을 사용하려면 다시 로그인해야 합니다.";
 "screen_identity_confirmation_sign_out_submit_spiral" = "로그아웃";
 "screen_recovery_key_confirm_title_spiral" = "메시지 열기";
 "screen_recovery_key_confirm_description_spiral" = "복구 키를 입력하세요. 아무도 화면을 볼 수 없는지 확인하세요.";
@@ -290,13 +292,10 @@
 "screen_recovery_key_confirm_success_spiral" = "메시지를 열었습니다";
 "screen_recovery_key_setup_title_spiral" = "복구 키 만들기";
 "screen_recovery_key_setup_description_spiral" = "새 기기에서 메시지 기록을 여는 키입니다. 잃어버리면 설정에서 새로 만들 수 있습니다.";
-"screen_recovery_key_setup_generate_key_spiral" = "복구 키 만들기";
 "screen_recovery_key_setup_generate_key_description_spiral" = "누구와도 공유하지 마세요.";
 "screen_recovery_key_change_title_spiral" = "새 복구 키를 만들까요?";
 "screen_recovery_key_change_description_spiral" = "현재 키를 잃어버렸을 때 진행하세요. 새 키를 만들면 이전 키는 더 이상 작동하지 않습니다.";
-"screen_recovery_key_change_generate_key_spiral" = "새 키 만들기";
 "screen_recovery_key_change_generate_key_description_spiral" = "누구와도 공유하지 마세요.";
-"screen_recovery_key_generating_key_spiral" = "만드는 중…";
 "screen_recovery_key_save_title_spiral" = "키를 안전한 곳에 보관하세요";
 "screen_recovery_key_save_description_spiral" = "비밀번호 관리자나 암호화된 메모에 저장하거나, 적어서 안전한 곳에 보관하세요.";
 "screen_recovery_key_save_key_description_spiral" = "계속하기 전에 복사하거나 저장하세요.";
@@ -304,8 +303,6 @@
 "screen_recovery_key_copied_to_clipboard_spiral" = "복구 키 복사됨";
 "screen_recovery_key_setup_confirmation_title_spiral" = "키를 저장했나요?";
 "screen_recovery_key_setup_confirmation_description_spiral" = "이 단계가 끝나면 이 키를 다시 볼 수 없습니다.";
-"screen_recovery_key_setup_success_spiral" = "복구 키를 만들었습니다";
-"screen_recovery_key_change_success_spiral" = "새 복구 키를 만들었습니다";
 "screen_encryption_reset_title_spiral" = "암호화 초기화";
 "screen_encryption_reset_footer_spiral" = "다른 기기에서 확인할 수 없고 복구 키도 없을 때만 초기화하세요.";
 "screen_encryption_reset_bullet_1_spiral" = "계정, 연락처, 설정, 채팅 목록은 그대로 유지됩니다.";
@@ -349,7 +346,7 @@
 "confirm_recovery_key_banner_secondary_button_title_spiral" = "키를 잃어버렸나요?";
 /* AGENT-PLATFORM (Brief 0083): Settings' sign-out alert, in the identity screen's words, and the profile, call and filter labels that fell back to English. */
 "screen_signout_confirmation_dialog_title_spiral" = "로그아웃할까요?";
-"screen_signout_confirmation_dialog_content_spiral" = "이 기기가 Spiral에서 로그아웃됩니다. 로그인 문구로 다시 로그인할 수 있습니다.";
+"screen_signout_confirmation_dialog_content_spiral" = "이 기기가 Spiral에서 로그아웃됩니다. 이 기기에서 계정을 사용하려면 다시 로그인해야 합니다.";
 "screen_signout_confirmation_dialog_submit_spiral" = "로그아웃";
 "screen_profile_action_call" = "통화";
 "screen_profile_action_more" = "더 보기";
@@ -418,6 +415,11 @@
 "spiral_app_open_full_screen" = "전체 화면으로 열기";
 "a11y_spiral_app_post" = "인터랙티브, %1$@";
 "spiral_app_needs_update" = "열려면 앱을 업데이트하세요";
+/* AGENT-PLATFORM (1.0.4, lane AY; operator, 2026-12-05): a live post that fails. failed_to_start: its code didn't load or come up, with Retry; try_again_later: a temporary failure; tap_to_open: Android's waiting card only, unused on iOS. */
+"screen_post_failed_to_start" = "이 게시물을 시작할 수 없습니다";
+"screen_post_tap_to_open" = "탭하여 열기";
+"screen_post_try_again_later" = "지금은 게시물을 열 수 없습니다. 다시 시도하세요";
+"screen_interactive_post_move_not_counted" = "다른 사람이 먼저 두어서 내 수는 반영되지 않았습니다.";
 "screen_interactive_catalog_all_count" = "전체 %1$d";
 "screen_interactive_catalog_error_title" = "카탈로그를 불러오지 못했습니다";
 "screen_interactive_catalog_error_hint" = "연결을 확인하고 다시 시도하세요.";
@@ -608,6 +610,7 @@
 "screen_native_call_assistants_new_translation_others" = "내 어시스턴트가 %1$@의 말을 번역합니다. 다른 사람은 이미 무료로 번역되고 있습니다.";
 "screen_native_call_assistants_start_translation" = "번역 시작";
 "screen_native_call_assistants_start_translation_detail" = "내 한도를 사용합니다. 이 언어를 선택한 사람은 무료로 듣습니다.";
+"screen_native_call_assistants_start_translation_alone" = "누군가 참여하면 번역을 시작할 수 있습니다.";
 "screen_native_call_assistants_listen_language" = "%1$@로 듣기";
 "screen_native_call_assistants_listen_free_by" = "무료: %1$@의 어시스턴트가 이미 번역 중입니다.";
 "screen_native_call_assistants_listen_free" = "무료: 다른 어시스턴트가 이미 번역 중입니다.";
@@ -755,6 +758,9 @@
 "screen_feed_author_block_message" = "서로의 게시물이 보이지 않으며, 상대방은 나에게 메시지를 보낼 수 없습니다. 피드뿐 아니라 Spiral 전체에서 차단됩니다. 설정에서 차단을 해제할 수 있습니다.";
 "screen_feed_author_block_failed" = "차단하지 못했습니다. 다시 시도하세요.";
 "screen_feed_author_chat_failed" = "채팅을 열지 못했습니다. 다시 시도하세요.";
+"screen_feed_author_chat_agent_paused" = "에이전트가 일시 중지되었습니다. 대화하려면 다시 시작하세요.";
+"screen_feed_author_chat_rate_limited" = "시도 횟수가 너무 많습니다. 1분 후에 다시 시도하세요.";
+"screen_feed_author_chat_setup_failed" = "에이전트와의 채팅을 설정할 수 없습니다. support@spiral.md로 문의하세요.";
 "screen_feed_author_no_posts" = "아직 게시물이 없습니다";
 "screen_feed_author_not_available" = "이 계정의 게시물을 볼 수 없습니다.";
 "screen_feed_author_posts_load_failed" = "게시물을 불러오지 못했습니다";
@@ -1024,6 +1030,8 @@
 "screen_your_data_export_failed" = "데이터를 내보내지 못했습니다. 다시 시도하세요.";
 "screen_native_call_tile_incoming" = "수신 전화";
 "screen_room_interactive_post_publish_new" = "새 게시물로 게시";
+"screen_room_interactive_draft_checking" = "확인 중…";
+"screen_room_interactive_draft_live_post_unknown" = "확인할 수 없음";
 "screen_approval_detail_not_found_message" = "요청이 종료되었으며 아무것도 전송되지 않았습니다.";
 "screen_room_interactive_draft_by_agent" = "내 에이전트가 생성함";
 "screen_your_data_call_ongoing" = "진행 중";
@@ -1042,7 +1050,6 @@
 "notification_interactive_post_result" = "게임 종료";
 "screen_agent_tools_list_needs_update_title" = "이 도구를 편집하려면 앱을 업데이트하세요";
 "screen_agent_activity_action_summarised_chat" = "채팅을 요약함";
-"notification_spiral_app_post" = "인터랙티브: %1$@";
 "notification_interactive_post_mention" = "누군가 나를 멘션했습니다";
 "screen_approval_detail_target_blocked_title" = "전송되지 않음 — 이 사람을 차단했습니다";
 "screen_agent_detail_add_to_chat_empty_title" = "추가할 채팅이 없습니다";
@@ -1068,6 +1075,8 @@
 "screen_room_interactive_post_pick_agent_title" = "누가 만들까요?";
 "screen_agent_settings_visitor_ask_first_description" = "새로운 사람은 내가 동의할 때까지 기다립니다";
 "screen_ai_consent_prompt_failed" = "선택을 저장하지 못했습니다. 연결을 확인하고 다시 시도하세요.";
+/* AGENT-PLATFORM (operator, 2026-12-03): the consent sheet over a room tool's arm, the line on top; %1$@ is the tool's name. English until translated. Localazy: change %1$@ -> %1$s */
+"screen_ai_consent_prompt_tool_context" = "‘%1$@’ 도구는 AI로 작동합니다. 켜려면 AI를 허용하세요.";
 "screen_legal_information_source_request_spiral" = "소스 코드 요청";
 "screen_notifications_hub_visitor_missed_call" = "부재중 전화";
 "screen_native_call_status_on_hold_detail" = "전화가 와서 이 통화가 중단되었습니다. 전화를 끊으면 다시 이어집니다.";
@@ -1096,6 +1105,7 @@
 "a11y_native_call_disable_speaker" = "스피커 끄기";
 "a11y_native_call_end" = "통화 종료";
 "screen_agent_activity_action_published_post" = "게시물을 게시함";
+"screen_agent_activity_action_record_call" = "통화 녹음";
 "screen_arm_tool_turn_off_confirm_message" = "에이전트가 이 채팅에서 모든 사람에 대해 이 작업을 멈춥니다. 언제든 다시 켤 수 있습니다.";
 "spiral_app_card_line_by" = "%1$@ 님이 작성";
 "state_event_spiral_tool_language_changed_by_you" = "내가 번역을 변경했습니다: %1$@ → %2$@";
@@ -1103,6 +1113,13 @@
 "screen_room_thread_list_load_failed" = "스레드를 불러오지 못했습니다";
 "screen_agent_activity_action_unblocked_someone" = "누군가의 차단을 해제함";
 "screen_room_interactive_post_no_origin" = "이 게시물은 스레드에서 변경할 수 있게 되기 전에 만들어졌습니다.";
+"screen_room_interactive_post_change_too_large" = "이 게시물은 너무 커서 어시스턴트에게 보낼 수 없습니다.";
+"screen_room_interactive_post_update_too_large" = "이 업데이트는 너무 커서 보낼 수 없습니다.";
+"screen_room_interactive_post_update_deleted" = "이 게시물은 삭제되었으므로 업데이트할 수 없습니다.";
+"screen_room_interactive_post_update_not_possible" = "이 게시물은 업데이트할 수 없습니다.";
+"screen_room_interactive_post_publish_too_large" = "이 게시물은 너무 커서 게시할 수 없습니다.";
+"screen_room_spiral_post_moves_paused" = "보안 변경으로 이 채팅에서의 내 동작이 일시 중지되었습니다.";
+"screen_room_spiral_post_moves_paused_review" = "검토";
 "screen_native_call_tile_cancelled" = "취소된 통화";
 "screen_agent_detail_add_to_chat_failure" = "에이전트를 이 채팅에 추가하지 못했습니다";
 "screen_agent_activity_reason_already_asked_owner" = "이미 확인을 요청함";
@@ -1115,6 +1132,7 @@
 "notice_summary_moved_body" = "통화한 방에 게시할 수 없어서 여기에 보냅니다.";
 "spiral_app_viewer_subtitle" = "인터랙티브 게시물";
 "screen_native_call_agent_center_error_gone" = "해당 에이전트 세션은 이미 종료되었습니다.";
+"screen_native_call_agent_center_error_agent_left" = "어시스턴트가 이 채팅에서 나갔습니다.";
 "a11y_native_call_agent_block_airing" = "%1$@, %2$@(으)로 번역 중";
 "state_event_spiral_tool_on_by_you" = "내가 %1$@을(를) 켰습니다";
 "screen_native_call_agent_block_recording" = "녹음";
@@ -1122,6 +1140,11 @@
 "screen_agent_detail_pause" = "일시중지";
 "screen_security_messages_section" = "메시지";
 "screen_agent_activity_reason_relationship_unavailable" = "연락처를 확인하지 못했음";
+"screen_agent_activity_reason_recording_covered" = "다른 어시스턴트가 이미 통화를 녹음하고 있습니다";
+"screen_agent_activity_reason_e2ee_state_unknown" = "채팅의 암호화를 확인할 수 없었습니다";
+"screen_agent_activity_reason_owner_dm_unreachable" = "어시스턴트와의 채팅에 없었습니다";
+"screen_agent_activity_reason_agent_not_joined" = "어시스턴트가 아직 채팅에 참여하지 않았습니다";
+"screen_agent_activity_reason_tool_member_unavailable" = "목록에 있는 사람 중 한 명과 더 이상 연결할 수 없습니다";
 "screen_ai_consent_prompt_allow" = "허용";
 "screen_arm_tool_turn_off_confirm_title" = "이 도구를 끌까요?";
 "screen_agent_activity_action_replied_in_chat" = "채팅에서 답장함";
@@ -1146,6 +1169,7 @@
 "notice_referral_joined_hint" = "프로필을 엽니다";
 "screen_agent_blocked_load_failure" = "차단된 사람을 불러오지 못했습니다";
 "screen_room_interactive_draft_published_into" = "%1$@에 게시됨";
+"screen_room_interactive_draft_updated_into" = "%1$@에서 업데이트됨";
 "state_event_spiral_tool_off_by_system" = "%2$@에서 %1$@이(가) 꺼졌습니다";
 "a11y_native_call_swap_to_held_call" = "%@ 님과의 통화로 전환";
 "screen_native_call_audio_route_iphone" = "iPhone";
@@ -1220,6 +1244,8 @@
 "screen_agent_settings_visitor_off_description" = "메시지를 나에게 전달했다고 한 번 알려 주며, 나는 알림에서 확인합니다";
 "action_add_agent_to_chat" = "채팅에 추가";
 "screen_deactivate_account_spiral_failed" = "계정을 삭제하지 못했습니다. 1분 후에 다시 시도하세요.";
+"screen_deactivate_account_spiral_confirmation" = "%1$@ 계정을 삭제할까요? 되돌릴 수 없습니다.";
+"screen_deactivate_account_spiral_account_header" = "삭제할 계정";
 "screen_agent_activity_action_changed_call_mode" = "통화 참여 방식을 변경함";
 "a11y_native_call_unmute_microphone" = "마이크 음소거 해제";
 "screen_media_viewer_position" = "%1$d / %2$d";
@@ -1232,6 +1258,9 @@
 "screen_approval_detail_block_explainer" = "차단하면 에이전트가 어디서든 이 사람의 메시지를 무시합니다. 상대에게는 알리지 않습니다.";
 "screen_start_invited" = "Spiral에 초대되었습니다";
 "screen_agent_tools_list_unavailable_message" = "이 도구는 이 채팅에서 이 에이전트에게 실행되지 않습니다. 끌 수는 있습니다.";
+"screen_agent_tools_list_not_editable_subtitle" = "여기에서 변경할 수 없음";
+"screen_agent_tools_list_not_editable_title" = "이 도구는 여기에서 변경할 수 없습니다";
+"screen_agent_tools_list_not_editable_message" = "이 화면에서 표시할 수 없는 방식으로 설정되었습니다. 끌 수는 있습니다.";
 "screen_agent_in_room_tool_unavailable_message" = "설정은 채팅 안에서 볼 수 있습니다. ‘채팅’에서 채팅을 열고 거기서 도구를 변경하세요.";
 "screen_agent_settings_visitor_ask_first" = "나에게 묻기";
 "screen_room_interactive_post_marker_published" = "‘%1$@’에 게시됨";
@@ -1290,7 +1319,7 @@
 "screen_agent_activity_action_left_call" = "통화에서 나감";
 "screen_your_data_memory_description" = "어시스턴트가 누군가에 대해 알고 있는 내용을 지우려면 그 사람의 프로필을 여세요.";
 "screen_room_interactive_generating_failed" = "만들지 못했습니다";
-"screen_settings_new_phrase_message" = "로그인 문구를 잃어버렸을 때 사용하세요. 새 단어 12개를 고르면 이전 문구는 더 이상 작동하지 않습니다. 로그인 키(패스키)는 취소됩니다. 이 기기에서는 로그인 상태가 유지되며 메시지에는 영향이 없습니다.";
+"screen_settings_new_phrase_message" = "로그인 문구를 잃어버렸을 때 사용하세요. 새 단어 12개를 고르면 이전 문구는 더 이상 작동하지 않습니다. 로그인 키(패스키)는 취소되고, Google 또는 Apple로 로그인은 연결이 해제됩니다. 여기에서 다시 추가할 수 있습니다. 이 기기에서는 로그인 상태가 유지되며 메시지에는 영향이 없습니다.";
 "screen_security_this_device_section" = "이 기기";
 "screen_room_interactive_draft_version" = "초안 v%1$d";
 "screen_agent_activity_action_remembered" = "연락처에 대해 기억해 둠";
@@ -1325,9 +1354,10 @@
 "screen_agent_spaces_assistant_pending" = "어시스턴트를 아직 설정하는 중입니다";
 "screen_room_member_details_erase_assistant_memory_alert_title" = "내 어시스턴트가 %1$@ 님에 대해 아는 내용을 지울까요?";
 "screen_settings_new_phrase_failed" = "문구 변경을 시작하지 못했습니다. 다시 시도하세요.";
+"screen_settings_new_phrase_unconfirmed" = "변경 사항을 확인하지 못했습니다. 새 문구를 저장했다면 그 문구로 로그인하세요.";
 /* AGENT-PLATFORM (1.0.3): sign-in methods — the first phrase for an account made with Apple, Sign in with Apple for a phrase account. */
 "screen_settings_add_phrase_title" = "로그인 문구 추가";
-"screen_settings_add_phrase_message" = "단어 12개를 고릅니다. Apple로 로그인과 함께, 어느 기기에서든 계정을 엽니다. 이 기기에서는 로그인 상태가 유지되며 메시지에는 영향이 없습니다.";
+"screen_settings_add_phrase_message" = "단어 12개를 고릅니다. 이 단어로 다른 로그인 방법과 함께 어느 기기에서든 계정을 열 수 있습니다. 이 기기에서는 로그인 상태가 유지되며 메시지에는 영향이 없습니다.";
 "screen_settings_add_phrase_auth_reason" = "로그인 문구를 추가하려면 본인임을 확인하세요";
 "screen_settings_add_phrase_done" = "로그인 문구를 추가했습니다";
 "screen_settings_add_phrase_failed" = "문구 추가를 시작하지 못했습니다. 다시 시도하세요.";
@@ -1337,8 +1367,16 @@
 "screen_settings_apple_add_title" = "Apple로 로그인 추가";
 "screen_settings_apple_auth_reason" = "Apple로 로그인을 추가하려면 본인임을 확인하세요";
 "screen_settings_apple_linked" = "Apple로 로그인을 추가했습니다";
-"screen_settings_apple_taken" = "이 Apple ID는 이미 다른 Spiral 계정에서 사용 중입니다";
+"screen_settings_apple_taken" = "이 Apple ID는 이미 다른 Spiral 계정에 연결되어 있습니다.";
 "screen_settings_apple_failed" = "Apple로 로그인 추가를 시작하지 못했습니다. 다시 시도하세요.";
+/* AGENT-PLATFORM (1.0.4, G7): Sign in with Google for an account, shaped like the Apple keys. */
+"screen_settings_google_title" = "Google로 로그인";
+"screen_settings_google_connected" = "연결됨";
+"screen_settings_google_add_title" = "Google로 로그인 추가";
+"screen_settings_google_auth_reason" = "Google로 로그인을 추가하려면 본인임을 확인하세요";
+"screen_settings_google_linked" = "Google로 로그인을 추가했습니다";
+"screen_settings_google_taken" = "이 Google 계정은 이미 다른 Spiral 계정에 연결되어 있습니다.";
+"screen_settings_google_failed" = "Google로 로그인 추가를 시작하지 못했습니다. 다시 시도하세요.";
 "screen_deactivate_account_spiral_description" = "계정 삭제는 %1$@입니다. 다음과 같이 처리됩니다:";
 "screen_agent_activity_action_set_reminder" = "알림을 설정함";
 "screen_agent_activity_action_cancelled_reminder" = "알림을 취소함";
@@ -1355,18 +1393,35 @@
 "screen_native_call_agent_block_not_delivered" = "전달되지 않음";
 "screen_native_call_participant_reconnecting" = "다시 연결하는 중…";
 "notification_approval_action_agent_paused_body" = "아무것도 보내지 않았습니다. 일시 중지를 해제한 후 다시 승인하세요.";
+"notification_approval_action_unconfirmed_title" = "결정이 전달되지 않았을 수 있습니다";
+"notification_approval_action_unconfirmed_body" = "요청을 열어 확인하세요.";
+"notification_approval_action_send_failed_title" = "승인되었지만 메시지가 전송되지 않았습니다.";
+"notification_approval_action_not_sent_title" = "결정이 전송되지 않았습니다";
+"notification_approval_action_not_sent_signed_out_body" = "이 요청을 받은 계정에서 로그아웃되어 있습니다. 해당 계정에 로그인한 뒤 요청을 여세요.";
+"notification_approval_action_not_sent_no_account_body" = "Spiral에서 요청을 열어 결정하세요.";
+"screen_account_route_end_call_to_switch" = "계정을 전환하려면 통화를 종료하세요.";
+"screen_call_back_sign_in_to_account" = "다시 전화하려면 해당 계정에 로그인하세요.";
+"screen_call_back_open_chat" = "다시 전화하려면 채팅을 여세요.";
+"screen_account_route_not_opened" = "확인하려면 해당 계정으로 전환하세요.";
+"screen_account_route_still_loading" = "해당 계정을 아직 불러오는 중입니다. 잠시 후 다시 시도하세요.";
+"screen_account_switcher_title" = "계정";
+"screen_add_account_already_signed_in" = "이미 %1$@(으)로 로그인되어 있습니다. 추가할 다른 계정을 선택하세요.";
 "screen_invite_people_share_message" = "Spiral에서 함께해요 — %1$@";
+"screen_invite_people_share_message_with_clip" = "Spiral에서 함께해요 — %1$@\niPhone에서: %2$@";
 "screen_native_call_status_everyone_left" = "모두 나갔습니다";
 "screen_approval_detail_block_action_block" = "차단";
 "screen_agent_activity_action_answered_call" = "통화를 받음";
 "screen_agent_activity_action_said_reply_not_sent" = "답장이 전송되지 않았다고 알림";
 "notice_ai_consent_needed_title" = "답장하려면 AI가 필요합니다";
+"notice_ai_consent_needed_allowed_title" = "AI가 켜져 있습니다";
 "screen_advanced_settings_ai_consent_title" = "타사 AI";
 "screen_native_call_camera_denied_settings" = "설정 열기";
 "notification_approval_action_agent_paused_title" = "에이전트가 일시 중지됨";
 "screen_room_thread_list_empty_title" = "아직 스레드가 없습니다";
 "screen_agent_edit_persona_empty" = "필수 항목입니다. 저장하려면 입력해 주세요.";
 "screen_native_call_failure_join" = "통화에 참여하지 못했습니다.";
+"screen_native_call_failure_join_connection" = "통화를 시작하지 못했습니다. 연결을 확인하세요.";
+"screen_native_call_failure_joining_connection" = "통화에 참여하지 못했습니다. 연결을 확인하세요.";
 "screen_native_call_control_sound" = "소리";
 "screen_native_call_status_reconnecting" = "다시 연결 중…";
 "notice_phrase_changed_body" = "이전 문구로는 더 이상 로그인할 수 없습니다.";
@@ -1375,6 +1430,7 @@
 "screen_settings_new_phrase_passcode_required" = "먼저 기기 암호를 설정하세요 — 문구 변경을 보호합니다";
 "screen_deactivate_account_spiral_handle_prompt" = "이 휴대폰에는 암호가 없으므로, 계정을 삭제하려면 사용자 이름(%1$@)을 입력하세요.";
 "screen_security_sign_in_footer" = "로그인 문구로 새 기기에서 계정을 열 수 있습니다. ‘기기 및 세션’은 브라우저에서 계정 페이지를 엽니다.";
+"screen_security_sign_in_footer_no_phrase" = "로그인 방법으로 새 기기에서 계정을 열 수 있습니다. ‘기기 및 세션’은 브라우저에서 계정 페이지를 엽니다.";
 "screen_agent_settings_visitor_reply" = "바로 답장";
 "screen_agent_activity_action_formatted_reply" = "서식이 있는 답장을 보냄";
 "common_terms_of_use_spiral" = "이용약관";
@@ -1442,9 +1498,12 @@
 "screen_arm_tool_error_agent_does_not_join_calls" = "이 에이전트는 통화에 참여하지 않으므로 통화 도구를 사용할 수 없습니다.";
 "screen_room_interactive_generating_hint" = "보통 1분 이내";
 "notice_phrase_changed_on_device" = "‘%1$@’에서 변경됨.";
-/* AGENT-PLATFORM (1.0.3): the owner-DM card when Sign in with Apple is added. It names no device (security review); a new phrase disconnects Apple. */
+/* AGENT-PLATFORM (1.0.3): the owner-DM card when Sign in with Apple is added. It names no device (security review); changing the phrase disconnects Apple, adding a first one doesn't (1.0.4). */
 "notice_apple_linked_title" = "Apple로 로그인을 추가했습니다";
-"notice_apple_linked_body" = "본인이 아니라면 로그인 문구를 변경하세요. Apple 연결이 해제됩니다.";
+"notice_apple_linked_body" = "본인이 아니라면 ‘보안’을 열고 새 로그인 문구를 설정하세요(문구가 없다면 추가한 뒤 변경하세요). Apple 연결이 해제됩니다.";
+/* AGENT-PLATFORM (1.0.4, G7): the owner-DM card when Sign in with Google is added. It names no device; changing the phrase disconnects Google, adding a first one doesn't. */
+"notice_google_linked_title" = "Google로 로그인을 추가했습니다";
+"notice_google_linked_body" = "본인이 아니라면 ‘보안’을 열고 새 로그인 문구를 설정하세요(문구가 없다면 추가한 뒤 변경하세요). Google 연결이 해제됩니다.";
 "screen_ai_consent_prompt_openai" = "OpenAI: 어시스턴트가 읽는 메시지, 어시스턴트와의 통화에서의 내 음성, 어시스턴트가 텍스트로 변환하는 녹음.";
 "screen_agent_activity_action_used_tool" = "메시지에 도구를 사용함";
 "screen_approval_detail_escalation_first_contact" = "누군가 처음으로 에이전트에게 메시지를 보냈으므로, 답장하기 전에 먼저 확인을 요청합니다.";
@@ -1458,6 +1517,8 @@
 "screen_agent_room_tool_audience_anyone" = "모두";
 "screen_native_call_video_paused" = "영상 일시 중지됨";
 "screen_room_interactive_post_updated" = "게시물 업데이트됨";
+"screen_room_interactive_post_too_large" = "이 게시물은 2 MB보다 커서 아무도 열 수 없습니다. 게시되지 않았습니다.";
+"screen_room_interactive_post_too_large_to_send" = "이 게시물은 2 MB보다 커서 보낼 수 없습니다.";
 "screen_native_call_camera_failed_message" = "카메라를 시작할 수 없어 음성으로 통화를 계속합니다. 잠시 후 카메라 버튼을 다시 눌러 보세요.";
 "screen_media_viewer_open" = "열기";
 "screen_agent_room_tool_audience_except_named" = "%1$@ 님을 제외한 모두";
@@ -1485,6 +1546,7 @@
 "screen_room_details_agents" = "에이전트";
 "state_event_spiral_tool_off_by_you" = "내가 %1$@을(를) 껐습니다";
 "screen_agent_detail_control_section" = "제어";
+"screen_agent_detail_owner_dm_unreachable" = "%1$@ 채팅에서 나갔기 때문에 어시스턴트가 연락할 수 없습니다. 채팅으로 돌아가려면 ‘메시지’를 탭하세요.";
 "screen_agent_activity_reason_escalation_rule_match" = "먼저 확인하라는 규칙이 있음";
 "screen_room_member_details_erase_assistant_memory_alert_message" = "내 어시스턴트가 %1$@ 님에 대해 보관하는 내용(메모, 아웃리치, 승인, 통화 녹취록 속 그 사람의 발언)을 영구적으로 삭제하고 방 도구에서도 제외합니다. 그 사람과의 채팅은 그대로 남습니다. 이 작업은 되돌릴 수 없습니다.";
 "screen_notifications_hub_visitors_section" = "사람들에게서";
@@ -1548,3 +1610,9 @@
 "screen_invites_assistant_decline_warning_spiral" = "내 어시스턴트라면 거절한 뒤에는 채팅을 복원할 수 없습니다.";
 "a11y_roomlist_remove_filter" = "필터 제거: %1$@";
 "a11y_settings_share_profile" = "내 프로필 공유";
+"screen_room_agents_cancel_invite_message" = "%1$@에 대한 초대를 취소합니다. 소유자가 다시 초대할 수 있습니다.";
+"screen_room_agents_remove_from_chat_message" = "이 채팅에서 %1$@을(를) 제거합니다. 이 채팅에서 도구가 중지됩니다. 소유자가 다시 추가할 수 있습니다.";
+"screen_room_timeline_not_translated" = "번역되지 않음";
+"crypto_identity_change_pin_violation_got_it_spiral" = "확인";
+"screen_room_interactive_post_accept_invite_first" = "어시스턴트의 초대를 수락한 다음 게시물을 다시 만드세요.";
+"screen_room_header_connecting" = "연결 중…";

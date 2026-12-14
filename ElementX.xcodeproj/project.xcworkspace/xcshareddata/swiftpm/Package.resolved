@@ -1,5 +1,5 @@
 {
-  "originHash" : "8cf7d178d0914f6242e6dc420a28d8feba63a3ee79cfa76e29319220ad8a90f4",
+  "originHash" : "586e5b54939c6e3c3ce3fc532c0ac3a8064d7197349d0fa1a5e039b0061f648e",
   "pins" : [
     {
       "identity" : "client-sdk-swift",
@@ -15,8 +15,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/spiral-group/compound-design-tokens",
       "state" : {
-        "revision" : "8c97443840a680cd60b9b162363443667dd41757",
-        "version" : "11.3.1-spiral.4"
+        "revision" : "39f2b57cb61950621654d84bc41fda36c674ee6e",
+        "version" : "11.3.1-spiral.5"
       }
     },
     {
@@ -95,8 +95,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/onevcat/Kingfisher",
       "state" : {
-        "revision" : "8648fe649c5d62be38721110f835821906e9242a",
-        "version" : "8.13.0"
+        "revision" : "3feb743b5c92c2b443614d10a00e605212a2b4b1",
+        "version" : "8.14.0"
       }
     },
     {
@@ -140,8 +140,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/guoyingtao/Mantis",
       "state" : {
-        "revision" : "0960be1feed2e62f62a5fddbb8d72b26008db881",
-        "version" : "3.1.0"
+        "revision" : "89764f30f1b39693f4671731cb3c981a6cf4bf42",
+        "version" : "3.1.1"
       }
     },
     {
@@ -176,8 +176,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/spiral-group/matrix-rust-components-swift",
       "state" : {
-        "revision" : "f0849fcbf6d207212aae277b6f78facb510b5134",
-        "version" : "26.10.29-spiral.7"
+        "revision" : "3a56c832deea31becf379d3e0eb458529e8c50c7",
+        "version" : "26.11.17-spiral.32"
       }
     },
     {
@@ -221,8 +221,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/spiral-group/spiral-app-shell",
       "state" : {
-        "revision" : "ed239fe28a7ab06066fcab160b452ab0e3e3cf0d",
-        "version" : "1.1.0"
+        "revision" : "281d30a9e37f0a1abf0a5a41e685ae8c1fc70fcd",
+        "version" : "1.2.0"
       }
     },
     {
@@ -248,8 +248,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/apple/swift-async-algorithms",
       "state" : {
-        "revision" : "789dcf1f3d3f00251482f40a432ab7144c181987",
-        "version" : "1.1.6"
+        "revision" : "13713a4ffdee8abd929f92568ee9462a46ae26e0",
+        "version" : "1.1.7"
       }
     },
     {
@@ -266,8 +266,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/apple/swift-collections",
       "state" : {
-        "revision" : "98ef3c98609a1e31b7e157b5b619579001a789d6",
-        "version" : "1.7.1"
+        "revision" : "f96b909e1a9e469620bc5037c1e24e00153f376f",
+        "version" : "1.7.5"
       }
     },
     {
@@ -356,8 +356,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/pointfreeco/swift-snapshot-testing",
       "state" : {
-        "revision" : "28e5de025e3fd98991791bfbf83023ab3708da03",
-        "version" : "1.19.6"
+        "revision" : "1488390b0735e726564b948bf08b384398bdab5c",
+        "version" : "1.19.7"
       }
     },
     {
@@ -374,8 +374,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/scinfu/SwiftSoup.git",
       "state" : {
-        "revision" : "18b80329749eca5ea29fc50211dca5c7eff5bfec",
-        "version" : "2.13.9"
+        "revision" : "e7f85f4d3dd91ca9a1e94d3328aa1ed5120a8c0f",
+        "version" : "2.14.3"
       }
     },
     {
@@ -392,8 +392,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/tevelee/SwiftUI-Flow.git",
       "state" : {
-        "revision" : "19e86b750b3c67260cbb28c459004c0dfdb11899",
-        "version" : "3.5.1"
+        "revision" : "196e7256758333914eb2313e349032fcd057ba6e",
+        "version" : "3.5.5"
       }
     },
     {

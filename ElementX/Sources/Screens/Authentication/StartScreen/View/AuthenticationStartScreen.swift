@@ -33,6 +33,13 @@ struct AuthenticationStartScreen: View {
             }
             .scrollBounceBehavior(.basedOnSize)
         }
+        // AGENT-PLATFORM (1.0.4, lane T): the bar is hidden, so Add account's way back sits in a row of its own above
+        // the page; it stays put while a tall page scrolls under it.
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if context.viewState.showsBackButton {
+                backButton
+            }
+        }
         .background(.onboardingBlue)
         .lightStatusBar()
         .navigationBarHidden(true) // AGENT-PLATFORM (Brief 0083 L1b): the bar was only for Classic's other options
@@ -59,6 +66,32 @@ struct AuthenticationStartScreen: View {
         .readableFrame()
     }
 
+    // AGENT-PLATFORM (1.0.4, lane T): Add account's way back to the account it came from, as a bar's back button looks
+    // on iOS 26: a 44 pt glass circle, here with a white chevron on the blue. The auth flow is a new root, so there's no
+    // swipe back.
+    private var backButton: some View {
+        Button { context.send(viewAction: .cancelAddingAccount) } label: {
+            Image(systemName: "chevron.backward")
+                .font(.compound.headingSMSemibold)
+                .foregroundStyle(.white)
+                .frame(width: 44, height: 44)
+                // A deeper shade of the blue under the chevron: on the glass alone, over the gradient's light top, the
+                // white read 2.85:1, under the 3:1 a graphic needs. With it about 4:1, before iOS 26 too.
+                .background(.black.opacity(0.18), in: Circle())
+                .spiralGlass(in: Circle(), isInteractive: true, snapshotBackground: .white.opacity(0.2))
+                .contentShape(.circle)
+                .environment(\.colorScheme, .dark) // The glass sits on the blue in both appearances.
+                .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(L10n.actionBack)
+        .accessibilityShowsLargeContentViewer() // The glyph stops growing at AX1 in its 44 pt circle.
+        .accessibilityIdentifier(A11yIdentifiers.authenticationStartScreen.back)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, CompoundDesignTokens.space4X)
+        .padding(.top, CompoundDesignTokens.space1X)
+    }
+
     // AGENT-PLATFORM (1.0.3 onboarding): the stories; a white-label build keeps the logo alone.
     @ViewBuilder
     func content(availableHeight: CGFloat) -> some View {
@@ -83,6 +116,7 @@ struct AuthenticationStartScreen: View {
                 .scaledFrame(size: 32, relativeTo: .compound.headingMD)
                 .appLogoEdge(hasShadow: false) // AGENT-PLATFORM (Brief 0083, decision 370)
                 .accessibilityHidden(true)
+                .launchLogoLandingSpot() // AGENT-PLATFORM (1.0.4 cold start)
             
             if !context.viewState.hideBrandChrome {
                 Text(InfoPlistReader.main.productionAppName)
@@ -245,6 +279,8 @@ struct AuthenticationStartScreen_Previews: PreviewProvider, TestablePreview, Spi
                                                                      inviterUserID: "@alice:spiral.md"))
     // AGENT-PLATFORM (1.0.3 onboarding): a campaign's invitation names no one.
     static let campaignViewModel = makeViewModel(pendingInvite: .init(token: "TESTFLIGHT"))
+    // AGENT-PLATFORM (1.0.4, lane T): Add account, with its way back.
+    static let addAccountViewModel = makeViewModel(isAddingAccount: true)
     
     static var previews: some View {
         AuthenticationStartScreen(context: viewModel.context)
@@ -253,15 +289,17 @@ struct AuthenticationStartScreen_Previews: PreviewProvider, TestablePreview, Spi
             .previewDisplayName("Invited")
         AuthenticationStartScreen(context: campaignViewModel.context)
             .previewDisplayName("Invited by a campaign")
+        AuthenticationStartScreen(context: addAccountViewModel.context)
+            .previewDisplayName("Add Account") // upstream's name, so its references are the ones replaced
         // AGENT-PLATFORM (Brief 0083 L1b): no "Provisioned" or "Classic App" preview.
     }
     
-    static func makeViewModel(pendingInvite: PendingInvite? = nil) -> AuthenticationStartScreenViewModel {
+    static func makeViewModel(pendingInvite: PendingInvite? = nil, isAddingAccount: Bool = false) -> AuthenticationStartScreenViewModel {
         let appSettings = AppSettings.volatile()
         appSettings.pendingInvite = pendingInvite
         
         return AuthenticationStartScreenViewModel(authenticationService: AuthenticationService.mock,
-                                                  isBugReportServiceEnabled: true,
+                                                  isAddingAccount: isAddingAccount, // AGENT-PLATFORM (1.0.4, lane T)
                                                   appSettings: appSettings,
                                                   userIndicatorController: UserIndicatorControllerMock()) // AGENT-PLATFORM (Brief 0083 L1b)
     }

@@ -565,8 +565,8 @@ struct TimelineItemFactoryTests {
         let item = EventTimelineItemProxy(item: .mockOtherMessageLike(sender: agent, originalJSON: fallback), uniqueID: .init("0"))
         let row = try #require(factory.buildTimelineItem(for: item, isDM: false) as? StateRoomTimelineItem,
                                "the fallback is a state row")
-        #expect(row.body == stateEventStringBuilder.buildSpiralToolsFallbackString(rawEventJSON: fallback,
-                                                                                   sender: TimelineItemSender(id: agent)))
+        let expected = try #require(spiralToolsFallbackRow(rawJson: fallback, sender: agent, ownUserId: ownUserID))
+        #expect(row.body == stateEventStringBuilder.buildSpiralToolsRowString(expected, sender: TimelineItemSender(id: agent)))
         
         let unknown = #"{"type":"com.example.unknown","sender":"@bob:matrix.org","content":{}}"#
         let other = EventTimelineItemProxy(item: .mockOtherMessageLike(sender: "@bob:matrix.org", originalJSON: unknown), uniqueID: .init("1"))
@@ -701,7 +701,7 @@ extension TimelineItemFactoryTests {
          "description":"","aspect":"1:1","source":"tug-of-war/app.jsx","manifest":"tug-of-war/manifest.json"}]}
         """
         let titles = SpiralAppTemplateTitles(defaults: defaults)
-        try titles.store(JSONDecoder().decode(SpiralAppCatalog.self, from: Data(index.utf8)))
+        try titles.store(titlesJSON: spiralCatalogParse(indexJson: index, languages: []).titlesJson())
         let factory = RoomTimelineItemFactory(userID: "@alice:spiral.md",
                                               attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder()),
                                               stateEventStringBuilder: RoomStateEventStringBuilder(userID: "@alice:spiral.md"),
@@ -718,5 +718,108 @@ extension TimelineItemFactoryTests {
         }
         #expect(pinned.body == readerTitle)
         #expect(readerTitle == "Tug of war", "the test simulator reads English")
+    }
+}
+
+// AGENT-PLATFORM (1.0.4, AD66): a notice card, a call summary card and the «generating» row come only from THIS
+// server's agents. `@agent-x:other.org` is anybody's name on another server, and gets the plain text it carries.
+extension TimelineItemFactoryTests {
+    private static let ownUserID = "@alice:spiral.md"
+    private static let localAgent = "@agent-x:spiral.md"
+    private static let foreignAgent = "@agent-x:other.org"
+    private static let person = "@mallory:spiral.md"
+    
+    private static func noticeFactory() -> RoomTimelineItemFactory {
+        RoomTimelineItemFactory(userID: ownUserID,
+                                attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder()),
+                                stateEventStringBuilder: RoomStateEventStringBuilder(userID: ownUserID))
+    }
+    
+    private static func build(_ item: EventTimelineItem) -> RoomTimelineItemProtocol? {
+        noticeFactory().buildTimelineItem(for: EventTimelineItemProxy(item: item, uniqueID: .init("0")), isDM: true)
+    }
+    
+    @Test
+    func aNoticeIsACardFromThisServersAgent() {
+        #expect(Self.build(.mockSpiralNotice(sender: Self.localAgent)) is SpiralNoticeRoomTimelineItem)
+    }
+    
+    @Test
+    func aNoticeFromAnotherServersAgentIsItsPlainBody() throws {
+        let item = try #require(Self.build(.mockSpiralNotice(sender: Self.foreignAgent)) as? TextRoomTimelineItem)
+        #expect(item.content.body == "fallback")
+    }
+    
+    @Test
+    func aNoticeFromAPersonIsItsPlainBody() throws {
+        let item = try #require(Self.build(.mockSpiralNotice(sender: Self.person)) as? TextRoomTimelineItem)
+        #expect(item.content.body == "fallback")
+    }
+    
+    private static let summaryFacts = #"{"kind":"call_summary","title":"Call summary","summary":"We agreed.","decisions":[],"action_items":[]}"#
+    
+    @Test
+    func aCallSummaryIsACardFromThisServersAgent() {
+        #expect(Self.build(.mockCallSummary(sender: Self.localAgent, facts: Self.summaryFacts)) is CallSummaryRoomTimelineItem)
+    }
+    
+    @Test
+    func aCallSummaryFromAnotherServersAgentIsItsPlainBody() throws {
+        let item = try #require(Self.build(.mockCallSummary(sender: Self.foreignAgent, facts: Self.summaryFacts)) as? TextRoomTimelineItem)
+        #expect(item.content.body == "The whole summary")
+    }
+    
+    @Test
+    func aCallSummaryFromAPersonIsItsPlainBody() throws {
+        let item = try #require(Self.build(.mockCallSummary(sender: Self.person, facts: Self.summaryFacts)) as? TextRoomTimelineItem)
+        #expect(item.content.body == "The whole summary")
+    }
+    
+    @Test
+    func theGeneratingRowComesFromThisServersAgent() throws {
+        let item = try #require(Self.build(Self.generating(sender: Self.localAgent)) as? InteractiveGeneratingRoomTimelineItem)
+        #expect(item.body == "Making a draft v1…")
+    }
+    
+    @Test
+    func generatingFromAnotherServersAgentIsAPlainNotice() throws {
+        let item = try #require(Self.build(Self.generating(sender: Self.foreignAgent)) as? TextRoomTimelineItem)
+        #expect(item.content.body == "Making a draft v1…")
+    }
+    
+    @Test
+    func generatingFromAPersonIsAPlainNotice() throws {
+        let item = try #require(Self.build(Self.generating(sender: Self.person)) as? TextRoomTimelineItem)
+        #expect(item.content.body == "Making a draft v1…")
+    }
+    
+    /// The reply quotation follows the row: only this server's agent's notice reads as one.
+    @Test
+    func aQuotedNoticeReadsAsANoticeOnlyFromThisServersAgent() throws {
+        let data = #"{"com.spiral.notice":{"kind":"phrase_changed","device_name":"iPhone"}}"#
+        let notice = try #require(SpiralNotice(msgtype: SpiralNotice.msgtype, data: data))
+        let quoted = MessageType.other(msgtype: SpiralNotice.msgtype, body: "fallback", data: data)
+        let factory = Self.noticeFactory()
+        
+        let bodies = [Self.localAgent, Self.foreignAgent, Self.person].map { senderID -> String? in
+            guard case .text(let content) = factory.buildMessageTimelineItemContent(messageType: quoted, senderID: senderID, senderDisplayName: nil) else {
+                return nil
+            }
+            return content.body
+        }
+        #expect(bodies == [notice.plainText, "fallback", "fallback"])
+    }
+    
+    /// The agent's «generating» marker as the SDK fork hands it over: `.other(msgtype, body, data)`.
+    private static func generating(sender: String, body: String = "Making a draft v1…") -> EventTimelineItem {
+        let messageType = MessageType.other(msgtype: InteractiveGeneratingRoomTimelineItem.msgtype, body: body, data: "{}")
+        let content = TimelineItemContent.msgLike(content: .init(kind: .message(content: .init(msgType: messageType,
+                                                                                               body: body,
+                                                                                               isEdited: false,
+                                                                                               mentions: nil)),
+                                                                 inReplyTo: nil,
+                                                                 threadRoot: nil,
+                                                                 threadSummary: nil))
+        return .init(configuration: .init(sender: sender, content: content))
     }
 }

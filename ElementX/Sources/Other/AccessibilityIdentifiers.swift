@@ -36,7 +36,7 @@ enum A11yIdentifiers {
     static let serverConfirmationScreen = ServerConfirmationScreen()
     static let sessionVerificationScreen = SessionVerificationScreen()
     static let settingsScreen = SettingsScreen()
-    static let softLogoutScreen = SoftLogoutScreen()
+    static let accountSwitcherScreen = AccountSwitcherScreen() // AGENT-PLATFORM (1.0.4, multi-account iOS-5)
     static let startChatScreen = StartChatScreen()
     static let roomMemberDetailsScreen = RoomMemberDetailsScreen()
     static let createRoomScreen = CreateRoomScreen()
@@ -126,6 +126,8 @@ enum A11yIdentifiers {
     
     struct EncryptionResetScreen {
         let continueReset = "encryption_reset-continue_reset"
+        let signOut = "encryption_reset-sign_out"
+        let cancel = "encryption_reset-cancel"
     }
     
     struct EncryptionResetPasswordScreen {
@@ -171,6 +173,7 @@ enum A11yIdentifiers {
         // AGENT-PLATFORM (Brief 0073).
         let invitedBanner = "authentication_start-invited_banner"
         let createAccount = "authentication_start-create_account" // AGENT-PLATFORM (decision 146)
+        let back = "authentication_start-back" // AGENT-PLATFORM (1.0.4, lane T): Add account's way back
     }
     
     // AGENT-PLATFORM (Brief 0073 / ADR-0008).
@@ -297,9 +300,9 @@ enum A11yIdentifiers {
     }
     
     struct SecureBackupRecoveryKeyScreen {
-        let generateRecoveryKey = "secure_backup_recovery_key-generate_recovery_key"
         let copyRecoveryKey = "secure_backup_recovery_key-copy_recovery_key"
         let done = "secure_backup_recovery_key-done"
+        let finish = "secure_backup_recovery_key-finish"
         let recoveryKeyField = "secure_backup_recovery_key-recovery_key_field"
         let confirm = "secure_backup_recovery_key-confirm"
     }
@@ -329,7 +332,14 @@ enum A11yIdentifiers {
         let appearanceAndMedia = "settings-appearance_and_media" // AGENT-PLATFORM (decision 187).
         let deleteAccount = "settings-delete_account" // AGENT-PLATFORM (decision 146).
         let account = "settings-account"
+        let editProfile = "settings-edit_profile" // AGENT-PLATFORM (1.0.4): the bar's Edit button.
         let addAccount = "settings-add_account"
+        
+        let otherAccountPrefix = "settings-other_account"
+        func otherAccount(_ userID: String) -> String {
+            "\(otherAccountPrefix):\(userID)"
+        }
+        
         let secureBackup = "settings-secure_backup"
         let notifications = "settings-notifications"
         let analytics = "settings-analytics"
@@ -339,24 +349,22 @@ enum A11yIdentifiers {
         let logout = "settings-logout"
     }
     
+    // AGENT-PLATFORM (1.0.4, multi-account iOS-5): the accounts sheet on the Settings tab.
+    struct AccountSwitcherScreen {
+        let addAccount = "account_switcher-add_account"
+        func account(_ userID: String) -> String {
+            "account_switcher-account:\(userID)"
+        }
+    }
+    
     // AGENT-PLATFORM (decision 187).
     struct SecuritySettingsScreen {
         let newPhrase = "security_settings-new_phrase"
         let apple = "security_settings-apple" // AGENT-PLATFORM (1.0.3)
+        let google = "security_settings-google" // AGENT-PLATFORM (1.0.4, G7)
         let devices = "security_settings-devices"
         let encryption = "security_settings-encryption"
         let screenLock = "security_settings-screen_lock"
-    }
-    
-    struct SoftLogoutScreen {
-        let title = "soft_logout-title"
-        let message = "soft_logout-message"
-        let password = "soft_logout-password"
-        let forgotPassword = "soft_logout-forgot_password"
-        let next = "soft_logout-next"
-        let clearDataTitle = "soft_logout-clear_data_title"
-        let clearDataMessage = "soft_logout-clear_data_message"
-        let clearData = "soft_logout-clear_data"
     }
     
     struct StartChatScreen {
@@ -488,6 +496,7 @@ enum A11yIdentifiers {
     
     struct DeactivateAccountScreen {
         let delete = "deactivate_account-delete"
+        let account = "deactivate_account-account" // AGENT-PLATFORM (1.0.4)
     }
     
     struct RoomSelectionScreen {
@@ -555,6 +564,8 @@ enum A11yIdentifiers {
     
     struct AgentDetailScreen {
         let message = "agent_detail-message"
+        // AGENT-PLATFORM (1.0.4): the owner left the DM.
+        let ownerDMUnreachableBanner = "agent_detail-owner_dm_unreachable"
         let addToChat = "agent_detail-add_to_chat"
         let activity = "agent_detail-activity"
         let usage = "agent_detail-usage"
@@ -594,6 +605,8 @@ enum A11yIdentifiers {
     }
     
     struct AddToolScreen {
+        let agentJoining = "add_tool-agent_joining" // AGENT-PLATFORM (1.0.4)
+        
         func kind(_ kind: String) -> String {
             "add_tool-kind:\(kind)"
         }

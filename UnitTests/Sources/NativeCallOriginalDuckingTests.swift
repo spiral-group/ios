@@ -76,6 +76,27 @@ struct NativeCallOriginalDuckingTests {
         }
     }
 
+    /// 1.0.4 low defect #32: the gain a microphone gets is logged, never whose microphone it is or its track's name.
+    @Test
+    @MainActor
+    func aDuckedMicrophoneIsLoggedWithoutWhoseItIs() async throws {
+        let media = FakeMedia()
+        let speaker = "@speaker-\(UUID().uuidString):h"
+        media.audio.append(.init(identity: "\(speaker):SPEAKERDEVICE", sid: "MIC_SPEAKER", name: "mic-lane-\(UUID().uuidString)") { _ in })
+        let lane = media.audio[0].name
+        let controller = NativeCallOriginalDuckingController(media: media)
+        let order = NativeCallOriginalDucking(floor: 0.15, identitiesBySpeaker: [speaker: ["\(speaker):SPEAKERDEVICE"]])
+
+        let log = try await LogCapture.text {
+            controller.setOrder(order)
+        }
+
+        #expect(log.contains("Original ducking: a track's gain is 0.15"), "the gain still reaches the log")
+        #expect(!log.contains(speaker), "a speaker's MXID never reaches the log at info")
+        #expect(!log.contains("SPEAKERDEVICE"), "nor their device")
+        #expect(!log.contains(lane), "nor the track's name")
+    }
+
     /// The whole point of rev. 2: the order alone sets the gain — before
     /// any lane exists, and it stays there with nothing else happening.
     @Test

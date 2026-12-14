@@ -21,15 +21,57 @@ final class NotificationManager: NSObject, NotificationManagerProtocol {
     private var services: [String: NotificationServiceProtocol] = [:]
     private var serviceCancellables: [String: Set<AnyCancellable>] = [:]
     private var cancellables = Set<AnyCancellable>()
+    /// AGENT-PLATFORM (1.0.4): the last Spiral registration round queued; each waits for the one before.
+    private var spiralPushRound: Task<Void, Never>?
+    /// AGENT-PLATFORM (1.0.4): a round is queued and hasn't read the accounts yet, so it covers a later change too.
+    private var isSpiralPushRoundQueued = false
+    /// AGENT-PLATFORM (1.0.4): a round is registering the accounts.
+    private var isSpiralPushRoundRunning = false
+    /// AGENT-PLATFORM (1.0.4): the last round had a registration fail; the app's next activation runs one more.
+    private var needsSpiralPushRetry = false
+    /// AGENT-PLATFORM (1.0.4): the one retry after a pause has fired, until a round succeeds again.
+    private var hasPausedSpiralPushRetry = false
+    /// AGENT-PLATFORM (1.0.4): the pause the last failed round started; a newer one, or a success, cancels it.
+    private var pausedSpiralPushRetry: Task<Void, Never>?
+    private let spiralPushRetryPause: () async -> Void
+    private let isApplicationActive: () -> Bool
+    
+    /// AGENT-PLATFORM (1.0.4): whether a failed Spiral registration is waiting to be retried; for tests.
+    var isSpiralPushRetryPending: Bool {
+        needsSpiralPushRetry || pausedSpiralPushRetry != nil
+    }
+    
+    /// AGENT-PLATFORM (1.0.4): whether a paused retry is waiting for its pause to end; for tests.
+    var isSpiralPushRetryPaused: Bool {
+        pausedSpiralPushRetry != nil
+    }
     
     private var isAnyAccountEnabled: Bool {
         services.values.contains { $0.isEnabled }
     }
     
-    init(notificationCenter: UserNotificationCenterProtocol, appSettings: AppSettings) {
+    /// AGENT-PLATFORM (1.0.4): `spiralPushRetryPause` (30 s), `didBecomeActive` and `isApplicationActive` pace the retry
+    /// of a Spiral registration round that failed; tests set them.
+    init(notificationCenter: UserNotificationCenterProtocol,
+         appSettings: AppSettings,
+         spiralPushRetryPause: @escaping () async -> Void = { try? await Task.sleep(for: .seconds(30)) },
+         didBecomeActive: AnyPublisher<Void, Never> = NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)
+             .map { _ in }
+             .eraseToAnyPublisher(),
+         isApplicationActive: @escaping () -> Bool = { UIApplication.shared.applicationState == .active }) {
         self.notificationCenter = notificationCenter
         self.appSettings = appSettings
+        self.spiralPushRetryPause = spiralPushRetryPause
+        self.isApplicationActive = isApplicationActive
         super.init()
+        
+        didBecomeActive
+            .sink { [weak self] in
+                guard let self, needsSpiralPushRetry else { return }
+                MXLog.info("Registering the accounts with Spiral again after a failed registration.")
+                registerSpiralPushDevices()
+            }
+            .store(in: &cancellables)
     }
     
     // MARK: NotificationManagerProtocol
@@ -93,7 +135,16 @@ final class NotificationManager: NSObject, NotificationManagerProtocol {
                                                           intentIdentifiers: [],
                                                           options: [])
 
-        notificationCenter.setNotificationCategories([messageCategory, inviteCategory, approvalCategory, verificationCategory, blockRequestCategory])
+        // AGENT-PLATFORM: defect 8 a, d (AD48, AD49) — the notice a lock-screen
+        // decision leaves when it may not have gone or its message wasn't
+        // sent. Tap-only: nothing sends a decision again.
+        let approvalNoticeCategory = UNNotificationCategory(identifier: NotificationConstants.Category.approvalNotice,
+                                                            actions: [],
+                                                            intentIdentifiers: [],
+                                                            options: [])
+
+        notificationCenter.setNotificationCategories([messageCategory, inviteCategory, approvalCategory, verificationCategory, blockRequestCategory,
+                                                      approvalNoticeCategory])
         notificationCenter.delegate = self
         
         NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)
@@ -113,6 +164,7 @@ final class NotificationManager: NSObject, NotificationManagerProtocol {
         for service in services.values {
             await service.register(deviceToken: deviceToken)
         }
+        registerSpiralPushDevices() // AGENT-PLATFORM (1.0.4)
     }
     
     func registrationFailed(with error: Error) {
@@ -149,7 +201,10 @@ final class NotificationManager: NSObject, NotificationManagerProtocol {
         ]
         
         if let deviceToken {
-            Task { await service.register(deviceToken: deviceToken) }
+            Task {
+                await service.register(deviceToken: deviceToken)
+                registerSpiralPushDevices() // AGENT-PLATFORM (1.0.4): one more account on the key.
+            }
         } else {
             registerForRemoteNotificationsIfAuthorized()
         }
@@ -162,8 +217,12 @@ final class NotificationManager: NSObject, NotificationManagerProtocol {
         if services.isEmpty {
             // Signing out of the last account unregisters from APNs, so the next account registers again.
             deviceToken = nil
+            // AGENT-PLATFORM (1.0.4): nothing left to retry; the next account starts afresh.
+            resetSpiralPushRetry()
         } else {
             updateAppBadgeCount()
+            // AGENT-PLATFORM (1.0.4): the account that took the key may be the one gone; the next one takes it now.
+            registerSpiralPushDevices()
         }
     }
     
@@ -187,7 +246,101 @@ final class NotificationManager: NSObject, NotificationManagerProtocol {
             Task { await removeDeliveredNotifications(of: userID, where: isIncluded) }
         case .requestAuthorization:
             requestAuthorization()
+        case .registerSpiralPushDevices:
+            registerSpiralPushDevices()
         }
+    }
+    
+    /// AGENT-PLATFORM (1.0.4 multi-account, option B of 2026-11-29; backend `docs/API.md` § "Push devices: `append`"):
+    /// the accounts share the APNs key in the Spiral push registry. Each round registers every account whose
+    /// notifications are on, one after another, in the order of their user ids, so the same account goes first at
+    /// every launch. The first registers without `append`, taking the key from everyone else (strangers and accounts
+    /// signed out offline included); the others append beside it, with the taker's secret (decision of 2026-12-01).
+    /// Runs at each token, and whenever the accounts on the key change: an account added, one removed, one's
+    /// notifications turned on. It is the only path that registers with Spiral.
+    private func registerSpiralPushDevices() {
+        guard deviceToken != nil, !isSpiralPushRoundQueued else { return }
+        isSpiralPushRoundQueued = true
+        let previousRound = spiralPushRound
+        spiralPushRound = Task { [weak self] in
+            await previousRound?.value
+            await self?.runSpiralPushRound()
+        }
+    }
+    
+    /// Each platform (`spiralPushRegistryURL`) has its own registry, so each has its own taker: the first of its
+    /// accounts whose registration went through. One that failed, was refused or sent nothing leaves the key to the
+    /// next; the retry puts the order back. Every `append` after the take carries the taker's `client_secret` as
+    /// `taker_client_secret`, so a stranger who learned the key can't append to it.
+    ///
+    /// A 409 to an `append` (another owner holds its secret, the key has its ten owners, or its taker is no longer the
+    /// one whose secret it carries) redoes the round once, which takes the key back first; then it stops whatever the
+    /// answer. A failure worth retrying (`.failed`, `.secretUnreadable`) in the last attempt, or a 409 that ends it
+    /// (the accounts after it are left without a row), is retried at the app's next activation, and once after
+    /// `spiralPushRetryPause` while the app is active; never in a loop. A permanent refusal waits for the next launch.
+    private func runSpiralPushRound() async {
+        isSpiralPushRoundQueued = false
+        isSpiralPushRoundRunning = true
+        defer { isSpiralPushRoundRunning = false }
+        var hasTransientFailure = false
+        var endsRefused = false
+        for attempt in 1...2 {
+            let services = services.values.filter(\.isEnabled).sorted { $0.userID < $1.userID }
+            var outcome = SpiralPushRegistrationOutcome.skipped
+            // Each registry's taker in this attempt, by its `client_secret`.
+            var takerClientSecrets = [URL: String]()
+            // The last attempt decides: a failure the redo got past isn't retried.
+            hasTransientFailure = false
+            for service in services {
+                let registry = service.spiralPushRegistryURL
+                let takerClientSecret = takerClientSecrets[registry]
+                outcome = await service.registerSpiralPushDevice(takerClientSecret: takerClientSecret)
+                switch outcome {
+                case .registered(let clientSecret):
+                    if takerClientSecret == nil {
+                        takerClientSecrets[registry] = clientSecret
+                    }
+                case .failed, .secretUnreadable: hasTransientFailure = true
+                case .conflict, .refused, .skipped: break
+                }
+                if outcome == .conflict { break }
+            }
+            endsRefused = outcome == .conflict
+            guard endsRefused else { break }
+            MXLog.error(attempt == 1 ? "A Spiral push registration was refused, registering the accounts again." : "A Spiral push registration was refused again, stopping.")
+        }
+        // The last account signed out meanwhile: nothing is left to retry (`remove(userID:)` reset it).
+        guard !services.isEmpty else { return }
+        scheduleSpiralPushRetry(afterFailure: hasTransientFailure || endsRefused)
+    }
+    
+    /// The paused retry is spent only when its round starts: a wake in the background, or one while another round is
+    /// queued or on its way, leaves it for that round's end to arm again.
+    private func scheduleSpiralPushRetry(afterFailure hasFailure: Bool) {
+        pausedSpiralPushRetry?.cancel()
+        pausedSpiralPushRetry = nil
+        needsSpiralPushRetry = hasFailure
+        guard hasFailure else {
+            hasPausedSpiralPushRetry = false
+            return
+        }
+        guard !hasPausedSpiralPushRetry else { return }
+        pausedSpiralPushRetry = Task { [weak self, spiralPushRetryPause] in
+            await spiralPushRetryPause()
+            guard !Task.isCancelled, let self else { return }
+            pausedSpiralPushRetry = nil
+            guard needsSpiralPushRetry, isApplicationActive(), !isSpiralPushRoundQueued, !isSpiralPushRoundRunning else { return }
+            hasPausedSpiralPushRetry = true
+            MXLog.info("Registering the accounts with Spiral again after a pause.")
+            registerSpiralPushDevices()
+        }
+    }
+    
+    private func resetSpiralPushRetry() {
+        pausedSpiralPushRetry?.cancel()
+        pausedSpiralPushRetry = nil
+        needsSpiralPushRetry = false
+        hasPausedSpiralPushRetry = false
     }
     
     private func requestAuthorization() {

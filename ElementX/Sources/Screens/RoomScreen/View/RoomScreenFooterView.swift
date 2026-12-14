@@ -16,7 +16,7 @@ struct RoomScreenFooterView: View {
     
     private var borderColor: Color {
         switch details {
-        case .pinViolation:
+        case .pinViolation, .spiralMovesPaused: // AGENT-PLATFORM (spiral.28)
             .compound.borderInfoSubtle
         case .verificationViolation:
             .compound.borderCriticalSubtle
@@ -27,7 +27,7 @@ struct RoomScreenFooterView: View {
     
     private var gradient: Gradient {
         switch details {
-        case .pinViolation:
+        case .pinViolation, .spiralMovesPaused: // AGENT-PLATFORM (spiral.28)
             .compound.info
         case .verificationViolation:
             .compound.critical
@@ -52,7 +52,45 @@ struct RoomScreenFooterView: View {
             pinViolation(member: member, learnMoreURL: learnMoreURL)
         case .verificationViolation(member: let member, learnMoreURL: let learnMoreURL):
             verificationViolation(member: member, learnMoreURL: learnMoreURL)
+        case .spiralMovesPaused: // AGENT-PLATFORM (1.0.4, SDK spiral.28)
+            spiralMovesPaused
         }
+    }
+    
+    // AGENT-PLATFORM (1.0.4, SDK spiral.28; docs DESIGNS/posts-moves-simplified.md): a post's move refused for a
+    // security change. Element's banner, one action, «Review», and the close of the room's banners.
+    private var spiralMovesPaused: some View {
+        VStack(spacing: 16) {
+            HStack(alignment: .top, spacing: 16) {
+                CompoundIcon(\.lockSolid, size: .medium, relativeTo: .compound.bodyMD)
+                    .foregroundColor(.compound.iconInfoPrimary)
+                    .accessibilityHidden(true)
+                
+                Text(UntranslatedL10n.screenRoomSpiralPostMovesPaused)
+                    .font(.compound.bodyMD)
+                    .foregroundColor(.compound.textPrimary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                
+                Button {
+                    callback(.closeSpiralMovesPaused)
+                } label: {
+                    CompoundIcon(\.close, size: .medium, relativeTo: .compound.bodySMSemibold)
+                        .foregroundColor(.compound.iconTertiary)
+                }
+                .accessibilityLabel(L10n.actionClose)
+            }
+            
+            Button {
+                callback(.reviewSpiralMovesPaused)
+            } label: {
+                Text(UntranslatedL10n.screenRoomSpiralPostMovesPausedReview)
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.compound(.primary, size: .medium))
+        }
+        .padding(.top, 16)
+        .padding(.horizontal, 16)
+        .padding(.bottom, 8)
     }
     
     private func pinViolation(member: RoomMemberProxyProtocol,
@@ -75,7 +113,9 @@ struct RoomScreenFooterView: View {
             Button {
                 callback(.resolvePinViolation(userID: member.userID))
             } label: {
-                Text(L10n.actionDismiss)
+                // AGENT-PLATFORM (1.0.4): the button accepts the new identity; Element's «Dismiss» reads as «reject the
+                // person» in Ukrainian («Відхилити»), so the banner says «Got it» in its own string.
+                Text(UntranslatedL10n.cryptoIdentityChangePinViolationGotItSpiral)
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.compound(.primary, size: .medium))
@@ -171,5 +211,9 @@ struct RoomScreenFooterView_Previews: PreviewProvider, TestablePreview {
             .previewDisplayName("Without displayname")
         RoomScreenFooterView(details: verificationViolationDetails, mediaProvider: MediaProviderMock(.init())) { _ in }
             .previewDisplayName("Verification Violation")
+        // AGENT-PLATFORM (1.0.4, SDK spiral.28)
+        RoomScreenFooterView(details: .spiralMovesPaused(.verifiedUser(.changedIdentity(users: ["@bob:matrix.org"]))),
+                             mediaProvider: MediaProviderMock(.init())) { _ in }
+            .previewDisplayName("Post moves paused")
     }
 }

@@ -445,7 +445,7 @@ struct NativeAgentCenterControllerTests {
         #expect(controller.pendingEndingRecheck == nil)
     }
 
-    /// Fable review: one failed read inside the teardown window ended the
+    /// review: one failed read inside the teardown window ended the
     /// re-reads, leaving "Removing…" until the next doorbell. A failure keeps
     /// them going while the last known session is still ending.
     @Test
@@ -835,6 +835,13 @@ struct NativeAgentCenterControllerTests {
         }
     }
 
+    /// Until the newest switch write out for the recording is for `enabled`: the tap replaced the one before it.
+    private static func untilReplaced(_ controller: NativeAgentCenterController, by enabled: Bool) async {
+        while controller.switchWriteOut(sessionID: "session-1", control: .recording) != enabled {
+            await Task.yield()
+        }
+    }
+
     private func makeController(service: AgentPlatformServiceProtocol?,
                                 members: Set<String> = ["@assistant-red:spiral.md"],
                                 endingRecheckInterval: Duration = .seconds(1),
@@ -924,6 +931,68 @@ struct NativeAgentCenterControllerTests {
         #expect(controller.snapshot.lastError == nil)
     }
 
+    // MARK: - Defect 10 (2026-11-25): a failed «Stop translation» is the translation's, not Talk's
+
+    /// A refused or dropped «Stop translation» (a conflict, a lost connection, a session gone meanwhile) is reported on
+    /// the translation's row: the sheet shows the reason there, and its «Try again» stops translation again. Reported on
+    /// the main job, it lands on Talk, whose «Try again» turns the talk on for everyone while translation goes on.
+    @Test
+    func aFailedStopTranslationIsReportedOnTheTranslationRow() async {
+        let errors: [VoiceControlsError] = [.conflict, .unavailable("offline"), .gone]
+        for error in errors {
+            let service = makeService(contexts: [makeContext()],
+                                      controls: makeControls(recordingEnabled: false, recordingRevision: 0, forLanguage: "uk", overrideRevision: 3))
+            let controller = makeController(service: service)
+            await controller.reload()
+            service.disableVoiceTranslationSessionIDRevisionReturnValue = .failure(error)
+
+            let ok = await controller.disableTranslation(sessionID: "session-1")
+
+            #expect(!ok, "\(error)")
+            #expect(service.disableVoiceTranslationSessionIDRevisionReceivedArguments?.revision == 3)
+            #expect(controller.snapshot.lastError == NativeAgentCenterError(error), "\(error)")
+            #expect(controller.snapshot.lastErrorScope == .session("session-1", .translation), "\(error): on Translation, never on Talk (.mainJob)")
+        }
+    }
+
+    /// The local refusals of «Stop translation» (someone else's session, a session no longer in the snapshot) say so
+    /// on the translation's row too, and never reach the platform.
+    @Test
+    func aStopTranslationRefusedLocallyIsReportedOnTheTranslationRow() async {
+        let service = makeService(contexts: [makeContext(canControl: false)],
+                                  controls: makeControls(recordingEnabled: false, recordingRevision: 0, forLanguage: "uk", overrideRevision: 3))
+        let controller = makeController(service: service)
+        await controller.reload()
+
+        #expect(await controller.disableTranslation(sessionID: "session-1") == false)
+        #expect(controller.snapshot.lastError == .notOwner)
+        #expect(controller.snapshot.lastErrorScope == .session("session-1", .translation))
+
+        #expect(await controller.disableTranslation(sessionID: "session-gone") == false)
+        #expect(controller.snapshot.lastError == .gone)
+        #expect(controller.snapshot.lastErrorScope == .session("session-gone", .translation))
+        #expect(service.disableVoiceTranslationSessionIDRevisionCalled == false)
+    }
+
+    /// The stop that is the first half of L11's switch to the talk says why on Talk, the button tapped: the local
+    /// refusals take the row they are given too.
+    @Test
+    func aStopTranslationRefusedLocallyIsReportedOnTheRowItIsGiven() async {
+        let service = makeService(contexts: [makeContext(canControl: false)],
+                                  controls: makeControls(recordingEnabled: false, recordingRevision: 0, forLanguage: "uk", overrideRevision: 3))
+        let controller = makeController(service: service)
+        await controller.reload()
+
+        #expect(await controller.disableTranslation(sessionID: "session-1", errorRow: .mainJob) == false)
+        #expect(controller.snapshot.lastError == .notOwner)
+        #expect(controller.snapshot.lastErrorScope == .session("session-1", .mainJob))
+
+        #expect(await controller.disableTranslation(sessionID: "session-gone", errorRow: .mainJob) == false)
+        #expect(controller.snapshot.lastError == .gone)
+        #expect(controller.snapshot.lastErrorScope == .session("session-gone", .mainJob))
+        #expect(service.disableVoiceTranslationSessionIDRevisionCalled == false)
+    }
+
     // MARK: - ADR-0094 A.8: the catalog before the first attach
 
     /// The language lists have the catalog with no session and no agent: it is read through the port.
@@ -949,6 +1018,26 @@ struct NativeAgentCenterControllerTests {
         await controller.reload()
 
         #expect(controller.snapshot.availableLanguages.map(\.code) == ["en", "uk", "zh-Hans"])
+    }
+
+    /// Review (lane BW): a store that failed part way changed the room (turning off every own tool, the first went and
+    /// the next didn't). The call shows what the room says now, not what it showed before, and the failure.
+    @Test
+    func aTranslationToolStoreThatFailedPartWayShowsWhatTheRoomSays() async {
+        let port = TranslationPortStub()
+        let shown = NativeCallTranslationTool(isEnabled: true, language: "en", translatesIfNobodyDoes: true, toolID: "t1", agentID: "agent-1")
+        let left = NativeCallTranslationTool(isEnabled: true, language: "uk", translatesIfNobodyDoes: true, toolID: "t2", agentID: "agent-2")
+        port.tool = .success(shown)
+        let controller = makeController(service: makeService(contexts: [], controls: nil), port: port)
+        await controller.refreshTranslationFacts()
+        #expect(controller.snapshot.translationFacts.tool == shown)
+
+        port.storeFailsLeaving = .success(left)
+        let isStored = await controller.setTranslationTool(NativeCallTranslationTool(isEnabled: false, language: ""))
+
+        #expect(!isStored)
+        #expect(controller.snapshot.translationFacts.tool == left)
+        #expect(controller.snapshot.lastError != nil)
     }
 
     /// Row 3: the memberships' languages reach the snapshot without a platform read, and a failed read keeps them.
@@ -999,6 +1088,7 @@ struct NativeAgentCenterControllerTests {
                               recordingDeliveryTarget: String? = nil,
                               summaryDelivery: String? = nil,
                               summaryEnabled: Bool = true,
+                              summaryRevision: Int32 = 1,
                               forLanguage: String? = nil,
                               lanes: [VoiceTranslationLane] = [],
                               overrideRevision: Int32? = nil,
@@ -1015,7 +1105,7 @@ struct NativeAgentCenterControllerTests {
                                                              deliveryTarget: recordingDeliveryTarget,
                                                              stopped: false),
                                             summary: .init(enabled: summaryEnabled,
-                                                           revision: 1,
+                                                           revision: summaryRevision,
                                                            delivery: summaryDelivery,
                                                            deliveryTarget: nil,
                                                            stopped: false)),
@@ -1128,7 +1218,7 @@ extension NativeAgentCenterControllerTests {
         controller.sweepExpiredOwnerWrites(now: .distantFuture)
         #expect(Self.isOn(control, presentedAgent(controller)?.shown) == true, "no clock runs on an unanswered write")
 
-        let secondTap = await controller.setSwitch(sessionID: "session-1", control: control, enabled: false)
+        let secondTap = await controller.setSwitch(sessionID: "session-1", control: control, enabled: true)
         #expect(!secondTap)
         #expect(service.setVoiceSwitchSessionIDControlEnabledRevisionCallsCount == 1, "a double tap sends one write")
         #expect(Self.isOn(control, presentedAgent(controller)?.shown) == true)
@@ -1165,6 +1255,891 @@ extension NativeAgentCenterControllerTests {
         #expect(presentedAgent(controller)?.shown.isConversationActive == false)
         #expect(controller.snapshot.pendingOwnerWrites.isEmpty)
         #expect(controller.snapshot.lastError != nil)
+    }
+
+    // MARK: - An assistant that has left the chat (1.0.4, «Four answers from the night's report»)
+
+    /// Turning a switch on while the session's assistant is no longer in the call's room: the platform's 409
+    /// `/errors/agent-not-in-room` is final. The write goes once, the switch goes back to what it showed, and the row
+    /// says the assistant has left this chat.
+    @Test(arguments: [VoiceSessionSwitch.conversation, .recording, .summary])
+    func anOnTapForAnAssistantThatLeftRollsBackOnceAndSaysSo(_ control: VoiceSessionSwitch) async {
+        let service = makeService(contexts: [makeContext()], controls: makeSilentControls())
+        let controller = makeController(service: service)
+        await controller.reload()
+        let held = HeldSwitchWrite()
+        service.setVoiceSwitchSessionIDControlEnabledRevisionClosure = { _, _, _, _ in await held.hold() }
+
+        let tap = Task { await controller.setSwitch(sessionID: "session-1", control: control, enabled: true) }
+        await held.untilHeld()
+        #expect(Self.isOn(control, presentedAgent(controller)?.shown) == true, "the tap shows while its write is out")
+
+        held.answer(.failure(.agentNotInRoom))
+        let didSucceed = await tap.value
+
+        #expect(!didSucceed)
+        #expect(service.setVoiceSwitchSessionIDControlEnabledRevisionCallsCount == 1, "a retry never helps")
+        #expect(Self.isOn(control, presentedAgent(controller)?.shown) == false, "the switch goes back")
+        #expect(controller.snapshot.pendingOwnerWrites.isEmpty)
+        #expect(controller.snapshot.lastError == .agentLeft)
+        #expect(controller.snapshot.lastErrorScope == .session("session-1", Self.row(of: control)))
+        #expect(controller.snapshot.lastError?.localizedDescription == UntranslatedL10n.screenNativeCallAgentCenterErrorAgentLeft)
+    }
+
+    /// The same for turning translation on: one write, nothing turned on, and the translation's row says so.
+    @Test
+    func turningTranslationOnForAnAssistantThatLeftIsRefusedOnceAndSaysSo() async {
+        let service = makeService(contexts: [makeContext()], controls: makeControls(recordingEnabled: false, recordingRevision: 0))
+        let controller = makeController(service: service)
+        await controller.reload()
+        service.setVoiceTranslationSessionIDParamsRevisionReturnValue = .failure(.agentNotInRoom)
+
+        let ok = await controller.setTranslation(sessionID: "session-1", params: .forLanguage("uk"))
+
+        #expect(!ok)
+        #expect(service.setVoiceTranslationSessionIDParamsRevisionCallsCount == 1)
+        #expect(controller.snapshot.sessions.first?.translation.isOn == false)
+        #expect(controller.snapshot.lastError == .agentLeft)
+        #expect(controller.snapshot.lastErrorScope == .session("session-1", .translation))
+    }
+
+    /// The call that ended keeps its own answer: a 410 is still «gone», not the assistant leaving.
+    @Test(arguments: [VoiceSessionSwitch.conversation, .recording, .summary])
+    func anOnTapOnAnEndedSessionStaysGone(_ control: VoiceSessionSwitch) async {
+        let service = makeService(contexts: [makeContext()], controls: makeSilentControls())
+        let controller = makeController(service: service)
+        await controller.reload()
+        service.setVoiceSwitchSessionIDControlEnabledRevisionReturnValue = .failure(.gone)
+
+        let didSucceed = await controller.setSwitch(sessionID: "session-1", control: control, enabled: true)
+
+        #expect(!didSucceed)
+        #expect(service.setVoiceSwitchSessionIDControlEnabledRevisionCallsCount == 1)
+        #expect(Self.isOn(control, presentedAgent(controller)?.shown) == false)
+        #expect(controller.snapshot.lastError == .gone)
+        #expect(controller.snapshot.lastError?.localizedDescription == UntranslatedL10n.screenNativeCallAgentCenterErrorGone)
+    }
+
+    /// A write answered while a re-read is out is newer than what the re-read read, control by control: the write's
+    /// recording stays (its higher revision), the read's newer summary stays, and the read's lifecycle stands — the
+    /// session it saw ending is ending (the L11 switch's «translation off» met a 409 when a re-read landed after the
+    /// interpreter's write).
+    @Test
+    func aReloadThatReadBeforeAWriteKeepsTheWritesAnswer() async {
+        let service = makeService(contexts: [makeContext()], controls: makeControls(recordingEnabled: false, recordingRevision: 1))
+        let controller = makeController(service: service)
+        await controller.reload()
+        let held = HeldSwitchWrite()
+        let stale = makeControls(recordingEnabled: false, recordingRevision: 1, summaryRevision: 5)
+        service.voiceSessionControlContextsRoomIDReturnValue = .success([makeContext(state: "ending")])
+        service.voiceSessionControlsSessionIDClosure = { _ in
+            _ = await held.hold()
+            return .success(stale)
+        }
+
+        let reload = Task { await controller.reload() }
+        await held.untilHeld()
+        service.setVoiceSwitchSessionIDControlEnabledRevisionReturnValue = .success(makeControls(recordingEnabled: true, recordingRevision: 2))
+        #expect(await controller.setSwitch(sessionID: "session-1", control: .recording, enabled: true))
+        held.answer(.success(stale))
+        await reload.value
+
+        let session = controller.snapshot.sessions.first
+        #expect(session?.recording.revision == 2)
+        #expect(session?.recording.isEnabled == true)
+        #expect(session?.summary.revision == 5)
+        #expect(session?.isEnding == true, "the read's lifecycle stands")
+    }
+
+    // MARK: - review round 2: the write a newer tap replaced
+
+    /// The replaced write's request had already gone and came back accepted: its answer is applied, and the newest
+    /// write carries the revision it left, with no extra read.
+    @Test
+    func aReplacedWriteThatWasAcceptedLeavesItsRevisionToTheNext() async {
+        let service = makeService(contexts: [makeContext()], controls: makeSilentControls())
+        let controller = makeController(service: service)
+        await controller.reload()
+        let readsBefore = service.voiceSessionControlsSessionIDCallsCount
+        let held = UncancellableHold()
+        let sent = Mutex<[Int32]>([])
+        let silent = makeSilentControls()
+        service.setVoiceSwitchSessionIDControlEnabledRevisionClosure = { _, _, enabled, revision in
+            sent.withLock { $0.append(revision) }
+            if enabled { return await held.hold() }
+            return revision == 2 ? .success(silent) : .failure(.conflict)
+        }
+
+        let on = Task { await controller.setSwitch(sessionID: "session-1", control: .recording, enabled: true) }
+        await held.untilHeld()
+        let off = Task { await controller.setSwitch(sessionID: "session-1", control: .recording, enabled: false) }
+        while controller.switchWriteOut(sessionID: "session-1", control: .recording) != false {
+            await Task.yield()
+        }
+        held.answer(.success(makeSilentControls(turningOn: .recording)))
+
+        #expect(await off.value)
+        #expect(await on.value == false)
+        #expect(sent.withLock { $0 } == [1, 2])
+        #expect(service.voiceSessionControlsSessionIDCallsCount == readsBefore)
+        #expect(controller.snapshot.lastError == nil)
+    }
+
+    /// The replaced write's request was cancelled after the server took it: its answer is lost, so the newest write
+    /// reads the session's controls first and goes with the server's revision — no 409.
+    @Test
+    func aReplacedWriteCancelledAfterTheServerTookItIsReadAgainFirst() async {
+        let service = makeService(contexts: [makeContext()], controls: makeSilentControls())
+        let controller = makeController(service: service)
+        await controller.reload()
+        let readsBefore = service.voiceSessionControlsSessionIDCallsCount
+        let held = UncancellableHold()
+        let sent = Mutex<[Int32]>([])
+        let silent = makeSilentControls()
+        service.setVoiceSwitchSessionIDControlEnabledRevisionClosure = { _, _, enabled, revision in
+            sent.withLock { $0.append(revision) }
+            if enabled { return await held.hold() }
+            return revision == 2 ? .success(silent) : .failure(.conflict)
+        }
+
+        let on = Task { await controller.setSwitch(sessionID: "session-1", control: .recording, enabled: true) }
+        await held.untilHeld()
+        let off = Task { await controller.setSwitch(sessionID: "session-1", control: .recording, enabled: false) }
+        while controller.switchWriteOut(sessionID: "session-1", control: .recording) != false {
+            await Task.yield()
+        }
+        // The server took «on» (revision 2) before the request was cancelled.
+        service.voiceSessionControlsSessionIDReturnValue = .success(makeSilentControls(turningOn: .recording))
+        held.answer(.failure(.unavailable("transport error")))
+
+        #expect(await off.value)
+        #expect(await on.value == false)
+        #expect(sent.withLock { $0 } == [1, 2])
+        #expect(service.voiceSessionControlsSessionIDCallsCount == readsBefore + 1)
+        #expect(controller.snapshot.lastError == nil)
+    }
+
+    /// Hanging up while the newest write waits for the one it replaced: nothing is sent after the call ends.
+    @Test
+    func hangingUpDuringAQueuedReplacementSendsNothingMore() async {
+        let service = makeService(contexts: [makeContext()], controls: makeSilentControls())
+        let controller = makeController(service: service)
+        await controller.reload()
+        let held = UncancellableHold()
+        let silent = makeSilentControls()
+        service.setVoiceSwitchSessionIDControlEnabledRevisionClosure = { _, _, enabled, _ in
+            enabled ? await held.hold() : .success(silent)
+        }
+
+        let on = Task { await controller.setSwitch(sessionID: "session-1", control: .recording, enabled: true) }
+        await held.untilHeld()
+        let off = Task { await controller.setSwitch(sessionID: "session-1", control: .recording, enabled: false) }
+        while controller.switchWriteOut(sessionID: "session-1", control: .recording) != false {
+            await Task.yield()
+        }
+        controller.stop()
+        held.answer(.success(makeSilentControls(turningOn: .recording)))
+
+        #expect(await off.value == false)
+        #expect(await on.value == false)
+        #expect(service.setVoiceSwitchSessionIDControlEnabledRevisionCallsCount == 1)
+        #expect(controller.snapshot.lastError == nil)
+    }
+
+    // MARK: - review round 3: the uncertainty a lost answer leaves
+
+    /// On, Off, On: On's answer is lost, Off is replaced while it reads the controls again, so nothing settled what
+    /// the server took. The third tap reads them again itself and wins, with no 409.
+    @Test
+    func aWriteReplacedDuringItsReadLeavesTheReadToTheNext() async {
+        let service = makeService(contexts: [makeContext()], controls: makeSilentControls())
+        let controller = makeController(service: service)
+        await controller.reload()
+        let readsBefore = service.voiceSessionControlsSessionIDCallsCount
+        let firstOn = UncancellableHold()
+        let readHeld = HeldSwitchWrite()
+        let sent = Mutex<[(enabled: Bool, revision: Int32)]>([])
+        let reads = Mutex(0)
+        let tookOn = makeSilentControls(turningOn: .recording)
+        service.setVoiceSwitchSessionIDControlEnabledRevisionClosure = { _, _, enabled, revision in
+            let isFirst = sent.withLock { $0.append((enabled, revision)); return $0.count == 1 }
+            if isFirst { return await firstOn.hold() }
+            return revision == 2 ? .success(tookOn) : .failure(.conflict)
+        }
+        service.voiceSessionControlsSessionIDClosure = { _ in
+            // The server took «on»: revision 2. The first read again is cancelled with the write that makes it.
+            if reads.withLock({ $0 += 1; return $0 }) == 1 { return await readHeld.hold() }
+            return .success(tookOn)
+        }
+
+        let on = Task { await controller.setSwitch(sessionID: "session-1", control: .recording, enabled: true) }
+        await firstOn.untilHeld()
+        let off = Task { await controller.setSwitch(sessionID: "session-1", control: .recording, enabled: false) }
+        await Self.untilReplaced(controller, by: false)
+        firstOn.answer(.failure(.unavailable("transport error")))
+        await readHeld.untilHeld()
+        let onAgain = await controller.setSwitch(sessionID: "session-1", control: .recording, enabled: true)
+
+        #expect(onAgain)
+        #expect(await off.value == false)
+        #expect(await on.value == false)
+        #expect(sent.withLock { $0.map(\.revision) } == [1, 2])
+        #expect(service.voiceSessionControlsSessionIDCallsCount == readsBefore + 2)
+        #expect(controller.snapshot.lastError == nil)
+    }
+
+    /// On, Off, On, Off: the two in the middle are replaced while they wait, so neither sends; the last reads the
+    /// controls again and is the write that lands.
+    @Test
+    func fourQuickTapsEndOnTheLastWithOneReadAgain() async {
+        let service = makeService(contexts: [makeContext()], controls: makeSilentControls())
+        let controller = makeController(service: service)
+        await controller.reload()
+        let readsBefore = service.voiceSessionControlsSessionIDCallsCount
+        let firstOn = UncancellableHold()
+        let sent = Mutex<[(enabled: Bool, revision: Int32)]>([])
+        let silent = makeSilentControls()
+        service.setVoiceSwitchSessionIDControlEnabledRevisionClosure = { _, _, enabled, revision in
+            let isFirst = sent.withLock { $0.append((enabled, revision)); return $0.count == 1 }
+            if isFirst { return await firstOn.hold() }
+            return revision == 2 ? .success(silent) : .failure(.conflict)
+        }
+        service.voiceSessionControlsSessionIDReturnValue = .success(makeSilentControls(turningOn: .recording))
+
+        let on = Task { await controller.setSwitch(sessionID: "session-1", control: .recording, enabled: true) }
+        await firstOn.untilHeld()
+        let off = Task { await controller.setSwitch(sessionID: "session-1", control: .recording, enabled: false) }
+        await Self.untilReplaced(controller, by: false)
+        let onAgain = Task { await controller.setSwitch(sessionID: "session-1", control: .recording, enabled: true) }
+        await Self.untilReplaced(controller, by: true)
+        let offAgain = Task { await controller.setSwitch(sessionID: "session-1", control: .recording, enabled: false) }
+        await Self.untilReplaced(controller, by: false)
+        firstOn.answer(.failure(.unavailable("transport error")))
+
+        #expect(await offAgain.value)
+        #expect(await onAgain.value == false)
+        #expect(await off.value == false)
+        #expect(await on.value == false)
+        #expect(sent.withLock { $0.map(\.enabled) } == [true, false])
+        #expect(sent.withLock { $0.map(\.revision) } == [1, 2])
+        #expect(service.voiceSessionControlsSessionIDCallsCount == readsBefore + 1)
+        #expect(controller.snapshot.lastError == nil)
+    }
+
+    /// The read again fails, so the newest write goes on a revision that may be stale: its 409 is retried once,
+    /// after a fresh read, and the latest tap wins.
+    @Test
+    func aConflictAfterAFailedReadAgainIsRetriedOnce() async {
+        let service = makeService(contexts: [makeContext()], controls: makeSilentControls())
+        let controller = makeController(service: service)
+        await controller.reload()
+        let firstOn = UncancellableHold()
+        let sent = Mutex<[Int32]>([])
+        let reads = Mutex(0)
+        let silent = makeSilentControls()
+        let tookOn = makeSilentControls(turningOn: .recording)
+        service.setVoiceSwitchSessionIDControlEnabledRevisionClosure = { _, _, _, revision in
+            let isFirst = sent.withLock { $0.append(revision); return $0.count == 1 }
+            if isFirst { return await firstOn.hold() }
+            return revision == 2 ? .success(silent) : .failure(.conflict)
+        }
+        service.voiceSessionControlsSessionIDClosure = { _ in
+            reads.withLock { $0 += 1; return $0 } == 1 ? .failure(.unavailable("offline")) : .success(tookOn)
+        }
+
+        let on = Task { await controller.setSwitch(sessionID: "session-1", control: .recording, enabled: true) }
+        await firstOn.untilHeld()
+        let off = Task { await controller.setSwitch(sessionID: "session-1", control: .recording, enabled: false) }
+        await Self.untilReplaced(controller, by: false)
+        firstOn.answer(.failure(.unavailable("transport error")))
+
+        #expect(await off.value)
+        #expect(await on.value == false)
+        #expect(sent.withLock { $0 } == [1, 1, 2])
+        #expect(controller.snapshot.lastError == nil)
+    }
+
+    /// Bounded: when the retry meets a 409 too, that is the answer, and one error shows.
+    @Test
+    func aSecondConflictAfterAFailedReadAgainIsTheAnswer() async {
+        let service = makeService(contexts: [makeContext()], controls: makeSilentControls())
+        let controller = makeController(service: service)
+        await controller.reload()
+        let firstOn = UncancellableHold()
+        let sent = Mutex<[Int32]>([])
+        let reads = Mutex(0)
+        let silent = makeSilentControls()
+        service.setVoiceSwitchSessionIDControlEnabledRevisionClosure = { _, _, _, revision in
+            let isFirst = sent.withLock { $0.append(revision); return $0.count == 1 }
+            if isFirst { return await firstOn.hold() }
+            return .failure(.conflict)
+        }
+        service.voiceSessionControlsSessionIDClosure = { _ in
+            reads.withLock { $0 += 1; return $0 } == 1 ? .failure(.unavailable("offline")) : .success(silent)
+        }
+
+        let on = Task { await controller.setSwitch(sessionID: "session-1", control: .recording, enabled: true) }
+        await firstOn.untilHeld()
+        let off = Task { await controller.setSwitch(sessionID: "session-1", control: .recording, enabled: false) }
+        await Self.untilReplaced(controller, by: false)
+        firstOn.answer(.failure(.unavailable("transport error")))
+
+        #expect(await off.value == false)
+        #expect(await on.value == false)
+        #expect(sent.withLock { $0 } == [1, 1, 1])
+        #expect(controller.snapshot.lastError == .conflict)
+        #expect(controller.snapshot.lastErrorScope == .session("session-1", .recording))
+    }
+
+    // MARK: - review round 4
+
+    /// The read again succeeds, but the replaced write still lands after it: the newest write meets a 409 on the
+    /// revision it read, reads again, tries once more and wins.
+    @Test
+    func aReplacedWriteThatLandsAfterTheReadAgainIsRetriedPast() async {
+        let service = makeService(contexts: [makeContext()], controls: makeSilentControls())
+        let controller = makeController(service: service)
+        await controller.reload()
+        let firstOn = UncancellableHold()
+        let sent = Mutex<[Int32]>([])
+        let reads = Mutex(0)
+        let silent = makeSilentControls()
+        let tookOn = makeSilentControls(turningOn: .recording)
+        let turnedOff = makeControls(recordingEnabled: false, recordingRevision: 3)
+        service.setVoiceSwitchSessionIDControlEnabledRevisionClosure = { _, _, _, revision in
+            let isFirst = sent.withLock { $0.append(revision); return $0.count == 1 }
+            if isFirst { return await firstOn.hold() }
+            return revision == 2 ? .success(turnedOff) : .failure(.conflict)
+        }
+        // The first read again sees revision 1; «on» lands right after it.
+        service.voiceSessionControlsSessionIDClosure = { _ in
+            reads.withLock { $0 += 1; return $0 } == 1 ? .success(silent) : .success(tookOn)
+        }
+
+        let on = Task { await controller.setSwitch(sessionID: "session-1", control: .recording, enabled: true) }
+        await firstOn.untilHeld()
+        let off = Task { await controller.setSwitch(sessionID: "session-1", control: .recording, enabled: false) }
+        await Self.untilReplaced(controller, by: false)
+        firstOn.answer(.failure(.unavailable("transport error")))
+
+        #expect(await off.value)
+        #expect(await on.value == false)
+        #expect(sent.withLock { $0 } == [1, 1, 2])
+        #expect(controller.snapshot.lastError == nil)
+        #expect(controller.snapshot.sessions.first?.recording.isEnabled == false, "Off, the latest tap, is what shows")
+        #expect(controller.snapshot.sessions.first?.recording.revision == 3)
+    }
+
+    /// review round 5: On, Off, On, with Off replaced after its read again succeeded. On's write still lands later, so
+    /// the third tap keeps the right to retry: its 409 is read again and tried once more, and it wins.
+    @Test
+    func aWriteReplacedAfterItsReadAgainStillHandsOnTheRetry() async {
+        let service = makeService(contexts: [makeContext()], controls: makeSilentControls())
+        let controller = makeController(service: service)
+        await controller.reload()
+        let firstOn = UncancellableHold()
+        let firstRead = UncancellableHold()
+        let sent = Mutex<[Int32]>([])
+        let reads = Mutex(0)
+        let silent = makeSilentControls()
+        let tookOn = makeSilentControls(turningOn: .recording)
+        let onAgainAnswer = makeControls(recordingEnabled: true, recordingRevision: 3)
+        service.setVoiceSwitchSessionIDControlEnabledRevisionClosure = { _, _, _, revision in
+            let isFirst = sent.withLock { $0.append(revision); return $0.count == 1 }
+            if isFirst { return await firstOn.hold() }
+            return revision == 2 ? .success(onAgainAnswer) : .failure(.conflict)
+        }
+        // Off's read and the third tap's both see revision 1; the first «on» lands after them.
+        service.voiceSessionControlsSessionIDClosure = { _ in
+            switch reads.withLock({ $0 += 1; return $0 }) {
+            case 1: await firstRead.hold()
+            case 2: .success(silent)
+            default: .success(tookOn)
+            }
+        }
+
+        let on = Task { await controller.setSwitch(sessionID: "session-1", control: .recording, enabled: true) }
+        await firstOn.untilHeld()
+        let off = Task { await controller.setSwitch(sessionID: "session-1", control: .recording, enabled: false) }
+        await Self.untilReplaced(controller, by: false)
+        firstOn.answer(.failure(.unavailable("transport error")))
+        await firstRead.untilHeld()
+        let onAgain = Task { await controller.setSwitch(sessionID: "session-1", control: .recording, enabled: true) }
+        await Self.untilReplaced(controller, by: true)
+        firstRead.answer(.success(silent))
+
+        #expect(await onAgain.value)
+        #expect(await off.value == false)
+        #expect(await on.value == false)
+        #expect(sent.withLock { $0 } == [1, 1, 2])
+        #expect(controller.snapshot.lastError == nil)
+        #expect(controller.snapshot.sessions.first?.recording.isEnabled == true)
+    }
+
+    /// The retry's own read fails: the 409 is the answer, one error shows, and nothing more is written.
+    @Test
+    func aRetryWhoseReadFailsShowsTheConflict() async {
+        let service = makeService(contexts: [makeContext()], controls: makeSilentControls())
+        let controller = makeController(service: service)
+        await controller.reload()
+        let firstOn = UncancellableHold()
+        let sent = Mutex<[Int32]>([])
+        let reads = Mutex(0)
+        let silent = makeSilentControls()
+        service.setVoiceSwitchSessionIDControlEnabledRevisionClosure = { _, _, _, revision in
+            let isFirst = sent.withLock { $0.append(revision); return $0.count == 1 }
+            if isFirst { return await firstOn.hold() }
+            return .failure(.conflict)
+        }
+        service.voiceSessionControlsSessionIDClosure = { _ in
+            reads.withLock { $0 += 1; return $0 } <= 2 ? .failure(.unavailable("offline")) : .success(silent)
+        }
+
+        let on = Task { await controller.setSwitch(sessionID: "session-1", control: .recording, enabled: true) }
+        await firstOn.untilHeld()
+        let off = Task { await controller.setSwitch(sessionID: "session-1", control: .recording, enabled: false) }
+        await Self.untilReplaced(controller, by: false)
+        firstOn.answer(.failure(.unavailable("transport error")))
+
+        #expect(await off.value == false)
+        #expect(await on.value == false)
+        #expect(sent.withLock { $0 } == [1, 1])
+        #expect(controller.snapshot.lastError == .conflict)
+    }
+
+    /// Hanging up while the retry reads the controls again: no second write goes.
+    @Test
+    func hangingUpDuringTheRetrysReadSendsNoSecondWrite() async {
+        let service = makeService(contexts: [makeContext()], controls: makeSilentControls())
+        let controller = makeController(service: service)
+        await controller.reload()
+        let firstOn = UncancellableHold()
+        let retryRead = UncancellableHold()
+        let reads = Mutex(0)
+        let tookOn = makeSilentControls(turningOn: .recording)
+        let writes = Mutex(0)
+        service.setVoiceSwitchSessionIDControlEnabledRevisionClosure = { _, _, _, _ in
+            if writes.withLock({ $0 += 1; return $0 }) == 1 { return await firstOn.hold() }
+            return .failure(.conflict)
+        }
+        service.voiceSessionControlsSessionIDClosure = { _ in
+            reads.withLock { $0 += 1; return $0 } == 1 ? .failure(.unavailable("offline")) : await retryRead.hold()
+        }
+
+        let on = Task { await controller.setSwitch(sessionID: "session-1", control: .recording, enabled: true) }
+        await firstOn.untilHeld()
+        let off = Task { await controller.setSwitch(sessionID: "session-1", control: .recording, enabled: false) }
+        await Self.untilReplaced(controller, by: false)
+        firstOn.answer(.failure(.unavailable("transport error")))
+        await retryRead.untilHeld()
+        controller.stop()
+        retryRead.answer(.success(tookOn))
+
+        #expect(await off.value == false)
+        #expect(await on.value == false)
+        #expect(service.setVoiceSwitchSessionIDControlEnabledRevisionCallsCount == 2)
+        #expect(controller.snapshot.lastError == nil)
+    }
+
+    /// Two answers arriving out of order: the later one carries an older recording, which doesn't overwrite the newer.
+    @Test
+    func answersArrivingOutOfOrderKeepTheNewerRevisions() async {
+        let service = makeService(contexts: [makeContext()], controls: makeSilentControls())
+        let controller = makeController(service: service)
+        await controller.reload()
+        let summaryHeld = UncancellableHold()
+        let recordingOn = makeControls(recordingEnabled: true, recordingRevision: 2, summaryEnabled: false, summaryRevision: 1)
+        service.setVoiceSwitchSessionIDControlEnabledRevisionClosure = { _, control, _, _ in
+            control == .summary ? await summaryHeld.hold() : .success(recordingOn)
+        }
+
+        let summary = Task { await controller.setSwitch(sessionID: "session-1", control: .summary, enabled: true) }
+        await summaryHeld.untilHeld()
+        #expect(await controller.setSwitch(sessionID: "session-1", control: .recording, enabled: true))
+        summaryHeld.answer(.success(makeControls(recordingEnabled: false, recordingRevision: 1, summaryEnabled: true, summaryRevision: 2)))
+        #expect(await summary.value)
+
+        let session = controller.snapshot.sessions.first
+        #expect(session?.recording.revision == 2)
+        #expect(session?.recording.isEnabled == true)
+        #expect(session?.summary.revision == 2)
+    }
+
+    /// A read again that answers after a newer write's answer can't put back an older revision: each control keeps
+    /// the higher one — the summary its newer answer, the recording the read's.
+    @Test
+    func anOlderReadAgainCantPutBackAnOlderRevision() async {
+        let service = makeService(contexts: [makeContext()], controls: makeSilentControls())
+        let controller = makeController(service: service)
+        await controller.reload()
+        let firstOn = UncancellableHold()
+        let readHeld = UncancellableHold()
+        let lastOff = UncancellableHold()
+        let tookOn = makeSilentControls(turningOn: .recording)
+        let summaryOn = makeControls(recordingEnabled: false, recordingRevision: 1, summaryEnabled: true, summaryRevision: 3,
+                                     conversation: .init(active: false, available: true, revision: 6))
+        let recordingCalls = Mutex<[Int32]>([])
+        service.setVoiceSwitchSessionIDControlEnabledRevisionClosure = { _, control, _, revision in
+            if control == .summary { return .success(summaryOn) }
+            let count = recordingCalls.withLock { $0.append(revision); return $0.count }
+            return count == 1 ? await firstOn.hold() : await lastOff.hold()
+        }
+        service.voiceSessionControlsSessionIDClosure = { _ in await readHeld.hold() }
+
+        let on = Task { await controller.setSwitch(sessionID: "session-1", control: .recording, enabled: true) }
+        await firstOn.untilHeld()
+        let off = Task { await controller.setSwitch(sessionID: "session-1", control: .recording, enabled: false) }
+        await Self.untilReplaced(controller, by: false)
+        firstOn.answer(.failure(.unavailable("transport error")))
+        await readHeld.untilHeld()
+        #expect(await controller.setSwitch(sessionID: "session-1", control: .summary, enabled: true))
+        readHeld.answer(.success(tookOn)) // Read before the summary's answer: summary revision 1.
+        await lastOff.untilHeld()
+
+        #expect(controller.snapshot.sessions.first?.summary.revision == 3, "the read can't put back revision 1")
+        #expect(controller.snapshot.sessions.first?.recording.revision == 2, "the read's newer recording")
+        #expect(recordingCalls.withLock { $0 } == [1, 2])
+        lastOff.answer(.success(summaryOn))
+        #expect(await off.value)
+        #expect(await on.value == false)
+    }
+
+    /// A re-read whose controls read failed has nothing to say about them: a write's known answer stays, not blank
+    /// controls — and the read's lifecycle still stands.
+    @Test
+    func aFailedReadDuringAReloadKeepsTheWritesControls() async {
+        let service = makeService(contexts: [makeContext()], controls: makeControls(recordingEnabled: false, recordingRevision: 0, summaryRevision: 0))
+        let controller = makeController(service: service)
+        await controller.reload()
+        let held = HeldSwitchWrite()
+        service.voiceSessionControlContextsRoomIDReturnValue = .success([makeContext(state: "ending")])
+        service.voiceSessionControlsSessionIDClosure = { _ in
+            _ = await held.hold()
+            return .failure(.unavailable("offline"))
+        }
+
+        let reload = Task { await controller.reload() }
+        await held.untilHeld()
+        let answer = makeControls(recordingEnabled: true, recordingRevision: 0, summaryRevision: 0,
+                                  conversation: .init(active: false, available: true, revision: 0))
+        service.setVoiceSwitchSessionIDControlEnabledRevisionReturnValue = .success(answer)
+        #expect(await controller.setSwitch(sessionID: "session-1", control: .recording, enabled: true))
+        held.answer(.failure(.unavailable("offline")))
+        await reload.value
+
+        let session = controller.snapshot.sessions.first
+        #expect(session?.recording.isEnabled == true, "not the blank of an unread control")
+        #expect(session?.summary.isEnabled == true)
+        #expect(session?.conversation.isAvailable == true)
+        #expect(session?.isEnding == true)
+    }
+
+    /// A tie is the read's: the same revision, read after the write's answer, says what's newest about it.
+    @Test
+    func aTieBetweenAReadAndAWriteIsTheReads() async {
+        let service = makeService(contexts: [makeContext()], controls: makeControls(recordingEnabled: false, recordingRevision: 1))
+        let controller = makeController(service: service)
+        await controller.reload()
+        let held = HeldSwitchWrite()
+        let read = makeControls(recordingEnabled: true, recordingRevision: 2, recordingDelivery: "delivered", recordingDeliveryTarget: "!dm:spiral.md")
+        service.voiceSessionControlsSessionIDClosure = { _ in
+            _ = await held.hold()
+            return .success(read)
+        }
+
+        let reload = Task { await controller.reload() }
+        await held.untilHeld()
+        service.setVoiceSwitchSessionIDControlEnabledRevisionReturnValue = .success(makeControls(recordingEnabled: true, recordingRevision: 2))
+        #expect(await controller.setSwitch(sessionID: "session-1", control: .recording, enabled: true))
+        held.answer(.success(read))
+        await reload.value
+
+        #expect(controller.snapshot.sessions.first?.recording.delivery == .delivered(target: "!dm:spiral.md"))
+    }
+
+    // MARK: - 1.0.4: a revision that goes back down, a chain that ended offline
+
+    /// The backend deleted the conversation's row after refusing its first start (revision 1 → 0), and another
+    /// switch's answer says so. The merge can't tell that from an answer that crossed a newer one, so it keeps 1 on
+    /// screen but marks it unsettled: the next conversation write reads again first and goes with 0 — no 409.
+    @Test
+    func aRevisionThatWentDownUnderAnotherAnswerIsReadAgainBeforeTheNextWrite() async {
+        let service = makeService(contexts: [makeContext()],
+                                  controls: makeControls(recordingEnabled: false, recordingRevision: 1,
+                                                         conversation: .init(active: false, available: true, revision: 1)))
+        let controller = makeController(service: service)
+        await controller.reload()
+        let rowDeleted = makeControls(recordingEnabled: false, recordingRevision: 1, summaryEnabled: false, summaryRevision: 2,
+                                      conversation: .init(active: false, available: true, revision: 0))
+        let talking = makeControls(recordingEnabled: false, recordingRevision: 1, summaryEnabled: false, summaryRevision: 2,
+                                   conversation: .init(active: true, available: true, revision: 1))
+        let conversationRevisions = Mutex<[Int32]>([])
+        service.setVoiceSwitchSessionIDControlEnabledRevisionClosure = { _, control, _, revision in
+            guard control == .conversation else { return .success(rowDeleted) }
+            conversationRevisions.withLock { $0.append(revision) }
+            return revision == 0 ? .success(talking) : .failure(.conflict)
+        }
+        service.voiceSessionControlsSessionIDReturnValue = .success(rowDeleted)
+
+        #expect(await controller.setSwitch(sessionID: "session-1", control: .summary, enabled: false))
+        #expect(controller.snapshot.sessions.first?.conversation.revision == 1, "the merge keeps the higher on screen")
+        #expect(await controller.setSwitch(sessionID: "session-1", control: .conversation, enabled: true))
+
+        #expect(conversationRevisions.withLock { $0 } == [0])
+        #expect(controller.snapshot.lastError == nil)
+        #expect(controller.snapshot.sessions.first?.conversation.revision == 1)
+    }
+
+    /// A write's own read again is the server's word on that control, a decrease included (`inherit` and `DELETE`
+    /// put recording, summary and conversation back to revision 0): the newest write goes with 0, not the 1 the
+    /// snapshot held, and its 409 retry has nothing to retry.
+    @Test
+    func aReadAgainThatSaysTheRevisionWentDownIsTakenAsTruth() async {
+        let service = makeService(contexts: [makeContext()], controls: makeSilentControls())
+        let controller = makeController(service: service)
+        await controller.reload()
+        let held = UncancellableHold()
+        let sent = Mutex<[Int32]>([])
+        let turnedOff = makeControls(recordingEnabled: false, recordingRevision: 1)
+        service.setVoiceSwitchSessionIDControlEnabledRevisionClosure = { _, _, enabled, revision in
+            sent.withLock { $0.append(revision) }
+            if enabled { return await held.hold() }
+            return revision == 0 ? .success(turnedOff) : .failure(.conflict)
+        }
+
+        let on = Task { await controller.setSwitch(sessionID: "session-1", control: .recording, enabled: true) }
+        await held.untilHeld()
+        let off = Task { await controller.setSwitch(sessionID: "session-1", control: .recording, enabled: false) }
+        await Self.untilReplaced(controller, by: false)
+        // The recording's row is gone meanwhile: revision 0.
+        service.voiceSessionControlsSessionIDReturnValue = .success(makeControls(recordingEnabled: false, recordingRevision: 0))
+        held.answer(.failure(.unavailable("transport error")))
+
+        #expect(await off.value)
+        #expect(await on.value == false)
+        #expect(sent.withLock { $0 } == [1, 0])
+        #expect(controller.snapshot.lastError == nil)
+        #expect(controller.snapshot.sessions.first?.recording.revision == 1)
+    }
+
+    /// A write that failed offline (the server took it) and a re-read that failed too: the revision stays unsettled,
+    /// so the next tap after reconnecting reads again first and goes with the server's revision — no 409.
+    @Test
+    func aWriteThatFailedOfflineLeavesItsRevisionToBeReadBeforeTheNext() async {
+        let service = makeService(contexts: [makeContext()], controls: makeSilentControls())
+        let controller = makeController(service: service)
+        await controller.reload()
+        let readsBefore = service.voiceSessionControlsSessionIDCallsCount
+        let sent = Mutex<[Int32]>([])
+        let tookOn = makeSilentControls(turningOn: .recording)
+        service.setVoiceSwitchSessionIDControlEnabledRevisionClosure = { _, _, _, revision in
+            let isFirst = sent.withLock { $0.append(revision); return $0.count == 1 }
+            if isFirst { return .failure(.unavailable("offline")) }
+            return revision == 2 ? .success(tookOn) : .failure(.conflict)
+        }
+        service.voiceSessionControlContextsRoomIDReturnValue = .failure(.unavailable("offline"))
+
+        #expect(await controller.setSwitch(sessionID: "session-1", control: .recording, enabled: true) == false)
+        #expect(service.voiceSessionControlsSessionIDCallsCount == readsBefore, "the re-read failed before any controls")
+
+        // Back online; the server took the first «on» (revision 2).
+        service.voiceSessionControlContextsRoomIDReturnValue = .success([makeContext()])
+        service.voiceSessionControlsSessionIDReturnValue = .success(tookOn)
+        #expect(await controller.setSwitch(sessionID: "session-1", control: .recording, enabled: true))
+
+        #expect(sent.withLock { $0 } == [1, 2])
+        #expect(service.voiceSessionControlsSessionIDCallsCount == readsBefore + 1)
+        #expect(controller.snapshot.lastError == nil)
+    }
+
+    /// A good re-read settles the revision again: after a failed write whose reload succeeded, the next write goes
+    /// straight away, with no extra read.
+    @Test
+    func aSuccessfulReloadSettlesTheRevisionAfterAFailedWrite() async {
+        let service = makeService(contexts: [makeContext()], controls: makeSilentControls())
+        let controller = makeController(service: service)
+        await controller.reload()
+        let sent = Mutex<[Int32]>([])
+        let tookOn = makeSilentControls(turningOn: .recording)
+        service.setVoiceSwitchSessionIDControlEnabledRevisionClosure = { _, _, _, revision in
+            let isFirst = sent.withLock { $0.append(revision); return $0.count == 1 }
+            return isFirst ? .failure(.unavailable("offline")) : .success(tookOn)
+        }
+
+        #expect(await controller.setSwitch(sessionID: "session-1", control: .recording, enabled: true) == false)
+        let readsAfterTheReload = service.voiceSessionControlsSessionIDCallsCount
+        #expect(await controller.setSwitch(sessionID: "session-1", control: .recording, enabled: true))
+
+        #expect(sent.withLock { $0 } == [1, 1])
+        #expect(service.voiceSessionControlsSessionIDCallsCount == readsAfterTheReload)
+    }
+
+    /// A reload whose read went out before a write failed can't settle that write's mark: the read says nothing of
+    /// what the failed write may have done. Its own re-read fails too, so the next tap reads again first.
+    @Test
+    func aReloadCantSettleAMarkSetAfterItsReadWentOut() async {
+        let service = makeService(contexts: [makeContext()], controls: makeSilentControls())
+        let controller = makeController(service: service)
+        await controller.reload()
+        let held = UncancellableHold()
+        let reads = Mutex(0)
+        let silent = makeSilentControls()
+        let tookOn = makeSilentControls(turningOn: .recording)
+        service.voiceSessionControlsSessionIDClosure = { _ in
+            reads.withLock { $0 += 1; return $0 } == 1 ? await held.hold() : .success(tookOn)
+        }
+        let sent = Mutex<[Int32]>([])
+        service.setVoiceSwitchSessionIDControlEnabledRevisionClosure = { _, _, _, revision in
+            let isFirst = sent.withLock { $0.append(revision); return $0.count == 1 }
+            if isFirst { return .failure(.unavailable("offline")) }
+            return revision == 2 ? .success(tookOn) : .failure(.conflict)
+        }
+
+        let reload = Task { await controller.reload() }
+        await held.untilHeld()
+        service.voiceSessionControlContextsRoomIDReturnValue = .failure(.unavailable("offline"))
+        let first = Task { await controller.setSwitch(sessionID: "session-1", control: .recording, enabled: true) }
+        while service.setVoiceSwitchSessionIDControlEnabledRevisionCallsCount < 1
+            || controller.snapshot.pendingOwnerWrites[Self.agentMxid]?.isEmpty == false {
+            await Task.yield()
+        }
+        held.answer(.success(silent)) // Read before the write: revision 1.
+        await reload.value
+        #expect(await first.value == false)
+
+        #expect(await controller.setSwitch(sessionID: "session-1", control: .recording, enabled: true))
+        #expect(sent.withLock { $0 } == [1, 2])
+        #expect(controller.snapshot.lastError == nil)
+    }
+
+    /// A write answered while a reload is out is newer than the reload's read: its own higher revision isn't
+    /// unsettling, so the next write goes without an extra read.
+    @Test
+    func aWritesOwnAnswerDuringAReloadLeavesItsRevisionSettled() async {
+        let service = makeService(contexts: [makeContext()], controls: makeSilentControls())
+        let controller = makeController(service: service)
+        await controller.reload()
+        let held = HeldSwitchWrite()
+        let silent = makeSilentControls()
+        service.voiceSessionControlsSessionIDClosure = { _ in
+            _ = await held.hold()
+            return .success(silent)
+        }
+        let turnedOff = makeControls(recordingEnabled: false, recordingRevision: 3)
+        let tookOn = makeSilentControls(turningOn: .recording)
+        service.setVoiceSwitchSessionIDControlEnabledRevisionClosure = { _, _, enabled, revision in
+            enabled ? .success(tookOn) : (revision == 2 ? .success(turnedOff) : .failure(.conflict))
+        }
+
+        let reload = Task { await controller.reload() }
+        await held.untilHeld()
+        #expect(await controller.setSwitch(sessionID: "session-1", control: .recording, enabled: true))
+        held.answer(.success(silent))
+        await reload.value
+        service.voiceSessionControlsSessionIDClosure = nil
+        let readsBefore = service.voiceSessionControlsSessionIDCallsCount
+
+        #expect(await controller.setSwitch(sessionID: "session-1", control: .recording, enabled: false))
+        #expect(service.voiceSessionControlsSessionIDCallsCount == readsBefore, "no read before the write")
+        #expect(controller.snapshot.lastError == nil)
+    }
+
+    /// A write answered after a reload started but before that session's read left, then the backend reset the row to
+    /// 0: the read is newer than the answer, so its lower revision is unsettling, and the next write reads again first.
+    @Test
+    func aResetAfterAWritesAnswerButBeforeTheReloadsReadIsMarked() async {
+        let service = makeService(contexts: [makeContext()], controls: makeSilentControls())
+        let controller = makeController(service: service)
+        await controller.reload()
+        let contextsHeld = HeldContexts()
+        let contextReads = Mutex(0)
+        let context = makeContext()
+        service.voiceSessionControlContextsRoomIDClosure = { _ in
+            contextReads.withLock { $0 += 1; return $0 } == 1 ? await contextsHeld.hold() : .success([context])
+        }
+        let reset = makeControls(recordingEnabled: false, recordingRevision: 0)
+        service.voiceSessionControlsSessionIDReturnValue = .success(reset)
+        let sent = Mutex<[Int32]>([])
+        let tookOn = makeSilentControls(turningOn: .recording)
+        let turnedOff = makeControls(recordingEnabled: false, recordingRevision: 1)
+        service.setVoiceSwitchSessionIDControlEnabledRevisionClosure = { _, _, enabled, revision in
+            sent.withLock { $0.append(revision) }
+            if enabled { return .success(tookOn) }
+            return revision == 0 ? .success(turnedOff) : .failure(.conflict)
+        }
+
+        let reload = Task { await controller.reload() }
+        await contextsHeld.untilHeld()
+        #expect(await controller.setSwitch(sessionID: "session-1", control: .recording, enabled: true))
+        contextsHeld.answer(.success([makeContext()])) // The read leaves now and finds the row reset: revision 0.
+        await reload.value
+        #expect(controller.snapshot.sessions.first?.recording.revision == 2, "the merge keeps the higher on screen")
+
+        #expect(await controller.setSwitch(sessionID: "session-1", control: .recording, enabled: false))
+        #expect(sent.withLock { $0 } == [1, 0])
+        #expect(controller.snapshot.lastError == nil)
+    }
+
+    /// An unsettled revision's write that meets «the assistant has left» goes once: no read and retry, and it says so.
+    @Test
+    func anUnsettledWriteToAnAssistantThatLeftGoesOnce() async {
+        let service = makeService(contexts: [makeContext()], controls: makeSilentControls())
+        let controller = makeController(service: service)
+        await controller.reload()
+        let sent = Mutex<[Int32]>([])
+        service.setVoiceSwitchSessionIDControlEnabledRevisionClosure = { _, _, _, revision in
+            let isFirst = sent.withLock { $0.append(revision); return $0.count == 1 }
+            return isFirst ? .failure(.unavailable("offline")) : .failure(.agentNotInRoom)
+        }
+        service.voiceSessionControlContextsRoomIDReturnValue = .failure(.unavailable("offline"))
+        #expect(await controller.setSwitch(sessionID: "session-1", control: .recording, enabled: true) == false)
+        let readsBefore = service.voiceSessionControlsSessionIDCallsCount
+
+        #expect(await controller.setSwitch(sessionID: "session-1", control: .recording, enabled: true) == false)
+
+        #expect(sent.withLock { $0.count } == 2, "the unsettled write went once")
+        #expect(service.voiceSessionControlsSessionIDCallsCount == readsBefore + 1, "one read first, none to retry")
+        #expect(controller.snapshot.lastError == .agentLeft)
+    }
+
+    /// Bounded on the unsettled path too: a 409, a read, a second 409 — two sends, then the error.
+    @Test
+    func twoConflictsOnAnUnsettledRevisionAreTheAnswer() async {
+        let service = makeService(contexts: [makeContext()], controls: makeSilentControls())
+        let controller = makeController(service: service)
+        await controller.reload()
+        let sent = Mutex(0)
+        service.setVoiceSwitchSessionIDControlEnabledRevisionClosure = { _, _, _, _ in
+            sent.withLock { $0 += 1; return $0 } == 1 ? .failure(.unavailable("offline")) : .failure(.conflict)
+        }
+        service.voiceSessionControlContextsRoomIDReturnValue = .failure(.unavailable("offline"))
+        #expect(await controller.setSwitch(sessionID: "session-1", control: .recording, enabled: true) == false)
+        let readsBefore = service.voiceSessionControlsSessionIDCallsCount
+
+        #expect(await controller.setSwitch(sessionID: "session-1", control: .recording, enabled: true) == false)
+
+        #expect(sent.withLock { $0 } == 3, "two sends for the unsettled write")
+        #expect(service.voiceSessionControlsSessionIDCallsCount == readsBefore + 2, "a read first, one for the retry")
+        #expect(controller.snapshot.lastError == .conflict)
+    }
+
+    /// Whether a switch's newest write is out, and for which state: what the call screen compares a tap with.
+    @Test
+    func theControllerSaysWhichSwitchWriteIsOut() async {
+        let service = makeService(contexts: [makeContext()], controls: makeSilentControls())
+        let controller = makeController(service: service)
+        await controller.reload()
+        let held = UncancellableHold()
+        service.setVoiceSwitchSessionIDControlEnabledRevisionClosure = { _, _, _, _ in await held.hold() }
+        #expect(controller.switchWriteOut(sessionID: "session-1", control: .recording) == nil)
+
+        let on = Task { await controller.setSwitch(sessionID: "session-1", control: .recording, enabled: true) }
+        await held.untilHeld()
+        #expect(controller.switchWriteOut(sessionID: "session-1", control: .recording) == true)
+        #expect(controller.switchWriteOut(sessionID: "session-1", control: .summary) == nil)
+        held.answer(.success(makeSilentControls(turningOn: .recording)))
+        _ = await on.value
+        #expect(controller.switchWriteOut(sessionID: "session-1", control: .recording) == nil)
     }
 
     /// Turning a switch OFF never shows OFF before it is true — the
@@ -1270,6 +2245,14 @@ extension NativeAgentCenterControllerTests {
                      recordingRevision: control == .recording ? 2 : 1,
                      summaryEnabled: control == .summary,
                      conversation: .init(active: control == .conversation, available: true, revision: control == .conversation ? 7 : 6))
+    }
+
+    private static func row(of control: VoiceSessionSwitch) -> NativeAgentCenterErrorScope.Row {
+        switch control {
+        case .recording: .recording
+        case .summary: .summary
+        case .conversation: .mainJob
+        }
     }
 
     private static func isOn(_ control: VoiceSessionSwitch, _ shown: NativeCallAgentPresentation.Shown?) -> Bool? {
@@ -1402,6 +2385,73 @@ extension NativeAgentCenterControllerTests {
 /// Holds a switch write inside the "backend" until the test answers it —
 /// the seconds a call that started silent takes to start its conversation.
 private final nonisolated class HeldSwitchWrite: Sendable {
+    private struct State {
+        var continuation: CheckedContinuation<Result<VoiceControlsState, VoiceControlsError>, Never>?
+        var isCancelled = false
+    }
+
+    private let state = Mutex(State())
+
+    /// Held until answered; a cancelled write gives up, as a request does.
+    func hold() async -> Result<VoiceControlsState, VoiceControlsError> {
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                let isCancelled = state.withLock { state in
+                    if !state.isCancelled { state.continuation = continuation }
+                    return state.isCancelled
+                }
+                if isCancelled {
+                    continuation.resume(returning: .failure(.unavailable("cancelled")))
+                }
+            }
+        } onCancel: {
+            state.withLock { $0.isCancelled = true }
+            answer(.failure(.unavailable("cancelled")))
+        }
+    }
+
+    func untilHeld() async {
+        while state.withLock({ $0.continuation == nil }) {
+            await Task.yield()
+        }
+    }
+
+    func answer(_ result: Result<VoiceControlsState, VoiceControlsError>) {
+        let held = state.withLock { state in
+            defer { state.continuation = nil }
+            return state.continuation
+        }
+        held?.resume(returning: result)
+    }
+}
+
+/// Holds a write the way a request already on the wire is held: cancelling the task doesn't end it, only the answer.
+/// The session list's read, held until the test answers it.
+private final nonisolated class HeldContexts: Sendable {
+    private let continuation = Mutex<CheckedContinuation<Result<[VoiceSessionControlContext], VoiceControlsError>, Never>?>(nil)
+
+    func hold() async -> Result<[VoiceSessionControlContext], VoiceControlsError> {
+        await withCheckedContinuation { continuation in
+            self.continuation.withLock { $0 = continuation }
+        }
+    }
+
+    func untilHeld() async {
+        while continuation.withLock({ $0 == nil }) {
+            await Task.yield()
+        }
+    }
+
+    func answer(_ result: Result<[VoiceSessionControlContext], VoiceControlsError>) {
+        let held = continuation.withLock { held in
+            defer { held = nil }
+            return held
+        }
+        held?.resume(returning: result)
+    }
+}
+
+private final nonisolated class UncancellableHold: Sendable {
     private let continuation = Mutex<CheckedContinuation<Result<VoiceControlsState, VoiceControlsError>, Never>?>(nil)
 
     func hold() async -> Result<VoiceControlsState, VoiceControlsError> {
@@ -1417,10 +2467,11 @@ private final nonisolated class HeldSwitchWrite: Sendable {
     }
 
     func answer(_ result: Result<VoiceControlsState, VoiceControlsError>) {
-        continuation.withLock { held in
-            held?.resume(returning: result)
-            held = nil
+        let held = continuation.withLock { held in
+            defer { held = nil }
+            return held
         }
+        held?.resume(returning: result)
     }
 }
 
@@ -1862,6 +2913,8 @@ final class TranslationPortStub: NativeCallTranslationPortProtocol {
                                                     .init(code: "zh-Hans", label: "Chinese (Simplified)")]
     var membershipLanguages: [String: String]? = [:]
     var tool: Result<NativeCallTranslationTool?, NativeCallTranslationPortError> = .success(nil)
+    /// When set, a store fails part way and leaves the room's tool as this.
+    var storeFailsLeaving: Result<NativeCallTranslationTool?, NativeCallTranslationPortError>?
     private(set) var published: [String] = []
     private(set) var stored: [NativeCallTranslationTool] = []
 
@@ -1884,6 +2937,10 @@ final class TranslationPortStub: NativeCallTranslationPortProtocol {
 
     func setTool(_ tool: NativeCallTranslationTool, roomID: String) async -> Bool {
         stored.append(tool)
+        if let storeFailsLeaving {
+            self.tool = storeFailsLeaving
+            return false
+        }
         self.tool = .success(tool.isEnabled ? tool : nil)
         return true
     }

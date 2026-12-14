@@ -12,7 +12,7 @@
 "screen_identity_confirmation_cannot_confirm_spiral" = "ليس لديك جهاز أو مفتاح استرداد؟";
 "screen_identity_confirmation_sign_out_spiral" = "تسجيل الخروج";
 "screen_identity_confirmation_sign_out_title_spiral" = "تسجيل الخروج؟";
-"screen_identity_confirmation_sign_out_content_spiral" = "سيُسجَّل خروج هذا الجهاز من Spiral. يمكنك تسجيل الدخول مجددًا بعبارة تسجيل الدخول.";
+"screen_identity_confirmation_sign_out_content_spiral" = "سيُسجَّل خروج هذا الجهاز من Spiral. ستحتاج إلى تسجيل الدخول مجددًا لاستخدام حسابك هنا.";
 "screen_identity_confirmation_sign_out_submit_spiral" = "تسجيل الخروج";
 "screen_recovery_key_confirm_title_spiral" = "افتح رسائلك";
 "screen_recovery_key_confirm_description_spiral" = "أدخل مفتاح الاسترداد. تأكّد من ألا يرى أحد شاشتك.";
@@ -24,13 +24,10 @@
 "screen_recovery_key_confirm_success_spiral" = "تم فتح الرسائل";
 "screen_recovery_key_setup_title_spiral" = "أنشئ مفتاح الاسترداد";
 "screen_recovery_key_setup_description_spiral" = "يفتح سجل رسائلك على جهاز جديد. إذا فقدته، يمكنك إنشاء مفتاح جديد في الإعدادات.";
-"screen_recovery_key_setup_generate_key_spiral" = "إنشاء مفتاح الاسترداد";
 "screen_recovery_key_setup_generate_key_description_spiral" = "لا تشاركه مع أي شخص.";
 "screen_recovery_key_change_title_spiral" = "إنشاء مفتاح استرداد جديد؟";
 "screen_recovery_key_change_description_spiral" = "افعل ذلك إذا فقدت مفتاحك الحالي. بمجرد إنشاء مفتاح جديد، يتوقف المفتاح القديم عن العمل.";
-"screen_recovery_key_change_generate_key_spiral" = "إنشاء مفتاح جديد";
 "screen_recovery_key_change_generate_key_description_spiral" = "لا تشاركه مع أي شخص.";
-"screen_recovery_key_generating_key_spiral" = "جارٍ الإنشاء…";
 "screen_recovery_key_save_title_spiral" = "احفظ مفتاحك في مكان آمن";
 "screen_recovery_key_save_description_spiral" = "احفظه في مدير كلمات السر أو في ملاحظة مشفّرة، أو دوّنه واحتفظ به في مكان آمن.";
 "screen_recovery_key_save_key_description_spiral" = "انسخه أو احفظه قبل المتابعة.";
@@ -38,8 +35,6 @@
 "screen_recovery_key_copied_to_clipboard_spiral" = "تم نسخ مفتاح الاسترداد";
 "screen_recovery_key_setup_confirmation_title_spiral" = "هل حفظت مفتاحك؟";
 "screen_recovery_key_setup_confirmation_description_spiral" = "بعد هذه الخطوة، لن تتمكن من رؤية هذا المفتاح مرة أخرى.";
-"screen_recovery_key_setup_success_spiral" = "تم إنشاء مفتاح الاسترداد";
-"screen_recovery_key_change_success_spiral" = "تم إنشاء مفتاح استرداد جديد";
 "screen_encryption_reset_title_spiral" = "إعادة تعيين التشفير";
 "screen_encryption_reset_footer_spiral" = "لا تُعِد التعيين إلا إذا لم تتمكن من التأكيد على جهاز آخر ولم يكن لديك مفتاح الاسترداد.";
 "screen_encryption_reset_bullet_1_spiral" = "سيبقى حسابك وجهات اتصالك وإعداداتك وقائمة دردشاتك.";
@@ -83,7 +78,7 @@
 "confirm_recovery_key_banner_secondary_button_title_spiral" = "فقدت مفتاحك؟";
 /* AGENT-PLATFORM (Brief 0083): Settings' sign-out alert, in the identity screen's words, and the profile, call and filter labels that fell back to English. */
 "screen_signout_confirmation_dialog_title_spiral" = "تسجيل الخروج؟";
-"screen_signout_confirmation_dialog_content_spiral" = "سيُسجَّل خروج هذا الجهاز من Spiral. يمكنك تسجيل الدخول مجددًا بعبارة تسجيل الدخول.";
+"screen_signout_confirmation_dialog_content_spiral" = "سيُسجَّل خروج هذا الجهاز من Spiral. ستحتاج إلى تسجيل الدخول مجددًا لاستخدام حسابك هنا.";
 "screen_signout_confirmation_dialog_submit_spiral" = "تسجيل الخروج";
 "screen_profile_action_call" = "مكالمة";
 "screen_profile_action_more" = "المزيد";
@@ -107,6 +102,7 @@
 "screen_agent_detail_error_title" = "تعذر تحميل هذا الوكيل";
 /* AGENT-PLATFORM (1.0.2 critic polish): Spiral's “Couldn't load …” for each failed read, the recovery key's unknown state, the catalogue's setting-up and update actions, and a room's name in quotes. Localazy: change %1$@ -> %1$s */
 "screen_add_tool_load_failed" = "تعذّر تحميل الأدوات";
+"screen_add_tool_agent_joining" = "ينضم المساعد إلى هذه الدردشة…";
 "screen_agent_sheet_load_failed" = "تعذّر تحميل وكلاء هذه المحادثة";
 "screen_agent_activity_load_failed" = "تعذّر تحميل النشاط";
 "screen_notifications_hub_load_failed" = "تعذّر تحميل إشعاراتك";
@@ -175,6 +171,11 @@
 "spiral_app_open_full_screen" = "فتح بملء الشاشة";
 "a11y_spiral_app_post" = "تفاعلي، %1$@";
 "spiral_app_needs_update" = "حدّث التطبيق لفتحه";
+/* AGENT-PLATFORM (1.0.4, lane AY; operator, 2026-12-05): a live post that fails. failed_to_start: its code didn't load or come up, with Retry; try_again_later: a temporary failure; tap_to_open: Android's waiting card only, unused on iOS. */
+"screen_post_failed_to_start" = "تعذّر تشغيل هذا المنشور";
+"screen_post_tap_to_open" = "انقر للفتح";
+"screen_post_try_again_later" = "تعذّر فتح هذا المنشور الآن. حاول مجددًا";
+"screen_interactive_post_move_not_counted" = "سبقك أحدهم بحركته، فلم تُحتسب حركتك.";
 "screen_interactive_catalog_all_count" = "الكل (%1$d)";
 "screen_interactive_catalog_error_title" = "تعذر تحميل الكتالوج";
 "screen_interactive_catalog_error_hint" = "تحقق من اتصالك وحاول مرة أخرى.";
@@ -366,6 +367,7 @@
 "screen_native_call_assistants_new_translation_others" = "يترجم مساعدك كلام %1$@. البقية تُترجَم بالفعل، مجانًا.";
 "screen_native_call_assistants_start_translation" = "بدء الترجمة";
 "screen_native_call_assistants_start_translation_detail" = "يستهلك حدّك. كل من يختار هذه اللغة يستمع مجانًا.";
+"screen_native_call_assistants_start_translation_alone" = "يمكنك بدء الترجمة عندما ينضم أحد.";
 "screen_native_call_assistants_listen_language" = "استماع بـ%1$@";
 "screen_native_call_assistants_listen_free_by" = "مجانًا: مساعد %1$@ يترجم بالفعل.";
 "screen_native_call_assistants_listen_free" = "مجانًا: مساعد آخر يترجم بالفعل.";
@@ -513,6 +515,9 @@
 "screen_feed_author_block_message" = "لن يرى أيٌّ منكما منشورات الآخر، ولن يتمكن من مراسلتك. يحظره هذا في كل أنحاء Spiral، لا في الموجز فقط. يمكنك إلغاء حظره من الإعدادات.";
 "screen_feed_author_block_failed" = "تعذّر الحظر. حاول مرة أخرى.";
 "screen_feed_author_chat_failed" = "تعذّر فتح المحادثة. حاول مرة أخرى.";
+"screen_feed_author_chat_agent_paused" = "وكيلك متوقف مؤقتًا. استأنفه للدردشة معه.";
+"screen_feed_author_chat_rate_limited" = "محاولات كثيرة جدًا. انتظر دقيقة ثم حاول مرة أخرى.";
+"screen_feed_author_chat_setup_failed" = "تعذّر إعداد الدردشة مع وكيلك. راسل support@spiral.md.";
 "screen_feed_author_no_posts" = "لا منشورات بعد";
 "screen_feed_author_not_available" = "منشورات هذا الحساب غير متاحة.";
 "screen_feed_author_posts_load_failed" = "تعذّر تحميل المنشورات";
@@ -789,6 +794,8 @@
 "screen_native_call_tile_incoming" = "مكالمة واردة";
 "screen_agent_sheet_others_header" = "مشاركون آخرون";
 "screen_room_interactive_post_publish_new" = "نشر كمنشور جديد";
+"screen_room_interactive_draft_checking" = "جارٍ التحقق…";
+"screen_room_interactive_draft_live_post_unknown" = "تعذر التحقق";
 "screen_approval_detail_not_found_message" = "أُغلق الطلب ولم يُرسَل شيء.";
 "screen_room_interactive_draft_by_agent" = "أنشأه وكيلك";
 "screen_your_data_call_ongoing" = "جارية";
@@ -813,7 +820,6 @@
 "screen_public_profile_agents_section_footer" = "اضغط «مراسلة الوكيل» لبدء محادثة. سيرد مساعده نيابةً عنه.";
 "screen_agent_activity_action_summarised_chat" = "لخّص دردشة";
 "common_presence_last_seen_within_month" = "شوهد خلال شهر";
-"notification_spiral_app_post" = "تفاعلي: %1$@";
 "notification_interactive_post_mention" = "تمت الإشارة إليك";
 "screen_approval_detail_target_blocked_title" = "لم تُرسل — لقد حظرت هذا الشخص";
 "screen_agent_detail_add_to_chat_empty_title" = "لا دردشات لإضافته إليها";
@@ -848,6 +854,8 @@
 "screen_agent_activity_filter_denied" = "ممنوعة";
 "screen_agent_settings_visitor_ask_first_description" = "ينتظر الشخص الجديد حتى توافق";
 "screen_ai_consent_prompt_failed" = "تعذّر حفظ اختيارك. تحقق من اتصالك وحاول مجددًا.";
+/* AGENT-PLATFORM (operator, 2026-12-03): the consent sheet over a room tool's arm, the line on top; %1$@ is the tool's name. English until translated. Localazy: change %1$@ -> %1$s */
+"screen_ai_consent_prompt_tool_context" = "تعمل الأداة «%1$@» بالذكاء الاصطناعي. لتشغيلها، اسمح بالذكاء الاصطناعي.";
 "screen_agent_picker_title" = "اختر وكيلًا";
 "screen_legal_information_source_request_spiral" = "طلب المصدر";
 "screen_notifications_hub_visitor_missed_call" = "مكالمة فائتة";
@@ -885,11 +893,11 @@
 "a11y_native_call_disable_speaker" = "إيقاف مكبّر الصوت";
 "screen_public_profile_title" = "الملف الشخصي";
 "a11y_native_call_end" = "إنهاء المكالمة";
-"soft_logout_clear_data_title" = "مسح البيانات الشخصية";
 "screen_outreach_queue_action_add_targets" = "إضافة أهداف";
 "screen_arm_tool_call_audience_title" = "كل مكالمة صوتية";
 "screen_create_company_website_example" = "example.com";
 "screen_agent_activity_action_published_post" = "نشر منشورًا";
+"screen_agent_activity_action_record_call" = "تسجيل المكالمة";
 "screen_agent_capabilities_call_recording_subtitle" = "الاحتفاظ بتسجيل لكل مكالمة صوتية";
 "screen_verification_detail_waiting_subtitle" = "لا يزال وكيلك وصاحب الطلب يتبادلان المفاتيح. اسحب للأسفل للتحديث عندما يصبحان جاهزين.";
 "screen_arm_tool_turn_off_confirm_message" = "يتوقف الوكيل عن فعل ذلك في هذه الدردشة للجميع. يمكنك تشغيلها مجددًا في أي وقت.";
@@ -900,6 +908,13 @@
 "screen_agent_activity_action_unblocked_someone" = "ألغى حظر شخص";
 "screen_tool_member_picker_title" = "اختر أشخاصًا";
 "screen_room_interactive_post_no_origin" = "أُنشئ هذا المنشور قبل أن يصبح تغييره ممكنًا من ثريده.";
+"screen_room_interactive_post_change_too_large" = "هذا المنشور كبير جدًا بحيث لا يمكن إرساله إلى مساعدك.";
+"screen_room_interactive_post_update_too_large" = "هذا التحديث كبير جدًا بحيث لا يمكن إرساله.";
+"screen_room_interactive_post_update_deleted" = "حُذف هذا المنشور، لذا لا يمكن تحديثه.";
+"screen_room_interactive_post_update_not_possible" = "لا يمكن تحديث هذا المنشور.";
+"screen_room_interactive_post_publish_too_large" = "هذا المنشور كبير جدًا بحيث لا يمكن نشره.";
+"screen_room_spiral_post_moves_paused" = "حركاتك في هذه الدردشة متوقفة بسبب تغيير في الأمان.";
+"screen_room_spiral_post_moves_paused_review" = "مراجعة";
 "screen_agent_edit_load_failure" = "تعذّر تحميل نموذج التعديل";
 "screen_native_call_tile_cancelled" = "مكالمة ملغاة";
 "screen_agent_detail_add_to_chat_failure" = "تعذّرت إضافة الوكيل إلى هذه الدردشة";
@@ -917,6 +932,7 @@
 "screen_public_profile_not_found_subtitle" = "%1$@ ليس على هذه المنصة — تحقق من MXID أو اطلب منه التسجيل.";
 "screen_outreach_queue_add_outcome_duplicate" = "مكرّر";
 "screen_native_call_agent_center_error_gone" = "انتهت جلسة هذا الوكيل بالفعل.";
+"screen_native_call_agent_center_error_agent_left" = "غادر المساعد هذه الدردشة.";
 "a11y_native_call_agent_block_airing" = "%1$@، يترجم إلى %2$@";
 "screen_arm_tool_error_server" = "حدث خطأ من جانبنا. حاول مجددًا بعد قليل.";
 "state_event_spiral_tool_on_by_you" = "شغّلت %1$@";
@@ -927,6 +943,11 @@
 "screen_approval_detail_action_edit" = "تعديل المسودة";
 "screen_security_messages_section" = "الرسائل";
 "screen_agent_activity_reason_relationship_unavailable" = "تعذّر التحقق من جهة الاتصال";
+"screen_agent_activity_reason_recording_covered" = "مساعد آخر يسجّل المكالمة";
+"screen_agent_activity_reason_e2ee_state_unknown" = "تعذّر التحقق من تشفير الدردشة";
+"screen_agent_activity_reason_owner_dm_unreachable" = "لم تكن في المحادثة مع مساعدك";
+"screen_agent_activity_reason_agent_not_joined" = "لم يكن مساعدك قد انضم إلى المحادثة بعد";
+"screen_agent_activity_reason_tool_member_unavailable" = "شخص في قائمتها لم يعد متاحًا";
 "screen_ai_consent_prompt_allow" = "السماح";
 "screen_arm_tool_turn_off_confirm_title" = "إيقاف هذه الأداة؟";
 "screen_agent_activity_action_replied_in_chat" = "ردّ في دردشة";
@@ -964,6 +985,7 @@
 "screen_agent_blocked_load_failure" = "تعذّر تحميل قائمة المحظورين";
 "screen_verification_detail_cancelled_remote_subtitle" = "ألغى الطرف الآخر التحقق، أو انتهت مهلته قبل اتخاذ قرار.";
 "screen_room_interactive_draft_published_into" = "نُشر في %1$@";
+"screen_room_interactive_draft_updated_into" = "حُدِّث في %1$@";
 "state_event_spiral_tool_off_by_system" = "أُوقفت الأداة %1$@ لـ %2$@";
 "a11y_native_call_swap_to_held_call" = "التبديل إلى المكالمة مع %@";
 "screen_native_call_audio_route_iphone" = "iPhone";
@@ -999,14 +1021,12 @@
 "screen_add_agent_in_room_badge" = "في هذه الدردشة";
 "screen_agent_activity_reason_group_room_trust_implicit" = "عضو في الدردشة الجماعية";
 "screen_native_call_agent_center_title" = "مركز الوكلاء";
-"soft_logout_clear_data_dialog_title" = "مسح البيانات";
 "screen_room_interactive_draft_publishing" = "جارٍ النشر…";
 "screen_native_call_status_waiting" = "بانتظار الآخرين…";
 "screen_approval_detail_action_save" = "حفظ وإرسال";
 "screen_outreach_queue_add_summary_rejected" = "%1$d مرفوضة";
 "spiral_app_not_running" = "تفاعلي";
 "screen_agent_activity_reason_input_validation_failed" = "الطلب غير صالح";
-"soft_logout_signin_notice" = "قام مشرف خادمك (%1$s) بتسجيل خروجك من حسابك %2$s (%3$s).";
 "screen_native_call_status_connecting" = "جارٍ الاتصال…";
 "notification_interactive_post_your_move" = "دورك الآن";
 "screen_agent_space_error_title" = "تعذّر تحميل هؤلاء الوكلاء";
@@ -1037,7 +1057,6 @@
 "screen_approval_detail_escalation_unknown" = "يحتاج وكيلك إلى قرارك قبل إرسال هذه الرسالة.";
 "screen_approval_detail_block_failed_message" = "لم يتغيّر شيء. حاول مرة أخرى.";
 "screen_agent_activity_outcome_other" = "غير ذلك";
-"soft_logout_clear_data_notice" = "تحذير: لا تزال بياناتك الشخصية (بما فيها مفاتيح التشفير) مخزّنة على هذا الجهاز.\n\nامسحها إذا انتهيت من استخدام هذا الجهاز، أو إذا أردت تسجيل الدخول إلى حساب آخر.";
 "screen_agent_activity_reason_message_passed_to_owner_notice" = "لا يرد على الناس";
 "state_event_spiral_tool_language_changed" = "غيّر %1$@ الترجمة: %2$@ ← %3$@";
 "screen_arm_tool_scope_others" = "الجميع عداي";
@@ -1075,6 +1094,8 @@
 "screen_arm_tool_instruction_label" = "التعليمات";
 "action_add_agent_to_chat" = "إضافة إلى دردشة";
 "screen_deactivate_account_spiral_failed" = "تعذّر حذف الحساب. حاول مجددًا بعد دقيقة.";
+"screen_deactivate_account_spiral_confirmation" = "حذف الحساب %1$@؟ لا يمكن التراجع عن ذلك.";
+"screen_deactivate_account_spiral_account_header" = "سيتم حذف";
 "screen_agent_activity_action_changed_call_mode" = "غيّر طريقة مشاركته في مكالمة";
 "a11y_native_call_unmute_microphone" = "إلغاء كتم الميكروفون";
 "screen_arm_tool_call_recording_disclosure" = "ستُسجَّل كل مكالمة صوتية في هذه الدردشة. يُنشر التسجيل في الدردشة كملف صوتي بعد انتهاء المكالمة.";
@@ -1094,10 +1115,12 @@
 "screen_approval_detail_block_explainer" = "إذا حظرته، يتجاهل وكيلك رسائله في كل مكان. ولا يُبلَّغ بذلك.";
 "screen_start_invited" = "تمت دعوتك إلى Spiral";
 "screen_agent_tools_list_unavailable_message" = "لا تعمل هذه الأداة لهذا الوكيل في هذه الدردشة. يمكنك إيقافها.";
+"screen_agent_tools_list_not_editable_subtitle" = "لا يمكن تغييرها هنا";
+"screen_agent_tools_list_not_editable_title" = "لا يمكن تغيير هذه الأداة هنا";
+"screen_agent_tools_list_not_editable_message" = "تم إعدادها بطريقة لا تستطيع هذه الشاشة عرضها. يمكنك إيقافها.";
 "screen_agent_in_room_tool_unavailable_message" = "يمكن قراءة إعداداتها من داخل الدردشة. افتح الدردشة من الدردشات وغيّر الأداة هناك.";
 "screen_agent_activity_load_more" = "جارٍ تحميل المزيد…";
 "screen_agent_settings_visitor_ask_first" = "اسألني";
-"soft_logout_clear_data_dialog_content" = "هل تريد مسح كل البيانات المخزّنة حاليًا على هذا الجهاز؟\nسجّل الدخول مجددًا للوصول إلى بيانات حسابك ورسائلك.";
 "screen_outreach_queue_add_outcome_queued" = "في الانتظار";
 "screen_room_interactive_post_marker_published" = "نُشر في «%1$@»";
 "screen_native_call_agent_center_open" = "الوكلاء في هذه المكالمة";
@@ -1117,7 +1140,6 @@
 "screen_agent_capabilities_call_recording_title" = "تسجيل المكالمات";
 "screen_agent_activity_action_summarised_call_so_far" = "لخّص مكالمة حتى الآن";
 "notice_message_passed_body" = "وصلت رسالتك إلى %1$@، وسيراها.";
-"soft_logout_signin_title" = "تسجيل الدخول";
 "screen_agent_capabilities_call_summary_title" = "تلخيص المكالمات";
 "screen_legal_information_based_on_element_spiral" = "مبني على Element X من Element. التطبيق وخادم Matrix الذي يتحدث إليه (Synapse) برمجيات حرة بموجب رخصة GNU Affero العمومية.";
 "notice_recording_moved_title" = "تسجيل المكالمة";
@@ -1179,8 +1201,7 @@
 "screen_agent_edit_display_name_section" = "الاسم";
 "screen_your_data_memory_description" = "لمسح ما تعرفه مساعداتك عن شخص ما، افتح ملفه الشخصي.";
 "screen_room_interactive_generating_failed" = "تعذّر إنشاؤه";
-"soft_logout_clear_data_submit" = "مسح كل البيانات";
-"screen_settings_new_phrase_message" = "استخدم هذا إذا فقدت عبارة تسجيل الدخول. ستختار 12 كلمة جديدة وتتوقف العبارة القديمة عن العمل. وتُلغى مفاتيح تسجيل الدخول (passkeys). تبقى مسجّلًا دخولك على هذا الجهاز، ولا تتأثر رسائلك.";
+"screen_settings_new_phrase_message" = "استخدم هذا إذا فقدت عبارة تسجيل الدخول. ستختار 12 كلمة جديدة وتتوقف العبارة القديمة عن العمل. وتُلغى مفاتيح تسجيل الدخول (passkeys)، ويُفصل تسجيل الدخول باستخدام Google أو Apple، ويمكنك إضافته مجددًا هنا. تبقى مسجّلًا دخولك على هذا الجهاز، ولا تتأثر رسائلك.";
 "screen_security_this_device_section" = "هذا الجهاز";
 "screen_room_interactive_draft_version" = "مسودة v%1$d";
 "screen_advanced_settings_share_presence_account_description" = "إذا أوقفت هذا الخيار، فلن تتمكن من إرسال إيصالات القراءة أو إشعارات الكتابة ولا استقبالها. ولن يرى الآخرون أيضًا متى تكون متصلًا، بل وقتًا تقريبيًا لآخر ظهور لك، وستراهم بالطريقة نفسها.";
@@ -1229,9 +1250,10 @@
 "screen_agent_spaces_assistant_pending" = "لا يزال مساعدك قيد الإعداد";
 "screen_room_member_details_erase_assistant_memory_alert_title" = "مسح ما تعرفه مساعداتك عن %1$@؟";
 "screen_settings_new_phrase_failed" = "تعذّر بدء تغيير العبارة. حاول مجددًا.";
+"screen_settings_new_phrase_unconfirmed" = "تعذّر تأكيد التغيير. إذا حفظت عبارة جديدة، فاستخدمها لتسجيل الدخول.";
 /* AGENT-PLATFORM (1.0.3): sign-in methods — the first phrase for an account made with Apple, Sign in with Apple for a phrase account. */
 "screen_settings_add_phrase_title" = "إضافة عبارة تسجيل دخول";
-"screen_settings_add_phrase_message" = "ستختار 12 كلمة. تفتح حسابك على أي جهاز، إلى جانب تسجيل الدخول باستخدام Apple. تبقى مسجّلًا دخولك على هذا الجهاز، ولا تتأثر رسائلك.";
+"screen_settings_add_phrase_message" = "ستختار 12 كلمة. تفتح حسابك على أي جهاز، إلى جانب طرق الدخول الأخرى لديك. تبقى مسجّلًا دخولك على هذا الجهاز، ولا تتأثر رسائلك.";
 "screen_settings_add_phrase_auth_reason" = "أكّد أنك أنت لإضافة عبارة تسجيل دخول";
 "screen_settings_add_phrase_done" = "تمت إضافة عبارة تسجيل الدخول";
 "screen_settings_add_phrase_failed" = "تعذّر بدء إضافة العبارة. حاول مجددًا.";
@@ -1241,8 +1263,16 @@
 "screen_settings_apple_add_title" = "إضافة تسجيل الدخول باستخدام Apple";
 "screen_settings_apple_auth_reason" = "أكّد أنك أنت لإضافة تسجيل الدخول باستخدام Apple";
 "screen_settings_apple_linked" = "تمت إضافة تسجيل الدخول باستخدام Apple";
-"screen_settings_apple_taken" = "معرّف Apple هذا مستخدم بالفعل في حساب Spiral آخر";
+"screen_settings_apple_taken" = "معرّف Apple هذا مرتبط بالفعل بحساب Spiral آخر.";
 "screen_settings_apple_failed" = "تعذّر بدء إضافة تسجيل الدخول باستخدام Apple. حاول مجددًا.";
+/* AGENT-PLATFORM (1.0.4, G7): Sign in with Google for an account, shaped like the Apple keys. */
+"screen_settings_google_title" = "تسجيل الدخول باستخدام Google";
+"screen_settings_google_connected" = "متصل";
+"screen_settings_google_add_title" = "إضافة تسجيل الدخول باستخدام Google";
+"screen_settings_google_auth_reason" = "أكّد أنك أنت لإضافة تسجيل الدخول باستخدام Google";
+"screen_settings_google_linked" = "تمت إضافة تسجيل الدخول باستخدام Google";
+"screen_settings_google_taken" = "حساب Google هذا مرتبط بالفعل بحساب Spiral آخر.";
+"screen_settings_google_failed" = "تعذّر بدء إضافة تسجيل الدخول باستخدام Google. حاول مجددًا.";
 "screen_deactivate_account_spiral_description" = "حذف حسابك %1$@. وسيؤدي إلى:";
 "screen_agent_activity_action_set_reminder" = "ضبط تذكيرًا";
 "screen_room_tools_banner_indicator_tools_description" = "%1$@ أدوات نشطة";
@@ -1251,7 +1281,17 @@
 "screen_agent_activity_reason_capability_always_allowed" = "مسموح دائمًا";
 "screen_agent_activity_action_blocked_someone" = "حظر شخصًا";
 "screen_add_agent_footer" = "ستُوجَّه دعوة إلى الوكيل للانضمام إلى هذه الدردشة. وكلاؤك أنت ينضمون تلقائيًا.";
-"screen_approval_detail_send_failed_subtitle" = "سُجّل قرارك، لكن الرسالة لم تصل إلى الغرفة. يمكنك إعادة المحاولة، أو التجاهل وسيعيد المنسّق المحاولة تلقائيًا.";
+"screen_approval_detail_send_failed_message" = "لم تُرسَل الرسالة. يمكنك كتابتها مجددًا في المحادثة.";
+"screen_approval_detail_send_failed_message_not_in_chat" = "لم تُرسَل الرسالة.";
+"screen_approval_detail_closed_approved" = "لقد وافقت على هذا.";
+"screen_approval_detail_closed_edited" = "وافقت عليه مع تعديلاتك.";
+"screen_approval_detail_closed_rejected" = "لقد رفضت هذا.";
+"screen_approval_detail_closed_not_blocked" = "اخترت عدم حظر هذا الشخص.";
+"screen_approval_detail_closed_expired" = "أُغلق هذا الطلب. لم يُرسَل شيء.";
+"screen_approval_detail_closed_approved_not_sent" = "لقد وافقت على هذا، لكن الرسالة لم تُرسَل.";
+"screen_approval_detail_closed_edited_not_sent" = "وافقت عليه مع تعديلاتك، لكن الرسالة لم تُرسَل.";
+"screen_approval_detail_closed_expired_block" = "أُغلق هذا الطلب. لم يُحظر أحد.";
+"screen_approval_detail_sent_section_title" = "أُرسلت الرسالة";
 "screen_native_call_error_title" = "فشلت المكالمة";
 "screen_outreach_queue_status_sent" = "تم الإرسال";
 "notification_approval_action_not_found_title" = "هذا الطلب لم يعد موجودًا";
@@ -1270,7 +1310,21 @@
 "screen_native_call_agent_block_not_delivered" = "لم يُسلَّم";
 "screen_native_call_participant_reconnecting" = "جارٍ إعادة الاتصال…";
 "notification_approval_action_agent_paused_body" = "لم يُرسَل شيء. أنهِ إيقافه المؤقت ثم وافق مجددًا.";
+"notification_approval_action_unconfirmed_title" = "ربما لم يصل قرارك";
+"notification_approval_action_unconfirmed_body" = "افتح الطلب للتحقق منه.";
+"notification_approval_action_send_failed_title" = "تمت الموافقة، لكن الرسالة لم تُرسَل.";
+"notification_approval_action_not_sent_title" = "لم يُرسَل قرارك";
+"notification_approval_action_not_sent_signed_out_body" = "لقد سجّلت الخروج من الحساب الذي وصل إليه هذا. سجّل الدخول إليه، ثم افتح الطلب.";
+"notification_approval_action_not_sent_no_account_body" = "افتح الطلب في Spiral لتقرر.";
+"screen_account_route_end_call_to_switch" = "أنهِ المكالمة للتبديل بين الحسابات.";
+"screen_call_back_sign_in_to_account" = "سجّل الدخول إلى ذلك الحساب لمعاودة الاتصال.";
+"screen_call_back_open_chat" = "افتح المحادثة لمعاودة الاتصال.";
+"screen_account_route_not_opened" = "انتقل إلى ذلك الحساب لرؤيته.";
+"screen_account_route_still_loading" = "ذلك الحساب لا يزال قيد التحميل. حاول مرة أخرى بعد قليل.";
+"screen_account_switcher_title" = "الحسابات";
+"screen_add_account_already_signed_in" = "أنت مسجّل الدخول بالفعل باسم %1$@. اختر حسابًا آخر لإضافته.";
 "screen_invite_people_share_message" = "انضم إليّ على Spiral — %1$@";
+"screen_invite_people_share_message_with_clip" = "انضم إليّ على Spiral — %1$@\nعلى iPhone: %2$@";
 "screen_verification_detail_confirmed_title" = "تم التحقق";
 "screen_native_call_status_everyone_left" = "غادر الجميع";
 "a11y_screen_public_profile_action_contact_agent" = "مراسلة الوكيل %1$@";
@@ -1279,6 +1333,7 @@
 "screen_agent_activity_action_answered_call" = "ردّ على مكالمة";
 "screen_agent_activity_action_said_reply_not_sent" = "أخبر بأن ردًا لم يُرسَل";
 "notice_ai_consent_needed_title" = "الردود تحتاج إلى الذكاء الاصطناعي";
+"notice_ai_consent_needed_allowed_title" = "الذكاء الاصطناعي مُفعَّل";
 "screen_advanced_settings_ai_consent_title" = "ذكاء اصطناعي من جهات خارجية";
 "screen_native_call_camera_denied_settings" = "فتح الإعدادات";
 "notification_approval_action_agent_paused_title" = "الوكيل متوقف مؤقتًا";
@@ -1287,6 +1342,8 @@
 "screen_agent_edit_persona_empty" = "مطلوب. املأه لتتمكن من الحفظ.";
 "screen_create_agent_title" = "وكيل جديد";
 "screen_native_call_failure_join" = "تعذّر الانضمام إلى المكالمة.";
+"screen_native_call_failure_join_connection" = "تعذّر بدء المكالمة — تحقّق من اتصالك.";
+"screen_native_call_failure_joining_connection" = "تعذّر الانضمام إلى المكالمة — تحقّق من اتصالك.";
 "screen_native_call_control_sound" = "الصوت";
 "screen_native_call_status_reconnecting" = "جارٍ إعادة الاتصال…";
 "notice_phrase_changed_body" = "لم تعد العبارة القديمة تسجّل الدخول.";
@@ -1299,6 +1356,7 @@
 "notification_approval_action_auth_required_title" = "تسجيل الدخول مطلوب";
 "screen_arm_tool_what_section_title" = "ما المطلوب فعله";
 "screen_security_sign_in_footer" = "تفتح عبارة تسجيل الدخول حسابك على جهاز جديد. «الأجهزة والجلسات» يفتح صفحة حسابك في المتصفح.";
+"screen_security_sign_in_footer_no_phrase" = "تفتح طرق الدخول لديك حسابك على جهاز جديد. «الأجهزة والجلسات» يفتح صفحة حسابك في المتصفح.";
 "screen_agent_settings_visitor_reply" = "الرد فورًا";
 "screen_agent_activity_action_formatted_reply" = "أرسل ردًا منسّقًا";
 "screen_outreach_queue_add_results_section_title" = "النتائج";
@@ -1405,9 +1463,12 @@
 "screen_agent_edit_persona_tone" = "النبرة";
 "screen_outreach_queue_status_error" = "خطأ";
 "notice_phrase_changed_on_device" = "تم التغيير على «%1$@».";
-/* AGENT-PLATFORM (1.0.3): the owner-DM card when Sign in with Apple is added. It names no device (security review); a new phrase disconnects Apple. */
+/* AGENT-PLATFORM (1.0.3): the owner-DM card when Sign in with Apple is added. It names no device (security review); changing the phrase disconnects Apple, adding a first one doesn't (1.0.4). */
 "notice_apple_linked_title" = "تمت إضافة تسجيل الدخول باستخدام Apple";
-"notice_apple_linked_body" = "إن لم تكن أنت، فغيّر عبارة تسجيل الدخول: سيؤدي ذلك إلى فصل Apple.";
+"notice_apple_linked_body" = "إن لم تكن أنت، فافتح «الأمان» وعيّن عبارة تسجيل دخول جديدة (إن لم تكن لديك عبارة، فأضف واحدة ثم غيّرها): سيؤدي ذلك إلى فصل Apple.";
+/* AGENT-PLATFORM (1.0.4, G7): the owner-DM card when Sign in with Google is added. It names no device; changing the phrase disconnects Google, adding a first one doesn't. */
+"notice_google_linked_title" = "تمت إضافة تسجيل الدخول باستخدام Google";
+"notice_google_linked_body" = "إن لم تكن أنت، فافتح «الأمان» وعيّن عبارة تسجيل دخول جديدة (إن لم تكن لديك عبارة، فأضف واحدة ثم غيّرها): سيؤدي ذلك إلى فصل Google.";
 "screen_ai_consent_prompt_openai" = "OpenAI: الرسائل التي تقرؤها المساعدات، وصوتك في المكالمات معها، والتسجيلات التي تفرّغها نصيًا.";
 "screen_agent_activity_action_used_tool" = "استخدم أداة على رسالة";
 "screen_approval_detail_escalation_first_contact" = "كتب أحدهم إلى وكيلك للمرة الأولى، لذا يسألك قبل الرد.";
@@ -1432,6 +1493,8 @@
 "screen_arm_tool_scope_except" = "الجميع عدا…";
 "screen_native_call_video_paused" = "الفيديو متوقف مؤقتًا";
 "screen_room_interactive_post_updated" = "تم تحديث المنشور";
+"screen_room_interactive_post_too_large" = "هذا المنشور أكبر من 2 MB، لذا لن يتمكن أحد من فتحه. لم يُنشر.";
+"screen_room_interactive_post_too_large_to_send" = "هذا المنشور أكبر من 2 MB، لذا لا يمكن إرساله.";
 "screen_agent_sheet_yours_header" = "وكلاؤك";
 "screen_native_call_camera_failed_message" = "تعذّر تشغيل الكاميرا، فتستمر المكالمة بالصوت. جرّب زر الكاميرا مجددًا بعد قليل.";
 "screen_media_viewer_open" = "فتح";
@@ -1445,7 +1508,6 @@
 "screen_invite_people_seats_left" = "تبقّى %1$d من %2$d دعوات";
 "screen_approval_detail_failed_title" = "تعذّر تحميل هذه الموافقة";
 "screen_agent_activity_reason_wrong_room_kind" = "غير مسموح في هذا النوع من الدردشات";
-"screen_agent_detail_verification_banner" = "%1$d طلب تحقق بانتظارك";
 "screen_native_call_failure_audio_reset" = "أعاد النظام ضبط صوت المكالمة.";
 "notification_approval_action_target_blocked_title" = "لم تُرسل — لقد حظرت هذا الشخص";
 "screen_outreach_queue_title" = "قائمة التواصل";
@@ -1466,7 +1528,6 @@
 "screen_agent_activity_action_listed_calls" = "راجع المكالمات الأخيرة";
 "action_agent_queue" = "قائمة الانتظار";
 "screen_agent_activity_reason_agent_in_target_room" = "هو في تلك الدردشة";
-"soft_logout_signin_e2e_warning_notice" = "سجّل الدخول لاستعادة مفاتيح التشفير المخزّنة على هذا الجهاز وحده. ستحتاج إليها لقراءة كل رسائلك المؤمَّنة على أي جهاز.";
 "screen_tool_member_picker_section_title" = "في هذه الدردشة";
 "screen_verification_detail_waiting_title" = "بانتظار الرموز التعبيرية";
 "screen_notifications_hub_kind_verification" = "تحقق";
@@ -1481,6 +1542,7 @@
 "state_event_spiral_tool_off_by_you" = "أوقفت %1$@";
 "notification_approval_action_failed_body" = "اضغط للفتح والمحاولة مجددًا.";
 "screen_agent_detail_control_section" = "التحكم";
+"screen_agent_detail_owner_dm_unreachable" = "لقد غادرت محادثتك مع %1$@، لذا لا يمكنه الوصول إليك. اضغط على «إرسال رسالة» للعودة إلى المحادثة.";
 "screen_agent_activity_reason_escalation_rule_match" = "قاعدة تقضي بسؤالك أولًا";
 "screen_room_member_details_erase_assistant_memory_alert_message" = "تحذف مساعداتك نهائيًا ما لديها عن %1$@ — ملاحظات وتواصل وموافقات وأقواله في نصوص مكالماتك — وتزيله من أدوات غرفك. تبقى دردشاتك معه. لا يمكن التراجع عن ذلك.";
 "screen_agent_edit_persona_visitor_greeting" = "التحية للضيوف";
@@ -1548,3 +1610,9 @@
 "screen_invites_assistant_decline_warning_spiral" = "إذا كان هذا مساعدك الخاص، فلن يمكن استعادة محادثته بعد الرفض.";
 "a11y_roomlist_remove_filter" = "إزالة عامل التصفية: %1$@";
 "a11y_settings_share_profile" = "مشاركة ملفي الشخصي";
+"screen_room_agents_cancel_invite_message" = "يلغي دعوة %1$@. يمكن لصاحبه دعوته مجددًا.";
+"screen_room_agents_remove_from_chat_message" = "يزيل %1$@ من هذه المحادثة. تتوقف أدواته في هذه المحادثة. يمكن لصاحبه إضافته مجددًا.";
+"screen_room_timeline_not_translated" = "لم تتم الترجمة";
+"crypto_identity_change_pin_violation_got_it_spiral" = "فهمت";
+"screen_room_interactive_post_accept_invite_first" = "اقبل دعوة مساعدك، ثم أنشئ المنشور مجددًا.";
+"screen_room_header_connecting" = "جارٍ الاتصال…";

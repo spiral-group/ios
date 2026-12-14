@@ -88,14 +88,14 @@ struct NotificationsHubScreen: View {
                     .lineLimit(1)
             }
 
-            Text(item.preview)
+            Text(identifier: item.preview, isEnabled: item.preview.looksLikeMatrixIdentifier) // A verification request shows who asked.
                 .font(.compound.bodyMD)
                 .foregroundStyle(.compound.textPrimary)
                 .multilineTextAlignment(.leading)
                 .lineLimit(3)
 
             if let detail = item.detail, !detail.isEmpty {
-                Text(detail)
+                Text(identifier: detail, isEnabled: detail.looksLikeMatrixIdentifier) // A counterpart without a name.
                     .font(.compound.bodySM)
                     .foregroundStyle(.compound.textSecondary)
                     .lineLimit(1)
@@ -345,13 +345,11 @@ struct NotificationsHubScreen_Previews: PreviewProvider, TestablePreview, Spiral
         .previewDisplayName("People")
     }
 
-    // The hub reads "now" from a 30 s TimelineView schedule that started
-    // before these dates were made, so its "now" lags theirs by up to 30 s.
-    // Each offset sits 30 s into its unit (5 min 30 s, not 5 min), so the
-    // relative time shown survives that lag or a 30 s render delay.
+    // Snapshots read "now" from `relativeTimeAnchor`, `PreviewClock.now`, so a
+    // minute is a whole minute: half a minute (10 min 30 s) rounded to either side.
     static let sampleVisitorMessages: [VisitorMessage] = [
         VisitorMessage(id: "visitor-1", kind: .message, agentID: "agent-1", visitorMXID: "@bob:spiral.md", roomID: "!bob:spiral.md",
-                       body: "Hi Anna, are we still on for Friday? I can bring the slides.", createdAt: PreviewClock.now.addingTimeInterval(-630)),
+                       body: "Hi Anna, are we still on for Friday? I can bring the slides.", createdAt: PreviewClock.now.addingTimeInterval(-600)),
         VisitorMessage(id: "visitor-2", kind: .missedCall, agentID: "agent-1", visitorMXID: "@carol:example.org", roomID: "!carol:spiral.md",
                        body: "", createdAt: PreviewClock.now.addingTimeInterval(-7230))
     ]
@@ -361,12 +359,12 @@ struct NotificationsHubScreen_Previews: PreviewProvider, TestablePreview, Spiral
                                   agentID: "agent-1",
                                   draftBody: "Hi Bob — thanks for reaching out! Alice is away today; can I take a message?",
                                   targetRoomID: "!visitor:spiral.md",
-                                  createdAt: PreviewClock.now.addingTimeInterval(-330))),
+                                  createdAt: PreviewClock.now.addingTimeInterval(-300))),
         .verification(VerificationSummary(id: "verification-1",
                                           requesterUserID: "@alice:spiral.md",
                                           requesterDeviceID: "IPHONE15",
                                           state: .pendingOwner,
-                                          createdAt: PreviewClock.now.addingTimeInterval(-930),
+                                          createdAt: PreviewClock.now.addingTimeInterval(-900),
                                           deadlineAt: PreviewClock.now.addingTimeInterval(600)))
     ]
 
@@ -415,7 +413,7 @@ struct NotificationsHubScreen_Previews: PreviewProvider, TestablePreview, Spiral
             if failsNeedsAction {
                 // What waits fails; the activity's read, which would bring it too, is still out.
                 if limit > 1 {
-                    try? await Task.sleep(for: .seconds(60))
+                    await PreviewRequest.neverAnswers()
                 }
                 return .failure(.serverError(status: 500))
             }
@@ -442,7 +440,7 @@ struct NotificationsHubScreen_Previews: PreviewProvider, TestablePreview, Spiral
         clientProxy.profileForClosure = { userID in
             userID == "@bob:spiral.md" ? .success(.init(userID: userID, displayName: "Bob")) : .failure(.sdkError(ClientProxyMockError.generic))
         }
-        return NotificationsHubScreenViewModel(store: AgentsStore(service: platformService),
+        return NotificationsHubScreenViewModel(store: AgentsStore.standalone(service: platformService),
                                                agentPlatformService: platformService,
                                                clientProxy: clientProxy,
                                                userIndicatorController: UserIndicatorControllerMock())

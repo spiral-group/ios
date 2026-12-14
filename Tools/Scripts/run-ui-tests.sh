@@ -21,12 +21,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-# iOS 27.0 since the Element X 1.0.2 sync (Application.swift's
+# iOS 27.2 since the Element X 26.11.3 sync (27.0 from the 1.0.2 sync) (Application.swift's
 # `checkEnvironments` wants 27.0). Branches still on 26.5 keep their own
 # "Spiral-UITests-en".
 SIM_NAME="Spiral-UITests-en-27"
 DEVICE_TYPE="iPhone 17"
-RUNTIME="com.apple.CoreSimulator.SimRuntime.iOS-27-0"
+RUNTIME="com.apple.CoreSimulator.SimRuntime.iOS-27-2"
 
 source Tools/Scripts/test-simulator.sh
 prepare_test_simulator "$SIM_NAME" "$DEVICE_TYPE" "$RUNTIME"

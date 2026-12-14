@@ -28,21 +28,31 @@ struct IdentityConfirmationScreen: View {
         // AGENT-PLATFORM (Brief 0083, decision 308): the header leads, left aligned, near the top; the methods are
         // list rows at the bottom, then "Can't confirm?" as a link at the safe area.
         // AGENT-PLATFORM (Brief 0083, decision 323): the card at the screens' 24 pt margin, as on every later card.
+        // Upstream's fix: nothing but a spinner until the session is known to be unverified, so a verified one never flashes it.
         FullscreenDialog(topPadding: UIConstants.titleTopPaddingToNavigationBar,
                          horizontalPadding: CompoundDesignTokens.space6X,
                          bottomHorizontalPadding: CompoundDesignTokens.space6X,
                          bottomPadding: hasBottomSafeArea ? CompoundDesignTokens.space2X : CompoundDesignTokens.space4X) {
-            screenHeader
+            if context.viewState.isUnverified {
+                screenHeader
+            }
         } bottomContent: {
-            actions
+            if context.viewState.isUnverified {
+                actions
+            }
+        }
+        .overlay {
+            if !context.viewState.isUnverified {
+                ProgressView()
+            }
         }
         .onGeometryChange(for: Bool.self) { $0.safeAreaInsets.bottom > 0 } action: { hasBottomSafeArea = $0 } // AGENT-PLATFORM (1.0.3)
         .toolbar { toolbar }
         .background()
         .backgroundStyle(.compound.bgCanvasDefault)
         .navigationBarBackButtonHidden(true)
-        .interactiveDismissDisabled()
-        .alert(item: $context.alertInfo)
+        .interactiveDismissDisabled(context.viewState.canSignOut) // AGENT-PLATFORM (spiral.28): a swipe closes it over a room
+        .alert(item: $context.alertInfo) // AGENT-PLATFORM (decision 314): Sign out asks first.
     }
     
     // MARK: - Private
@@ -144,9 +154,18 @@ struct IdentityConfirmationScreen: View {
     
     @ToolbarContentBuilder
     var toolbar: some ToolbarContent {
-        ToolbarItem(placement: .destructiveAction) {
-            Button(UntranslatedL10n.screenIdentityConfirmationSignOutSpiral) { // AGENT-PLATFORM (Brief 0083, decision 314): Spiral's "Sign out" (decision 187)
-                context.send(viewAction: .logout)
+        if context.viewState.canSignOut { // AGENT-PLATFORM (1.0.4, SDK spiral.28): «Close» instead over a room
+            ToolbarItem(placement: .destructiveAction) {
+                Button(UntranslatedL10n.screenIdentityConfirmationSignOutSpiral) { // AGENT-PLATFORM (Brief 0083, decision 314): Spiral's "Sign out" (decision 187)
+                    context.send(viewAction: .logout)
+                }
+            }
+        } else {
+            // AGENT-PLATFORM (1.0.4, SDK spiral.28): opened over a room, it closes back to it.
+            ToolbarItem(placement: .cancellationAction) {
+                Button(L10n.actionClose) {
+                    context.send(viewAction: .close)
+                }
             }
         }
     }

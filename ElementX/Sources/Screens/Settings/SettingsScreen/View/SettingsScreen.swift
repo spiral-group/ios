@@ -9,6 +9,7 @@
 import Combine
 import Compound
 import SFSafeSymbols
+import SpiralComponents // AGENT-PLATFORM (1.0.4): Text(identifier:)
 import SwiftUI
 
 struct SettingsScreen: View {
@@ -29,6 +30,10 @@ struct SettingsScreen: View {
             if context.viewState.showUserStatusInput {
                 userStatusSection
             }
+            
+            // AGENT-PLATFORM (1.0.4, multi-account iOS-5): the accounts on this phone, under the one shown. Always there
+            // (Q9): with one account, it is Add account alone.
+            accountsSection
             
             // AGENT-PLATFORM (decisions 187, 188): one row per domain, no
             // section headers. The account and security rows are in the
@@ -58,13 +63,28 @@ struct SettingsScreen: View {
     }
     
     // AGENT-PLATFORM (1.0.3, operator 2026-11-19): the owner's own spiral.md link, as a profile's Share shares it.
-    // The bar's only item: the tab's root has no Done button.
+    // The tab's root has no Done button.
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
+        // AGENT-PLATFORM (1.0.4, operator 2026-12-13): Edit leads the bar, opposite Share and built as it is. A pencil,
+        // as on Android: «Редагувати» as text pushed the title off centre. The header still opens the same screen.
+        ToolbarItem(placement: .topBarLeading) {
+            Button {
+                context.send(viewAction: .userDetails)
+            } label: {
+                CompoundIcon(\.edit)
+                    .spiralToolbarInk()
+                    .accessibilityHidden(true)
+            }
+            .accessibilityLabel(L10n.actionEdit)
+            .accessibilityIdentifier(A11yIdentifiers.settingsScreen.editProfile)
+        }
+
         if let shareLink = context.viewState.shareLink {
             ToolbarItem(placement: .primaryAction) {
                 ShareLink(item: shareLink) {
                     CompoundIcon(\.shareIos)
+                        .spiralToolbarInk() // AGENT-PLATFORM (1.0.4): the same ink as Edit.
                         .accessibilityHidden(true)
                 }
                 .accessibilityLabel(UntranslatedL10n.a11ySettingsShareProfile) // AGENT-PLATFORM (1.0.3): not a bare «Share».
@@ -78,9 +98,9 @@ struct SettingsScreen: View {
         horizontalSizeClass == .regular ? max((width - Self.maxContentWidth) / 2, CompoundDesignTokens.space4X) : nil
     }
     
-    // AGENT-PLATFORM (Brief 0083, decision 357): the avatar centred over the name, the Matrix ID and Edit, on the page's
+    // AGENT-PLATFORM (Brief 0083, decision 357): the avatar centred over the name and the Matrix ID, on the page's
     // field. It was a white card, and before that Element's row of a 52 pt avatar, the name and a chevron. Only the ink
-    // stands on the field (340): the grey and the accent drop under 4.5:1 there.
+    // stands on the field (340): the grey and the accent drop under 4.5:1 there. Edit is in the bar (1.0.4).
     private var userSection: some View {
         Section {
             Button {
@@ -106,18 +126,10 @@ struct SettingsScreen: View {
                     .font(.compound.headingMDBold)
                     .foregroundColor(.compound.textPrimary)
                     
-                    Text(Self.lineBreakable(context.viewState.userProfile.id))
+                    Text(identifier: Self.lineBreakable(context.viewState.userProfile.id)) // AGENT-PLATFORM (1.0.4): iOS 27 hyphenated a part too long for a line.
                         .font(.compound.bodyMD)
                         .foregroundColor(.compound.textPrimary)
                         .accessibilityLabel(context.viewState.userProfile.id) // The raw ID, without U+200B.
-                    
-                    Text(L10n.actionEdit)
-                        .font(.compound.bodyMDSemibold)
-                        .foregroundColor(.compound.textPrimary)
-                        .padding(.horizontal, CompoundDesignTokens.space4X)
-                        .padding(.vertical, CompoundDesignTokens.space1_5X)
-                        .spiralGlass(in: Capsule(), snapshotBackground: .compound.bgCanvasDefault.opacity(0.72)) // Decision 346
-                        .padding(.top, CompoundDesignTokens.space2X)
                 }
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
@@ -145,8 +157,29 @@ struct SettingsScreen: View {
                     context.send(viewAction: .userStatus(action))
                 }
                 .presentationDetents([.medium]) // Stop using a List and calculate the exact height?
-                .presentationBackground(.compound.bgCanvasDefault)
-                .compoundListRowStyle() // AGENT-PLATFORM (Brief 0083): the picker keeps upstream's rows.
+                // AGENT-PLATFORM (1.0.4 user status): the background of the picker's inset list.
+                .presentationBackground(.compound.bgSubtleSecondaryLevel0)
+            }
+        }
+    }
+    
+    // AGENT-PLATFORM (1.0.4, multi-account; operator 2026-11-30, concept A «Others only»): upstream's
+    // `switchAccountsSection` as a plain list: the other accounts, then Add account, in the rows the Settings tab's
+    // accounts sheet draws too. With one account the card is Add account alone, with no header; with others, upstream's
+    // «Switch accounts» names them. There is no collapsing, so it needs none of upstream's stacked avatars.
+    private var accountsSection: some View {
+        Section {
+            AccountSwitcherRows(placement: .settings,
+                                accounts: context.viewState.otherAccounts,
+                                shownProfile: context.viewState.userProfile) { userID in
+                context.send(viewAction: .switchAccount(userID: userID))
+            } onAddAccount: {
+                context.send(viewAction: .addAccount)
+            }
+        } header: {
+            if !context.viewState.otherAccounts.isEmpty {
+                Text(L10n.commonSwitchAccounts)
+                    .compoundListSectionHeader()
             }
         }
     }
@@ -286,7 +319,7 @@ struct SettingsScreen: View {
                 .frame(maxWidth: .infinity)
             
             if let deviceID = context.viewState.deviceID {
-                Text(deviceID)
+                Text(identifier: deviceID) // AGENT-PLATFORM (1.0.4): an ID, never hyphenated.
             }
         }
         .compoundListSectionFooter()
@@ -309,8 +342,8 @@ struct SettingsScreen: View {
         }
     }
     
-    /// AGENT-PLATFORM (Brief 0083, lane settings): a Matrix ID breaks only after ":" and ".", never with a hyphen
-    /// inside a word (at AX3 it read "example.-com").
+    /// AGENT-PLATFORM (Brief 0083, lane settings): a Matrix ID breaks after ":" and "." first (at AX3 it read
+    /// "example.-com"); a part too long for a line breaks at a character under `Text(identifier:)`.
     private static func lineBreakable(_ id: String) -> String {
         id.replacingOccurrences(of: ":", with: ":\u{200B}")
             .replacingOccurrences(of: ".", with: ".\u{200B}")
@@ -324,40 +357,72 @@ struct SettingsScreen_Previews: PreviewProvider, TestablePreview, SpiralGatedPre
     static let viewModel = makeViewModel()
     static let recoveryDisabledViewModel = makeViewModel(recoveryState: .disabled)
     static let photoViewModel = makeViewModel(avatarURL: .mockMXCUserAvatar)
+    // AGENT-PLATFORM (1.0.4, multi-account iOS-5; iOS-6): multi-account is on for everyone, so the previews above show
+    // Add account alone, as a person with one account sees it (concept A, operator 2026-11-30).
+    static let twoAccountsViewModel = makeViewModel(otherAccounts: [studioAccount])
+    static let threeAccountsViewModel = makeViewModel(otherAccounts: [studioAccount, bobAccount])
     
     static var previews: some View {
+        // AGENT-PLATFORM (1.0.4 user status): every preview waits for the status row, which the support check adds
+        // after the first render (the references had it in some variants and not others).
         ElementNavigationStack {
             SettingsScreen(context: viewModel.context)
         }
+        .snapshotPreferences(expect: viewModel.context.observe(\.viewState.showUserStatusInput))
         .previewDisplayName("Default")
         
         // AGENT-PLATFORM (Brief 0083, decision 357): the field from a photo; "Default" has the monogram's.
         ElementNavigationStack {
             SettingsScreen(context: photoViewModel.context)
         }
+        .snapshotPreferences(expect: photoViewModel.context.observe(\.viewState.showUserStatusInput))
         .previewDisplayName("With a photo")
         
         // AGENT-PLATFORM (decision 187): Element's recovery nudge, on the Security row.
         ElementNavigationStack {
             SettingsScreen(context: recoveryDisabledViewModel.context)
         }
-        .snapshotPreferences(expect: recoveryDisabledViewModel.context.observe(\.viewState.showSecuritySectionBadge))
+        .snapshotPreferences(expect: recoveryDisabledViewModel.context.observe(\.viewState).map { $0.showSecuritySectionBadge && $0.showUserStatusInput })
         .previewDisplayName("Recovery not set up")
+        
+        ElementNavigationStack {
+            SettingsScreen(context: twoAccountsViewModel.context)
+        }
+        .previewDisplayName("Two accounts")
+        
+        ElementNavigationStack {
+            SettingsScreen(context: threeAccountsViewModel.context)
+        }
+        .previewDisplayName("Three accounts")
     }
     
-    static func makeViewModel(recoveryState: SecureBackupRecoveryState = .enabled, avatarURL: URL? = nil) -> SettingsScreenViewModel {
+    /// AGENT-PLATFORM (1.0.4, multi-account iOS-5): `otherAccounts` are listed beside the shown one.
+    static func makeViewModel(recoveryState: SecureBackupRecoveryState = .enabled, avatarURL: URL? = nil,
+                              otherAccounts: [UserSessionDetails] = []) -> SettingsScreenViewModel {
+        // AGENT-PLATFORM: no bug report row, as before upstream read it from the account's settings.
+        let userSettings = UserSettings.mock()
+        userSettings.account.bugReportRageshakeConfiguration.applyRemoteValue(.disabled)
         // AGENT-PLATFORM (1.0.3): an ID on Spiral's homeserver, so the bar shows the share button.
         let userSession = UserSessionMock(.init(clientProxy: ClientProxyMock(.init(userID: "@alice:\(SpiralLink.serverName)",
                                                                                    deviceID: "AAAAAAAAAAA",
                                                                                    displayName: "Alice Liddell",
                                                                                    avatarURL: avatarURL,
-                                                                                   status: .mockFocussing))))
+                                                                                   status: .mockFocussing)),
+                                                userSettings: userSettings))
         // AGENT-PLATFORM (decision 187): a Spiral account, which shows Your data and Delete account.
         userSession.agentPlatformService = AgentPlatformServiceMock()
         userSession.sessionSecurityStatePublisher = CurrentValueSubject(.init(verificationState: .verified, recoveryState: recoveryState)).asCurrentValuePublisher()
         return SettingsScreenViewModel(userSession: userSession,
-                                       isBugReportServiceEnabled: false,
+                                       availableSessionsPublisher: .init([.init(userSession: userSession)] + otherAccounts),
                                        isInSecondaryWindow: false,
                                        userIndicatorController: UserIndicatorControllerMock())
     }
+    
+    // AGENT-PLATFORM (1.0.4, multi-account iOS-5): two more of Alice's accounts' stand-ins.
+    static let studioAccount = UserSessionDetails(userProfile: UserProfile(userID: "@alice.studio:\(SpiralLink.serverName)", displayName: "Alice — Studio"),
+                                                  unreadCount: 3,
+                                                  mediaProvider: MediaProviderMock(.init()))
+    static let bobAccount = UserSessionDetails(userProfile: UserProfile(userID: "@bob:\(SpiralLink.serverName)", displayName: "Bob"),
+                                               unreadCount: 0,
+                                               mediaProvider: MediaProviderMock(.init()))
 }

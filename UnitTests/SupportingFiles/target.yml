@@ -82,4 +82,56 @@ targets:
     - path: ../Resources/SpiralAppAttackCorpus
       type: folder
       buildPhase: resources
+    # AGENT-PLATFORM (1.0.4, I2 on iOS): the shared post-state vectors (docs
+    # DESIGNS/android/W9-state-fold-vectors.json, the crate's tests/data copy),
+    # run through the Rust FFI by SpiralAppStateVectorsTests.
+    - path: ../Resources/W9-state-fold-vectors.json
+      buildPhase: resources
+    # AGENT-PLATFORM (1.0.4, lane CD): the shared read-schedule vectors (the
+    # crate's tests/data/read-schedule-vectors.json, W9 § 6.9), run through
+    # the Rust FFI by SpiralReadScheduleVectorsTests.
+    - path: ../Resources/read-schedule-vectors.json
+      buildPhase: resources
+    # AGENT-PLATFORM (1.0.4, lane BW): the shared room-tools vectors (the SDK's
+    # crates/spiral-platform/tests/vectors/room-tools.json), whose call
+    # translation, turn-off answers and flat scopes RoomToolsVectorsTests runs
+    # through the Rust FFI.
+    - path: ../Resources/room-tools.json
+      buildPhase: resources
+    # AGENT-PLATFORM (1.0.4, the spiral.19 swap): the shared posts vectors (the
+    # crate's crates/spiral-app-artifact/tests/data/W9-post-artifact-vectors.json):
+    # the catalogue and the drafts' sections, run through the Rust FFI by
+    # SpiralPostArtifactVectorsTests.
+    - path: ../Resources/W9-post-artifact-vectors.json
+      buildPhase: resources
+    # AGENT-PLATFORM (1.0.4, the spiral.19 swap): the room list's line for a
+    # post's move, agreed with Android (docs DESIGNS/android/
+    # room-list-line-vectors.json), run through the Rust FFI by
+    # SpiralRoomListMoveLineVectorsTests.
+    - path: ../Resources/room-list-line-vectors.json
+      buildPhase: resources
+    # AGENT-PLATFORM (1.0.4, posts crate P6, SDK spiral.22): a post's touches
+    # and whom a write pushes (the crate's
+    # crates/spiral-app-state/tests/data/post-touches-vectors.json), run through
+    # the Rust FFI by SpiralPostTouchesVectorsTests.
+    - path: ../Resources/post-touches-vectors.json
+      buildPhase: resources
+    # AGENT-PLATFORM (1.0.4, SDK spiral.28): a returned write settled by its
+    # transaction id (the crate's crates/spiral-app-state/tests/data/
+    # post-returned-writes-vectors.json), run through the Rust FFI by
+    # SpiralPostReturnedWritesVectorsTests (in SpiralAppStateVectorsTests.swift).
+    - path: ../Resources/post-returned-writes-vectors.json
+      buildPhase: resources
+    # AGENT-PLATFORM (1.0.4, SDK spiral.28): whether a published post's manifest origin is
+    # its generation thread, by the person's agent DMs (the crate's
+    # crates/spiral-app-artifact/tests/data/post-draft-origin-vectors.json at SDK
+    # 62f8b6705, the docs copy too), run through the Rust FFI by
+    # SpiralPostOriginCheckVectorsTests.
+    - path: ../Resources/post-draft-origin-vectors.json
+      buildPhase: resources
+    # AGENT-PLATFORM (1.0.4, ring spend): a ring that ended while showing here
+    # is spent, agreed with Android (docs DESIGNS/android/ring-spend-vectors.json),
+    # run through CallKitService by CallKitRingSpendVectorsTests.
+    - path: ../Resources/ring-spend-vectors.json
+      buildPhase: resources
     

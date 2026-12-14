@@ -173,37 +173,133 @@ struct FeedPressButtonStyle: ButtonStyle {
 }
 
 /// A post's time, short enough to share the name's line. The system's own words in all 41 languages.
+///
+/// AGENT-PLATFORM (1.0.4, defects 2026-11-25 # 16, W12 § 11.1): the count is the feed's one rule, Android's, not
+/// Foundation's calendar rounding, which read 28 days as «1mo» and 340 days as «1y» depending on the day. Every age the
+/// feed shows or speaks (posts, comments, Activity, notices) goes through `amount(_:now:)`.
 struct FeedShortTime: View {
     let date: Date
     /// Pinned in snapshots (`EnvironmentValues.relativeTimeAnchor`); the clock otherwise.
     @Environment(\.relativeTimeAnchor) private var pinnedNow
 
     var body: some View {
-        time(unitsStyle: .narrow)
-            .lineLimit(1)
-            .fixedSize()
-            .accessibilityLabel(time(unitsStyle: .wide))
-    }
-
-    private func time(unitsStyle: Date.RelativeFormatStyle.UnitsStyle) -> Text {
         if let pinnedNow {
-            // The style's anchor is the date it describes; its input is the "now" that date is described from.
-            let shown = Self.shownDate(date, now: pinnedNow)
-            return Text(pinnedNow, format: Date.AnchoredRelativeFormatStyle(anchor: shown, presentation: .numeric, unitsStyle: unitsStyle))
+            label(now: pinnedNow)
         } else {
-            return Text(Self.shownDate(date, now: .now), format: .relative(presentation: .numeric, unitsStyle: unitsStyle))
+            SwiftUI.TimelineView(AgeSchedule(date: date)) { context in
+                label(now: context.date)
+            }
         }
     }
-    
+
+    private func label(now: Date) -> some View {
+        Text(Self.shortTime(date, now: now))
+            .lineLimit(1)
+            .fixedSize()
+            .accessibilityLabel(Self.spokenTime(date, now: now))
+    }
+
+    /// A unit of a post's age.
+    nonisolated enum Unit: Equatable, Sendable {
+        case second, minute, hour, day, week, month, year
+    }
+
+    /// A post's age as a count of one unit.
+    nonisolated struct Amount: Equatable, Sendable {
+        let value: Int
+        let unit: Unit
+    }
+
+    /// The count and unit of a post's age (W12 § 11.1): seconds to 59; minutes and hours rounded half up; from 23.5
+    /// hours whole days below 7 days (at least 1), whole weeks below 30 days, months of 30 days below 365 days, then
+    /// years of 365 days. A post at or ahead of the clock is a second old.
+    static func amount(_ date: Date, now: Date) -> Amount {
+        let seconds = now.timeIntervalSince(shownDate(date, now: now))
+        if seconds < 60 {
+            return Amount(value: max(1, Int(seconds)), unit: .second)
+        }
+        if seconds < 3570 {
+            return Amount(value: max(1, Int((seconds / 60).rounded(.toNearestOrAwayFromZero))), unit: .minute)
+        }
+        if seconds < 84600 {
+            return Amount(value: max(1, Int((seconds / 3600).rounded(.toNearestOrAwayFromZero))), unit: .hour)
+        }
+        let days = max(1, Int((seconds / 86400).rounded(.down)))
+        if days < 7 {
+            return Amount(value: days, unit: .day)
+        }
+        if days < 30 {
+            return Amount(value: days / 7, unit: .week)
+        }
+        if days < 365 {
+            return Amount(value: days / 30, unit: .month)
+        }
+        return Amount(value: days / 365, unit: .year)
+    }
+
+    /// The time as the card shows it, in the short style the Agents tab's times use («4 wk. ago», «5 min. ago»).
+    ///
+    /// AGENT-PLATFORM (1.0.4, operator 2026-11-29): the abbreviated style put a minus on a past age in some languages
+    /// («-5 мин» in Russian, «-5 min» in French); the short one has no minus in any of the app's 41 languages.
+    static func shortTime(_ date: Date, now: Date = .now, locale: Locale = .current) -> String {
+        format(amount(date, now: now), unitsStyle: .short, dateTimeStyle: .numeric, locale: locale)
+    }
+
+    /// The time as VoiceOver says it in a row's own label, by the same count as the shown time («4 weeks ago»). Numeric,
+    /// as W12 § 11.1 says: named words («yesterday», «last year») would say other than the card.
+    static func spokenTime(_ date: Date, now: Date = .now) -> String {
+        format(amount(date, now: now), unitsStyle: .full, dateTimeStyle: .numeric, locale: .current)
+    }
+
     /// A post the server stamped a moment ahead of this phone's clock, or at this very second, is shown a second old:
     /// the relative style words a zero or future difference as «in 0 s».
     static func shownDate(_ date: Date, now: Date) -> Date {
         min(date, now.addingTimeInterval(-1))
     }
-    
-    /// The time as VoiceOver says it in a row's own label, by the same rule as the shown time.
-    static func spokenTime(_ date: Date, now: Date = .now) -> String {
-        Date.AnchoredRelativeFormatStyle(anchor: shownDate(date, now: now), presentation: .named, unitsStyle: .wide).format(now)
+
+    private static func format(_ amount: Amount,
+                               unitsStyle: RelativeDateTimeFormatter.UnitsStyle,
+                               dateTimeStyle: RelativeDateTimeFormatter.DateTimeStyle,
+                               locale: Locale) -> String {
+        let formatter = RelativeDateTimeFormatter()
+        formatter.unitsStyle = unitsStyle
+        formatter.dateTimeStyle = dateTimeStyle
+        formatter.locale = locale
+        // A past count: the formatter words a negative component as «… ago».
+        let value = -amount.value
+        let components = switch amount.unit {
+        case .second: DateComponents(second: value)
+        case .minute: DateComponents(minute: value)
+        case .hour: DateComponents(hour: value)
+        case .day: DateComponents(day: value)
+        case .week: DateComponents(weekOfMonth: value)
+        case .month: DateComponents(month: value)
+        case .year: DateComponents(year: value)
+        }
+        return formatter.localizedString(from: components)
+    }
+
+    /// Redraws a time while it shows: every second under a minute, then once a minute (W12 § 11.1), so a day's count
+    /// turns over on time too.
+    nonisolated struct AgeSchedule: TimelineSchedule {
+        let date: Date
+
+        func entries(from startDate: Date, mode: TimelineScheduleMode) -> Entries {
+            Entries(date: date, upcoming: startDate)
+        }
+
+        struct Entries: Sequence, IteratorProtocol {
+            let date: Date
+            var upcoming: Date
+
+            mutating func next() -> Date? {
+                let current = upcoming
+                let age = current.timeIntervalSince(date)
+                let step: TimeInterval = age < 60 ? 1 : 60
+                upcoming = current.addingTimeInterval(step)
+                return current
+            }
+        }
     }
 }
 

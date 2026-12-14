@@ -16,7 +16,8 @@ import Foundation
 enum SecuritySettingsScreenViewModelAction: Equatable {
     /// `addsFirstPhrase`: the account has no phrase yet (made with Sign in with Apple).
     case newPhrase(addsFirstPhrase: Bool)
-    case addApple
+    /// AGENT-PLATFORM (1.0.4, G7): add Sign in with Apple or Google.
+    case addProvider(SignInProvider)
     case manageAccount(url: URL)
     case linkNewDevice
     case secureBackup
@@ -37,6 +38,13 @@ struct SecuritySettingsScreenViewState: BindableState {
         signInMethods.addsFirstPhrase ? UntranslatedL10n.screenSettingsAddPhraseTitle : UntranslatedL10n.screenSettingsNewPhraseTitle
     }
     
+    // AGENT-PLATFORM (1.0.4, lane AS): the phrase sentence would be untrue for an account without one.
+    /// The Sign-in footer: today's text unless the account is known to have no phrase,
+    /// so a pending or failed read never claims «no phrase».
+    var signInFooter: String {
+        signInMethods.addsFirstPhrase ? UntranslatedL10n.screenSecuritySignInFooterNoPhrase : UntranslatedL10n.screenSecuritySignInFooter
+    }
+    
     var bindings = SecuritySettingsScreenViewStateBindings()
 }
 
@@ -52,7 +60,7 @@ enum SecuritySettingsScreenAlertType: Hashable {
 enum SecuritySettingsScreenViewAction {
     case newPhrase
     case confirmNewPhrase
-    case addApple
+    case addProvider(SignInProvider)
     case manageAccount(url: URL)
     case linkNewDevice
     case secureBackup

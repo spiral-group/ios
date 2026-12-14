@@ -24,8 +24,9 @@ struct NotificationContentBuilderTests {
     
     init() async {
         notificationContent = .init()
-        let stringBuilder = RoomMessageEventStringBuilder(attributedStringBuilder: AttributedStringBuilder(mentionBuilder: PlainMentionBuilder()),
-                                                          style: .plain)
+        let stringBuilder = RoomMessageEventStringBuilder(attributedStringBuilder: AttributedStringBuilder(mentionBuilder: PlainMentionBuilder(), rendersEmoticonsAsImages: false),
+                                                          style: .plain,
+                                                          ownUserID: "@alice:spiral.md")
         mediaProvider = MediaProviderMock(.init())
         notificationContentBuilder = await NotificationContentBuilder(messageEventStringBuilder: stringBuilder,
                                                                       userSession: NSEUserSessionMock(.init()))
@@ -304,9 +305,10 @@ struct NotificationContentBuilderTests {
         #expect(notificationContent.sound != nil)
     }
     
-    /// AGENT-PLATFORM: a push reads a Spiral notice as one only from an agent, by the timeline's rule (`SpiralAgentID`);
-    /// a member sending the same msgtype gets its plain body, not a fake «sign-in phrase changed».
-    @Test(arguments: [("@assistant-bob:spiral.md", true), ("@mallory:spiral.md", false)])
+    /// AGENT-PLATFORM: a push reads a Spiral notice as one only from this server's agent, by the timeline's rule
+    /// (`SpiralAgentID.isLocalAgent`, 1.0.4 AD66); a member, or `@agent-x` of another server, sending the same msgtype
+    /// gets its plain body, not a fake «sign-in phrase changed».
+    @Test(arguments: [("@assistant-bob:spiral.md", true), ("@agent-x:spiral.md", true), ("@agent-x:other.org", false), ("@mallory:spiral.md", false)])
     mutating func aNoticeReadsAsOneOnlyFromAnAgent(senderID: String, isAgent: Bool) async throws {
         let data = #"{"com.spiral.notice":{"kind":"phrase_changed","device_name":"iPhone"}}"#
         let notice = try #require(SpiralNotice(msgtype: SpiralNotice.msgtype, data: data))
@@ -329,7 +331,7 @@ struct NotificationContentBuilderTests {
                                                  mediaProvider: mediaProvider)
 
         #expect(content.body == (isAgent ? notice.plainText : "fallback"))
-        #expect(SpiralAgentID.isAgent(senderID) == isAgent)
+        #expect(SpiralAgentID.isLocalAgent(senderID, ownUserID: "@alice:spiral.md") == isAgent)
     }
     
     /// AGENT-PLATFORM (§ 5.73): a game's move that mentions the reader — a
@@ -342,7 +344,8 @@ struct NotificationContentBuilderTests {
         event.eventIdReturnValue = UUID().uuidString
         event.timestampReturnValue = 0 // the 26.10 builder dates the notification from the event
         event.contentThrowableError = NotificationTestError.customEvent
-        let raw = #"{"type":"com.spiral.app.action","content":{"m.relates_to":{"rel_type":"m.reference","event_id":"$post"},"m.mentions":{"user_ids":["@bob:matrix.org"]},"summary":{"line":"Alice placed X"}}}"#
+        let raw = #"{"type":"com.spiral.app.action","event_id":"$move","sender":"@alice:matrix.org","origin_server_ts":1,"content":"#
+            + #"{"m.relates_to":{"rel_type":"m.reference","event_id":"$post"},"seq":1,"m.mentions":{"user_ids":["@bob:matrix.org"]},"summary":{"line":"Alice placed X"}}}"#
         let action = try #require(SpiralActionNotification(rawEvent: raw, receiverID: "@bob:matrix.org"))
         let notificationItem = NotificationItemProxyMock(.init(event: .timeline(event: event),
                                                                roomID: "!testroom:matrix.org",
@@ -365,7 +368,7 @@ struct NotificationContentBuilderTests {
         let communicationContext = Dynamic(notificationContent, memberName: "communicationContext")
         #expect(communicationContext.displayName == "General")
         #expect(communicationContext.sender.displayName == L10n.notificationSenderMentionReply("Alice"))
-        #expect(notificationContent.body == action.body())
+        #expect(notificationContent.body == action.body)
         #expect(notificationContent.categoryIdentifier == NotificationConstants.Category.message)
         #expect(notificationContent.sound != nil)
         #expect(notificationContent.spiralPostEventID == "$post")

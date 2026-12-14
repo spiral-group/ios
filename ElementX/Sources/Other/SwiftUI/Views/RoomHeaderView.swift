@@ -8,10 +8,16 @@
 
 import Combine
 import Compound
+import SpiralComponents // AGENT-PLATFORM (1.0.4)
 import SwiftUI
+import SwiftUIIntrospect
 
 struct RoomHeaderView: View {
     @Environment(\.isChatBackgroundDrawn) private var isChatBackgroundDrawn // AGENT-PLATFORM (Brief 0083, question 359)
+    @Environment(\.colorScheme) private var colorScheme // AGENT-PLATFORM (operator 2026-12-12): the capsule's grey line
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast // AGENT-PLATFORM (operator 2026-12-12)
+    @ScaledMetric(relativeTo: .caption) private var typingGap = 4.0 // AGENT-PLATFORM (operator 2026-12-12): dots to words
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion // AGENT-PLATFORM (operator 2026-12-12)
     
     struct DMRecipientDetails {
         var statusEmoji: Character?
@@ -49,10 +55,97 @@ struct RoomHeaderView: View {
             }
         }
         
-        /// The narrowest the header may be, at rest too, so that a short room name leaves the line room and the capsule
-        /// doesn't change width when somebody starts typing.
-        fileprivate var narrowestLine: String {
-            Self(members: ["Alexander"], isDM: isDM).text ?? ""
+        /// AGENT-PLATFORM (operator 2026-12-12): the ending without the «…» it carries, which the leading dots say instead;
+        /// nil for a translation that ends otherwise, which then shows as it is.
+        static func stem(of ending: String) -> String? {
+            let stem: Substring
+            if ending.hasSuffix("…") {
+                stem = ending.dropLast()
+            } else if ending.hasSuffix("...") {
+                stem = ending.dropLast(3)
+            } else {
+                return nil
+            }
+            // A translation may set the ellipsis apart (« skriver …»); its space would draw as empty width.
+            return String(stem.reversed().drop { $0.isWhitespace }.reversed())
+        }
+    }
+    
+    /// AGENT-PLATFORM (operator 2026-12-12, Telegram's reference): three dots lead what's typed, each brightening and
+    /// fading in turn, left to right. Their area is fixed and only opacity moves, so neither the line nor the capsule
+    /// shifts. Reduce Motion, tests and previews show three still dots; the clock stops when the line goes or the screen
+    /// is covered.
+    struct TypingDots: View {
+        static let cycle: TimeInterval = 1.2
+        static let dimmest = 0.3
+        static let dotSize = 4.0
+        
+        /// The three dots and their two gaps.
+        static func slotWidth(dotSize: CGFloat) -> CGFloat {
+            3 * dotSize + 2 * dotSize / 2
+        }
+        
+        let color: Color
+        
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+        @ScaledMetric(relativeTo: .caption) private var size = Self.dotSize
+        @State private var start: Date?
+        
+        static func isAnimated(reduceMotion: Bool,
+                               isFrozen: Bool = ProcessInfo.isRunningTests || ProcessInfo.isXcodePreview) -> Bool {
+            !reduceMotion && !isFrozen
+        }
+        
+        static let firstFrame = (0..<3).map { opacity(ofDot: $0, at: .distantPast, since: .distantPast) }
+        
+        /// A dot's opacity at `date`, for a wave that began at `start`; a nil `start` means still dots.
+        static func opacity(ofDot index: Int, at date: Date, since start: Date?) -> Double {
+            guard let start else { return 1 }
+            let phase = date.timeIntervalSince(start) / cycle - Double(index) / 3
+            return dimmest + (1 - dimmest) * (1 + cos(2 * .pi * phase)) / 2
+        }
+        
+        var body: some View {
+            Group {
+                if let start, Self.isAnimated(reduceMotion: reduceMotion) {
+                    SwiftUI.TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
+                        dots((0..<3).map { Self.opacity(ofDot: $0, at: context.date, since: start) })
+                    }
+                } else {
+                    // Until the clock starts, the wave's first frame, so its start doesn't pop.
+                    dots(Self.isAnimated(reduceMotion: reduceMotion) ? Self.firstFrame : [1, 1, 1])
+                }
+            }
+            .onAppear { start = .now }
+            .onDisappear { start = nil }
+            .accessibilityHidden(true)
+        }
+        
+        private func dots(_ opacities: [Double]) -> some View {
+            HStack(spacing: size / 2) {
+                ForEach(0..<3, id: \.self) { index in
+                    Circle()
+                        .fill(color)
+                        .frame(width: size, height: size)
+                        .opacity(opacities[index])
+                }
+            }
+            .frame(width: Self.slotWidth(dotSize: size), alignment: .leading)
+        }
+    }
+    
+    /// AGENT-PLATFORM (operator 2026-12-12): «● online», one still dot of the typing dots' size and colour, under the name's
+    /// first letter where the typing dots start. Typing's crossfade covers the word's shift between the two.
+    struct OnlineDot: View {
+        let color: Color
+        
+        @ScaledMetric(relativeTo: .caption) private var size = TypingDots.dotSize
+        
+        var body: some View {
+            Circle()
+                .fill(color)
+                .frame(width: size, height: size)
+                .accessibilityHidden(true)
         }
     }
     
@@ -62,8 +155,12 @@ struct RoomHeaderView: View {
     var dmRecipientDetails = DMRecipientDetails()
     var roomHistorySharingState: RoomHistorySharingState?
     var typing: Typing? // AGENT-PLATFORM (Brief 0083, question 359): nil where a screen shows no typing.
-    // AGENT-PLATFORM (Brief 0083, decision 344): the room screen's header, a capsule with the avatar inside. It's centred
-    // on iOS 26+, between the back and call buttons. The screens not yet reworked keep the leading header.
+    /// AGENT-PLATFORM (operator 2026-12-12): sync isn't live, so presence and typing can't be trusted; the line says
+    /// «Connecting…» in grey instead, as Telegram does.
+    var isConnecting = false
+    // AGENT-PLATFORM (Brief 0083, decision 344): the room screen's header, a capsule with the avatar inside.
+    // AGENT-PLATFORM (operator 2026-12-12, variant A): it sits right after Back on every phone, in every room, and hugs
+    // what it says. The screens not yet reworked keep the plain leading header.
     var isCapsule = false
     
     let mediaProvider: MediaProviderProtocol?
@@ -94,35 +191,68 @@ struct RoomHeaderView: View {
     }
     
     // AGENT-PLATFORM (Brief 0083, decision 344): on iOS 26+ a glass capsule; before iOS 26 the standard bar's title.
+    // AGENT-PLATFORM (operator 2026-12-12, variant A): both lead, right after Back, as the room screen's editor role
+    // places them on iOS 26+ and the full-width frame does before it.
     @ViewBuilder
     private var capsule: some View {
         if #available(iOS 26.0, *) {
             content
                 .padding(.vertical, 6)
                 .padding(.leading, 6)
-                .padding(.trailing, 16)
+                // AGENT-PLATFORM (operator 2026-12-12): 10, not 16, so an iPhone SE's status line gets the room it needs;
+                // the text still clears the capsule's round end.
+                .padding(.trailing, 10)
                 .glassEffect(.regular.interactive())
                 .roomHeaderAction(action)
+                .roomHeaderLargeContent(roomName)
         } else {
             content
+                .frame(idealWidth: .greatestFiniteMagnitude, maxWidth: .infinity, alignment: .leading)
                 .roomHeaderAction(action)
+                .roomHeaderLargeContent(roomName)
         }
     }
     
     private var content: some View {
-        HStack(spacing: 8) {
-            avatarImage
-                .accessibilityHidden(true)
-            
-            VStack(alignment: .leading, spacing: 0) {
-                roomDetails
-                statusLine // AGENT-PLATFORM (Brief 0083)
-                widthFloor
+        // AGENT-PLATFORM (Brief 0072, ADR-0083): «last seen 5 minutes ago» moves without a new answer; the line, what
+        // VoiceOver reads and the crossfade's key all take the same minute.
+        SwiftUI.TimelineView(.everyMinute) { context in
+            HStack(spacing: 8) {
+                avatarImage
+                    .accessibilityHidden(true)
+                
+                VStack(alignment: .leading, spacing: 0) {
+                    roomDetails
+                    statusLine(now: context.date) // AGENT-PLATFORM (Brief 0083)
+                }
+                // AGENT-PLATFORM (operator 2026-12-12): a line fading out stays inside the narrowing capsule; only the
+                // sides clip, so no glyph loses its top or bottom.
+                .mask { Rectangle().padding(.vertical, -12) }
+                .animation(lineAnimation, value: lineKey(now: context.date)) // AGENT-PLATFORM (operator 2026-12-12)
             }
-            // AGENT-PLATFORM (Brief 0083, question 359): an overlay, so what's typed gets the header's width and adds none.
-            .overlay(alignment: .bottomLeading) { typingLine }
-            .animation(.elementDefault.disabledDuringTests(), value: typingText)
         }
+    }
+    
+    /// AGENT-PLATFORM (operator 2026-12-12): every change of the line (online, typing, last seen, the member count,
+    /// connecting) crossfades; the capsule's width snaps, as the bar sizes its title (RoomHeaderLayoutTests). Reduce
+    /// Motion takes a shorter plain fade, as the app's other Spiral paths do; tests don't animate.
+    private var lineAnimation: Animation {
+        if ProcessInfo.isRunningTests { return .noAnimation }
+        return reduceMotion ? .easeOut(duration: 0.15) : .easeInOut(duration: 0.22)
+    }
+    
+    private struct LineKey: Hashable {
+        var isConnecting: Bool
+        var typing: String?
+        var subtitle: String?
+        var presence: String?
+    }
+    
+    private func lineKey(now: Date) -> LineKey {
+        LineKey(isConnecting: isConnecting,
+                typing: typingText,
+                subtitle: roomSubtitle,
+                presence: dmRecipientDetails.presence.map { "\($0.isOnline) \($0.statusText(now: now) ?? "")" })
     }
     
     private var typingText: String? {
@@ -130,63 +260,111 @@ struct RoomHeaderView: View {
     }
     
     /// The subtitle keeps its place under the typing line, and a header with no subtitle makes one.
-    private var statusLine: some View {
+    /// AGENT-PLATFORM (operator 2026-12-12, variant A): the line is in the layout rather than over it, so the capsule hugs
+    /// what it says at rest and widens to what's typed, never past the bar's room; the names give way first.
+    private func statusLine(now: Date) -> some View {
         ZStack(alignment: .leading) {
-            if typingText != nil {
-                subtitleText(" ")
-                    .hidden()
+            if isConnecting {
+                // AGENT-PLATFORM (operator 2026-12-12): no dots, no presence, until sync is live again.
+                subtitleText(UntranslatedL10n.screenRoomHeaderConnecting)
+                    .transition(.opacity)
+            } else {
+                if typingText != nil {
+                    subtitleText(" ")
+                        .hidden()
+                }
+                
+                subtitle(now: now)
+                    .opacity(typingText == nil ? 1 : 0)
+                    .accessibilityHidden(typingText != nil)
+                    .transition(.opacity)
+                
+                typingLine
             }
-            
-            subtitle
-                .opacity(typingText == nil ? 1 : 0)
-                .accessibilityHidden(typingText != nil)
         }
+        // AGENT-PLATFORM (operator 2026-12-12): one element that reads what the line shows, so a line kept in the layout
+        // under another (the subtitle under typing) or the online dot never gets a focus of its own.
+        // An empty line (no subtitle, no presence yet) is no element at all.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(statusLineLabel(now: now))
+        .accessibilityAddTraits(.isStaticText)
+        .accessibilityHidden(statusLineLabel(now: now).isEmpty)
     }
     
-    @ViewBuilder
-    private var widthFloor: some View {
-        if let typing {
-            subtitleText(typing.narrowestLine)
-                .hidden()
-                .frame(height: 0)
-        }
+    private func statusLineLabel(now: Date) -> String {
+        if isConnecting { return UntranslatedL10n.screenRoomHeaderConnecting }
+        if let typingText { return typingText }
+        return roomSubtitle ?? dmRecipientDetails.presence?.statusText(now: now) ?? ""
     }
     
     @ViewBuilder
     private var typingLine: some View {
-        if let line = typing?.line {
-            HStack(spacing: 0) {
-                if !line.names.isEmpty {
-                    subtitleText(line.names)
+        if let typing, let line = typing.line {
+            // AGENT-PLATFORM (operator 2026-12-12, Telegram's reference): «••• Alice is typing», the ending's «…» left
+            // out as the dots say it; VoiceOver reads the line once, as written. Only the dots take the accent: as text
+            // it measured 4.8:1 on the glass in light but 2.0:1 in dark, so the words keep the status line's grey.
+            HStack(alignment: .firstTextBaseline, spacing: typingGap) {
+                TypingDots(color: .compound.textActionAccent)
+                    .centredOnLowercase(of: .caption1)
+                HStack(alignment: .firstTextBaseline, spacing: 0) {
+                    if !line.names.isEmpty {
+                        subtitleText(line.names)
+                    }
+                    subtitleText(Typing.stem(of: line.ending) ?? line.ending)
+                        .fixedSize()
                 }
-                subtitleText(line.ending)
-                    .fixedSize()
             }
-            .accessibilityElement(children: .combine)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(typing.text ?? "")
+            .accessibilityAddTraits(.isStaticText)
             .transition(.opacity)
         }
     }
     
     @ViewBuilder
-    private var subtitle: some View {
+    private func subtitle(now: Date) -> some View {
         if let roomSubtitle {
-            subtitleText(roomSubtitle)
+            subtitleText(roomSubtitle, fitsByShrinking: isCapsule)
         } else if let presence = dmRecipientDetails.presence {
-            // AGENT-PLATFORM (Brief 0072, ADR-0083): «online» / «last
-            // seen 5 minutes ago» — the minutes move without a new answer.
-            SwiftUI.TimelineView(.everyMinute) { context in
-                if let status = presence.statusText(now: context.date) {
-                    subtitleText(status)
+            // AGENT-PLATFORM (Brief 0072, ADR-0083): «online» / «last seen 5 minutes ago», at the content's minute.
+            let status = presence.statusText(now: now)
+            ZStack(alignment: .leading) {
+                if let status {
+                    // AGENT-PLATFORM (operator 2026-12-12): the capsule marks online with the accent dot (its avatar has
+                    // no badge); the word keeps the line's grey, as accent text fails on the glass in dark.
+                    if isCapsule, presence.isOnline {
+                        HStack(alignment: .firstTextBaseline, spacing: typingGap) {
+                            OnlineDot(color: .compound.textActionAccent)
+                                .centredOnLowercase(of: .caption1)
+                            subtitleText(status, fitsByShrinking: isCapsule)
+                        }
+                        .transition(.opacity)
+                    } else {
+                        subtitleText(status, fitsByShrinking: isCapsule)
+                            .id(status) // A new minute crossfades too.
+                            .transition(.opacity)
+                    }
                 }
             }
+            .animation(lineAnimation, value: status)
         }
     }
     
+    /// AGENT-PLATFORM (1.0.4): an agent's name gives way in its owner's part, never in its role («Olena Kov… · assistant»).
+    @ViewBuilder
+    private var nameLine: some View {
+        if roomAvatar.heroUserID.map(SpiralAppPostSession.isAgent) ?? false {
+            SpiralAgentNameLine(roomName)
+        } else {
+            Text(roomName)
+                .lineLimit(1)
+        }
+    }
+
     private var roomDetails: some View {
         HStack(spacing: 4) {
             HStack(spacing: 8) {
-                Text(roomName)
-                    .lineLimit(1)
+                nameLine // AGENT-PLATFORM (1.0.4)
                     .font(.compound.bodyMDSemibold) // AGENT-PLATFORM (Brief 0083)
                     .foregroundStyle(.compound.textPrimary)
                     .accessibilityIdentifier(A11yIdentifiers.roomScreen.name)
@@ -195,9 +373,12 @@ struct RoomHeaderView: View {
                         ? UntranslatedL10n.screenNativeCallAgentCenterForeignDetailTitle : "")
                 
                 if let statusEmoji = dmRecipientDetails.statusEmoji {
+                    // AGENT-PLATFORM (1.0.4 user status): the name's size (Brief 0083 made it smaller), and the name
+                    // gives way first, as in the chat list.
                     Text(String(statusEmoji))
-                        .font(.compound.bodyLG)
+                        .font(.compound.bodyMD)
                         .foregroundStyle(.compound.textPrimary)
+                        .fixedSize()
                 }
             }
             if let verificationState = dmRecipientDetails.verification {
@@ -225,16 +406,31 @@ struct RoomHeaderView: View {
             .accessibilityIdentifier(A11yIdentifiers.roomScreen.avatar)
     }
     
-    private func subtitleText(_ text: String) -> some View {
+    /// AGENT-PLATFORM (operator 2026-12-12): the capsule's status, whose end matters («… at 22:15»), tightens and shrinks a
+    /// little before it truncates; other headers keep their size. The bar gives an iPhone SE's header about 117 pt for its
+    /// text, and a 1:1 chat's «last seen yesterday at 22:15» needs about 132. What's typed doesn't shrink: its names give
+    /// way instead.
+    private func subtitleText(_ text: String, fitsByShrinking: Bool = false) -> some View {
         Text(text)
             .lineLimit(1)
+            .allowsTightening(fitsByShrinking)
+            .minimumScaleFactor(fitsByShrinking ? 0.9 : 1)
             .font(.compound.bodyXS)
             .foregroundStyle(subtitleColor)
     }
     
     // AGENT-PLATFORM (Brief 0083, question 359): the glass takes the blue of the picture, where grey reads 2.6:1 in dark.
+    // AGENT-PLATFORM (operator 2026-12-12): the capsule's line under the name is grey, as in Telegram and Viber, so the
+    // name leads, and reads at 4.5:1 or more on the glass at its measured worst (a blue bubble behind it). No Compound
+    // step fits: textSecondary measures 4.0:1 in light and 2.4:1 in dark, the next lighter dark step (gray1300) 4.27:1.
+    // So it's the primary text at a reduced opacity, tuned on the simulator (DECISIONS.md, 2026-12-12). Before iOS 26
+    // the bar is opaque and textSecondary reads there. Increase Contrast takes the full primary.
     private var subtitleColor: Color {
-        Compound.supportsGlass && isChatBackgroundDrawn ? .compound.textPrimary : .compound.textSecondary
+        if isCapsule, Compound.supportsGlass {
+            if colorSchemeContrast == .increased { return .compound.textPrimary }
+            return .compound.textPrimary.opacity(colorScheme == .dark ? 0.95 : 0.68)
+        }
+        return Compound.supportsGlass && isChatBackgroundDrawn ? .compound.textPrimary : .compound.textSecondary
     }
     
     private var historySharingIcon: KeyPath<CompoundIcons, Image>? {
@@ -262,6 +458,78 @@ private extension View {
         contentShape(.rect)
             .onTapGesture(perform: action)
             .accessibilityAddTraits(.isButton)
+    }
+    
+    /// AGENT-PLATFORM (operator 2026-12-12): a bar's text stays its size at the accessibility text sizes, so a long press
+    /// shows the room's name large, as the call buttons beside it do.
+    func roomHeaderLargeContent(_ roomName: String) -> some View {
+        accessibilityShowsLargeContentViewer {
+            Text(roomName)
+        }
+    }
+}
+
+extension View {
+    // TODO: Remove this workaround once Apple fixes the bug.
+    /// Works around an iOS 26+ bug where cancelling the interactive pop gesture leaves the `RoomHeaderView`
+    /// at its full width, covering the trailing toolbar items. Apply it to every screen using the header as its title.
+    @ViewBuilder
+    func fixesTitleViewOnCancelledPop() -> some View {
+        if #available(iOS 26, *) {
+            modifier(CancelledPopTitleViewFixModifier())
+        } else {
+            self
+        }
+    }
+}
+
+@available(iOS 26, *)
+private struct CancelledPopTitleViewFixModifier: ViewModifier {
+    // Gesture recognizers don't retain their targets, so the view keeps the fix alive.
+    @State private var fix = CancelledPopTitleViewFix()
+    
+    func body(content: Content) -> some View {
+        content
+            .introspect(.navigationStack, on: .supportedVersions, scope: .ancestor) { [fix] navigationController in
+                fix.observe(navigationController)
+            }
+    }
+}
+
+@available(iOS 26, *)
+private final class CancelledPopTitleViewFix: NSObject {
+    private weak var navigationController: UINavigationController?
+    
+    isolated deinit {
+        stopObserving()
+    }
+    
+    func observe(_ navigationController: UINavigationController) {
+        guard navigationController !== self.navigationController else { return }
+        
+        stopObserving()
+        self.navigationController = navigationController
+        navigationController.interactivePopGestureRecognizer?.addTarget(self, action: #selector(popGestureChanged))
+        navigationController.interactiveContentPopGestureRecognizer?.addTarget(self, action: #selector(popGestureChanged))
+    }
+    
+    @objc private func popGestureChanged(_ gesture: UIGestureRecognizer) {
+        guard gesture.state == .began,
+              let navigationController,
+              let transitionCoordinator = navigationController.transitionCoordinator else {
+            return
+        }
+        
+        transitionCoordinator.animate(alongsideTransition: nil) { context in
+            guard context.isCancelled else { return }
+            // UIKit restores the title view's container but never lays the title view out inside it again.
+            navigationController.navigationBar.topItem?.titleView?.superview?.setNeedsLayout()
+        }
+    }
+    
+    private func stopObserving() {
+        navigationController?.interactivePopGestureRecognizer?.removeTarget(self, action: #selector(popGestureChanged))
+        navigationController?.interactiveContentPopGestureRecognizer?.removeTarget(self, action: #selector(popGestureChanged))
     }
 }
 
@@ -383,6 +651,20 @@ struct RoomHeaderView_Previews: PreviewProvider, TestablePreview, SpiralGatedPre
         .padding()
         .previewLayout(.sizeThatFits)
         .previewDisplayName("Typing")
+        
+        // AGENT-PLATFORM (operator 2026-12-12): until sync is live, «Connecting…» in place of presence, typing or members.
+        VStack(spacing: 16) {
+            makeHeader(avatarURL: .mockMXCUserAvatar,
+                       verificationState: .verified,
+                       presence: .init(userID: "@u:x", state: .online, lastActiveAgo: 2, currentlyActive: true, receivedAt: .now),
+                       typing: .init(members: ["Some User Name"], isDM: true),
+                       isConnecting: true,
+                       isCapsule: true)
+            makeHeader(avatarURL: .mockMXCAvatar, roomSubtitle: "6 members", isConnecting: true, isCapsule: true)
+        }
+        .padding()
+        .previewLayout(.sizeThatFits)
+        .previewDisplayName("Connecting")
     }
     
     @ViewBuilder
@@ -394,6 +676,7 @@ struct RoomHeaderView_Previews: PreviewProvider, TestablePreview, SpiralGatedPre
                            historySharingState: RoomHistorySharingState? = nil,
                            presence: UserPresence? = nil,
                            typing: RoomHeaderView.Typing? = nil,
+                           isConnecting: Bool = false,
                            isCapsule: Bool = false) -> some View {
         let roomName = roomName ?? (verificationState == nil ? "Some Room Name" : "Some User Name")
         RoomHeaderView(roomName: roomName,
@@ -406,7 +689,37 @@ struct RoomHeaderView_Previews: PreviewProvider, TestablePreview, SpiralGatedPre
                                                  presence: presence),
                        roomHistorySharingState: historySharingState,
                        typing: typing,
+                       isConnecting: isConnecting,
                        isCapsule: isCapsule,
                        mediaProvider: MediaProviderMock(.init())) { }
+    }
+}
+
+// AGENT-PLATFORM (operator 2026-12-12): a dot leading a status line sits on the middle of its lower-case letters, as in
+// Telegram. Centred on the line box it sat at the capitals' middle, so it looked centred beside «Online» and high beside
+// «online» or «печатает». The middle comes from the font's own x-height at the reader's text size, so it holds at any
+// Dynamic Type size for the scripts that have lower-case letters (Latin, Cyrillic, Greek); beside CJK it sits a little
+// under the glyphs' middle.
+private struct CentredOnLowercase: ViewModifier {
+    let textStyle: UIFont.TextStyle
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    /// How far above the baseline the middle of a lower-case letter lies.
+    static func lowercaseMiddle(of textStyle: UIFont.TextStyle, at dynamicTypeSize: DynamicTypeSize) -> CGFloat {
+        let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(dynamicTypeSize))
+        return UIFont.preferredFont(forTextStyle: textStyle, compatibleWith: traits).xHeight / 2
+    }
+
+    func body(content: Content) -> some View {
+        let middle = Self.lowercaseMiddle(of: textStyle, at: dynamicTypeSize)
+        content.alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + middle }
+    }
+}
+
+extension View {
+    /// Puts this view's centre on the middle of the lower-case letters of text in `textStyle`, in an `HStack` aligned
+    /// on `.firstTextBaseline`.
+    func centredOnLowercase(of textStyle: UIFont.TextStyle) -> some View {
+        modifier(CentredOnLowercase(textStyle: textStyle))
     }
 }

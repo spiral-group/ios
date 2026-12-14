@@ -65,7 +65,8 @@ struct RoomMembersFlowCoordinatorTests {
                                                   appMediator: AppMediatorMock(.init()),
                                                   analytics: AnalyticsServiceMock(.init()),
                                                   userIndicatorController: UserIndicatorControllerMock(),
-                                                  stateMachineFactory: stateMachineFactory)
+                                                  stateMachineFactory: stateMachineFactory,
+                                                  signOutDeletedAccount: { _ in }) // AGENT-PLATFORM (1.0.4 R1)
         
         let roomProxy = JoinedRoomProxyMock(.init())
         roomProxy.getMemberUserIDClosure = { _ in

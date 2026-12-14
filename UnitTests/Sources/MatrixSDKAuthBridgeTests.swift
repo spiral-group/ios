@@ -4,7 +4,9 @@
 // AGENT-PLATFORM (Brief 0082 E2E, FD5): a MAS access token lives five
 // minutes, and the platform refused an expired one while the SDK had no
 // reason yet to refresh it; every feed read failed until the next sync's
-// own 401. After a platform 401 the bridge asks the SDK to refresh now.
+// own 401. After a platform 401 the bridge asks the SDK for a newer token
+// (1.0.4 R1: `spiral_newer_access_token`, one refresh per session, shared with
+// the platform sync's stream).
 //
 
 import MatrixRustSDK
@@ -22,11 +24,15 @@ struct MatrixSDKAuthBridgeTests {
 
     @Test
     func aRefusedTokenIsRefreshedThroughTheSDK() async {
-        clientProxy.refreshAccessTokenIfExpiredClosure = { [stored] in stored.value = "mat_fresh" }
+        clientProxy.spiralNewerAccessTokenRejectedClosure = { [stored] _ in
+            stored.value = "mat_fresh"
+            return "mat_fresh"
+        }
         let bridge = MatrixSDKAuthBridge(clientProxy: clientProxy, keychainController: keychain)
 
         #expect(await bridge.refreshedAccessToken(replacing: "mat_stale") == "mat_fresh")
-        #expect(clientProxy.refreshAccessTokenIfExpiredCallsCount == 1)
+        #expect(clientProxy.spiralNewerAccessTokenRejectedCallsCount == 1)
+        #expect(clientProxy.spiralNewerAccessTokenRejectedReceivedRejected == "mat_stale")
         #expect(await bridge.currentAccessToken() == "mat_fresh")
     }
 
@@ -36,31 +42,75 @@ struct MatrixSDKAuthBridgeTests {
         let bridge = MatrixSDKAuthBridge(clientProxy: clientProxy, keychainController: keychain)
 
         #expect(await bridge.refreshedAccessToken(replacing: "mat_stale") == "mat_fresh")
-        #expect(clientProxy.refreshAccessTokenIfExpiredCallsCount == 0)
+        #expect(clientProxy.spiralNewerAccessTokenRejectedCallsCount == 0)
     }
 
     @Test
     func noNewerTokenIsNone() async {
+        clientProxy.spiralNewerAccessTokenRejectedReturnValue = nil
         let bridge = MatrixSDKAuthBridge(clientProxy: clientProxy, keychainController: keychain)
 
         #expect(await bridge.refreshedAccessToken(replacing: "mat_stale") == nil)
-        #expect(clientProxy.refreshAccessTokenIfExpiredCallsCount == 1)
+        #expect(clientProxy.spiralNewerAccessTokenRejectedCallsCount == 1)
     }
 
     @Test
-    func requestsRefusedTogetherShareOneRefresh() async {
-        clientProxy.refreshAccessTokenIfExpiredClosure = { [stored] in
-            try? await Task.sleep(for: .milliseconds(50))
-            stored.value = "mat_fresh"
+    func theRejectedTokenBackFromTheSDKIsNone() async {
+        clientProxy.spiralNewerAccessTokenRejectedReturnValue = "mat_stale"
+        let bridge = MatrixSDKAuthBridge(clientProxy: clientProxy, keychainController: keychain)
+
+        #expect(await bridge.refreshedAccessToken(replacing: "mat_stale") == nil)
+    }
+
+    /// Review A3: the SDK keeps its tokens in memory after the account's keychain entry is gone; the bridge gives none.
+    @Test
+    func noTokenOnceTheKeychainEntryIsGone() async {
+        keychain.restorationTokensClosure = { [] }
+        clientProxy.spiralNewerAccessTokenRejectedReturnValue = "mat_fresh"
+        let bridge = MatrixSDKAuthBridge(clientProxy: clientProxy, keychainController: keychain)
+
+        #expect(await bridge.currentAccessToken() == nil)
+        #expect(await bridge.refreshedAccessToken(replacing: "mat_stale") == nil)
+        #expect(clientProxy.spiralNewerAccessTokenRejectedCallsCount == 0, "Not asked once the entry is gone")
+    }
+
+    /// Review N4: once a sign-out has begun on this device, its token is about to be revoked; no refresh is asked for.
+    @Test
+    func noRefreshOnceASignOutHasBegun() async {
+        clientProxy.isSigningOut = true
+        clientProxy.spiralNewerAccessTokenRejectedReturnValue = "mat_fresh"
+        let bridge = MatrixSDKAuthBridge(clientProxy: clientProxy, keychainController: keychain)
+
+        #expect(await bridge.refreshedAccessToken(replacing: "mat_stale") == nil)
+        #expect(clientProxy.spiralNewerAccessTokenRejectedCallsCount == 0, "Not asked once the sign-out began")
+    }
+
+    /// Review L4: a sign-out that begins while the SDK refreshes: its token isn't given.
+    @Test
+    func noTokenWhenASignOutBeginsDuringTheRefresh() async {
+        let clientProxy = clientProxy
+        clientProxy.spiralNewerAccessTokenRejectedClosure = { _ in
+            clientProxy.isSigningOut = true
+            return "mat_fresh"
         }
         let bridge = MatrixSDKAuthBridge(clientProxy: clientProxy, keychainController: keychain)
 
-        async let first = bridge.refreshedAccessToken(replacing: "mat_stale")
-        async let second = bridge.refreshedAccessToken(replacing: "mat_stale")
-        let tokens = await [first, second]
+        #expect(await bridge.refreshedAccessToken(replacing: "mat_stale") == nil)
+        #expect(clientProxy.spiralNewerAccessTokenRejectedCallsCount == 1)
+    }
 
-        #expect(tokens == ["mat_fresh", "mat_fresh"])
-        #expect(clientProxy.refreshAccessTokenIfExpiredCallsCount == 1)
+    /// The entry goes while the SDK refreshes (a sign-out meanwhile): its token isn't given.
+    @Test
+    func noTokenWhenTheKeychainEntryGoesDuringTheRefresh() async {
+        let keychain = keychain
+        clientProxy.spiralNewerAccessTokenRejectedClosure = { _ in
+            keychain.restorationTokensClosure = { [] }
+            return "mat_fresh"
+        }
+        let bridge = MatrixSDKAuthBridge(clientProxy: clientProxy, keychainController: keychain)
+
+        #expect(await bridge.refreshedAccessToken(replacing: "mat_stale") == nil)
+        #expect(clientProxy.spiralNewerAccessTokenRejectedCallsCount == 1)
     }
 
     // MARK: - Helpers

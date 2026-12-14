@@ -15,6 +15,7 @@
 //
 
 import Compound
+import SpiralComponents // AGENT-PLATFORM (1.0.4): Text(identifier:)
 import SwiftUI
 
 struct KnockRequestCellInfo: Equatable {
@@ -73,7 +74,7 @@ struct KnockRequestCell: View {
                 }
             }
             if cellInfo.displayName != nil {
-                Text(cellInfo.userID)
+                Text(identifier: cellInfo.userID) // AGENT-PLATFORM (1.0.4): iOS 27 hyphenated the ID at AX sizes.
                     .font(.compound.bodyMD)
                     .foregroundStyle(.compound.textSecondary)
             }

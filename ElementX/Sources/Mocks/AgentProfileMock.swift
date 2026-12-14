@@ -57,7 +57,7 @@ enum AgentProfileMock {
         service.fetchRoomToolsRoomIDReturnValue = .success(.init(roomID: "!dm_room:spiral.md", agents: []))
         service.listAgentBlocksOfContactReturnValue = .success([])
         userSession.agentPlatformService = service
-        userSession.agentsStore = AgentsStore(service: service)
+        userSession.agentsStore = AgentsStore.standalone(service: service)
         
         let presences = (cards.map(\.matrixUserID) + [othersAgentID]).reduce(into: [String: UserPresence]()) { presences, userID in
             presences[userID] = .init(userID: userID, state: .online, lastActiveAgo: 2, currentlyActive: true, receivedAt: .now)
@@ -66,5 +66,19 @@ enum AgentProfileMock {
         presenceService.underlyingPresencePublisher = .init(presences)
         userSession.presenceObserverService = presenceService
         return service
+    }
+}
+
+// MARK: - A request that never answers
+
+/// AGENT-PLATFORM (1.0.4, «Faster snapshot runs»): a preview's request that stays out, for a loading state. A fixed
+/// sleep runs out in a long PreviewTests run: the previews' view models are static, so the second suite renders one
+/// many minutes after the first started its request, and found it failed (the 60 s sleeps this replaced).
+enum PreviewRequest {
+    /// Returns only once the task is cancelled.
+    static func neverAnswers() async {
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(3600))
+        }
     }
 }

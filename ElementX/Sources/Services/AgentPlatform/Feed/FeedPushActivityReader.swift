@@ -8,7 +8,8 @@
 // in the keychain is often stale when a push wakes an idle phone: a `401` asks
 // `refreshAccessToken` for a newer one and reads once more. The reads end by
 // the push's deadline; a refresh starts only with time left for it and is never
-// cut short (`FeedPushBudget`). Any other failure — no single session, no
+// cut short (`FeedPushBudget`). Any other failure — no session for the push's
+// account (1.0.4: matched by its `cs`, however many are signed in), no
 // fresh token, the entry not on the newest page, a sensitive entry — leaves the
 // generic words in place. Nothing is stored and the logs carry no names or
 // text. Target-portable (pulled into the NSE), so it stays on Foundation and
@@ -30,6 +31,12 @@ nonisolated struct FeedPushActivityReader {
     /// A token newer than the rejected one, or `nil` when there is none.
     let refreshAccessToken: @Sendable (_ rejected: String) async -> String?
     var urlSession = Self.sharedSession
+
+    /// AGENT-PLATFORM (1.0.4): the session whose token reads a feed push's words, the push's account's among however
+    /// many are signed in. Nil keeps the generic words: another account's session never reads them.
+    static func credentials(forReceiver receiverID: String, among sessions: [KeychainCredentials]) -> KeychainCredentials? {
+        sessions.first { $0.userID == receiverID }
+    }
 
     /// The engagement push words for `subject`, or `nil` to keep the generic ones.
     func words(for subject: SpiralPushContentBuilder.Subject) async -> Words? {

@@ -626,7 +626,7 @@ struct SpiralAgentBlocksTests {
         }
         let userSession = UserSessionMock(.init(clientProxy: clientProxy))
         userSession.agentPlatformService = service
-        userSession.agentsStore = AgentsStore(service: service)
+        userSession.agentsStore = AgentsStore.standalone(service: service)
         return RoomMemberDetailsScreenViewModel(userID: member.userID,
                                                 roomProxy: roomProxy,
                                                 userSession: userSession,
@@ -639,7 +639,7 @@ struct SpiralAgentBlocksTests {
         clientProxy.profileForReturnValue = .success(UserProfile(userID: userID, displayName: userID == RoomMemberProxyMock.mockAlice.userID ? "Alice" : "Me"))
         let userSession = UserSessionMock(.init(clientProxy: clientProxy))
         userSession.agentPlatformService = service
-        userSession.agentsStore = AgentsStore(service: service)
+        userSession.agentsStore = AgentsStore.standalone(service: service)
         return UserProfileScreenViewModel(userID: userID,
                                           isPresentedModally: false,
                                           userSession: userSession,

@@ -22,6 +22,13 @@ class ResolveVerifiedUserSendFailureScreenViewModel: ResolveVerifiedUserSendFail
     // resolver knows when the last answer is given.
     private var upcoming: (userID: String, failure: TimelineItemSendFailure.VerifiedUser)?
     private var members: [String: RoomMemberProxyProtocol]
+    // AGENT-PLATFORM (1.0.4): one answer at a time. The buttons stay enabled while an answer
+    // is carried out, and each tap started its own: a second could agree for the next user
+    // before the sheet showed them.
+    private var isActing = false
+    // AGENT-PLATFORM (1.0.4): the sheet was told to go. Closing is final: an answer still being carried out when it
+    // was cancelled shows nothing and dismisses nothing more, or it would take down the sheet that replaced this one.
+    private var isClosed = false
     
     private let userIndicatorController: UserIndicatorControllerProtocol
     
@@ -53,7 +60,8 @@ class ResolveVerifiedUserSendFailureScreenViewModel: ResolveVerifiedUserSendFail
         
         super.init(initialViewState: ResolveVerifiedUserSendFailureScreenViewState(currentFailure: failure,
                                                                                    currentMemberDisplayName: members[userID]?.displayName ?? userID,
-                                                                                   isYou: userID == roomProxy.ownUserID))
+                                                                                   isYou: userID == roomProxy.ownUserID,
+                                                                                   resendButtonTitle: resolver.resendTitle)) // AGENT-PLATFORM (spiral.28)
     }
     
     // MARK: Public
@@ -63,11 +71,32 @@ class ResolveVerifiedUserSendFailureScreenViewModel: ResolveVerifiedUserSendFail
         
         switch viewAction {
         case .resolveAndResend:
-            Task { await resolveAndResend() }
+            act { await self.resolveAndResend() } // AGENT-PLATFORM: was `Task { await resolveAndResend() }`
         case .resend:
-            Task { await resend() }
+            act { await self.resend() } // AGENT-PLATFORM: was `Task { await resend() }`
         case .cancel:
-            actionsSubject.send(.dismiss)
+            close() // AGENT-PLATFORM (1.0.4): was `actionsSubject.send(.dismiss)`
+        }
+    }
+    
+    // AGENT-PLATFORM (1.0.4): the one way the sheet is told to go, once.
+    private func close() {
+        guard !isClosed else { return }
+        isClosed = true
+        actionsSubject.send(.dismiss)
+    }
+    
+    // AGENT-PLATFORM (1.0.4): a tap while another answer is carried out, or after the sheet was told to go, is ignored.
+    private func act(_ action: @escaping () async -> Void) {
+        guard !isClosed else { return }
+        guard !isActing else {
+            MXLog.info("Ignoring a tap while an answer is being carried out")
+            return
+        }
+        isActing = true
+        Task {
+            await action()
+            isActing = false
         }
     }
     
@@ -76,6 +105,7 @@ class ResolveVerifiedUserSendFailureScreenViewModel: ResolveVerifiedUserSendFail
         // send-queue item it ignores/withdraws for the whole failure and
         // resends, exactly as before.
         let result = await resolver.resolve(state.currentFailure, failure, upcoming == nil)
+        guard !isClosed else { return } // AGENT-PLATFORM (1.0.4): closed while it was carried out
         
         if case let .failure(error) = result {
             MXLog.error("Failed to resolve send failure: \(error)")
@@ -89,14 +119,16 @@ class ResolveVerifiedUserSendFailureScreenViewModel: ResolveVerifiedUserSendFail
             state.currentFailure = failure
             state.isYou = userID == roomProxy.ownUserID
         } else {
-            actionsSubject.send(.dismiss)
+            close() // AGENT-PLATFORM (1.0.4): was `actionsSubject.send(.dismiss)`
         }
     }
     
     private func resend() async {
-        switch await resolver.resend() { // AGENT-PLATFORM: was `sendHandle.resend()`
+        let result = await resolver.resend() // AGENT-PLATFORM: was `sendHandle.resend()`
+        guard !isClosed else { return } // AGENT-PLATFORM (1.0.4): closed while it was carried out
+        switch result {
         case .success:
-            actionsSubject.send(.dismiss)
+            close() // AGENT-PLATFORM (1.0.4): was `actionsSubject.send(.dismiss)`
         case .failure(let error):
             MXLog.error("Failed to resend message: \(error)")
             showFailureIndicator()

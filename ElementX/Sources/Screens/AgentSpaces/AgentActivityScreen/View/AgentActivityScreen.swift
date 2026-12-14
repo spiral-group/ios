@@ -268,11 +268,11 @@ struct AgentActivityScreen_Previews: PreviewProvider, TestablePreview, SpiralGat
     }
 
     /// The last row's capability, reason and outcome are newer than this
-    /// build: "Other action", no reason, "Other". Each age sits 30 s into its
-    /// unit, because `AgentRelativeTime.refreshSchedule`'s "now" lags up to 30 s.
+    /// build: "Other action", no reason, "Other". Snapshots count from
+    /// `relativeTimeAnchor` (`PreviewClock.now`), so the minute is a whole one: 2.5 min rounded to either side.
     static let sampleEntries: [AgentActivityEntry] = [
         sampleEntry(id: "row-1", capabilityName: "messenger.reply_in_room", policyDecision: .allowedDirect,
-                    policyReason: "relationship_approved", outcome: .executed, age: 150),
+                    policyReason: "relationship_approved", outcome: .executed, age: 120),
         sampleEntry(id: "row-2", capabilityName: "messenger.reply_in_room", policyDecision: .requiresOwnerConsent,
                     policyReason: "first_contact_with_unknown_visitor", outcome: .pending, age: 3630),
         sampleEntry(id: "row-3", capabilityName: "messenger.reply_in_room", policyDecision: .denied,
@@ -317,7 +317,7 @@ struct AgentActivityScreen_Previews: PreviewProvider, TestablePreview, SpiralGat
         case .loading:
             // Preview never resolves — stays in `.loading`.
             service.listAgentActivityAgentIDFilterCursorLimitClosure = { _, _, _, _ in
-                try? await Task.sleep(for: .seconds(60))
+                await PreviewRequest.neverAnswers()
                 return .failure(.serverError(status: 0))
             }
         case .loaded(let items, let loadMore):
@@ -330,7 +330,7 @@ struct AgentActivityScreen_Previews: PreviewProvider, TestablePreview, SpiralGat
         }
         return AgentActivityScreenViewModel(agentID: "preview-agent",
                                             initialFilter: filter,
-                                            store: AgentsStore(service: service),
+                                            store: AgentsStore.standalone(service: service),
                                             clientProxy: makeClientProxy())
     }
 }

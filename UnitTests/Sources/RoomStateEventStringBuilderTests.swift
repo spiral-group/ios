@@ -190,49 +190,19 @@ struct RoomStateEventStringBuilderTests {
         #expect(string == L10n.stateEventRoomBan(other.displayName ?? other.id, banned.displayName ?? banned.id))
     }
 
-    // MARK: - AGENT-PLATFORM (question 357): com.spiral.tools rows read the event's `changes`
+    // MARK: - AGENT-PLATFORM (question 357; W6 § 8): the words of the tools rows Rust reads
     
-    private static let recording = #"{"tool_id":"t1","tool":"call_recording","trigger":"on_voice_call","enabled":true}"#
-    private static let toUkrainian = #"{"tool_id":"t2","tool":"translate","trigger":"on_message","enabled":true,"target_language":"uk"}"#
+    // What a row says, who may send it and when it is «you» are Rust's (`spiralToolsStateRow`, its vectors); these pin
+    // the words the app gives each line, and that the state branch reaches Rust with the event's state key.
     
-    private static func change(_ action: String, tool: String = "call_recording", language: String? = nil, actor: String = "owner", previous: String? = nil) -> String {
-        var fields = [#""action":"\#(action)""#, #""tool":"\#(tool)""#, #""trigger":"on_message""#, #""actor":"\#(actor)""#]
-        if let language { fields.append(#""target_language":"\#(language)""#) }
-        if let previous { fields.append(#""previous":{"tool":"\#(tool)","trigger":"on_message","target_language":"\#(previous)"}"#) }
-        return "{\(fields.joined(separator: ","))}"
+    private static let bob = TimelineItemSender(id: "@assistant-bob:matrix.org", displayName: "Bob · assistant")
+    
+    private static func label(_ kind: String, language: String? = nil) -> SpiralToolLabel {
+        spiralToolPublicLabel(kind: kind, targetLanguage: language)
     }
     
-    /// `changes` is the JSON after the key, or nil for an event without one.
-    private static func spiralContent(by: String, tools: String, changes: String?) -> String {
-        let list = changes.map { #","changes":\#($0)"# } ?? ""
-        return #"{"version":1,"by":"\#(by)","at":1000,"tools":\#(tools)\#(list)}"#
-    }
-    
-    private func spiralRow(agent: String = "@assistant-bob:matrix.org", by: String = "@bob:matrix.org",
-                           tools: String = "[]", changes: [String]) -> String? {
-        spiralRow(agent: agent, by: by, tools: tools, rawChanges: "[\(changes.joined(separator: ","))]")
-    }
-    
-    private func spiralRow(agent: String = "@assistant-bob:matrix.org", by: String = "@bob:matrix.org",
-                           tools: String = "[]", rawChanges: String?, unsigned: String = "{}") -> String? {
-        let json = """
-        {"type":"com.spiral.tools","state_key":"\(agent)","sender":"\(agent)",
-         "content":\(Self.spiralContent(by: by, tools: tools, changes: rawChanges)),"unsigned":\(unsigned)}
-        """
-        return stringBuilder.buildString(for: .custom(eventType: "com.spiral.tools"),
-                                         sender: TimelineItemSender(id: agent, displayName: "Bob · assistant"),
-                                         isOutgoing: false,
-                                         rawEventJSON: json)
-    }
-    
-    private func spiralFallbackRow(agent: String = "@assistant-bob:matrix.org", by: String = "@bob:matrix.org",
-                                   tools: String = "[]", rawChanges: String?) -> String? {
-        let json = """
-        {"type":"com.spiral.tools.changed","sender":"\(agent)",
-         "content":\(Self.spiralContent(by: by, tools: tools, changes: rawChanges))}
-        """
-        return stringBuilder.buildSpiralToolsFallbackString(rawEventJSON: json,
-                                                            sender: TimelineItemSender(id: agent, displayName: "Bob · assistant"))
+    private func words(_ lines: [SpiralToolsRowLine]) -> String {
+        stringBuilder.buildSpiralToolsRowString(SpiralToolsRow(lines: lines, isByYou: false), sender: Self.bob)
     }
     
     private var recordCalls: String {
@@ -248,161 +218,63 @@ struct RoomStateEventStringBuilderTests {
     }
     
     @Test
-    func spiralToolArmedNamesTheTool() {
-        #expect(spiralRow(changes: [Self.change("armed")]) == UntranslatedL10n.stateEventSpiralToolOn("Bob · assistant", recordCalls))
+    func spiralToolsLinesNameTheAgentAndTheTool() {
+        #expect(words([.turnedOn(byYou: false, tool: Self.label("call_recording"))])
+            == UntranslatedL10n.stateEventSpiralToolOn("Bob · assistant", recordCalls))
+        #expect(words([.turnedOff(byYou: false, tool: Self.label("translate", language: "uk"))])
+            == UntranslatedL10n.stateEventSpiralToolOff("Bob · assistant", translate("uk")))
+        #expect(words([.turnedOffBySystem(tool: Self.label("call_recording"))])
+            == UntranslatedL10n.stateEventSpiralToolOffBySystem(recordCalls, "Bob · assistant"))
+        #expect(words([.languageChanged(byYou: false, from: "uk", to: "en")])
+            == UntranslatedL10n.stateEventSpiralToolLanguageChanged("Bob · assistant", language("uk"), language("en")))
+        #expect(words([.changed(byYou: false, tool: Self.label("translate", language: "uk"))])
+            == UntranslatedL10n.stateEventSpiralToolChanged("Bob · assistant", translate("uk")))
     }
     
     @Test
-    func spiralToolDisabledNamesTheTool() {
-        let row = spiralRow(changes: [Self.change("disabled", tool: "translate", language: "uk")])
-        #expect(row == UntranslatedL10n.stateEventSpiralToolOff("Bob · assistant", translate("uk")))
-    }
-    
-    @Test
-    func spiralToolLanguageEditSaysFromAndTo() {
-        let row = spiralRow(changes: [Self.change("edited", tool: "translate", language: "en", previous: "uk")])
-        #expect(row == UntranslatedL10n.stateEventSpiralToolLanguageChanged("Bob · assistant", language("uk"), language("en")))
-    }
-    
-    @Test
-    func spiralToolEditOfSomethingPrivateNamesOnlyTheTool() {
-        let row = spiralRow(changes: [Self.change("edited", tool: "translate", language: "uk", previous: "uk")])
-        #expect(row == UntranslatedL10n.stateEventSpiralToolChanged("Bob · assistant", translate("uk")))
-    }
-    
-    @Test
-    func spiralToolsEachActionTakesItsOwnLineInOrder() {
-        let row = spiralRow(changes: [Self.change("disabled", tool: "translate", language: "uk"), Self.change("armed")])
-        let expected = [UntranslatedL10n.stateEventSpiralToolOff("Bob · assistant", translate("uk")),
-                        UntranslatedL10n.stateEventSpiralToolOn("Bob · assistant", recordCalls)]
-        #expect(row?.components(separatedBy: "\n") == expected)
-    }
-    
-    @Test
-    func spiralToolsEmptyListHasNoRow() {
-        #expect(spiralRow(tools: "[\(Self.recording)]", changes: []) == nil)
-    }
-    
-    @Test
-    func spiralToolsOwnAgentSaysYou() {
-        let agent = "@assistant-alice:matrix.org"
-        #expect(spiralRow(agent: agent, by: userID, changes: [Self.change("armed")])
-            == UntranslatedL10n.stateEventSpiralToolOnByYou(recordCalls))
-        #expect(spiralRow(agent: agent, by: userID, changes: [Self.change("disabled")])
-            == UntranslatedL10n.stateEventSpiralToolOffByYou(recordCalls))
-        #expect(spiralRow(agent: agent, by: userID, changes: [Self.change("edited", tool: "translate", language: "en", previous: "uk")])
+    func spiralToolsLinesByYouSayYou() {
+        #expect(words([.turnedOn(byYou: true, tool: Self.label("call_recording"))]) == UntranslatedL10n.stateEventSpiralToolOnByYou(recordCalls))
+        #expect(words([.turnedOff(byYou: true, tool: Self.label("call_recording"))]) == UntranslatedL10n.stateEventSpiralToolOffByYou(recordCalls))
+        #expect(words([.languageChanged(byYou: true, from: "uk", to: "en")])
             == UntranslatedL10n.stateEventSpiralToolLanguageChangedByYou(language("uk"), language("en")))
-        #expect(spiralRow(agent: agent, by: userID, changes: [Self.change("edited", tool: "translate", language: "uk", previous: "uk")])
+        #expect(words([.changed(byYou: true, tool: Self.label("translate", language: "uk"))])
             == UntranslatedL10n.stateEventSpiralToolChangedByYou(translate("uk")))
     }
     
     @Test
-    func spiralToolsForgedOwnerNeverSaysYou() {
-        // Anyone at the default level may send this state type once the room grants it.
-        let row = spiralRow(agent: "@mallory:matrix.org", by: userID, changes: [Self.change("armed")])
-        #expect(row == UntranslatedL10n.stateEventSpiralToolOn("Bob · assistant", recordCalls))
+    func spiralToolsEachLineTakesItsOwnLineInOrder() {
+        let row = words([.turnedOff(byYou: false, tool: Self.label("translate", language: "uk")),
+                         .turnedOn(byYou: false, tool: Self.label("call_recording"))])
+        #expect(row.components(separatedBy: "\n") == [UntranslatedL10n.stateEventSpiralToolOff("Bob · assistant", translate("uk")),
+                                                      UntranslatedL10n.stateEventSpiralToolOn("Bob · assistant", recordCalls)])
     }
     
     @Test
-    func spiralToolsSystemNeverSaysYou() {
-        let agent = "@assistant-alice:matrix.org"
-        let turnedOff = UntranslatedL10n.stateEventSpiralToolOffBySystem(recordCalls, "Bob · assistant")
-        #expect(spiralRow(agent: agent, by: userID, changes: [Self.change("disabled", actor: "system")]) == turnedOff, "the owner's device")
-        #expect(spiralRow(changes: [Self.change("disabled", actor: "system")]) == turnedOff, "anyone else's")
-        #expect(spiralRow(agent: agent, by: userID, changes: [Self.change("armed", actor: "system")])
-            == UntranslatedL10n.stateEventSpiralToolOn("Bob · assistant", recordCalls))
-        #expect(spiralRow(agent: agent, by: userID, changes: [Self.change("edited", tool: "translate", language: "en", actor: "system", previous: "uk")])
-            == UntranslatedL10n.stateEventSpiralToolLanguageChanged("Bob · assistant", language("uk"), language("en")))
+    func spiralToolsSnapshotListsEveryToolOrSaysAllOff() {
+        #expect(words([.snapshot(tools: [Self.label("translate", language: "uk"), Self.label("call_summary")])])
+            == UntranslatedL10n.stateEventSpiralToolsActive("Bob · assistant",
+                                                            "\(translate("uk")) · \(UntranslatedL10n.screenAgentCapabilitiesCallSummaryTitle)"))
+        #expect(words([.snapshot(tools: [])]) == UntranslatedL10n.stateEventSpiralToolsOff("Bob · assistant"))
     }
     
     @Test
-    func spiralToolsActorIsReadPerLine() {
-        let row = spiralRow(agent: "@assistant-alice:matrix.org", by: userID,
-                            changes: [Self.change("armed"), Self.change("disabled", tool: "translate", language: "uk", actor: "system")])
-        let expected = [UntranslatedL10n.stateEventSpiralToolOnByYou(recordCalls),
-                        UntranslatedL10n.stateEventSpiralToolOffBySystem(translate("uk"), "Bob · assistant")]
-        #expect(row?.components(separatedBy: "\n") == expected)
+    func spiralToolsUnreadableEventSaysUpdated() {
+        #expect(words([.updated]) == UntranslatedL10n.stateEventSpiralToolsUpdated("Bob · assistant"))
     }
     
     @Test
-    func spiralToolsWithoutChangesKeepTheSnapshot() {
-        let tools = "[\(Self.recording),\(Self.toUkrainian)]"
-        let snapshot = UntranslatedL10n.stateEventSpiralToolsActive("Bob · assistant", "\(recordCalls) · \(translate("uk"))")
-        #expect(spiralRow(tools: tools, rawChanges: nil) == snapshot)
-        #expect(spiralRow(tools: tools, rawChanges: nil, unsigned: #"{"replaces_state":"$old","prev_content":{"tools":[]}}"#) == snapshot,
-                "the previous state is no longer compared")
+    func spiralToolsNewerKindGetsAGenericName() {
+        #expect(words([.turnedOn(byYou: false, tool: Self.label("teleport"))])
+            == UntranslatedL10n.stateEventSpiralToolOn("Bob · assistant", UntranslatedL10n.screenAgentToolsListTitleUnknown))
     }
     
+    /// The room list's line: the agent's own state key, without the content, reads as «updated».
     @Test
-    func spiralToolsUnknownActionOrActorKeepTheSnapshot() {
-        let tools = "[\(Self.recording)]"
-        let snapshot = UntranslatedL10n.stateEventSpiralToolsActive("Bob · assistant", recordCalls)
-        #expect(spiralRow(tools: tools, changes: [Self.change("armed"), Self.change("paused")]) == snapshot)
-        #expect(spiralRow(tools: tools, changes: [Self.change("armed", actor: "schedule")]) == snapshot)
-        #expect(spiralRow(tools: tools, rawChanges: #""newer""#) == snapshot, "a shape this build can't read is not an empty list")
-    }
-    
-    @Test
-    func spiralToolsCallArtifactKindsAreLocalized() {
-        // Regression: call_summary / call_recording aren't in ArmToolKind, so
-        // the old fallback rendered the raw "Call_summary" tag.
-        let row = spiralRow(tools: #"[{"tool":"call_recording","enabled":true},{"tool":"call_summary","enabled":true}]"#, rawChanges: nil)
-        let expectedLine = "\(UntranslatedL10n.screenAgentCapabilitiesCallRecordingTitle) · \(UntranslatedL10n.screenAgentCapabilitiesCallSummaryTitle)"
-        #expect(row == UntranslatedL10n.stateEventSpiralToolsActive("Bob · assistant", expectedLine))
-        #expect(row?.contains("Call_summary") == false)
-        #expect(row?.contains("Call_recording") == false)
-        #expect(spiralRow(changes: [Self.change("armed", tool: "call_summary")])
-            == UntranslatedL10n.stateEventSpiralToolOn("Bob · assistant", UntranslatedL10n.screenAgentCapabilitiesCallSummaryTitle))
-    }
-    
-    @Test
-    func spiralToolsEmptySnapshotShowsTurnedOff() {
-        #expect(spiralRow(tools: "[]", rawChanges: nil) == UntranslatedL10n.stateEventSpiralToolsOff("Bob · assistant"))
-    }
-    
-    @Test
-    func spiralToolsWithoutJSONFallsBackToGeneric() {
-        let sender = TimelineItemSender(id: "@assistant-bob:host", displayName: "Bob's Assistant")
-        let string = stringBuilder.buildString(for: .custom(eventType: "com.spiral.tools"),
-                                               sender: sender, isOutgoing: false, rawEventJSON: nil)
-        #expect(string == UntranslatedL10n.stateEventSpiralToolsUpdated("Bob's Assistant"))
-    }
-
-    // MARK: - AGENT-PLATFORM (Brief 0066 § 5.89): the fallback reads as the state row
-
-    @Test
-    func spiralToolsFallbackReadsLikeTheStateRow() {
-        let changes = "[\(Self.change("armed")),\(Self.change("disabled", tool: "translate", language: "uk", actor: "system"))]"
-        let row = spiralFallbackRow(rawChanges: changes)
-        #expect(row != nil)
-        #expect(row == spiralRow(rawChanges: changes))
-    }
-    
-    @Test
-    func spiralToolsFallbackSaysYouToTheOwner() {
-        #expect(spiralFallbackRow(agent: "@assistant-alice:matrix.org", by: userID, rawChanges: "[\(Self.change("armed"))]")
-            == UntranslatedL10n.stateEventSpiralToolOnByYou(recordCalls))
-    }
-    
-    @Test
-    func spiralToolsFallbackWithAnEmptyListHasNoRow() {
-        #expect(spiralFallbackRow(tools: "[\(Self.recording)]", rawChanges: "[]") == nil)
-    }
-    
-    @Test
-    func spiralToolsFallbackWithoutChangesKeepsTheSnapshot() {
-        #expect(spiralFallbackRow(tools: "[\(Self.recording)]", rawChanges: nil)
-            == UntranslatedL10n.stateEventSpiralToolsActive("Bob · assistant", recordCalls))
-    }
-
-    @Test
-    func spiralToolsFallbackFromAPersonHasNoRow() {
-        let person = "@mallory:matrix.org"
-        let fallback = """
-        {"type":"com.spiral.tools.changed","sender":"\(person)",
-         "content":{"version":1,"by":"\(person)","at":1000,"tools":[{"tool":"translate","enabled":true}],"fallback":true}}
-        """
-        #expect(stringBuilder.buildSpiralToolsFallbackString(rawEventJSON: fallback,
-                                                             sender: TimelineItemSender(id: person)) == nil)
+    func spiralToolsStateBranchReadsWithTheStateKey() {
+        let line = stringBuilder.buildString(for: .custom(eventType: "com.spiral.tools"), stateKey: "@assistant-bob:matrix.org",
+                                             sender: Self.bob, isOutgoing: false)
+        #expect(line == UntranslatedL10n.stateEventSpiralToolsUpdated("Bob · assistant"))
+        // No state key to give: no row rather than a guess.
+        #expect(stringBuilder.buildString(for: .custom(eventType: "com.spiral.tools"), sender: Self.bob, isOutgoing: false) == nil)
     }
 }

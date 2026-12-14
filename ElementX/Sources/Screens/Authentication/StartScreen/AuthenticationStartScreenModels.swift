@@ -16,27 +16,42 @@ enum AuthenticationStartScreenViewModelAction: Equatable {
     case loginDirectlyWithOAuth(data: OAuthAuthorizationDataProxy, window: UIWindow)
     case loginDirectlyWithPassword(loginHint: String?)
     
+    case cancelAddingAccount
+    
     case reportProblem
     case developerOptions
 }
 
 struct AuthenticationStartScreenViewState: BindableState {
-    /// The presentation anchor used for OAuth authentication.
-    var window: UIWindow?
+    enum Mode: Equatable {
+        case welcome
+        case addAccount
+        // AGENT-PLATFORM (Brief 0083 L1b): no Element Classic modes, its import is gone.
+    }
+    
+    var mode: Mode
     
     let serverNameOrBaseURL: String?
     let showCreateAccountButton: Bool
     let showQRCodeLoginButton: Bool
-    
-    // AGENT-PLATFORM (Brief 0083 L1b): no classicAppMode, Element Classic's import is gone.
-    
     let hideBrandChrome: Bool
     
     // AGENT-PLATFORM (Brief 0073 / ADR-0008): the invitation the person
     // arrived with, if any — drives the "invited by" banner.
     var pendingInvite: PendingInvite?
     
+    /// The presentation anchor used for OAuth authentication.
+    var window: UIWindow?
+    
     var bindings = AuthenticationStartScreenViewStateBindings()
+    
+    // AGENT-PLATFORM (1.0.4, lane T): no navigationTitle or navigationBarHidden, the blue screen has no bar since L1b.
+    
+    /// AGENT-PLATFORM (1.0.4, lane T): whether there's an account to go back to, Add account's way out. The bar is
+    /// hidden on the blue, so the screen draws the button itself.
+    var showsBackButton: Bool {
+        mode == .addAccount
+    }
     
     var loginButtonTitle: String {
         if serverNameOrBaseURL != nil {
@@ -60,6 +75,8 @@ struct AuthenticationStartScreenViewStateBindings {
 
 enum AuthenticationStartScreenAlertType {
     case genericError
+    /// AGENT-PLATFORM (1.0.4, multi-account iOS-5): Add account came back to an account already signed in.
+    case accountAlreadySignedIn
 }
 
 enum AuthenticationStartScreenViewAction {
@@ -73,4 +90,6 @@ enum AuthenticationStartScreenViewAction {
     case register
     
     // AGENT-PLATFORM (Brief 0083 L1b): no Element Classic actions.
+    
+    case cancelAddingAccount
 }

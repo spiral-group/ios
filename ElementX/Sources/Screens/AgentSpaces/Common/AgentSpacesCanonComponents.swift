@@ -29,8 +29,8 @@ extension EnvironmentValues {
     /// `nil` in the app, where a relative time reads the clock and follows it. The snapshot tests pin it to
     /// `PreviewClock.now`, the instant the previews' fixtures date themselves from, so «5 min ago» can't turn into
     /// «6 min ago» between making a fixture and rendering it (DEBT § Final pass 1.0.2, "feed fixtures' times drift").
-    /// Read by the feed's times (`FeedShortTime`), the outreach queue and the Agents tab's activity and hub; a relative
-    /// time elsewhere still follows the clock.
+    /// Read by the feed's times (`FeedShortTime`), the outreach queue, the Agents tab's activity and hub and the
+    /// catalogue's own posts (Yours); a relative time elsewhere still follows the clock.
     @Entry var relativeTimeAnchor: Date?
 }
 
@@ -82,6 +82,64 @@ struct AgentStatusBadge: View {
             .background(variant.backgroundColor, in: Capsule())
             .foregroundStyle(variant.textColor)
             .accessibilityLabel(title)
+    }
+}
+
+/// A Matrix ID with its status chip: side by side, and at the accessibility sizes the chip goes under the ID unless
+/// both fit on one line (an iPad). Sharing a line too narrow squeezed both into a column a word wide, and iOS 27
+/// hyphenated them («@dave:spi-ral.md», «Await-ing ap-proval»). The ID wraps at a character, never with a hyphen
+/// (`Text(identifier:)`).
+struct AgentIdentifierStatusRow<Badge: View>: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    
+    let identifier: String
+    @ViewBuilder let badge: () -> Badge
+    
+    var body: some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            ViewThatFits(in: .horizontal) {
+                sideBySide
+                VStack(alignment: .leading, spacing: 6) {
+                    identifierText
+                    badge()
+                }
+            }
+        } else {
+            sideBySide
+        }
+    }
+    
+    private var sideBySide: some View {
+        HStack(spacing: 8) {
+            identifierText
+            Spacer()
+            badge()
+        }
+    }
+    
+    private var identifierText: some View {
+        Text(identifier: identifier)
+            .font(.compound.bodyMDSemibold)
+            .foregroundStyle(.compound.textPrimary)
+    }
+}
+
+/// Status chips in a row: side by side, and at the accessibility sizes one under another unless they fit on one line
+/// (an iPad), where two chips on a line left each a column too narrow for its words.
+struct AgentStatusBadgeGroup<Content: View>: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    
+    @ViewBuilder let content: () -> Content
+    
+    var body: some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12, content: content)
+                VStack(alignment: .leading, spacing: 8, content: content)
+            }
+        } else {
+            HStack(spacing: 12, content: content)
+        }
     }
 }
 

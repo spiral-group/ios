@@ -91,7 +91,8 @@ struct RoomDetailsScreen: View {
                           title: roomTitle,
                           agent: context.viewState.agentProfile, // AGENT-PLATFORM (Brief 0083, question 359)
                           presence: context.viewState.dmRecipientPresence, // AGENT-PLATFORM (Brief 0072)
-                          subtitle: context.viewState.isDirect ? nil : L10n.commonMemberCount(context.viewState.joinedMembersCount),
+                          // AGENT-PLATFORM (1.0.4): people only, the agents the room's member hint names left out.
+                          subtitle: context.viewState.isDirect ? nil : L10n.commonMemberCount(context.viewState.joinedPeopleCount),
                           userStatus: dmHero?.status,
                           mediaProvider: context.mediaProvider,
                           avatarAccessibilityIdentifier: A11yIdentifiers.roomDetailsScreen.avatar) { url in
@@ -317,7 +318,7 @@ struct RoomDetailsScreen: View {
                 
             } else {
                 ListRow(label: .default(title: L10n.commonPeople, icon: \.user),
-                        details: .title(String(context.viewState.joinedMembersCount)),
+                        details: .title(String(context.viewState.joinedPeopleCount)), // AGENT-PLATFORM (1.0.4): people only.
                         kind: .navigationLink {
                             context.send(viewAction: .processTapPeople)
                         })
@@ -579,7 +580,7 @@ struct RoomDetailsScreen_Previews: PreviewProvider, TestablePreview, SpiralGated
             .previewLayout(.sizeThatFits)
             .frame(height: 1350)
         
-        // A failed read: the safe page, with Block.
+        // A failed read: the safe page, without Block or Leave: it may be the person's own (1.0.4, AD62, AD63).
         ElementNavigationStack { RoomDetailsScreen(context: failedAgentDMViewModel.context) }
             .snapshotPreferences(expect: failedAgentDMViewModel.context.observe(\.viewState).map { $0.accountOwner != nil && $0.dmRecipientInfo != nil && $0.agentOwnership == .unknown(isReading: false) })
             .previewDisplayName("Agent DM Failed Ownership")

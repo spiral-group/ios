@@ -64,9 +64,10 @@ nonisolated enum FeedPostText {
     /// The counter shows from here on.
     static let counterThreshold = 4500
 
-    /// The length the server will count: NFKC, line ends unified, trimmed.
+    /// The length the server will count (its `normalise_text`, `domain/feed/post.rs`): line ends unified, NFKC,
+    /// control characters other than newline and tab dropped, Unicode white space trimmed, code points counted.
     static func length(of text: String) -> Int {
-        normalised(text).unicodeScalars.count
+        normalised(text).count
     }
 
     /// Whether the text can be sent: something left after trimming, and not too long.
@@ -75,10 +76,30 @@ nonisolated enum FeedPostText {
         return length > 0 && length <= maximumLength
     }
 
-    private static func normalised(_ text: String) -> String {
-        text.replacing("\r\n", with: "\n")
-            .replacing("\r", with: "\n")
-            .precomposedStringWithCompatibilityMapping
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+    /// AGENT-PLATFORM (1.0.4, defects 2026-11-25 # 31): by the server's steps, scalar by scalar. Foundation's trim took
+    /// U+200B, which the server keeps, and nothing dropped control characters, which the server does: a bell alone
+    /// was postable here and refused there, and 5000 characters and a bell refused here and stored there.
+    private static func normalised(_ text: String) -> ArraySlice<Unicode.Scalar> {
+        // `\r\n`, then a lone `\r`, as `\n`.
+        var unified = String.UnicodeScalarView()
+        var followsCarriageReturn = false
+        for scalar in text.unicodeScalars {
+            if scalar == "\r" {
+                unified.append("\n")
+                followsCarriageReturn = true
+            } else {
+                if !(scalar == "\n" && followsCarriageReturn) {
+                    unified.append(scalar)
+                }
+                followsCarriageReturn = false
+            }
+        }
+        // Rust's `char::is_control` is the general category `Cc`; its `str::trim` is the `White_Space` property.
+        let kept = Array(String(unified).precomposedStringWithCompatibilityMapping.unicodeScalars.filter { scalar in
+            scalar.properties.generalCategory != .control || scalar == "\n" || scalar == "\t"
+        })
+        guard let first = kept.firstIndex(where: { !$0.properties.isWhitespace }),
+              let last = kept.lastIndex(where: { !$0.properties.isWhitespace }) else { return [] }
+        return kept[first...last]
     }
 }

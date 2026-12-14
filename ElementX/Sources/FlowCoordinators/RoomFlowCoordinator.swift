@@ -7,6 +7,7 @@
 //
 
 import Combine
+import MatrixRustSDK // AGENT-PLATFORM: a catalogue template is Rust's `SpiralCatalogItem` (P4)
 import SwiftState
 import SwiftUI
 import UserNotifications
@@ -87,6 +88,10 @@ class RoomFlowCoordinator: FlowCoordinatorProtocol {
     private var roomProxy: JoinedRoomProxyProtocol!
     
     private var roomScreenCoordinator: RoomScreenCoordinator?
+    /// AGENT-PLATFORM (1.0.4, SDK spiral.28): Element's identity confirmation opened by «Review» on a post's paused
+    /// moves, held while its sheet is up.
+    private var spiralIdentityReview: SpiralIdentityReview?
+    private var chatOnTopObserver: ChatOnTopObserver? // AGENT-PLATFORM (1.0.4 low defect #30)
     private var childThreadScreenCoordinators: [ThreadTimelineScreenCoordinator] = []
     private weak var joinRoomScreenCoordinator: JoinRoomScreenCoordinator?
     
@@ -133,7 +138,7 @@ class RoomFlowCoordinator: FlowCoordinatorProtocol {
     // MARK: - FlowCoordinatorProtocol
     
     func start(animated: Bool) {
-        fatalError("This flow coordinator expect a route")
+        fatalError("This flow coordinator expects a route")
     }
     
     // swiftlint:disable:next cyclomatic_complexity
@@ -230,7 +235,7 @@ class RoomFlowCoordinator: FlowCoordinatorProtocol {
         case .roomAlias, .childRoomAlias, .eventOnRoomAlias, .childEventOnRoomAlias:
             break // These are converted to a room ID route one level above.
         // AGENT-PLATFORM (Brief 0083 L1b): no .accountProvisioningLink.
-        case .oAuthCallback, .inviteLink, .roomList, .userProfile, .call, .settings, .chatBackupSettings, .search, .aiConsentSettings: // AGENT-PLATFORM: .inviteLink (Brief 0073), .aiConsentSettings (decision 150)
+        case .authentication, .oAuthCallback, .inviteLink, .roomList, .userProfile, .call, .settings, .chatBackupSettings, .search, .aiConsentSettings: // AGENT-PLATFORM: .inviteLink (Brief 0073), .aiConsentSettings (decision 150)
             break // These routes can't be handled.
         case .approvalDetail, .verificationDetail, .publicProfile:
             break // AGENT-PLATFORM: handled by AgentsTabFlowCoordinator, not here.
@@ -696,6 +701,15 @@ class RoomFlowCoordinator: FlowCoordinatorProtocol {
                 self?.stateMachine.tryEvent(.dismissFlow)
             }
         }
+        // AGENT-PLATFORM (1.0.4 low defect #30): a screen pushed over the room, a sheet or a full-screen cover covers it;
+        // so do (defect #30's remainder) another tab and the call screen, as the split the stack lives in hears from its tab.
+        chatOnTopObserver = ChatOnTopObserver(stack: navigationStackCoordinator,
+                                              screen: coordinator,
+                                              isShowing: { [weak navigationStackCoordinator] in
+                                                  navigationStackCoordinator?.navigationSplitCoordinator?.isShowing() ?? true
+                                              }, onChange: { [weak coordinator] isOnTop in
+                                                  coordinator?.setChatOnTop(isOnTop)
+                                              })
         
         switch presentationAction {
         case .share(.mediaFiles(_, let mediaFiles)):
@@ -738,7 +752,7 @@ class RoomFlowCoordinator: FlowCoordinatorProtocol {
                                                          emojiProvider: flowParameters.emojiProvider,
                                                          linkMetadataProvider: flowParameters.linkMetadataProvider,
                                                          completionSuggestionService: completionSuggestionService,
-                                                         ongoingCallRoomIDPublisher: flowParameters.ongoingCallRoomIDPublisher,
+                                                         ongoingCallRoomIDPublisher: flowParameters.ongoingCallRoomIDPublisher, // AGENT-PLATFORM (Brief 0067)
                                                          appMediator: flowParameters.appMediator,
                                                          analytics: flowParameters.analytics,
                                                          composerDraftService: composerDraftService,
@@ -793,7 +807,7 @@ class RoomFlowCoordinator: FlowCoordinatorProtocol {
                     // still end the question, or a raw send waits for ever.
                     if !stateMachine.tryEvent(.presentResolveSendFailure(failure: failure,
                                                                          resolver: resolver)) {
-                        resolver.finished()
+                        resolver.notShown() // AGENT-PLATFORM (1.0.4): a failure the person is told, not «Not now»
                     }
                 case .presentKnockRequestsList:
                     stateMachine.tryEvent(.presentKnockRequestsListScreen)
@@ -809,11 +823,153 @@ class RoomFlowCoordinator: FlowCoordinatorProtocol {
                     Task { await presentInteractivePostAgentPicker() }
                 case .presentInteractivePostEditor(let eventID, let post, let title):
                     Task { await presentInteractivePostEditor(eventID: eventID, post: post, title: title) }
+                case .presentSpiralMovesPausedReview(let paused): // AGENT-PLATFORM (1.0.4, SDK spiral.28)
+                    presentSpiralMovesPausedReview(paused)
                 }
             }
             .store(in: &cancellables)
         
         return coordinator
+    }
+
+    // MARK: - A post's paused moves (1.0.4, SDK spiral.28)
+
+    /// AGENT-PLATFORM (1.0.4, SDK spiral.28; docs DESIGNS/posts-moves-simplified.md): «Review» on the banner for a post's
+    /// refused move. A verified user's unsigned device or changed identity opens Element's resolve screen for whom it
+    /// names, through the state machine as a draft's does, with nothing to resend; a review it can't show now leaves
+    /// the banner up, the refusal still standing. This session unverified opens Element's identity confirmation. The
+    /// banner goes once the screen does, however it went.
+    func presentSpiralMovesPausedReview(_ paused: SpiralMovesPaused) {
+        let hideBanner: () -> Void = { [weak self] in self?.roomScreenCoordinator?.hideSpiralMovesPaused() }
+        switch paused {
+        case .verifiedUser(let failure):
+            let resolver = VerifiedUserSendFailureResolver.spiralMovesPaused(roomProxy: roomProxy, finished: hideBanner)
+            if !stateMachine.tryEvent(.presentResolveSendFailure(failure: failure, resolver: resolver)) {
+                MXLog.info("[SpiralApp] a review of a post's paused moves can't be shown now; the banner stays")
+            }
+        case .sessionNotVerified:
+            presentSpiralIdentityConfirmation(finished: hideBanner)
+        }
+    }
+
+    /// AGENT-PLATFORM (1.0.4, SDK spiral.28): Element's identity confirmation, the chooser the first run shows (another
+    /// device, the recovery key, or a reset), in a sheet over the room. Not session verification straight away
+    /// (`.deviceInitiator`): a person with no other signed-in device would wait for ever. It offers «Close» where the
+    /// first run offers «Sign out»: the room's flow has no sign-out. One at a time; it closes once this session is
+    /// verified, however that came about.
+    private func presentSpiralIdentityConfirmation(finished: @escaping () -> Void) {
+        guard spiralIdentityReview == nil else { return }
+        guard userSession.sessionSecurityStatePublisher.value.verificationState != .verified else {
+            MXLog.info("[SpiralApp] this session was verified since the post's move was refused; nothing to review")
+            finished()
+            return
+        }
+        let review = SpiralIdentityReview()
+        let coordinator = IdentityConfirmationScreenCoordinator(parameters: .init(userSession: userSession,
+                                                                                  userSettings: userSession.userSettings,
+                                                                                  canSignOut: false))
+        coordinator.actionsPublisher.sink { [weak self, weak review] action in
+            guard let self, let review else { return }
+            switch action {
+            case .otherDevice:
+                pushSpiralSessionVerification(on: review)
+            case .recoveryKey:
+                pushSpiralRecoveryKey(on: review)
+            case .reset(let hasConfirmationOptions):
+                Task { await self.presentSpiralEncryptionReset(hasConfirmationOptions: hasConfirmationOptions, over: review) }
+            case .skip, .close, .logoutWithoutConfirmation: // signing out isn't offered here (`canSignOut`)
+                closeSpiralIdentityReview()
+            }
+        }
+        .store(in: &review.cancellables)
+        userSession.sessionSecurityStatePublisher
+            .map(\.verificationState)
+            .filter { $0 == .verified }
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.closeSpiralIdentityReview() }
+            .store(in: &review.cancellables)
+        
+        spiralIdentityReview = review
+        review.stack.setRootCoordinator(coordinator)
+        navigationStackCoordinator.setSheetCoordinator(review.stack) { [weak self] in
+            self?.spiralIdentityReview = nil
+            finished()
+        }
+    }
+    
+    private func pushSpiralSessionVerification(on review: SpiralIdentityReview) {
+        guard let controller = userSession.clientProxy.sessionVerificationController else {
+            MXLog.error("[SpiralApp] no session verification controller")
+            showErrorIndicator()
+            return
+        }
+        let coordinator = SessionVerificationScreenCoordinator(parameters: .init(sessionVerificationControllerProxy: controller,
+                                                                                 flow: .deviceInitiator,
+                                                                                 userSession: userSession))
+        coordinator.actions
+            .sink { [weak self] action in
+                switch action {
+                case .done:
+                    self?.closeSpiralIdentityReview()
+                }
+            }
+            .store(in: &review.cancellables)
+        review.stack.push(coordinator)
+    }
+    
+    private func pushSpiralRecoveryKey(on review: SpiralIdentityReview) {
+        let parameters = SecureBackupRecoveryKeyScreenCoordinatorParameters(secureBackupController: userSession.clientProxy.secureBackupController,
+                                                                            userIndicatorController: flowParameters.userIndicatorController,
+                                                                            isModallyPresented: false)
+        let coordinator = userSession.userHooks.recoveryKeyScreenHook.makeCoordinator(parameters: parameters, isCheckingKey: false)
+        coordinator.actions
+            .sink { [weak self] action in
+                switch action {
+                case .complete:
+                    self?.closeSpiralIdentityReview()
+                }
+            }
+            .store(in: &review.cancellables)
+        review.stack.push(coordinator)
+    }
+    
+    /// Element's reset, over the chooser as on the first run; «Cancel» where the first run offers «Sign out».
+    private func presentSpiralEncryptionReset(hasConfirmationOptions: Bool, over review: SpiralIdentityReview) async {
+        let mode = await EncryptionResetScreenMode(hasConfirmationOptions: hasConfirmationOptions) { [weak self] in
+            // A failure counts as having encrypted rooms, so the warning is never softer than it should be.
+            guard let self, case let .success(hasEncryptedRooms) = await userSession.clientProxy.hasEncryptedRooms() else { return true }
+            return hasEncryptedRooms
+        }
+        guard spiralIdentityReview === review else { return } // closed meanwhile
+        let resetStack = NavigationStackCoordinator()
+        let flow = EncryptionResetFlowCoordinator(parameters: .init(userSession: userSession,
+                                                                    appMediator: flowParameters.appMediator,
+                                                                    userIndicatorController: flowParameters.userIndicatorController,
+                                                                    navigationStackCoordinator: resetStack,
+                                                                    windowManger: flowParameters.windowManager,
+                                                                    mode: mode,
+                                                                    canSignOut: false))
+        flow.actionsPublisher
+            .sink { [weak self, weak review] action in
+                switch action {
+                case .resetComplete:
+                    self?.closeSpiralIdentityReview()
+                case .cancel, .logoutWithoutConfirmation: // signing out isn't offered here (`canSignOut`)
+                    review?.stack.setSheetCoordinator(nil)
+                }
+            }
+            .store(in: &review.cancellables)
+        review.resetFlow = flow
+        flow.start()
+        review.stack.setSheetCoordinator(resetStack) { [weak review] in
+            review?.resetFlow = nil
+        }
+    }
+    
+    /// Takes the identity confirmation's sheet down, only while it is still the one up.
+    private func closeSpiralIdentityReview() {
+        guard let review = spiralIdentityReview, navigationStackCoordinator.sheetCoordinator === review.stack else { return }
+        navigationStackCoordinator.setSheetCoordinator(nil)
     }
 
     // MARK: - Agent tools (Brief 0036 / ADR-0048)
@@ -990,11 +1146,13 @@ class RoomFlowCoordinator: FlowCoordinatorProtocol {
             case .presentResolveSendFailure(let failure, let resolver): // AGENT-PLATFORM: § 5.87
                 if !stateMachine.tryEvent(.presentResolveSendFailure(failure: failure,
                                                                      resolver: resolver)) {
-                    resolver.finished()
+                    resolver.notShown() // AGENT-PLATFORM (1.0.4): a failure the person is told, not «Not now»
                 }
             case .interactivePostPublished:
                 // Published from an ordinary thread; the row's toast said so.
                 break
+            case .spiralMovesPaused(let paused): // AGENT-PLATFORM (1.0.4, SDK spiral.28): the room's banner says so.
+                roomScreenCoordinator?.showSpiralMovesPaused(paused)
             }
         }
         .store(in: &cancellables)
@@ -1097,7 +1255,7 @@ class RoomFlowCoordinator: FlowCoordinatorProtocol {
                                                             analyticsService: flowParameters.analytics,
                                                             userIndicatorController: flowParameters.userIndicatorController,
                                                             notificationSettings: userSession.clientProxy.notificationSettings,
-                                                            attributedStringBuilder: AttributedStringBuilder(mentionBuilder: PlainMentionBuilder()))
+                                                            attributedStringBuilder: AttributedStringBuilder(mentionBuilder: PlainMentionBuilder(), rendersEmoticonsAsImages: false))
         let coordinator = RoomDetailsScreenCoordinator(parameters: params)
         coordinator.actions.sink { [weak self] action in
             guard let self else { return }
@@ -1121,7 +1279,7 @@ class RoomFlowCoordinator: FlowCoordinatorProtocol {
                 stateMachine.tryEvent(.presentPollsHistory)
             case .presentRolesAndPermissionsScreen:
                 stateMachine.tryEvent(.presentRolesAndPermissionsScreen)
-            case .presentCall(isVoiceCall: let isVoiceCall):
+            case .presentCall(isVoiceCall: let isVoiceCall): // AGENT-PLATFORM (Brief 0067): the call starts in Spiral's flow, not in a per-account ElementCallService.
                 actionsSubject.send(.presentCallScreen(roomProxy: roomProxy, isVoiceCall: isVoiceCall))
             case .presentPinnedEventsTimeline:
                 stateMachine.tryEvent(.presentPinnedEventsTimeline)
@@ -1331,6 +1489,7 @@ class RoomFlowCoordinator: FlowCoordinatorProtocol {
         let room: JoinedRoomProxyProtocol = roomProxy
         let mediaProvider = userSession.mediaProvider
         let appSettings = userSession.userSettings.app
+        // AGENT-PLATFORM (1.0.4): the catalogue's people by «People»'s rule (`SpiralAppPostSession.people`).
         let coordinator = InteractivePostCatalogScreenCoordinator(parameters: .init(roomName: roomName,
                                                                                     catalogURL: appSettings.interactiveCatalogURL,
                                                                                     dms: known.dms,
@@ -1340,10 +1499,10 @@ class RoomFlowCoordinator: FlowCoordinatorProtocol {
                                                                                     hasSeenIntroduction: appSettings.hasSeenInteractivePostIntroduction,
                                                                                     introductionSeen: { appSettings.hasSeenInteractivePostIntroduction = true },
                                                                                     countPeople: {
-                                                                                        await room.members().map { SpiralAppPostSession.people(in: $0).count }
+                                                                                        await room.members().map { SpiralAppPostSession.people(in: $0, ownUserID: room.ownUserID).count }
                                                                                     },
                                                                                     loadMembers: {
-                                                                                        await SpiralAppPostSession.membersPayload(room.members() ?? [], mediaProvider: mediaProvider)
+                                                                                        await SpiralAppPostSession.membersPayload(room.members() ?? [], ownUserID: room.ownUserID, mediaProvider: mediaProvider)
                                                                                     }))
         let stackCoordinator = NavigationStackCoordinator()
         // Only ✕ closes it (question 412): a swipe down inside a post being tried closed the whole catalogue.
@@ -1362,9 +1521,14 @@ class RoomFlowCoordinator: FlowCoordinatorProtocol {
                     Task { await self?.presentInteractivePostThread(with: agent, describing: description, onto: stackCoordinator) }
                 }
             case .openThread(let thread):
-                guard let dm = known.dms.first(where: { $0.id == thread.dmRoomID }) else { return }
+                // AGENT-PLATFORM (1.0.4): no spinner covers «Yours», so a second tap while a thread opens is dropped:
+                // it pushed the thread twice, over one DM proxy whose timeline was still being built.
+                guard !known.isOpeningThread,
+                      let dm = known.dms.first(where: { $0.id == thread.dmRoomID }) else { return }
+                known.isOpeningThread = true
                 let here = SpiralPublishRoom(id: roomProxy.id, name: roomName)
                 Task {
+                    defer { known.isOpeningThread = false }
                     await self.presentInteractivePostSheet(dm: dm,
                                                            threadRootEventID: thread.id,
                                                            targetRoomName: roomName,
@@ -1436,32 +1600,43 @@ class RoomFlowCoordinator: FlowCoordinatorProtocol {
         stack.push(picker)
     }
 
-    /// The root's content: `body` for any client, the request for ours —
-    /// with the app's language, which the thread speaks when the owner's
-    /// words do not say («Уно, играем до 500 очков» has no letter only
-    /// Russian has, and was answered in Ukrainian; § 5.60).
+    /// The root's content, written by Rust (`spiralPostRequestContent`, P3b): `body` for any client, the
+    /// request for ours — with the app's language, which the thread speaks when the owner's words do not
+    /// say («Уно, играем до 500 очков» has no letter only Russian has, and was answered in Ukrainian; § 5.60).
+    /// Nil for a blank target.
     static func interactivePostRequestContent(targetRoomID: String,
                                               targetRoomName: String,
                                               members: [(userID: String, name: String)],
-                                              language: String = SpiralAppMount.appLanguage) -> [String: Any] {
-        ["msgtype": "m.text",
-         "body": UntranslatedL10n.screenRoomInteractivePostRequestBody(targetRoomName),
-         "com.spiral.interactive": ["v": 1,
-                                    "target_room_id": targetRoomID,
-                                    "target_room_name": targetRoomName,
-                                    "members": members.map { ["user_id": $0.userID, "name": $0.name] },
-                                    "language": language]]
+                                              language: String = SpiralAppMount.appLanguage,
+                                              ownUserID: String) -> String? {
+        spiralPostRequestContent(body: UntranslatedL10n.screenRoomInteractivePostRequestBody(targetRoomName),
+                                 targetRoomId: targetRoomID,
+                                 targetRoomName: targetRoomName,
+                                 members: members.map { SpiralRequestMember(userId: $0.userID, name: $0.name) },
+                                 language: language,
+                                 ownUserId: ownUserID)
     }
 
-    /// The owner's agent when there is exactly one — the one that made the
-    /// post, then, and the one to change it with.
-    private func onlyPersonalAgent() async -> AgentPickerItem? {
-        guard let service = userSession.agentPlatformService,
-              case .success(let view) = await service.listMyPersonalAgents(),
-              view.agents.count == 1, let agent = view.agents.first else {
+    /// The owner's agents, for «Change» on a published post; none without the agent platform. Nil when the read failed:
+    /// that is no answer, never "no agents".
+    private func readPersonalAgents() async -> [AgentPickerItem]? {
+        guard let service = userSession.agentPlatformService else { return [] }
+        switch await service.listMyPersonalAgents() {
+        case .success(let view):
+            return view.agents.map { AgentPickerItem(agentID: $0.id, matrixUserID: $0.matrixUserID, displayName: $0.displayName, activeToolCount: 0) }
+        case .failure(let error):
+            MXLog.error("[SpiralApp] the agents couldn't be read to change a post: \(error)")
             return nil
         }
-        return AgentPickerItem(agentID: agent.id, matrixUserID: agent.matrixUserID, displayName: agent.displayName, activeToolCount: 0)
+    }
+
+    /// The person's agent DMs as their agents' read models give them: the ones the store holds, the rest read now.
+    private func readAgentDMs(of agents: [AgentPickerItem]) async -> [SpiralPostAgentDm]? {
+        guard let service = userSession.agentPlatformService else { return [] }
+        let store = userSession.agentsStore
+        return await SpiralAppPostOrigin.agentDMs(of: agents,
+                                                  held: { store?.values[.agent(agentID: $0)]?.agent?.readModel },
+                                                  read: { await service.fetchAgentReadModel(agentID: $0) })
     }
 
     /// Code a thread starts from, instead of words (§ 5.56).
@@ -1473,21 +1648,21 @@ class RoomFlowCoordinator: FlowCoordinatorProtocol {
         var asks: String?
     }
 
-    private func seed(of template: SpiralAppTemplate) async -> InteractiveSeed? {
+    private func seed(of template: SpiralCatalogItem) async -> InteractiveSeed? {
         showLoadingIndicator()
         defer { hideLoadingIndicator() }
         guard let source = await SpiralAppCatalog.source(of: template, from: flowParameters.userSession.userSettings.app.interactiveCatalogURL) else {
             showErrorIndicator()
             return nil
         }
-        return InteractiveSeed(title: template.localizedTitle,
+        return InteractiveSeed(title: template.title,
                                aspect: template.aspect,
                                source: source,
-                               asks: template.localizedAsk)
+                               asks: template.ask)
     }
 
     /// A catalogue template into this room, as is: no agent, no model (§ 5.56).
-    private func publishInteractiveTemplate(_ template: SpiralAppTemplate, roomName: String) async {
+    private func publishInteractiveTemplate(_ template: SpiralCatalogItem, roomName: String) async {
         showLoadingIndicator()
         defer { hideLoadingIndicator() }
         guard let files = await SpiralAppCatalog.files(of: template, from: flowParameters.userSession.userSettings.app.interactiveCatalogURL) else {
@@ -1497,7 +1672,7 @@ class RoomFlowCoordinator: FlowCoordinatorProtocol {
         let room: JoinedRoomProxyProtocol = roomProxy
         let published = await SpiralAppPublisher.publish(template: files.manifestJSON,
                                                          source: files.module,
-                                                         title: template.localizedTitle,
+                                                         title: template.title,
                                                          into: room,
                                                          clientProxy: userSession.clientProxy) { raw in
             await self.sendRaw(raw, into: room, over: self.navigationStackCoordinator)
@@ -1511,8 +1686,18 @@ class RoomFlowCoordinator: FlowCoordinatorProtocol {
             // The post lands at the bottom of the chat, as a sent message
             // does (§ 5.84); the sheet is already gone.
             roomScreenCoordinator?.scrollToBottom()
-        case .failure(.send(.verifiedUser)):
+        case .failure(.notNow):
             break // The user said «not now» on the resolve sheet (§ 5.87).
+        case .failure(.tooLarge):
+            // AGENT-PLATFORM (1.0.4): refused before upload, as on Android.
+            flowParameters.userIndicatorController.submitIndicator(.init(id: "spiral-publish-too-large",
+                                                                         type: .toast,
+                                                                         title: SpiralAppPublisher.tooLargeMessage))
+        case .failure(.contentTooLarge):
+            // AGENT-PLATFORM (1.0.4, post budget): Rust built no content past the encrypted budget; nothing was sent.
+            flowParameters.userIndicatorController.submitIndicator(.init(id: "spiral-publish-too-large",
+                                                                         type: .toast,
+                                                                         title: SpiralAppPublisher.contentTooLargeMessage))
         case .failure(let error):
             MXLog.error("[SpiralApp] publishing template \(template.id) failed: \(error)")
             showErrorIndicator()
@@ -1526,49 +1711,65 @@ class RoomFlowCoordinator: FlowCoordinatorProtocol {
                                               seed: InteractiveSeed? = nil,
                                               live: SpiralLivePost? = nil,
                                               onto stack: NavigationStackCoordinator? = nil) async {
+        // AGENT-PLATFORM (1.0.4, SDK spiral.29): a seed that can't go sends nothing, not even the DM or the thread's
+        // root: a seed over the encrypted budget was refused by the server after its root went, an orphan each time.
+        if let seed, let refusal = Self.seedRefusal(seed) {
+            flowParameters.userIndicatorController.submitIndicator(.init(id: "spiral-seed-refused", type: .toast, title: refusal))
+            return
+        }
+
         showLoadingIndicator()
         defer { hideLoadingIndicator() }
 
-        let clientProxy = userSession.clientProxy
-        let dmRoomID: String
-        switch clientProxy.directRoomForUserID(agent.matrixUserID) {
-        case .success(let existing?):
-            dmRoomID = existing
-        default:
-            switch await clientProxy.createDirectRoom(with: agent.matrixUserID, expectedRoomName: agent.displayName) {
-            case .success(let created):
-                dmRoomID = created
-            case .failure(let error):
-                MXLog.error("[SpiralApp] could not open a DM with \(agent.matrixUserID): \(error)")
-                showErrorIndicator()
-                return
-            }
+        // AGENT-PLATFORM (1.0.4): the picker's agents are the person's own (`listMyPersonalAgents`), so their DM opens by
+        // Message's rule and the app makes none: a DM invite not yet accepted got a second DM, outside the owner DM. An
+        // invite opens for the stock Accept (ADR-0017), and nothing is sent.
+        // The session builds the store whenever it has the service (`UserSession.init`), so only a session without the
+        // platform, which offers no agents to pick, meets this guard.
+        guard let store = userSession.agentsStore, let service = userSession.agentPlatformService else {
+            showErrorIndicator()
+            return
         }
-        guard case .joined(let dm) = await clientProxy.roomForIdentifier(dmRoomID) else {
+        let dm: JoinedRoomProxyProtocol
+        switch await OwnAgentDM.postThreadDM(agentID: agent.agentID, matrixUserID: agent.matrixUserID, store: store, service: service,
+                                             clientProxy: userSession.clientProxy, userIndicatorController: flowParameters.userIndicatorController) {
+        case .write(let joined):
+            dm = joined
+        case .invite(let roomID):
+            // The request isn't sent, so the person is told to make the post again once they accept. The join screen's
+            // loader covers the toast on a slow link, so its time runs only once it shows.
+            navigationStackCoordinator.setSheetCoordinator(nil)
+            stateMachine.tryEvent(.startChildFlow(roomID: roomID, via: [], entryPoint: .room))
+            flowParameters.userIndicatorController.submitIndicator(.init(id: "spiral-post-dm-invite", type: .toast,
+                                                                         title: UntranslatedL10n.screenRoomInteractivePostAcceptInviteFirst,
+                                                                         waitsWhileCovered: true))
+            return
+        case .nothing:
+            return
+        case .failed:
             showErrorIndicator()
             return
         }
 
         // Members, not messages — the chat's text stays on the phone. And
         // people, not the agent: it is who the post is for (§ 5.64).
-        let members = await (roomProxy.members() ?? [])
-            .filter { $0.membership == .join && !SpiralAppPostSession.isAgent($0.userID) }
+        // AGENT-PLATFORM (1.0.4): «People»'s rule, as the post's own roster.
+        let members = await SpiralAppPostSession.people(in: roomProxy.members() ?? [], ownUserID: roomProxy.ownUserID)
             .map { (userID: $0.userID, name: $0.disambiguatedDisplayName ?? $0.displayName ?? $0.userID) }
         let roomName = roomProxy.infoPublisher.value.displayName ?? roomProxy.id
-        let content = Self.interactivePostRequestContent(targetRoomID: roomProxy.id, targetRoomName: roomName, members: members)
-        guard let data = try? JSONSerialization.data(withJSONObject: content),
-              let json = String(data: data, encoding: .utf8) else {
+        guard let json = Self.interactivePostRequestContent(targetRoomID: roomProxy.id, targetRoomName: roomName,
+                                                            members: members, ownUserID: roomProxy.ownUserID) else {
             showErrorIndicator()
             return
         }
 
         let rootEventID: String
         switch await sendRaw(json, into: dm, over: stack ?? navigationStackCoordinator) {
-        case .success(let eventID):
+        case .sent(let eventID):
             rootEventID = eventID
-        case .failure(.verifiedUser):
+        case .notNow:
             return // The user said «not now» on the resolve sheet (§ 5.87).
-        case .failure:
+        case .failed:
             showErrorIndicator()
             return
         }
@@ -1580,16 +1781,44 @@ class RoomFlowCoordinator: FlowCoordinatorProtocol {
                                body: UntranslatedL10n.screenRoomInteractivePostMarkerEditing(seed?.title ?? "", live.roomName),
                                threadRootEventID: rootEventID)
         }
-        let post = [marker, seed.flatMap { Self.seedContent($0, threadRootEventID: rootEventID) }].compactMap(\.self)
+        let seedContent = seed.flatMap { Self.seedContent($0, threadRootEventID: rootEventID) }
+        let post = [marker, seedContent].compactMap(\.self)
         let words = description.flatMap { Self.descriptionContent($0, threadRootEventID: rootEventID) }
         // A thread missing its code or the person's words would wait for nothing: say which, and what to do.
-        let isPostSent = await Self.sendThreadOpeners(post, into: dm)
+        let isPostSent = await Self.isThreadPostSent(sent: Self.sendThreadOpeners(post, into: dm), seed: seed, seedContent: seedContent)
         let isWordsSent = await Self.sendThreadOpeners(words.map { [$0] } ?? [], into: dm)
         if let notice = Self.threadOpenerNotice(isPostSent: isPostSent, isWordsSent: isWordsSent) {
             flowParameters.userIndicatorController.submitIndicator(.init(title: notice))
         }
 
         await presentInteractivePostSheet(dm: dm, threadRootEventID: rootEventID, targetRoomName: roomName, onto: stack)
+    }
+
+    /// AGENT-PLATFORM (1.0.4, SDK spiral.29): what the person is told when Rust won't write `seed` on any root
+    /// (`spiralPostSeedCheck`), asked with the values `seedContent` writes before anything is sent; nil when it will.
+    /// No code is the line a seed refused after its root said: the post didn't reach the agent.
+    static func seedRefusal(_ seed: InteractiveSeed) -> String? {
+        do {
+            try spiralPostSeedCheck(body: seedBody(seed), title: seed.title, aspect: seed.aspect, source: seed.source, asks: seed.asks)
+            return nil
+        } catch SpiralSeedRefusal.TooLarge {
+            MXLog.error("[SpiralApp] the thread's code is over the encrypted budget; nothing was sent")
+            return UntranslatedL10n.screenRoomInteractivePostChangeTooLarge
+        } catch {
+            MXLog.error("[SpiralApp] the thread's code was refused before sending: \(error)")
+            return UntranslatedL10n.screenRoomInteractivePostCodeNotSent
+        }
+    }
+
+    /// Whether the post's openers went: every one sent, and the seed asked for was written. Rust refuses a seed with no
+    /// code or past its encrypted budget, `MAX_POST_CONTENT_BYTES` (`spiralPostSeedContent`); `seedRefusal` asked
+    /// that before the root went, so here it is code that didn't go, as a failed send is.
+    static func isThreadPostSent(sent: Bool, seed: InteractiveSeed?, seedContent: String?) -> Bool {
+        if seed != nil, seedContent == nil {
+            MXLog.error("[SpiralApp] the thread's code was refused before sending")
+            return false
+        }
+        return sent
     }
 
     /// What the person is told when part of a thread's opening didn't go: the post (its code or the live post's marker)
@@ -1609,7 +1838,7 @@ class RoomFlowCoordinator: FlowCoordinatorProtocol {
     static func sendThreadOpeners(_ contents: [String], into dm: JoinedRoomProxyProtocol) async -> Bool {
         var isComplete = true
         for content in contents {
-            if case .failure(let error) = await dm.sendSpiralRawEventReturningEventID(type: "m.room.message", content: content) {
+            if case .failure(let error) = await dm.sendSpiralRawEventReturningEventID(type: "m.room.message", content: content, transactionID: nil) {
                 MXLog.error("[SpiralApp] a thread's opening message didn't send: \(error)")
                 isComplete = false
             }
@@ -1619,50 +1848,42 @@ class RoomFlowCoordinator: FlowCoordinatorProtocol {
 
     /// An Interactive Post's raw send (§ 5.87): when encryption refuses a
     /// verified user's devices or identity, the resolve sheet asks the user
-    /// over `stack`, and the send is made again once they agree.
+    /// over `stack`, and the send is made again once they agree and the sheet
+    /// has gone; its own result is the outcome (1.0.4, agreed with Android).
     private func sendRaw(_ content: String,
                          into room: JoinedRoomProxyProtocol,
-                         over stack: NavigationStackCoordinator) async -> Result<String, RoomProxyError> {
+                         over stack: NavigationStackCoordinator) async -> RawSendOutcome<String> {
         await RawSendResolution.send(roomProxy: room,
                                      present: { failure, resolver in
                                          // The modal spinner would sit over the sheet and take its taps.
                                          hideLoadingIndicator()
                                          presentResolveSendFailure(failure: failure, resolver: resolver, on: stack)
                                      },
-                                     attempt: { await room.sendSpiralRawEventReturningEventID(type: "m.room.message", content: content) })
+                                     resending: { showLoadingIndicator() },
+                                     attempt: { await room.sendSpiralRawEventReturningEventID(type: "m.room.message", content: content, transactionID: nil) })
     }
 
-    /// «📦 Starting from «…»» in the thread, carrying the code as
-    /// `com.spiral.seed`: the agent answers it with that code as Draft v1.
+    /// «📦 Starting from «…»» in the thread, carrying the code as `com.spiral.seed`: the agent answers it
+    /// with that code as Draft v1. Rust writes it (`spiralPostSeedContent`, P3b) and adds the «📦 »; nil
+    /// past the encrypted budget, Rust's `MAX_POST_CONTENT_BYTES`, or for a blank source.
     static func seedContent(_ seed: InteractiveSeed, threadRootEventID: String) -> String? {
-        let content: [String: Any] = [
-            "msgtype": "m.text",
-            "body": "📦 " + UntranslatedL10n.screenRoomInteractivePostSeed(seed.title),
-            "m.relates_to": ["rel_type": "m.thread",
-                             "event_id": threadRootEventID,
-                             "is_falling_back": true,
-                             "m.in_reply_to": ["event_id": threadRootEventID]],
-            "com.spiral.seed": ["title": seed.title, "aspect": seed.aspect, "source": seed.source]
-                .merging(seed.asks.map { ["asks": $0] } ?? [:]) { first, _ in first }
-        ]
-        guard let data = try? JSONSerialization.data(withJSONObject: content) else { return nil }
-        return String(data: data, encoding: .utf8)
+        spiralPostSeedContent(threadRoot: threadRootEventID,
+                              inReplyTo: threadRootEventID,
+                              body: seedBody(seed),
+                              title: seed.title,
+                              aspect: seed.aspect,
+                              source: seed.source,
+                              asks: seed.asks)
     }
 
-    /// The person's own words in the thread, as if typed there; nil when there are none.
+    /// AGENT-PLATFORM (1.0.4, SDK spiral.29): the seed's text before Rust's «📦 », the same for its check and its content.
+    private static func seedBody(_ seed: InteractiveSeed) -> String {
+        UntranslatedL10n.screenRoomInteractivePostSeed(seed.title)
+    }
+
+    /// The person's own words in the thread, as if typed there; nil when there are none (`spiralPostThreadText`).
     static func descriptionContent(_ description: String, threadRootEventID: String) -> String? {
-        let text = description.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return nil }
-        let content: [String: Any] = [
-            "msgtype": "m.text",
-            "body": text,
-            "m.relates_to": ["rel_type": "m.thread",
-                             "event_id": threadRootEventID,
-                             "is_falling_back": true,
-                             "m.in_reply_to": ["event_id": threadRootEventID]]
-        ]
-        guard let data = try? JSONSerialization.data(withJSONObject: content) else { return nil }
-        return String(bytes: data, encoding: .utf8)
+        spiralPostThreadText(threadRoot: threadRootEventID, inReplyTo: threadRootEventID, text: description)
     }
 
     /// «Change» on a published post: back to the thread it was made in (§ 5.55).
@@ -1696,7 +1917,8 @@ class RoomFlowCoordinator: FlowCoordinatorProtocol {
         showLoadingIndicator()
         defer { hideLoadingIndicator() }
 
-        let store = SpiralAppArtifactStore(mediaLoader: userSession.clientProxy.mediaLoader)
+        let clientProxy = userSession.clientProxy
+        let store = SpiralAppArtifactStore { await clientProxy.spiralPostArtifact(source: $0) }
         guard case .success(let artifact) = await store.artifact(for: post) else {
             MXLog.error("[SpiralApp] could not load the artifact of \(eventID) to change it")
             showErrorIndicator()
@@ -1704,36 +1926,43 @@ class RoomFlowCoordinator: FlowCoordinatorProtocol {
         }
         let roomName = roomProxy.infoPublisher.value.displayName ?? roomProxy.id
         let live = SpiralLivePost(roomID: roomProxy.id, eventID: eventID, roomName: roomName)
-        guard let origin = artifact.manifest.origin else {
-            // Made before it knew its thread: start one from its own code,
-            // and its drafts update it all the same (§ 5.56).
-            guard let agent = await onlyPersonalAgent() else {
-                flowParameters.userIndicatorController.submitIndicator(.init(id: "spiral-no-origin",
-                                                                             type: .toast,
-                                                                             title: UntranslatedL10n.screenRoomInteractivePostNoOrigin))
-                return
-            }
-            guard let source = await seedSource(of: artifact) else {
-                showErrorIndicator()
-                return
-            }
-            let seed = InteractiveSeed(title: title, aspect: artifact.manifest.aspect, source: source)
-            await presentInteractivePostThread(with: agent, seed: seed, live: live)
+        // AGENT-PLATFORM (1.0.4, SDK spiral.27): a manifest is written by whoever made the post, so Rust decides whether
+        // its origin is the post's generation thread before the Editing marker, a message in the person's name, goes
+        // anywhere (`SpiralAppPostOrigin`). The person's agents are read once, and for an origin their DMs from their read
+        // models (spiral.28); a failed read is no answer (agents-tab B11).
+        let change = await SpiralAppPostOrigin.change(origin: artifact.manifest.origin,
+                                                      readAgents: { await self.readPersonalAgents() },
+                                                      readAgentDMs: { await self.readAgentDMs(of: $0) },
+                                                      marker: { origin in
+                                                          live.markerContent(action: "editing",
+                                                                             body: UntranslatedL10n.screenRoomInteractivePostMarkerEditing(title, roomName),
+                                                                             threadRootEventID: origin.threadRootEventID)
+                                                      },
+                                                      clientProxy: userSession.clientProxy)
+        let agent: AgentPickerItem
+        switch change {
+        case .thread(let dm, let rootEventID):
+            await presentInteractivePostSheet(dm: dm, threadRootEventID: rootEventID, targetRoomName: roomName)
             return
+        case .failed:
+            showErrorIndicator()
+            return
+        case .noAgent:
+            flowParameters.userIndicatorController.submitIndicator(.init(id: "spiral-no-origin",
+                                                                         type: .toast,
+                                                                         title: UntranslatedL10n.screenRoomInteractivePostNoOrigin))
+            return
+        case .newThread(let only):
+            // Made before it knew its thread, or its origin isn't the person's thread: start one from its own code,
+            // and its drafts update it all the same (§ 5.56).
+            agent = only
         }
-        guard case .joined(let dm) = await userSession.clientProxy.roomForIdentifier(origin.roomID) else {
-            MXLog.error("[SpiralApp] the thread of \(eventID) is in \(origin.roomID), which this user is not in")
+        guard let source = await seedSource(of: artifact) else {
             showErrorIndicator()
             return
         }
-
-        if let marker = live.markerContent(action: "editing",
-                                           body: UntranslatedL10n.screenRoomInteractivePostMarkerEditing(title, roomName),
-                                           threadRootEventID: origin.threadRootEventID) {
-            _ = await dm.sendSpiralRawEventReturningEventID(type: "m.room.message", content: marker)
-        }
-
-        await presentInteractivePostSheet(dm: dm, threadRootEventID: origin.threadRootEventID, targetRoomName: roomName)
+        let seed = InteractiveSeed(title: title, aspect: artifact.manifest.aspect, source: source)
+        await presentInteractivePostThread(with: agent, seed: seed, live: live)
     }
 
     /// The generation thread: pushed onto `stack` when the catalogue opened
@@ -1746,6 +1975,14 @@ class RoomFlowCoordinator: FlowCoordinatorProtocol {
         let timelineItemFactory = RoomTimelineItemFactory(userID: userSession.clientProxy.userID,
                                                           attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder()),
                                                           stateEventStringBuilder: RoomStateEventStringBuilder(userID: userSession.clientProxy.userID))
+
+        // AGENT-PLATFORM (1.0.4): a thread's timeline reads the DM's live timeline (lane AU's markers), whose provider is
+        // built only by subscribing it; no room flow opened this DM, so «Fill it in with the agent» trapped every time.
+        // The timeline only: the room's `subscribeForUpdates` sets the sliding sync subscriptions to this DM alone and
+        // drops the room under the sheet. Its guard holds for calls one after another; two calls interleaving on one
+        // proxy would each build a provider. None do: `.openThread` is serialised by `isOpeningThread`, and the other
+        // paths get a fresh proxy.
+        await dm.timeline.subscribeForUpdates()
 
         guard case let .success(timelineController) = await flowParameters.timelineControllerFactory.buildThreadTimelineController(threadRootEventID: threadRootEventID,
                                                                                                                                    initialFocussedEventID: nil,
@@ -1788,13 +2025,17 @@ class RoomFlowCoordinator: FlowCoordinatorProtocol {
             case .presentResolveSendFailure(let failure, let resolver):
                 // § 5.87: a draft published raw, or a message of the
                 // thread's own that the queue wedged — over the thread.
-                guard let host else { return }
+                guard let host else {
+                    resolver.notShown() // AGENT-PLATFORM (1.0.4): nowhere to ask is a failure, never a send waiting for ever
+                    return
+                }
                 presentResolveSendFailure(failure: failure, resolver: resolver, on: host)
-            case .interactivePostPublished(let roomID):
+            case .interactivePostPublished(let roomID, let outcome):
                 navigationStackCoordinator.setSheetCoordinator(nil)
+                // AGENT-PLATFORM (1.0.4): an update says «Updated in …»; it made no new post.
                 flowParameters.userIndicatorController.submitIndicator(.init(id: "spiral-published-into",
                                                                              type: .toast,
-                                                                             title: UntranslatedL10n.screenRoomInteractiveDraftPublishedInto(targetRoomName)))
+                                                                             title: outcome.toastTitle(roomName: targetRoomName)))
                 // Published into THIS room: it lands at the bottom, as a
                 // sent message does (§ 5.84).
                 if roomID == roomProxy.id {
@@ -1806,6 +2047,12 @@ class RoomFlowCoordinator: FlowCoordinatorProtocol {
                 // The generation thread is for words and drafts; the rest of
                 // a thread's surface is not offered from the sheet.
                 MXLog.info("[SpiralApp] generation sheet ignores \(action)")
+            case .spiralMovesPaused(let paused):
+                // AGENT-PLATFORM (1.0.4, SDK spiral.28): the thread's timeline already said it over the sheet; the
+                // banner, where «Review» is, waits on the agent DM's room screen when this flow shows that DM.
+                if dm.id == roomProxy.id {
+                    roomScreenCoordinator?.showSpiralMovesPaused(paused)
+                }
             }
         }
         .store(in: &cancellables)
@@ -1828,7 +2075,8 @@ class RoomFlowCoordinator: FlowCoordinatorProtocol {
                                                                   senderID: senderID,
                                                                   roomProxy: roomProxy,
                                                                   clientProxy: userSession.clientProxy,
-                                                                  userIndicatorController: flowParameters.userIndicatorController)
+                                                                  userIndicatorController: flowParameters.userIndicatorController,
+                                                                  agentsStore: userSession.agentsStore)
         let coordinator = ReportContentScreenCoordinator(parameters: parameters)
         
         coordinator.actions
@@ -1886,8 +2134,6 @@ class RoomFlowCoordinator: FlowCoordinatorProtocol {
                                                  caption: NSAttributedString?,
                                                  timelineController: TimelineControllerProtocol,
                                                  animated: Bool) {
-        let stackCoordinator = NavigationStackCoordinator()
-        
         let title: String? = if mediaURLs.count == 1 {
             mediaURLs.first?.lastPathComponent
         } else {
@@ -1897,6 +2143,7 @@ class RoomFlowCoordinator: FlowCoordinatorProtocol {
         let parameters = MediaUploadPreviewScreenCoordinatorParameters(mediaURLs: mediaURLs,
                                                                        caption: caption,
                                                                        title: title,
+                                                                       imageDrawingEnabled: userSession.userSettings.app.imageDrawingEnabled,
                                                                        mediaUploadingPreprocessor: MediaUploadingPreprocessor(userSettings: userSession.userSettings),
                                                                        timelineController: timelineController,
                                                                        clientProxy: userSession.clientProxy,
@@ -1915,9 +2162,7 @@ class RoomFlowCoordinator: FlowCoordinatorProtocol {
             }
             .store(in: &cancellables)
         
-        stackCoordinator.setRootCoordinator(mediaUploadPreviewScreenCoordinator)
-        
-        navigationStackCoordinator.setSheetCoordinator(stackCoordinator, animated: animated) { [weak self] in
+        navigationStackCoordinator.setSheetCoordinator(mediaUploadPreviewScreenCoordinator, animated: animated) { [weak self] in
             self?.stateMachine.tryEvent(.dismissMediaUploadPreview)
         }
     }
@@ -1952,7 +2197,7 @@ class RoomFlowCoordinator: FlowCoordinatorProtocol {
         let stackCoordinator = NavigationStackCoordinator()
         
         let params = LocationSharingScreenCoordinatorParameters(interactionMode: interactionMode,
-                                                                mapURLBuilder: userSession.userSettings.app.mapTilerConfiguration.publisher.value,
+                                                                mapURLBuilder: userSession.userSettings.account.mapTilerConfiguration.publisher.value,
                                                                 roomProxy: roomProxy,
                                                                 timelineController: timelineController,
                                                                 userSession: userSession,
@@ -2185,20 +2430,56 @@ class RoomFlowCoordinator: FlowCoordinatorProtocol {
                                            resolver: VerifiedUserSendFailureResolver,
                                            on stack: NavigationStackCoordinator,
                                            dismissed: @escaping () -> Void = { }) {
+        Self.presentResolveSendFailure(failure: failure,
+                                       resolver: resolver,
+                                       userIndicatorController: flowParameters.userIndicatorController,
+                                       on: stack,
+                                       dismissed: dismissed)
+            .store(in: &cancellables)
+    }
+    
+    /// AGENT-PLATFORM (1.0.4): the sheet on `stack`; `dismissed` once it is gone, however it went.
+    /// The returned subscription takes it down when its screen asks. The question's deadline
+    /// (`RawSendResolution.appearanceDeadline`) takes it down too, while it is still the stack's sheet: no ghost sheet.
+    static func presentResolveSendFailure(failure: TimelineItemSendFailure.VerifiedUser,
+                                          resolver: VerifiedUserSendFailureResolver,
+                                          userIndicatorController: UserIndicatorControllerProtocol,
+                                          on stack: NavigationStackCoordinator,
+                                          dismissed: @escaping () -> Void) -> AnyCancellable {
+        // Element's resolve screen stops the app when a refusal names no one (its view model's init). The SDK
+        // doesn't produce one today; on every route here (a raw send, a post's paused moves, the send queue) such a
+        // refusal builds no sheet and ends the question as not shown.
+        guard !failure.affectedUserIDs.isEmpty else {
+            MXLog.error("[SpiralApp] a verified-user refusal named no one; no resolve sheet")
+            resolver.notShown()
+            dismissed()
+            return AnyCancellable { }
+        }
         let coordinator = ResolveVerifiedUserSendFailureScreenCoordinator(parameters: .init(failure: failure,
                                                                                             resolver: resolver,
-                                                                                            userIndicatorController: flowParameters.userIndicatorController))
-        coordinator.actionsPublisher.sink { [weak stack] action in
-            switch action {
-            case .dismiss:
-                stack?.setSheetCoordinator(nil)
-            }
-        }
-        .store(in: &cancellables)
-        
+                                                                                            userIndicatorController: userIndicatorController))
+        let subscription = takeDownSheet(coordinator, from: stack, when: coordinator.actionsPublisher.map { _ in () }.eraseToAnyPublisher())
         stack.setSheetCoordinator(coordinator) {
             resolver.finished()
             dismissed()
+        }
+        resolver.setTakeDown { [weak stack, weak coordinator] in
+            guard let stack, let coordinator, stack.sheetCoordinator === coordinator else { return }
+            MXLog.error("The resolve sheet never appeared; taking it down")
+            stack.setSheetCoordinator(nil)
+        }
+        return subscription
+    }
+    
+    /// AGENT-PLATFORM (1.0.4): takes `sheet` down from `stack` when `dismiss` fires, only while it is still the
+    /// stack's sheet. A late answer from a sheet already gone (a swipe, or a post's resolve released at its send bound
+    /// and returning later) must not take down the sheet that replaced it: a retry's, or a draft's.
+    static func takeDownSheet(_ sheet: any CoordinatorProtocol,
+                              from stack: NavigationStackCoordinator,
+                              when dismiss: AnyPublisher<Void, Never>) -> AnyCancellable {
+        dismiss.sink { [weak stack, weak sheet] in
+            guard let stack, let sheet, stack.sheetCoordinator === sheet else { return }
+            stack.setSheetCoordinator(nil)
         }
     }
     
@@ -2291,7 +2572,8 @@ class RoomFlowCoordinator: FlowCoordinatorProtocol {
         let coordinator = DeclineAndBlockScreenCoordinator(parameters: .init(userID: userID,
                                                                              roomID: roomID,
                                                                              clientProxy: userSession.clientProxy,
-                                                                             userIndicatorController: flowParameters.userIndicatorController))
+                                                                             userIndicatorController: flowParameters.userIndicatorController,
+                                                                             agentsStore: userSession.agentsStore))
         coordinator.actionsPublisher.sink { [weak self] action in
             guard let self else { return }
             switch action {
@@ -2386,6 +2668,8 @@ class RoomFlowCoordinator: FlowCoordinatorProtocol {
             case .forwardedMessageToRooms(let roomIDs):
                 navigationStackCoordinator.setSheetCoordinator(nil)
                 processPostMessageForwardingTo(rooms: roomIDs)
+            case .spiralMovesPaused(let paused): // AGENT-PLATFORM (1.0.4, SDK spiral.28): the room's banner says so.
+                roomScreenCoordinator?.showSpiralMovesPaused(paused)
             case .displayRoomScreenWithFocussedPin(let eventID, let threadRootEventID):
                 navigationStackCoordinator.setSheetCoordinator(nil)
                 if let threadRootEventID {
@@ -2521,9 +2805,19 @@ class RoomFlowCoordinator: FlowCoordinatorProtocol {
 private final class CatalogueAgents {
     var agents: [AgentPickerItem]
     var dms: [JoinedRoomProxyProtocol]
+    /// A thread from «Yours» is being opened (1.0.4).
+    var isOpeningThread = false
     
     init(agents: [AgentPickerItem], dms: [JoinedRoomProxyProtocol]) {
         self.agents = agents
         self.dms = dms
     }
+}
+
+/// AGENT-PLATFORM (1.0.4, SDK spiral.28): the identity confirmation opened over a room by «Review» on a post's paused
+/// moves: its sheet's stack and what it observes, all released with it.
+private final class SpiralIdentityReview {
+    let stack = NavigationStackCoordinator()
+    var cancellables = Set<AnyCancellable>()
+    var resetFlow: EncryptionResetFlowCoordinator?
 }

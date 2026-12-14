@@ -68,6 +68,8 @@ enum UserAvatarSizeOnScreen {
     case spacesCompact
     case timeline
     case settings
+    case settingsOtherAccount
+    case settingsOtherAccountsStack
     case roomDetails
     case roomMembersList
     case roomChangeRoles
@@ -98,7 +100,7 @@ enum UserAvatarSizeOnScreen {
     // to Element's size for it, a tie rounding up; Element's size is noted where it differs.
     var value: CGFloat {
         switch self {
-        case .readReceipt:
+        case .readReceipt, .settingsOtherAccountsStack:
             SpiralAvatarSize.xxSmall
         case .spaceHeader:
             SpiralAvatarSize.xSmall // 20
@@ -108,7 +110,7 @@ enum UserAvatarSizeOnScreen {
             SpiralAvatarSize.small // 28
         case .chatsCompact, .spacesCompact, .map,
              .timeline, .readReceiptSheet, .completionSuggestions,
-             .blockedUsers, .roomMembersList, .knockingUserBanner:
+             .blockedUsers, .roomMembersList, .knockingUserBanner, .settingsOtherAccount:
             SpiralAvatarSize.small
         case .startChat:
             SpiralAvatarSize.small // 36

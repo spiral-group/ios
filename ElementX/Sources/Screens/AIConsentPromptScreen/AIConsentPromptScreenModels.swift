@@ -8,9 +8,10 @@
 
 import Foundation
 
-enum AIConsentPromptScreenViewModelAction {
-    /// The person decided; the onboarding moves on.
-    case done
+enum AIConsentPromptScreenViewModelAction: Equatable {
+    /// The person decided; the onboarding moves on. AGENT-PLATFORM (operator, 2026-12-03): whether they allowed AI, for
+    /// a tool's arm that waits on it.
+    case done(isAllowed: Bool)
 }
 
 enum AIConsentPromptScreenViewAction {
@@ -21,10 +22,13 @@ enum AIConsentPromptScreenViewAction {
 struct AIConsentPromptScreenViewState: BindableState {
     /// The disclosure and a link to the privacy policy.
     let content: AttributedString
+    /// AGENT-PLATFORM (operator, 2026-12-03): over a tool's arm, the line on top naming the tool; nil in the onboarding.
+    let toolContext: String?
     var isSaving = false
     var bindings = AIConsentPromptScreenViewStateBindings()
     
-    init(privacyURL: URL) {
+    init(privacyURL: URL, toolName: String? = nil) {
+        toolContext = toolName.map(UntranslatedL10n.screenAiConsentPromptToolContext)
         var link = AttributedString(UntranslatedL10n.screenAiConsentPromptPrivacyPolicy)
         link.link = privacyURL
         link.bold()

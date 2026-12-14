@@ -12,6 +12,9 @@ import SwiftUI
 struct FeedNotificationSettingsSection: View {
     let context: FeedNotificationSettingsViewModel.Context
 
+    private static let audienceItems = [(title: UntranslatedL10n.screenFeedNotificationSettingsEveryone, tag: FeedPushAudience.everyone),
+                                        (title: UntranslatedL10n.screenFeedNotificationSettingsOff, tag: FeedPushAudience.off)]
+
     var body: some View {
         switch context.viewState.settingsState {
         case .unavailable:
@@ -19,7 +22,7 @@ struct FeedNotificationSettingsSection: View {
         case .loading:
             section {
                 ForEach(FeedPushKind.allCases, id: \.self) { kind in
-                    ListRow(label: .plain(title: kind.title), details: .isWaiting(true), kind: .label)
+                    waitingRow(kind)
                 }
             }
         case .failed:
@@ -38,6 +41,41 @@ struct FeedNotificationSettingsSection: View {
         }
     }
 
+    /// `ListRow`'s picker row with the default answer as a placeholder: the same layout, so nothing moves when the answer lands.
+    private func waitingRow(_ kind: FeedPushKind) -> some View {
+        ListRow(kind: .custom {
+            HStack(spacing: 0) {
+                ListRowLabel.plain(title: kind.title)
+                Spacer()
+                // The value's real width wraps the label as the answer will; a redacted bar is narrower, so it's drawn over.
+                placeholderPicker(UntranslatedL10n.screenFeedNotificationSettingsEveryone)
+                    .hidden()
+                    .overlay(alignment: .trailing) {
+                        // A shorter value where the default's doesn't fit: a truncated one draws an ellipsis between the bars.
+                        ViewThatFits(in: .horizontal) {
+                            placeholderPicker(UntranslatedL10n.screenFeedNotificationSettingsEveryone)
+                            placeholderPicker(UntranslatedL10n.screenFeedNotificationSettingsOff)
+                        }
+                        .redacted(reason: .placeholder)
+                    }
+                    .padding(.vertical, -10)
+                    .padding(.trailing, ListRowPadding.horizontal)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(kind.title)
+            .accessibilityValue(L10n.commonLoading)
+        })
+    }
+
+    private func placeholderPicker(_ value: String) -> some View {
+        Picker("", selection: .constant(FeedPushAudience.everyone)) {
+            Text(value)
+                .tag(FeedPushAudience.everyone)
+        }
+        .labelsHidden()
+        .disabled(true)
+    }
+
     @ViewBuilder
     private func row(_ kind: FeedPushKind, audience: FeedPushAudience) -> some View {
         switch audience {
@@ -45,8 +83,7 @@ struct FeedNotificationSettingsSection: View {
             ListRow(label: .plain(title: kind.title),
                     kind: .picker(selection: Binding(get: { audience },
                                                      set: { context.send(viewAction: .set(kind, $0)) }),
-                                  items: [(UntranslatedL10n.screenFeedNotificationSettingsEveryone, FeedPushAudience.everyone),
-                                          (UntranslatedL10n.screenFeedNotificationSettingsOff, FeedPushAudience.off)]))
+                                  items: Self.audienceItems))
                 .disabled(context.viewState.isSaving)
                 .accessibilityIdentifier(kind.accessibilityIdentifier)
         case .other:
@@ -97,8 +134,10 @@ struct FeedNotificationSettingsSection_Previews: PreviewProvider, TestablePrevie
     static let newerValueViewModel = makeViewModel(.success(FeedNotificationSettings(likes: .other("following"), comments: .everyone, replies: .off)))
     static let savingViewModel = makeViewModel(.success(FeedNotificationSettings(likes: .everyone, comments: .everyone, replies: .everyone)), isSaving: true)
     static let failedViewModel = makeViewModel(.failure(.transport))
+    static let loadingViewModel = makeViewModel(nil)
 
     static var previews: some View {
+        preview(loadingViewModel, name: "Loading")
         preview(everyoneViewModel, name: "Everyone")
         preview(mixedViewModel, name: "Mixed")
         preview(newerValueViewModel, name: "Newer value")
@@ -106,21 +145,36 @@ struct FeedNotificationSettingsSection_Previews: PreviewProvider, TestablePrevie
         preview(failedViewModel, name: "Failed")
         preview(everyoneViewModel, name: "Everyone AX5")
             .dynamicTypeSize(.accessibility5)
+        preview(loadingViewModel, name: "Loading AX5")
+            .dynamicTypeSize(.accessibility5)
     }
 
     private static func preview(_ viewModel: FeedNotificationSettingsViewModel, name: String) -> some View {
-        Form {
+        let isLoadingPreview = viewModel === loadingViewModel
+        return Form {
             FeedNotificationSettingsSection(context: viewModel.context)
         }
         .compoundList()
-        .snapshotPreferences(expect: viewModel.context.observe(\.viewState.settingsState).map { if case .loading = $0 { false } else { true } })
+        .snapshotPreferences(expect: viewModel.context.observe(\.viewState.settingsState).map { if case .loading = $0 { isLoadingPreview } else { true } })
         .previewDisplayName(name)
     }
 
-    static func makeViewModel(_ result: Result<FeedNotificationSettings, FeedError>, isSaving: Bool = false) -> FeedNotificationSettingsViewModel {
+    /// - Parameter result: `nil` keeps the read waiting.
+    static func makeViewModel(_ result: Result<FeedNotificationSettings, FeedError>?, isSaving: Bool = false) -> FeedNotificationSettingsViewModel {
         let service = FeedServiceMock()
-        service.notificationSettingsReturnValue = result
-        let viewModel = FeedNotificationSettingsViewModel(feedService: service, userIndicatorController: UserIndicatorControllerMock())
+        if let result {
+            service.notificationSettingsReturnValue = result
+        } else {
+            service.notificationSettingsClosure = {
+                try? await Task.sleep(for: .seconds(600))
+                return .failure(.transport)
+            }
+        }
+        let userSettings = UserSettings.mock()
+        userSettings.account.feedIsOn = true
+        let viewModel = FeedNotificationSettingsViewModel(feedService: service,
+                                                          accountSettings: userSettings.account,
+                                                          userIndicatorController: UserIndicatorControllerMock())
         viewModel.state.isSaving = isSaving
         return viewModel
     }

@@ -19,7 +19,7 @@ struct PreviewTests {
     }
     
     private let simulatorDevice: String? = "iPhone14,6" // iPhone SE 3rd Generation
-    private let requiredOSVersion = (major: 27, minor: 0)
+    private let requiredOSVersion = (major: 27, minor: 2)
     /// The key is the name we will give to the snapshot
     /// The value is the actual device that will be used to render the preview
     private let snapshotDevices: [SnapshotDevice] = [.init(name: "iPhone", device: "iPhone 17"),
@@ -41,7 +41,7 @@ struct PreviewTests {
         
         lane = checkEnvironments(lanes: lanes)
         UIView.setAnimationsEnabled(false)
-        // AGENT-PLATFORM (1.0.3): a spinner renders still, or a render through the key window never settles.
+        // AGENT-PLATFORM (1.0.3): a spinner renders still, one frame on every render.
         _ = SnapshotStillSpinners.installed
     }
     
@@ -73,9 +73,19 @@ struct PreviewTests {
                          variants: [SnapshotVariant] = [.standard], // AGENT-PLATFORM (Brief 0083 L1c)
                          testName: String = #function,
                          sourceLocation: SourceLocation = #_sourceLocation) async throws {
+        var sanitizedSuiteName = String(testName.dropLast(2))
+        sanitizedSuiteName = sanitizedSuiteName.prefix(1).lowercased() + sanitizedSuiteName.dropFirst()
+        
+        // AGENT-PLATFORM (1.0.4): an upstream preview Spiral doesn't touch renders on the iPhone in English only.
+        let isUpstreamOnly = Self.upstreamOnlySuites.contains(sanitizedSuiteName)
+        if isUpstreamOnly, localeCode == "pseudo" { return }
+        
         let preferences = SnapshotPreferences()
         
-        let preferenceReadingView = preview.content
+        // AGENT-PLATFORM (1.0.4): with the environment every snapshot has (the pinned time among it): a navigation
+        // stack's content takes the environment of the render before it, and this render comes right before the
+        // snapshot, so without it a screen in a stack read the clock instead of `PreviewClock.now`.
+        let preferenceReadingView = SnapshotVariant.standard.content(preview.content)
             .onPreferenceChange(SnapshotPrecisionPreferenceKey.self) { preferences.precision = $0 }
             .onPreferenceChange(SnapshotPerceptualPrecisionPreferenceKey.self) { preferences.perceptualPrecision = $0 }
             .onPreferenceChange(SnapshotFulfillmentPreferenceKey.self) { preferences.fulfillmentSource = $0?.source }
@@ -106,10 +116,11 @@ struct PreviewTests {
             break
         }
         
-        var sanitizedSuiteName = String(testName.dropLast(2))
-        sanitizedSuiteName = sanitizedSuiteName.prefix(1).lowercased() + sanitizedSuiteName.dropFirst()
+        // AGENT-PLATFORM (1.0.4, operator 2026-11-28): in the pseudo-language the gated previews render light and at
+        // AX3 only, where longer text can break a layout; dark and right to left are checked in English.
+        let variants = lane == .current && localeCode == "pseudo" ? variants.filter { $0 != .dark && $0 != .rightToLeft } : variants
         
-        for snapshotDevice in snapshotDevices {
+        for snapshotDevice in snapshotDevices where !isUpstreamOnly || snapshotDevice.name == "iPhone" {
             guard var device = PreviewDevice(rawValue: snapshotDevice.device).snapshotDevice() else {
                 fatalError("Unknown device name: \(snapshotDevice.device)")
             }
@@ -131,8 +142,6 @@ struct PreviewTests {
             }
             // AGENT-PLATFORM (Brief 0083 L1c): a SpiralGatedPreview renders more variants than upstream's one.
             let rendersScreenTwice = isScreen && variants != [.standard] // AGENT-PLATFORM (Brief 0083)
-            // AGENT-PLATFORM (Brief 0083): Liquid Glass shows only in a render through the key window (`SpiralGlassRendering`).
-            let drawsGlass = lane.drawsGlass && SpiralGlassRendering.drawsGlass(suite: sanitizedSuiteName)
             for variant in variants {
                 // AGENT-PLATFORM (Brief 0083, F2): UIKit's text styles take the variant's text size while it renders.
                 let failure = variant.withUIKitTextSize {
@@ -143,8 +152,7 @@ struct PreviewTests {
                                     testName: sanitizedSuiteName,
                                     traits: variant.traits(traits),
                                     preferences: preferences,
-                                    rendersTwice: rendersScreenTwice, // AGENT-PLATFORM (Brief 0083)
-                                    drawsGlass: drawsGlass)
+                                    rendersTwice: rendersScreenTwice) // AGENT-PLATFORM (Brief 0083)
                 }
                 if let failure {
                     Issue.record(Comment(rawValue: failure), sourceLocation: sourceLocation)
@@ -152,13 +160,31 @@ struct PreviewTests {
             }
             // AGENT-PLATFORM (Brief 0083): the test that runs next, in whatever order, inherits a standard render, as after upstream's.
             if rendersScreenTwice {
-                snapshotStrategy(isScreen: true, device: device, traits: SnapshotVariant.standard.traits(traits), preferences: preferences,
-                                 drawsGlass: drawsGlass)
+                snapshotStrategy(isScreen: true, device: device, traits: SnapshotVariant.standard.traits(traits), preferences: preferences)
                     .snapshot(SnapshotVariant.standard.content(preview.content))
                     .run { _ in }
             }
         }
     }
+    
+    /// AGENT-PLATFORM (1.0.4, «Faster snapshot runs», operator 2026-11-27): upstream's previews with nothing of Spiral's
+    /// near them (no `AGENT-PLATFORM` marker and no Spiral copyright in their screen's folder). Upstream checks them on
+    /// its own devices and languages; here the iPhone in English is enough to see a sync change them. Kept in step by
+    /// `Tools/Scripts/upstream-only-previews.sh --check`: a screen Spiral starts touching leaves the list and records
+    /// its iPad and pseudo-language references again.
+    static let upstreamOnlySuites: Set<String> = [
+        "badgeLabel", "bugReportScreen", "chatsSpaceFilterCell", "chatsSpaceFiltersScreen", "copyTextButton",
+        "editRoomAddressScreen", "joinedMembersBadgeView", "labsScreen", "linkNewDeviceScreen",
+        "liveLocationSheet", "loadableImage", "locationMarkerView", "locationPickerSheet",
+        "locationSharingScreen", "manageAuthorizedSpacesScreen", "manageRoomMemberSheetView",
+        "mapLibreStaticMapView", "pollFormScreen", "qRCodeErrorView", "qRCodeLoginScreen",
+        "reportRoomScreen", "roomChangePermissionsScreen", "roomChangeRolesScreen", "roomChangeRolesScreenRow",
+        "roomChangeRolesScreenSelectedItem", "roomDetailsEditScreen", "roomDirectorySearchCell",
+        "roomDirectorySearchScreen", "roomRolesAndPermissionsScreen", "sFNumberedListView",
+        "securityAndPrivacyScreen", "shimmerOverlay", "stackedAvatarsView",
+        "staticLocationSheet", "toolbarButton", "userIndicatorModalView", "userIndicatorToastView",
+        "userLocationCell", "userProfileCell", "verificationBadge", "visualListItem", "waveformCursorView"
+    ]
     
     private var localeCode: String {
         if UserDefaults.standard.bool(forKey: "NSDoubleLocalizedStrings") {
@@ -182,14 +208,17 @@ struct PreviewTests {
                                  testName: String = #function,
                                  traits: UITraitCollection = .init(),
                                  preferences: SnapshotPreferences,
-                                 rendersTwice: Bool = false, // AGENT-PLATFORM (Brief 0083)
-                                 drawsGlass: Bool = false) -> String? {
+                                 rendersTwice: Bool = false) -> String? { // AGENT-PLATFORM (Brief 0083)
         let matchingView = isScreen ? AnyView(view) : AnyView(view
             .frame(width: device.size?.width)
             .fixedSize(horizontal: false, vertical: true))
-        // AGENT-PLATFORM (Brief 0083): a render through the key window compares at `SpiralGlassRendering`'s perceptual precision.
-        let preferences = drawsGlass ? preferences.forGlass : preferences
-        let strategy = snapshotStrategy(isScreen: isScreen, device: device, traits: traits, preferences: preferences, drawsGlass: drawsGlass) // AGENT-PLATFORM (Brief 0083)
+        let strategy = snapshotStrategy(isScreen: isScreen, device: device, traits: traits, preferences: preferences) // AGENT-PLATFORM (Brief 0083)
+        
+        // AGENT-PLATFORM (1.0.4): the timeline's caches (TimelineCaches: the reserved sizes of a row's time and receipt,
+        // the pool of message text views, the formatted times and Markdown) live as long as the process, so a row drew
+        // with what the previous test had left there, on another device, at AX3 or right to left, and came out a little
+        // wider or narrower than alone. Each render starts without them.
+        TimelineCaches.purge()
         
         // AGENT-PLATFORM (Brief 0083): a navigation stack's content first shows the appearance, text size and direction
         // of the snapshot rendered before it, on iOS 18.6 and 27 alike, so a screen's Spiral variant is rendered once to
@@ -197,28 +226,6 @@ struct PreviewTests {
         if rendersTwice {
             strategy.snapshot(matchingView).run { _ in }
         }
-        // AGENT-PLATFORM (Brief 0083): the render server settles glass over a few frames, so a render through the key
-        // window is repeated until two in a row are the same (`SpiralGlassRendering`).
-        // A render that doesn't settle fails the test: its reference would hold for no later run.
-        var settlingFailure: String?
-        if drawsGlass {
-            var previous: Data?
-            settlingFailure = "\(name ?? testName) didn't settle: no two renders in a row through the key window matched in \(SpiralGlassRendering.settlingRenders)"
-            for _ in 0..<SpiralGlassRendering.settlingRenders {
-                var current: Data?
-                strategy.snapshot(matchingView).run { current = $0.pngData() }
-                guard let current else {
-                    settlingFailure = "\(name ?? testName) gave no PNG when rendered through the key window"
-                    break
-                }
-                if current == previous {
-                    settlingFailure = nil
-                    break
-                }
-                previous = current
-            }
-        }
-        
         let failure = withSnapshotTesting(record: recordMode) {
             verifySnapshot(of: matchingView,
                            as: strategy, // AGENT-PLATFORM (Brief 0083)
@@ -226,13 +233,12 @@ struct PreviewTests {
                            snapshotDirectory: lane.snapshotDirectory, // AGENT-PLATFORM (Brief 0083 L1c)
                            testName: testName)
         }
-        return [settlingFailure, failure].compactMap(\.self).joined(separator: "\n").nilIfEmpty
+        return failure
     }
     
     // AGENT-PLATFORM (Brief 0083): one strategy for a snapshot and the renders thrown away around it.
-    private func snapshotStrategy(isScreen: Bool, device: ViewImageConfig, traits: UITraitCollection, preferences: SnapshotPreferences,
-                                  drawsGlass: Bool = false) -> Snapshotting<AnyView, UIImage> {
-        .prefireImage(drawHierarchyInKeyWindow: drawsGlass, preferences: preferences, layout: isScreen ? .device(config: device) : .sizeThatFits, traits: traits)
+    private func snapshotStrategy(isScreen: Bool, device: ViewImageConfig, traits: UITraitCollection, preferences: SnapshotPreferences) -> Snapshotting<AnyView, UIImage> {
+        .prefireImage(preferences: preferences, layout: isScreen ? .device(config: device) : .sizeThatFits, traits: traits)
     }
 }
 
@@ -240,15 +246,6 @@ private class SnapshotPreferences: @unchecked Sendable {
     var precision: Float = 1
     var perceptualPrecision: Float = 1
     var fulfillmentSource: SnapshotFulfillmentPreferenceKey.Source?
-    
-    /// AGENT-PLATFORM (Brief 0083): the same, at most at `SpiralGlassRendering.perceptualPrecision`.
-    var forGlass: SnapshotPreferences {
-        let preferences = SnapshotPreferences()
-        preferences.precision = precision
-        preferences.perceptualPrecision = min(perceptualPrecision, SpiralGlassRendering.perceptualPrecision)
-        preferences.fulfillmentSource = fulfillmentSource
-        return preferences
-    }
 }
 
 // MARK: - SnapshotTesting + Extensions
@@ -372,9 +369,9 @@ private extension Diffing where Value == UIImage {
     static func prefireImage(preferences: SnapshotPreferences, scale: CGFloat?) -> Diffing {
         lazy var originalDiffing = Diffing.image(precision: preferences.precision, perceptualPrecision: preferences.perceptualPrecision, scale: scale)
         // AGENT-PLATFORM (1.0.3): the new image is compared as its PNG decodes, as the reference is. swift-snapshot-testing's
-        // perceptual fallback compares the in-memory render with colour management off, and a render through the key
-        // window isn't in the reference's Display P3: one pixel of glass noise sent identityConfirmationScreen's rtl
-        // variants down that path, where every accent-blue pixel then read as Delta E > 2 (0.43 % of the pixels).
+        // perceptual fallback compares the in-memory render with colour management off, so a render that isn't in the
+        // reference's colour space (as the key-window renders of 1.0.3 to 1.0.4 weren't, in Display P3) read every
+        // accent-blue pixel as Delta E > 2 on that path.
         return Diffing(toData: { originalDiffing.toData($0) },
                        fromData: { originalDiffing.fromData($0) },
                        diff: { reference, new in originalDiffing.diff(reference, new.decodedAsPNG ?? new) })
@@ -396,9 +393,3 @@ private extension UIEdgeInsets {
     }
 }
 
-// AGENT-PLATFORM (Brief 0083)
-private extension String {
-    var nilIfEmpty: String? {
-        isEmpty ? nil : self
-    }
-}

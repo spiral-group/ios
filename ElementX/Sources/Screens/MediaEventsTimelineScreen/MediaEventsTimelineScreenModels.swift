@@ -25,7 +25,7 @@ struct MediaEventsTimelineGroup: Identifiable {
 }
 
 struct MediaEventsTimelineScreenViewState: BindableState {
-    var isBackPaginating = false
+    var canBackPaginate = false
     var shouldShowEmptyState = false
     /// AGENT-PLATFORM (1.0.3 B14): the last page failed to load. It stays until Retry, so it neither reads as loading nor
     /// reads again by itself.

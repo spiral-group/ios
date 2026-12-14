@@ -8,6 +8,7 @@ extension AccessibilityTests {
     /// The previews that conform to `SpiralGatedPreview`.
     static let spiralGatedPreviews: Set<String> = [
         "AIConsentPromptScreen_Previews",
+        "AIConsentToolPromptScreen_Previews",
         "AddAgentPickerScreen_Previews",
         "AddToolScreen_Previews",
         "AgentActivityScreen_Previews",
@@ -72,6 +73,7 @@ extension AccessibilityTests {
         "PublicProfileScreen_Previews",
         "ReactionsSummaryView_Previews",
         "ReadReceiptsSummaryView_Previews",
+        "RoomCallControlsToolbar_Previews",
         "RoomDetailsScreen_Previews",
         "RoomHeaderView_Previews",
         "RoomMemberDetailsScreen_Previews",
@@ -95,6 +97,7 @@ extension AccessibilityTests {
         "SpiralPreloader_Previews",
         "SpiralTabAvatar_Previews",
         "SpiralWelcomeNoticeView_Previews",
+        "SplashScreen_Previews",
         "TimelineItemMenu_Previews",
         "ToolDetailScreen_Previews",
         "ToolExampleCard_Previews",

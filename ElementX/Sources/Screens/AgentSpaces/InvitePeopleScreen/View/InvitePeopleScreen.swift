@@ -16,12 +16,25 @@ import SwiftUI
 /// «Invite to Spiral» as a chain (1.0.3, concept C, operator 2026-11-21): who invited the caller, the caller, and the
 /// link's seats — who came through it and the free ones. The link and its share sit at the bottom, under the thumb.
 /// Reached from Settings and from Start chat.
+///
+/// AGENT-PLATFORM (1.0.4, board `spiral-invite-tree.pen` concept C, operator 2026-12-13): the line joins only who invited
+/// the caller and the caller; the seats are a card of their own, without a line. One line into a grid of five (three at
+/// the accessibility sizes) could never meet a seat's middle.
 struct InvitePeopleScreen: View {
     @Bindable var context: InvitePeopleScreenViewModel.Context
     
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     /// A seat's disc, grown with the text as the avatars in it grow.
     @ScaledMetric private var seatSize = Self.seatBaseSize
+    /// The avatars of the chain as `LoadableAvatarImage` scales them (relative to the body text), so the line stays on
+    /// their middles at every text size. 1.0.4: fixed offsets put it beside them at the accessibility sizes.
+    @ScaledMetric private var ownAvatarScaledSize = Self.ownAvatarSize - 6
+    @ScaledMetric private var inviterAvatarScaledSize = SpiralAvatarSize.small
+    
+    /// The width of the caller's avatar with its ring: the scaled avatar, 3 pt of padding each side.
+    private var ownNodeWidth: CGFloat {
+        ownAvatarScaledSize + 6
+    }
     
     private var state: InvitePeopleScreenViewState {
         context.viewState
@@ -29,19 +42,34 @@ struct InvitePeopleScreen: View {
     
     var body: some View {
         Form {
+            // One chain section in every state, so a failed read or a retry doesn't rebuild it and reload its avatars.
             Section {
                 ListRow(kind: .custom { chain })
             } footer: {
-                Text(footer)
-                    .compoundListSectionFooter()
-                    .spiralLoadingSlot(state.isLoadingInvite, label: L10n.commonLoading)
+                if state.seats.isEmpty {
+                    footerText
+                }
+            }
+            if !state.seats.isEmpty {
+                Section {
+                    ListRow(kind: .custom { seatsGrid })
+                } footer: {
+                    footerText
+                }
             }
         }
         .spiralGroupedList() // AGENT-PLATFORM (Brief 0083): Spiral's grouped list, was `compoundList()`.
+        .listSectionSpacing(14) // 1.0.4: the chain and its seats read as one story, two cards close together.
         .navigationTitle(UntranslatedL10n.screenInvitePeopleTitle)
         .navigationBarTitleDisplayMode(.large)
         .safeAreaInset(edge: .bottom) { dock }
         .alert(item: $context.alertInfo)
+    }
+    
+    private var footerText: some View {
+        Text(footer)
+            .compoundListSectionFooter()
+            .spiralLoadingSlot(state.isLoadingInvite, label: L10n.commonLoading)
     }
     
     private var footer: String {
@@ -66,10 +94,6 @@ struct InvitePeopleScreen: View {
                 connector
             }
             ownNode
-            if !state.seats.isEmpty {
-                connector
-                seatsGrid
-            }
         }
         .padding(18)
     }
@@ -79,33 +103,38 @@ struct InvitePeopleScreen: View {
         Rectangle()
             .fill(Color.compound.borderDisabled)
             .frame(width: 2, height: 20)
-            .padding(.leading, Self.ownAvatarSize / 2 - 1)
+            .padding(.leading, ownNodeWidth / 2 - 1)
             .accessibilityHidden(true)
     }
     
     /// 1.0.3: the other side — whose link the caller registered with; a tap opens their profile, as a seat does.
     private func inviterNode(_ user: UserProfile) -> some View {
         Button { context.send(viewAction: .openUser(user)) } label: {
-            HStack(spacing: 12) {
+            // The avatar sits at the row's bottom, so the line under it touches it whenever the text is taller (1.0.4); the
+            // text keeps its middle on the avatar when it's shorter.
+            HStack(alignment: .bottom, spacing: 12) {
                 LoadableAvatarImage(url: user.avatarURL,
                                     name: user.displayName,
                                     contentID: user.id,
                                     avatarSize: .custom(SpiralAvatarSize.small),
                                     mediaProvider: context.mediaProvider)
                     // Its middle on the caller's, so one line joins them.
-                    .padding(.leading, (Self.ownAvatarSize - SpiralAvatarSize.small) / 2)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(user.displayName ?? Self.localpart(user.id))
-                        .font(.compound.bodyLGSemibold)
-                        .foregroundStyle(.compound.textPrimary)
-                        .lineLimit(1)
-                    Text(UntranslatedL10n.screenInvitePeopleInvitedYou)
-                        .font(.compound.bodySM)
-                        .foregroundStyle(.compound.textSecondary)
+                    .padding(.leading, max(0, (ownNodeWidth - inviterAvatarScaledSize) / 2))
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(user.displayName ?? Self.localpart(user.id))
+                            .font(.compound.bodyLGSemibold)
+                            .foregroundStyle(.compound.textPrimary)
+                            .lineLimit(1)
+                        Text(UntranslatedL10n.screenInvitePeopleInvitedYou)
+                            .font(.compound.bodySM)
+                            .foregroundStyle(.compound.textSecondary)
+                    }
+                    .frame(minHeight: inviterAvatarScaledSize)
+                    Spacer(minLength: 0)
+                    CompoundIcon(\.chevronRight, size: .small, relativeTo: .compound.bodyLG)
+                        .foregroundStyle(.compound.iconTertiary)
                 }
-                Spacer(minLength: 0)
-                CompoundIcon(\.chevronRight, size: .small, relativeTo: .compound.bodyLG)
-                    .foregroundStyle(.compound.iconTertiary)
             }
             .contentShape(Rectangle())
         }
@@ -115,7 +144,8 @@ struct InvitePeopleScreen: View {
     }
     
     private var ownNode: some View {
-        HStack(spacing: 12) {
+        // The avatar sits at the row's top, under the line (1.0.4); the text keeps its middle on it when it's shorter.
+        HStack(alignment: .top, spacing: 12) {
             LoadableAvatarImage(url: state.ownProfile.avatarURL,
                                 name: state.ownProfile.displayName,
                                 contentID: state.ownProfile.id,
@@ -137,6 +167,7 @@ struct InvitePeopleScreen: View {
                         .spiralLoadingSlot(true, label: L10n.commonLoading)
                 }
             }
+            .frame(minHeight: ownNodeWidth)
             Spacer(minLength: 0)
         }
         .accessibilityElement(children: .combine)
@@ -145,15 +176,22 @@ struct InvitePeopleScreen: View {
     }
     
     private var seatsGrid: some View {
-        // Five to a row as the board drew it; three at the accessibility sizes, where five discs no longer fit. On a wide
-        // screen the row keeps a phone's width instead of spreading the seats apart.
-        let columns = dynamicTypeSize.isAccessibilitySize ? 3 : 5
+        // Five to a row as the board drew it; three at the first accessibility sizes, where five discs no longer fit, and
+        // two from AX3, where three overlap (1.0.4). On a wide screen the row keeps a phone's width instead of spreading
+        // the seats apart.
+        let columns = dynamicTypeSize >= .accessibility3 ? 2 : dynamicTypeSize.isAccessibilitySize ? 3 : 5
         return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6, alignment: .top), count: columns), spacing: 14) {
             ForEach(state.seats) { seat in
                 seatView(seat)
             }
         }
-        .frame(maxWidth: Self.seatsMaxWidth, alignment: .leading)
+        .frame(maxWidth: Self.seatsMaxWidth)
+        .frame(maxWidth: .infinity)
+        // A free seat keeps an empty name line, so the card doesn't shrink when the names land; the bottom is shorter
+        // by about that line.
+        .padding(.top, 18)
+        .padding(.horizontal, 18)
+        .padding(.bottom, 8)
     }
     
     @ViewBuilder

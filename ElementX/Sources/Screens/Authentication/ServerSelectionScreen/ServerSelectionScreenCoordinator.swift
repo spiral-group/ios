@@ -72,7 +72,20 @@ final class ServerSelectionScreenCoordinator: CoordinatorProtocol {
         parameters.userIndicatorController.retractAllIndicators()
     }
     
+    /// AGENT-PLATFORM (1.0.4, multi-account iOS-5): Add account came back to an account already signed in.
+    func showAccountAlreadySignedIn(userID: String) {
+        viewModel.showAccountAlreadySignedIn(userID: userID)
+    }
+    
+    /// AGENT-PLATFORM (1.0.4): the alert shown, read by the tests.
+    var alertInfo: AlertInfo<ServerSelectionScreenErrorType>? {
+        viewModel.context.alertInfo
+    }
+    
     func toPresentable() -> AnyView {
         AnyView(ServerSelectionScreen(context: viewModel.context))
     }
 }
+
+// AGENT-PLATFORM (1.0.4, multi-account iOS-5)
+extension ServerSelectionScreenCoordinator: AccountAlreadySignedInPresenting { }

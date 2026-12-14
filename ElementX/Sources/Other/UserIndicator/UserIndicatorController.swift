@@ -13,6 +13,8 @@ class UserIndicatorController: ObservableObject, UserIndicatorControllerProtocol
     private var timerCancellable: AnyCancellable?
     private var displayTimes = [String: Date]()
     private var delayedIndicators = Set<String>()
+    /// AGENT-PLATFORM (1.0.4): the non-persistent indicator the running timer retracts.
+    private var timedIndicator: UserIndicator?
     
     var nonPersistentDisplayDuration = 2.5
     var minimumDisplayDuration = 0.5
@@ -24,10 +26,16 @@ class UserIndicatorController: ObservableObject, UserIndicatorControllerProtocol
             
             if let activeIndicator, !activeIndicator.persistent {
                 timerCancellable?.cancel()
+                timedIndicator = activeIndicator
                 timerCancellable = Task { [weak self, nonPersistentDisplayDuration] in
                     try await Task.sleep(for: .seconds(nonPersistentDisplayDuration))
                     self?.retractIndicatorWithId(activeIndicator.id)
                 }.asCancellable()
+            } else if let timedIndicator, timedIndicator.waitsWhileCovered, timedIndicator.id != activeIndicator?.id,
+                      indicatorQueue.contains(where: { $0.id == timedIndicator.id }) {
+                // AGENT-PLATFORM (1.0.4): covered by a persistent indicator, its time stops; it starts again in full
+                // when the cover goes, as for a toast covered by another toast.
+                timerCancellable?.cancel()
             }
         }
     }
@@ -46,22 +54,20 @@ class UserIndicatorController: ObservableObject, UserIndicatorControllerProtocol
             indicatorQueue[index] = indicator
             displayTimes[indicator.id] = .now
             announceIfNeeded(indicator)
-        } else {
-            if let delay {
-                delayedIndicators.insert(indicator.id)
+        } else if let delay {
+            delayedIndicators.insert(indicator.id)
+            
+            Task {
+                try? await Task.sleep(for: .seconds(delay.seconds))
                 
-                Task {
-                    try? await Task.sleep(for: .seconds(delay.seconds))
-                    
-                    guard delayedIndicators.contains(indicator.id) else {
-                        return
-                    }
-                    
-                    enqueue(indicator: indicator)
+                guard delayedIndicators.contains(indicator.id) else {
+                    return
                 }
-            } else {
+                
                 enqueue(indicator: indicator)
             }
+        } else {
+            enqueue(indicator: indicator)
         }
     }
     

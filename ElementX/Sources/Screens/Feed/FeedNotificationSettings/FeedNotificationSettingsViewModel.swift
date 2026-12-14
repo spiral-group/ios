@@ -7,7 +7,9 @@
 // /feed/me/notification-settings`). A row shows what the server stored and
 // moves only once the server has stored the change. A value newer than this
 // build shows as "Update Spiral" and is not offered (decision 96). Notices
-// always push, whatever these say.
+// always push, whatever these say. Whether the section is there at all is
+// decided on the first frame from the feed's last answer (1.0.4, DEBT: it
+// showed loading rows, then vanished when the feed was off).
 //
 
 import Combine
@@ -21,9 +23,10 @@ enum FeedPushKind: CaseIterable {
 }
 
 enum FeedNotificationSettingsState: Equatable {
+    /// The rows are on their way, in a section that stays: the feed was on last time, or a retry.
     case loading
     case loaded(FeedNotificationSettings)
-    /// `FEED_MODE=off`: the section is not shown.
+    /// `FEED_MODE=off`, now or last time: the section is not shown.
     case unavailable
     /// Could not be read: never shown as off.
     case failed
@@ -48,13 +51,19 @@ typealias FeedNotificationSettingsViewModelType = StateStoreViewModelV2<FeedNoti
 
 class FeedNotificationSettingsViewModel: FeedNotificationSettingsViewModelType {
     private let feedService: FeedServiceProtocol
+    private let accountSettings: AccountSettings
     private let userIndicatorController: UserIndicatorControllerProtocol
+    /// The read started with the screen.
+    private(set) var firstRead: Task<Void, Never>?
 
-    init(feedService: FeedServiceProtocol, userIndicatorController: UserIndicatorControllerProtocol) {
+    init(feedService: FeedServiceProtocol, accountSettings: AccountSettings, userIndicatorController: UserIndicatorControllerProtocol) {
         self.feedService = feedService
+        self.accountSettings = accountSettings
         self.userIndicatorController = userIndicatorController
-        super.init(initialViewState: FeedNotificationSettingsViewState())
-        Task { await load() }
+        // Without a kept answer, a first page the feed once gave means on; nothing means off, as prod's feed is until release.
+        let feedIsOn = accountSettings.feedIsOn ?? (feedService.cachedFirstPage() != nil)
+        super.init(initialViewState: FeedNotificationSettingsViewState(settingsState: feedIsOn ? .loading : .unavailable))
+        firstRead = Task { await load() }
     }
 
     override func process(viewAction: FeedNotificationSettingsViewAction) {
@@ -73,10 +82,14 @@ class FeedNotificationSettingsViewModel: FeedNotificationSettingsViewModelType {
         switch isManual ? await read() : await FeedReadWindow.retryingOnce(read) {
         case .success(let settings):
             state.settingsState = .loaded(settings)
+            accountSettings.keepFeedIsOn(true)
         case .failure(.unavailable):
             state.settingsState = .unavailable
+            accountSettings.keepFeedIsOn(false)
         case .failure(let error):
             MXLog.error("Failed to read the feed's push settings: \(error)")
+            // No answer: a section hidden on the last one stays hidden rather than appear with a Retry.
+            guard state.settingsState != .unavailable else { return }
             // Over the read window the rows already shown stay as they are.
             if !(error.isRateLimited && state.settings != nil) {
                 state.settingsState = .failed

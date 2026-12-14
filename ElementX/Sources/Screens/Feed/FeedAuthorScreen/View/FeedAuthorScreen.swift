@@ -6,6 +6,7 @@
 
 import Combine
 import Compound
+import SpiralComponents
 import SpiralTokens
 import SwiftUI
 
@@ -155,7 +156,7 @@ struct FeedAuthorScreen: View {
                 .foregroundStyle(.compound.textPrimary)
                 .accessibilityAddTraits(.isHeader)
             if let userID = author.shownUserID {
-                Text(userID)
+                Text(identifier: userID)
                     .font(.compound.bodyMD)
                     .foregroundStyle(.compound.textSecondary)
             }
@@ -307,7 +308,7 @@ struct FeedAuthorScreen_Previews: PreviewProvider, TestablePreview, SpiralGatedP
         clientProxy.ignoredUsersPublisher = CurrentValueSubject<[String]?, Never>([]).asCurrentValuePublisher()
         return FeedAuthorScreenViewModel(author: author,
                                          feedService: service,
-                                         engagement: FeedEngagementController(store: FeedStore(feedService: service, currentUserID: "@me:spiral.md"),
+                                         engagement: FeedEngagementController(store: FeedStore.standalone(feedService: service, currentUserID: "@me:spiral.md"),
                                                                               userIndicatorController: UserIndicatorControllerMock()),
                                          clientProxy: clientProxy,
                                          mediaProvider: MediaProviderMock(.init()),

@@ -1,11 +1,3 @@
-"soft_logout_clear_data_dialog_content" = "Limpar todos os dados atualmente guardados neste dispositivo?\nInicia sessão novamente para acederes aos dados da tua conta e às tuas mensagens.";
-"soft_logout_clear_data_dialog_title" = "Limpar dados";
-"soft_logout_clear_data_notice" = "Aviso: os teus dados pessoais (incluindo chaves de encriptação) continuam guardados neste dispositivo.\n\nLimpa-os se tiveres terminado de usar este dispositivo ou se quiseres iniciar sessão noutra conta.";
-"soft_logout_clear_data_submit" = "Limpar todos os dados";
-"soft_logout_clear_data_title" = "Limpar dados pessoais";
-"soft_logout_signin_e2e_warning_notice" = "Inicia sessão para recuperar as chaves de encriptação guardadas exclusivamente neste dispositivo. Precisas delas para ler todas as tuas mensagens seguras em qualquer dispositivo.";
-"soft_logout_signin_notice" = "O administrador do teu homeserver (%1$s) terminou a sessão da tua conta %2$s (%3$s).";
-"soft_logout_signin_title" = "Iniciar sessão";
 "screen_home_tab_agents" = "Agentes";
 "screen_agent_spaces_title" = "Agentes";
 "screen_agent_spaces_kind_personal" = "Pessoal";
@@ -17,6 +9,7 @@
 "screen_agent_detail_error_title" = "Não foi possível carregar este agente";
 /* AGENT-PLATFORM (1.0.2 critic polish): Spiral's “Couldn't load …” for each failed read, the recovery key's unknown state, the catalogue's setting-up and update actions, and a room's name in quotes. Localazy: change %1$@ -> %1$s */
 "screen_add_tool_load_failed" = "Não foi possível carregar as ferramentas";
+"screen_add_tool_agent_joining" = "O assistente está a entrar nesta conversa…";
 "screen_agent_sheet_load_failed" = "Não foi possível carregar os agentes desta conversa";
 "screen_agent_activity_load_failed" = "Não foi possível carregar a atividade";
 "screen_notifications_hub_load_failed" = "Não foi possível carregar as tuas notificações";
@@ -30,7 +23,6 @@
 "screen_interactive_catalog_room_name_quoted" = "«%1$@»";
 "screen_agent_detail_no_rooms" = "Ainda não está em nenhuma conversa. Toca em «Adicionar à conversa» para o levar a uma.";
 "screen_agent_detail_no_tools" = "Sem ferramentas";
-"screen_agent_detail_verification_banner" = "%1$d pedido de verificação precisa de ti";
 "screen_agent_in_room_section_title" = "Ferramentas";
 "screen_agent_in_room_remove" = "Remover agente da conversa";
 "screen_agent_in_room_remove_alert_title" = "Remover o agente?";
@@ -104,7 +96,17 @@
 "screen_approval_detail_action_edit" = "Editar rascunho";
 "screen_approval_detail_action_save" = "Guardar e enviar";
 "screen_approval_detail_send_failed_title" = "Não foi possível entregar a mensagem";
-"screen_approval_detail_send_failed_subtitle" = "A tua decisão foi registada, mas a mensagem não chegou à sala. Podes tentar novamente, ou dispensar e o orquestrador tentará de novo automaticamente.";
+"screen_approval_detail_send_failed_message" = "A mensagem não foi enviada. Podes escrevê-la de novo na conversa.";
+"screen_approval_detail_send_failed_message_not_in_chat" = "A mensagem não foi enviada.";
+"screen_approval_detail_closed_approved" = "Aprovaste isto.";
+"screen_approval_detail_closed_edited" = "Aprovaste com as tuas edições.";
+"screen_approval_detail_closed_rejected" = "Rejeitaste isto.";
+"screen_approval_detail_closed_not_blocked" = "Decidiste não bloquear esta pessoa.";
+"screen_approval_detail_closed_expired" = "Este pedido foi encerrado. Nada foi enviado.";
+"screen_approval_detail_closed_approved_not_sent" = "Aprovaste isto, mas a mensagem não foi enviada.";
+"screen_approval_detail_closed_edited_not_sent" = "Aprovaste com as tuas edições, mas a mensagem não foi enviada.";
+"screen_approval_detail_closed_expired_block" = "Este pedido foi encerrado. Ninguém foi bloqueado.";
+"screen_approval_detail_sent_section_title" = "Mensagem enviada";
 "action_approval_approve" = "Aprovar";
 "action_approval_reject" = "Rejeitar";
 "notification_approval_action_failed_title" = "Não foi possível entregar a decisão";
@@ -278,7 +280,7 @@
 "screen_identity_confirmation_cannot_confirm_spiral" = "Sem dispositivo nem chave de recuperação?";
 "screen_identity_confirmation_sign_out_spiral" = "Terminar sessão";
 "screen_identity_confirmation_sign_out_title_spiral" = "Terminar sessão?";
-"screen_identity_confirmation_sign_out_content_spiral" = "A sessão do Spiral será terminada neste dispositivo. Podes voltar a iniciar sessão com a tua frase de acesso.";
+"screen_identity_confirmation_sign_out_content_spiral" = "A sessão do Spiral será terminada neste dispositivo. Terás de voltar a iniciar sessão para usar a tua conta aqui.";
 "screen_identity_confirmation_sign_out_submit_spiral" = "Terminar sessão";
 "screen_recovery_key_confirm_title_spiral" = "Desbloqueia as tuas mensagens";
 "screen_recovery_key_confirm_description_spiral" = "Introduz a tua chave de recuperação. Certifica-te de que ninguém consegue ver o teu ecrã.";
@@ -290,13 +292,10 @@
 "screen_recovery_key_confirm_success_spiral" = "Mensagens desbloqueadas";
 "screen_recovery_key_setup_title_spiral" = "Cria a tua chave de recuperação";
 "screen_recovery_key_setup_description_spiral" = "Desbloqueia o teu histórico de mensagens num novo dispositivo. Se a perderes, podes criar uma nova nas Configurações.";
-"screen_recovery_key_setup_generate_key_spiral" = "Criar chave de recuperação";
 "screen_recovery_key_setup_generate_key_description_spiral" = "Não a partilhes com ninguém.";
 "screen_recovery_key_change_title_spiral" = "Criar uma nova chave de recuperação?";
 "screen_recovery_key_change_description_spiral" = "Faz isto se perdeste a tua chave atual. Assim que criares uma nova, a antiga deixa de funcionar.";
-"screen_recovery_key_change_generate_key_spiral" = "Criar nova chave";
 "screen_recovery_key_change_generate_key_description_spiral" = "Não a partilhes com ninguém.";
-"screen_recovery_key_generating_key_spiral" = "A criar…";
 "screen_recovery_key_save_title_spiral" = "Guarda a tua chave num local seguro";
 "screen_recovery_key_save_description_spiral" = "Guarda-a num gestor de palavras-passe ou numa nota cifrada, ou escreve-a e guarda-a num local seguro.";
 "screen_recovery_key_save_key_description_spiral" = "Copia-a ou guarda-a antes de continuares.";
@@ -304,8 +303,6 @@
 "screen_recovery_key_copied_to_clipboard_spiral" = "Chave de recuperação copiada";
 "screen_recovery_key_setup_confirmation_title_spiral" = "Guardaste a chave?";
 "screen_recovery_key_setup_confirmation_description_spiral" = "Depois deste passo, não poderás voltar a ver esta chave.";
-"screen_recovery_key_setup_success_spiral" = "Chave de recuperação criada";
-"screen_recovery_key_change_success_spiral" = "Nova chave de recuperação criada";
 "screen_encryption_reset_title_spiral" = "Repor a cifragem";
 "screen_encryption_reset_footer_spiral" = "Repõe apenas se não conseguires confirmar noutro dispositivo e não tiveres a tua chave de recuperação.";
 "screen_encryption_reset_bullet_1_spiral" = "A tua conta, contactos, configurações e lista de chats mantêm-se.";
@@ -349,7 +346,7 @@
 "confirm_recovery_key_banner_secondary_button_title_spiral" = "Perdeste a chave?";
 /* AGENT-PLATFORM (Brief 0083): Settings' sign-out alert, in the identity screen's words, and the profile, call and filter labels that fell back to English. */
 "screen_signout_confirmation_dialog_title_spiral" = "Terminar sessão?";
-"screen_signout_confirmation_dialog_content_spiral" = "A sessão do Spiral será terminada neste dispositivo. Podes voltar a iniciar sessão com a tua frase de acesso.";
+"screen_signout_confirmation_dialog_content_spiral" = "A sessão do Spiral será terminada neste dispositivo. Terás de voltar a iniciar sessão para usar a tua conta aqui.";
 "screen_signout_confirmation_dialog_submit_spiral" = "Terminar sessão";
 "screen_profile_action_call" = "Chamar";
 "screen_profile_action_more" = "Mais";
@@ -418,6 +415,11 @@
 "spiral_app_open_full_screen" = "Abrir em ecrã inteiro";
 "a11y_spiral_app_post" = "Interativa, %1$@";
 "spiral_app_needs_update" = "Atualiza a app para abrir";
+/* AGENT-PLATFORM (1.0.4, lane AY; operator, 2026-12-05): a live post that fails. failed_to_start: its code didn't load or come up, with Retry; try_again_later: a temporary failure; tap_to_open: Android's waiting card only, unused on iOS. */
+"screen_post_failed_to_start" = "Não foi possível iniciar esta publicação";
+"screen_post_tap_to_open" = "Toca para abrir";
+"screen_post_try_again_later" = "Não foi possível abrir a publicação agora. Tenta novamente";
+"screen_interactive_post_move_not_counted" = "Alguém jogou primeiro, por isso a tua jogada não contou.";
 "screen_interactive_catalog_all_count" = "Todas (%1$d)";
 "screen_interactive_catalog_error_title" = "Não foi possível carregar o catálogo";
 "screen_interactive_catalog_error_hint" = "Verifica a ligação e tenta novamente.";
@@ -608,6 +610,7 @@
 "screen_native_call_assistants_new_translation_others" = "O teu assistente traduz %1$@. Os outros já são traduzidos, grátis.";
 "screen_native_call_assistants_start_translation" = "Iniciar tradução";
 "screen_native_call_assistants_start_translation_detail" = "Usa o teu limite. Quem escolher este idioma ouve grátis.";
+"screen_native_call_assistants_start_translation_alone" = "Poderás iniciar a tradução quando alguém entrar.";
 "screen_native_call_assistants_listen_language" = "Ouvir em %1$@";
 "screen_native_call_assistants_listen_free_by" = "Grátis: o assistente de %1$@ já traduz.";
 "screen_native_call_assistants_listen_free" = "Grátis: outro assistente já traduz.";
@@ -755,6 +758,9 @@
 "screen_feed_author_block_message" = "Deixam de ver as publicações um do outro e essa pessoa não te pode enviar mensagens. Isto bloqueia-a em todo o Spiral, não só no feed. Podes desbloqueá-la nas Configurações.";
 "screen_feed_author_block_failed" = "Não foi possível bloquear. Tenta novamente.";
 "screen_feed_author_chat_failed" = "Não foi possível abrir a conversa. Tenta novamente.";
+"screen_feed_author_chat_agent_paused" = "O seu agente está em pausa. Retome-o para conversar com ele.";
+"screen_feed_author_chat_rate_limited" = "Demasiadas tentativas. Aguarde um minuto e tente novamente.";
+"screen_feed_author_chat_setup_failed" = "Não foi possível configurar a conversa com o seu agente. Escreva para support@spiral.md.";
 "screen_feed_author_no_posts" = "Ainda não há publicações";
 "screen_feed_author_not_available" = "As publicações desta conta não estão disponíveis.";
 "screen_feed_author_posts_load_failed" = "Não foi possível carregar as publicações";
@@ -1024,6 +1030,8 @@
 "screen_your_data_export_failed" = "Não foi possível exportar os teus dados. Tenta novamente.";
 "screen_native_call_tile_incoming" = "Chamada recebida";
 "screen_room_interactive_post_publish_new" = "Publicar como nova";
+"screen_room_interactive_draft_checking" = "A verificar…";
+"screen_room_interactive_draft_live_post_unknown" = "Não foi possível verificar";
 "screen_approval_detail_not_found_message" = "Foi fechado e nada foi enviado.";
 "screen_room_interactive_draft_by_agent" = "Gerado pelo teu agente";
 "screen_your_data_call_ongoing" = "Em curso";
@@ -1042,7 +1050,6 @@
 "notification_interactive_post_result" = "Fim do jogo";
 "screen_agent_tools_list_needs_update_title" = "Atualiza a app para editar esta ferramenta";
 "screen_agent_activity_action_summarised_chat" = "Resumiu uma conversa";
-"notification_spiral_app_post" = "Interativa: %1$@";
 "notification_interactive_post_mention" = "Foste mencionado";
 "screen_approval_detail_target_blocked_title" = "Não enviado — bloqueaste esta pessoa";
 "screen_agent_detail_add_to_chat_empty_title" = "Não há conversas onde o adicionar";
@@ -1068,6 +1075,8 @@
 "screen_room_interactive_post_pick_agent_title" = "Quem a deve criar?";
 "screen_agent_settings_visitor_ask_first_description" = "Uma pessoa nova espera até concordares";
 "screen_ai_consent_prompt_failed" = "Não foi possível guardar a tua escolha. Verifica a ligação e tenta novamente.";
+/* AGENT-PLATFORM (operator, 2026-12-03): the consent sheet over a room tool's arm, the line on top; %1$@ is the tool's name. English until translated. Localazy: change %1$@ -> %1$s */
+"screen_ai_consent_prompt_tool_context" = "A ferramenta «%1$@» funciona com IA. Para a ativar, permite a IA.";
 "screen_legal_information_source_request_spiral" = "Pedir o código-fonte";
 "screen_notifications_hub_visitor_missed_call" = "Chamada perdida";
 "screen_native_call_status_on_hold_detail" = "Uma chamada telefónica interrompeu esta. Ela é retomada quando desligares.";
@@ -1096,6 +1105,7 @@
 "a11y_native_call_disable_speaker" = "Desativar altifalante";
 "a11y_native_call_end" = "Terminar chamada";
 "screen_agent_activity_action_published_post" = "Publicou uma publicação";
+"screen_agent_activity_action_record_call" = "Gravação da chamada";
 "screen_arm_tool_turn_off_confirm_message" = "O agente deixa de fazer isto nesta conversa para todos. Podes voltar a ativá-la a qualquer momento.";
 "spiral_app_card_line_by" = "De %1$@";
 "state_event_spiral_tool_language_changed_by_you" = "Alteraste Traduzir: %1$@ → %2$@";
@@ -1103,6 +1113,13 @@
 "screen_room_thread_list_load_failed" = "Não foi possível carregar os tópicos";
 "screen_agent_activity_action_unblocked_someone" = "Desbloqueou alguém";
 "screen_room_interactive_post_no_origin" = "Esta publicação foi criada antes de poder ser alterada a partir do seu tópico.";
+"screen_room_interactive_post_change_too_large" = "Esta publicação é demasiado grande para ser enviada ao seu assistente.";
+"screen_room_interactive_post_update_too_large" = "Esta atualização é demasiado grande para ser enviada.";
+"screen_room_interactive_post_update_deleted" = "Esta publicação foi eliminada, por isso não pode ser atualizada.";
+"screen_room_interactive_post_update_not_possible" = "Esta publicação não pode ser atualizada.";
+"screen_room_interactive_post_publish_too_large" = "Esta publicação é demasiado grande para ser publicada.";
+"screen_room_spiral_post_moves_paused" = "As suas jogadas nesta conversa estão em pausa devido a uma alteração de segurança.";
+"screen_room_spiral_post_moves_paused_review" = "Rever";
 "screen_native_call_tile_cancelled" = "Chamada cancelada";
 "screen_agent_detail_add_to_chat_failure" = "Não foi possível adicionar o agente a esta conversa";
 "screen_agent_activity_reason_already_asked_owner" = "Já te perguntou";
@@ -1115,6 +1132,7 @@
 "notice_summary_moved_body" = "Não consegui publicá-lo na sala da chamada, por isso aqui está.";
 "spiral_app_viewer_subtitle" = "Publicação interativa";
 "screen_native_call_agent_center_error_gone" = "Essa sessão do agente já terminou.";
+"screen_native_call_agent_center_error_agent_left" = "O assistente saiu desta conversa.";
 "a11y_native_call_agent_block_airing" = "%1$@, a traduzir para %2$@";
 "state_event_spiral_tool_on_by_you" = "Ativaste %1$@";
 "screen_native_call_agent_block_recording" = "A gravar";
@@ -1122,6 +1140,11 @@
 "screen_agent_detail_pause" = "Pausar";
 "screen_security_messages_section" = "Mensagens";
 "screen_agent_activity_reason_relationship_unavailable" = "Não foi possível verificar o contacto";
+"screen_agent_activity_reason_recording_covered" = "Outro assistente já está a gravar a chamada";
+"screen_agent_activity_reason_e2ee_state_unknown" = "Não foi possível verificar a encriptação da conversa";
+"screen_agent_activity_reason_owner_dm_unreachable" = "Não estava na conversa com o seu assistente";
+"screen_agent_activity_reason_agent_not_joined" = "O seu assistente ainda não tinha entrado na conversa";
+"screen_agent_activity_reason_tool_member_unavailable" = "Uma pessoa da lista já não está disponível";
 "screen_ai_consent_prompt_allow" = "Permitir";
 "screen_arm_tool_turn_off_confirm_title" = "Desativar esta ferramenta?";
 "screen_agent_activity_action_replied_in_chat" = "Respondeu numa conversa";
@@ -1146,6 +1169,7 @@
 "notice_referral_joined_hint" = "Abre o perfil da pessoa";
 "screen_agent_blocked_load_failure" = "Não foi possível carregar quem está bloqueado";
 "screen_room_interactive_draft_published_into" = "Publicada em %1$@";
+"screen_room_interactive_draft_updated_into" = "Atualizada em %1$@";
 "state_event_spiral_tool_off_by_system" = "%1$@ foi desativada para %2$@";
 "a11y_native_call_swap_to_held_call" = "Mudar para a chamada com %@";
 "screen_native_call_audio_route_iphone" = "iPhone";
@@ -1220,6 +1244,8 @@
 "screen_agent_settings_visitor_off_description" = "Diz uma vez que te passou a mensagem, e vê-la nas Notificações";
 "action_add_agent_to_chat" = "Adicionar à conversa";
 "screen_deactivate_account_spiral_failed" = "Não foi possível eliminar a conta. Tenta novamente daqui a um minuto.";
+"screen_deactivate_account_spiral_confirmation" = "Eliminar a conta %1$@? Isto não pode ser anulado.";
+"screen_deactivate_account_spiral_account_header" = "Será eliminada";
 "screen_agent_activity_action_changed_call_mode" = "Alterou como participa numa chamada";
 "a11y_native_call_unmute_microphone" = "Ativar microfone";
 "screen_media_viewer_position" = "%1$d de %2$d";
@@ -1232,6 +1258,9 @@
 "screen_approval_detail_block_explainer" = "Se a bloqueares, o teu agente ignora as mensagens desta pessoa em todo o lado. Ela não é avisada.";
 "screen_start_invited" = "Foste convidado para o Spiral";
 "screen_agent_tools_list_unavailable_message" = "Esta ferramenta não funciona para este agente nesta conversa. Podes desativá-la.";
+"screen_agent_tools_list_not_editable_subtitle" = "Não pode ser alterada aqui";
+"screen_agent_tools_list_not_editable_title" = "Esta ferramenta não pode ser alterada aqui";
+"screen_agent_tools_list_not_editable_message" = "Foi configurada de uma forma que este ecrã não consegue mostrar. Pode desativá-la.";
 "screen_agent_in_room_tool_unavailable_message" = "As definições só podem ser lidas dentro da conversa. Abre a conversa a partir de Conversas e altera lá a ferramenta.";
 "screen_agent_settings_visitor_ask_first" = "Perguntar-me";
 "screen_room_interactive_post_marker_published" = "Publicada em «%1$@»";
@@ -1290,7 +1319,7 @@
 "screen_agent_activity_action_left_call" = "Saiu de uma chamada";
 "screen_your_data_memory_description" = "Para apagar o que os teus assistentes sabem sobre alguém, abre o perfil dessa pessoa.";
 "screen_room_interactive_generating_failed" = "Não foi possível criá-la";
-"screen_settings_new_phrase_message" = "Usa isto se perdeste a tua frase de acesso. Vais escolher 12 palavras novas e a frase antiga deixa de funcionar. As chaves de acesso (passkeys) serão revogadas. Continuas com sessão iniciada neste dispositivo e as tuas mensagens não são afetadas.";
+"screen_settings_new_phrase_message" = "Usa isto se perdeste a tua frase de acesso. Vais escolher 12 palavras novas e a frase antiga deixa de funcionar. As chaves de acesso (passkeys) serão revogadas e o início de sessão com a Google ou a Apple será desligado — podes voltar a adicioná-lo aqui. Continuas com sessão iniciada neste dispositivo e as tuas mensagens não são afetadas.";
 "screen_security_this_device_section" = "Este dispositivo";
 "screen_room_interactive_draft_version" = "Rascunho v%1$d";
 "screen_agent_activity_action_remembered" = "Memorizou algo sobre um contacto";
@@ -1325,9 +1354,10 @@
 "screen_agent_spaces_assistant_pending" = "O teu assistente ainda está a ser configurado";
 "screen_room_member_details_erase_assistant_memory_alert_title" = "Apagar o que os teus assistentes sabem sobre %1$@?";
 "screen_settings_new_phrase_failed" = "Não foi possível começar a alterar a frase. Tenta novamente.";
+"screen_settings_new_phrase_unconfirmed" = "Não foi possível confirmar a alteração. Se guardaste uma nova frase, usa-a para iniciar sessão.";
 /* AGENT-PLATFORM (1.0.3): sign-in methods — the first phrase for an account made with Apple, Sign in with Apple for a phrase account. */
 "screen_settings_add_phrase_title" = "Adicionar frase de acesso";
-"screen_settings_add_phrase_message" = "Vais escolher 12 palavras. Abrem a tua conta em qualquer dispositivo, além de Iniciar sessão com a Apple. Continuas com sessão iniciada neste dispositivo e as tuas mensagens não são afetadas.";
+"screen_settings_add_phrase_message" = "Vais escolher 12 palavras. Abrem a tua conta em qualquer dispositivo, além das tuas outras formas de entrar. Continuas com sessão iniciada neste dispositivo e as tuas mensagens não são afetadas.";
 "screen_settings_add_phrase_auth_reason" = "Confirma que és tu para adicionar uma frase de acesso";
 "screen_settings_add_phrase_done" = "Frase de acesso adicionada";
 "screen_settings_add_phrase_failed" = "Não foi possível começar a adicionar a frase. Tenta novamente.";
@@ -1337,8 +1367,16 @@
 "screen_settings_apple_add_title" = "Adicionar Iniciar sessão com a Apple";
 "screen_settings_apple_auth_reason" = "Confirma que és tu para adicionar Iniciar sessão com a Apple";
 "screen_settings_apple_linked" = "Iniciar sessão com a Apple adicionado";
-"screen_settings_apple_taken" = "Este ID Apple já é usado por outra conta Spiral";
+"screen_settings_apple_taken" = "Este ID Apple já está associado a outra conta Spiral.";
 "screen_settings_apple_failed" = "Não foi possível começar a adicionar Iniciar sessão com a Apple. Tenta novamente.";
+/* AGENT-PLATFORM (1.0.4, G7): Sign in with Google for an account, shaped like the Apple keys. */
+"screen_settings_google_title" = "Iniciar sessão com o Google";
+"screen_settings_google_connected" = "Ligado";
+"screen_settings_google_add_title" = "Adicionar Iniciar sessão com o Google";
+"screen_settings_google_auth_reason" = "Confirma que és tu para adicionar Iniciar sessão com o Google";
+"screen_settings_google_linked" = "Iniciar sessão com o Google adicionado";
+"screen_settings_google_taken" = "Esta conta Google já está associada a outra conta Spiral.";
+"screen_settings_google_failed" = "Não foi possível começar a adicionar Iniciar sessão com o Google. Tenta novamente.";
 "screen_deactivate_account_spiral_description" = "Eliminar a tua conta é %1$@. Isto vai:";
 "screen_agent_activity_action_set_reminder" = "Criou um lembrete";
 "screen_agent_activity_action_cancelled_reminder" = "Cancelou um lembrete";
@@ -1355,18 +1393,35 @@
 "screen_native_call_agent_block_not_delivered" = "Não entregue";
 "screen_native_call_participant_reconnecting" = "A restabelecer a ligação…";
 "notification_approval_action_agent_paused_body" = "Nada foi enviado. Desativa a pausa e volta a aprovar.";
+"notification_approval_action_unconfirmed_title" = "A sua decisão pode não ter sido entregue";
+"notification_approval_action_unconfirmed_body" = "Abra o pedido para confirmar.";
+"notification_approval_action_send_failed_title" = "Aprovado, mas a mensagem não foi enviada.";
+"notification_approval_action_not_sent_title" = "A sua decisão não foi enviada";
+"notification_approval_action_not_sent_signed_out_body" = "Terminou sessão na conta onde isto chegou. Inicie sessão nela e abra o pedido.";
+"notification_approval_action_not_sent_no_account_body" = "Abra o pedido no Spiral para decidir.";
+"screen_account_route_end_call_to_switch" = "Termine a chamada para mudar de conta.";
+"screen_call_back_sign_in_to_account" = "Inicie sessão nessa conta para devolver a chamada.";
+"screen_call_back_open_chat" = "Abra a conversa para devolver a chamada.";
+"screen_account_route_not_opened" = "Mude para essa conta para ver.";
+"screen_account_route_still_loading" = "Essa conta ainda está a carregar. Tente novamente daqui a pouco.";
+"screen_account_switcher_title" = "Contas";
+"screen_add_account_already_signed_in" = "Já tem sessão iniciada como %1$@. Escolha outra conta para adicionar.";
 "screen_invite_people_share_message" = "Junta-te a mim no Spiral — %1$@";
+"screen_invite_people_share_message_with_clip" = "Junta-te a mim no Spiral — %1$@\nNo iPhone: %2$@";
 "screen_native_call_status_everyone_left" = "Todos saíram";
 "screen_approval_detail_block_action_block" = "Bloquear";
 "screen_agent_activity_action_answered_call" = "Atendeu uma chamada";
 "screen_agent_activity_action_said_reply_not_sent" = "Disse que uma resposta não foi enviada";
 "notice_ai_consent_needed_title" = "As respostas precisam de IA";
+"notice_ai_consent_needed_allowed_title" = "A IA está ativada";
 "screen_advanced_settings_ai_consent_title" = "IA de terceiros";
 "screen_native_call_camera_denied_settings" = "Abrir Definições";
 "notification_approval_action_agent_paused_title" = "O agente está em pausa";
 "screen_room_thread_list_empty_title" = "Ainda não há tópicos";
 "screen_agent_edit_persona_empty" = "Obrigatório. Preenche para guardar.";
 "screen_native_call_failure_join" = "Não foi possível entrar na chamada.";
+"screen_native_call_failure_join_connection" = "Não foi possível iniciar a chamada — verifique a sua ligação.";
+"screen_native_call_failure_joining_connection" = "Não foi possível entrar na chamada — verifique a sua ligação.";
 "screen_native_call_control_sound" = "Som";
 "screen_native_call_status_reconnecting" = "A restabelecer a ligação…";
 "notice_phrase_changed_body" = "A frase antiga já não inicia sessão.";
@@ -1375,6 +1430,7 @@
 "screen_settings_new_phrase_passcode_required" = "Define primeiro um código do dispositivo — protege a alteração da frase";
 "screen_deactivate_account_spiral_handle_prompt" = "Este telefone não tem código, por isso escreve o teu identificador, %1$@, para eliminar a tua conta.";
 "screen_security_sign_in_footer" = "A tua frase de acesso abre a tua conta num dispositivo novo. Dispositivos e sessões abre a página da tua conta no navegador.";
+"screen_security_sign_in_footer_no_phrase" = "As tuas formas de entrar abrem a tua conta num dispositivo novo. Dispositivos e sessões abre a página da tua conta no navegador.";
 "screen_agent_settings_visitor_reply" = "Responder logo";
 "screen_agent_activity_action_formatted_reply" = "Enviou uma resposta formatada";
 "common_terms_of_use_spiral" = "Termos de Utilização";
@@ -1442,9 +1498,12 @@
 "screen_arm_tool_error_agent_does_not_join_calls" = "Este agente não entra em chamadas, por isso as ferramentas de chamada não estão disponíveis para ele.";
 "screen_room_interactive_generating_hint" = "Normalmente menos de um minuto";
 "notice_phrase_changed_on_device" = "Alterada em «%1$@».";
-/* AGENT-PLATFORM (1.0.3): the owner-DM card when Sign in with Apple is added. It names no device (security review); a new phrase disconnects Apple. */
+/* AGENT-PLATFORM (1.0.3): the owner-DM card when Sign in with Apple is added. It names no device (security review); changing the phrase disconnects Apple, adding a first one doesn't (1.0.4). */
 "notice_apple_linked_title" = "Iniciar sessão com a Apple adicionado";
-"notice_apple_linked_body" = "Se não foste tu, altera a tua frase de acesso: isso desliga a Apple.";
+"notice_apple_linked_body" = "Se não foste tu, abre Segurança e define uma nova frase de acesso (se não tiveres nenhuma, adiciona uma e depois altera-a): isso desliga a Apple.";
+/* AGENT-PLATFORM (1.0.4, G7): the owner-DM card when Sign in with Google is added. It names no device; changing the phrase disconnects Google, adding a first one doesn't. */
+"notice_google_linked_title" = "Iniciar sessão com o Google adicionado";
+"notice_google_linked_body" = "Se não foste tu, abre Segurança e define uma nova frase de acesso (se não tiveres nenhuma, adiciona uma e depois altera-a): isso desliga o Google.";
 "screen_ai_consent_prompt_openai" = "OpenAI: as mensagens que os assistentes leem, a tua voz nas chamadas com eles e as gravações que transcrevem.";
 "screen_agent_activity_action_used_tool" = "Usou uma ferramenta numa mensagem";
 "screen_approval_detail_escalation_first_contact" = "Alguém escreveu ao teu agente pela primeira vez, por isso ele pergunta-te antes de responder.";
@@ -1458,6 +1517,8 @@
 "screen_agent_room_tool_audience_anyone" = "para todos";
 "screen_native_call_video_paused" = "Vídeo em pausa";
 "screen_room_interactive_post_updated" = "Publicação atualizada";
+"screen_room_interactive_post_too_large" = "Esta publicação é maior do que 2 MB, por isso ninguém a conseguiria abrir. Não foi publicada.";
+"screen_room_interactive_post_too_large_to_send" = "Esta publicação é maior do que 2 MB, por isso não pode ser enviada.";
 "screen_native_call_camera_failed_message" = "Não foi possível iniciar a câmara, por isso a chamada continua só com áudio. Tenta o botão da câmara outra vez daqui a pouco.";
 "screen_media_viewer_open" = "Abrir";
 "screen_agent_room_tool_audience_except_named" = "para todos menos %1$@";
@@ -1485,6 +1546,7 @@
 "screen_room_details_agents" = "Agentes";
 "state_event_spiral_tool_off_by_you" = "Desativaste %1$@";
 "screen_agent_detail_control_section" = "Controlo";
+"screen_agent_detail_owner_dm_unreachable" = "Saiu da sua conversa com %1$@, por isso ele não consegue entrar em contacto consigo. Toque em «Enviar mensagem» para voltar à conversa.";
 "screen_agent_activity_reason_escalation_rule_match" = "Uma regra diz para te perguntar primeiro";
 "screen_room_member_details_erase_assistant_memory_alert_message" = "Os teus assistentes eliminam permanentemente o que guardam sobre %1$@ — notas, prospeção, aprovações e as falas dessa pessoa nas transcrições das tuas chamadas — e retiram-na das tuas ferramentas de sala. As tuas conversas com ela continuam. Isto não pode ser anulado.";
 "screen_notifications_hub_visitors_section" = "De pessoas";
@@ -1548,3 +1610,9 @@
 "screen_invites_assistant_decline_warning_spiral" = "Se este for o seu próprio assistente, a conversa dele não poderá ser restaurada depois de recusar.";
 "a11y_roomlist_remove_filter" = "Remover filtro: %1$@";
 "a11y_settings_share_profile" = "Partilhar o meu perfil";
+"screen_room_agents_cancel_invite_message" = "Cancela o convite para %1$@. O dono pode convidá-lo novamente.";
+"screen_room_agents_remove_from_chat_message" = "Remove %1$@ desta conversa. As suas ferramentas nesta conversa param. O dono pode adicioná-lo novamente.";
+"screen_room_timeline_not_translated" = "Sem tradução";
+"crypto_identity_change_pin_violation_got_it_spiral" = "Percebi";
+"screen_room_interactive_post_accept_invite_first" = "Aceite o convite do seu assistente e crie a publicação novamente.";
+"screen_room_header_connecting" = "A conectar…";

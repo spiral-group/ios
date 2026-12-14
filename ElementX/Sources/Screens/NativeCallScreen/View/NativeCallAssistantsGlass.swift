@@ -59,9 +59,8 @@ private struct NativeCallAssistantJobButton: View {
     let isInteractive: Bool
     let action: () -> Void
 
-    /// The covered «Записує» is dimmed and still takes a tap: it says who records (question 404).
     private var takesTaps: Bool {
-        isInteractive && (button.isEnabled || button.isCovered) && !button.isBusy
+        button.takesTaps(isInteractive: isInteractive)
     }
 
     private var opacity: Double {
@@ -98,8 +97,7 @@ private struct NativeCallAssistantJobButton: View {
         .allowsHitTesting(takesTaps)
         .accessibilityRespondsToUserInteraction(takesTaps)
         .accessibilityLabel(NativeCallAssistantsCopy.title(button.job))
-        // Question 404: «Записує» or «Продовжити» as the recording button's value, so the job keeps its name.
-        .accessibilityValue(button.cover == nil ? "" : NativeCallAssistantsCopy.title(button))
+        .accessibilityValue(button.accessibilityValue)
         .accessibilityAddTraits(button.isOn ? [.isToggle, .isSelected] : button.isCovered ? [] : [.isToggle])
     }
 
@@ -448,7 +446,12 @@ struct NativeCallSheetPrimaryButton: View {
     let title: String
     var isDestructive = false
     var isWaiting = false
+    /// It can't be tapped yet, and the line beside it says why (VoiceOver reads that line, once, and the button as
+    /// dimmed): Compound's disabled primary look (decisions 322, 329), the same size, so nothing moves when it can.
+    var isDisabled = false
     let action: () -> Void
+
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         Button(action: action) {
@@ -461,13 +464,19 @@ struct NativeCallSheetPrimaryButton: View {
                         .tint(Color.compound.iconOnSolidPrimary)
                 }
             }
-            .foregroundStyle(.compound.textOnSolidPrimary)
+            .foregroundStyle(isDisabled ? Color.compound.textDisabled : .compound.textOnSolidPrimary)
             .frame(maxWidth: .infinity, minHeight: NativeCallSheetMetrics.actionHeight)
-            .background(isDestructive ? Color.compound.bgCriticalPrimary : .compound.bgAccentRest, in: Capsule())
+            .background(background, in: Capsule())
             .contentShape(.capsule)
         }
         .buttonStyle(.plain)
+        .disabled(isDisabled)
         .allowsHitTesting(!isWaiting)
+    }
+
+    private var background: Color {
+        if isDisabled { return colorScheme == .dark ? .compound.bgCanvasDisabled : .compound.bgActionPrimaryDisabled }
+        return isDestructive ? .compound.bgCriticalPrimary : .compound.bgAccentRest
     }
 }
 

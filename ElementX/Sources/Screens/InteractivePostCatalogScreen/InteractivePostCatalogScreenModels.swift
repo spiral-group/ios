@@ -11,6 +11,7 @@
 // each a generation thread in your DM with the agent, and the thread is the record.
 //
 
+import MatrixRustSDK
 import SFSafeSymbols
 import SwiftUI
 
@@ -46,8 +47,8 @@ enum InteractivePostCatalogScreenViewModelAction {
     /// A thread with the agent, opening with these words when there are any.
     case startNew(description: String?)
     case openThread(InteractivePostThreadItem)
-    case publishTemplate(SpiralAppTemplate)
-    case changeTemplate(SpiralAppTemplate)
+    case publishTemplate(SpiralCatalogItem)
+    case changeTemplate(SpiralCatalogItem)
     /// The Agents tab, where the person's agent is or will be (question 412).
     case showAgents
     /// The agents couldn't be read: read them again, with the catalogue left open.
@@ -96,59 +97,56 @@ struct InteractivePostCatalogFact: Equatable, Identifiable {
     let symbol: SFSymbol
     let text: String
 
-    /// The most a post page shows: who it is for, then how it plays.
-    static let maximum = 3
-
-    /// A template's facts as the page shows them: players first, then its traits
-    /// in the catalogue's order. Nothing for a catalogue packed before them.
-    static func facts(of template: SpiralAppTemplate) -> [InteractivePostCatalogFact] {
-        var facts = template.players.map { [players($0)] } ?? []
-        facts += template.traits.map { trait($0, players: template.players) }
-        return Array(facts.prefix(maximum))
+    /// A template's facts as the page shows them: who it is for, then how it plays. Rust picks them,
+    /// orders them and keeps at most three; a catalogue packed before them has none. The ids are the
+    /// ones the page had before (`players`, then each trait's name), so its identifiers stay put.
+    static func facts(of template: SpiralCatalogItem) -> [InteractivePostCatalogFact] {
+        template.facts.map(fact)
     }
 
-    private static func players(_ players: SpiralAppTemplate.Players) -> InteractivePostCatalogFact {
-        switch players {
-        case .solo: .init(id: "players", symbol: .person, text: UntranslatedL10n.screenInteractiveCatalogFactPlayersSolo)
-        case .two: .init(id: "players", symbol: .person2, text: UntranslatedL10n.screenInteractiveCatalogFactPlayersTwo)
-        case .group: .init(id: "players", symbol: .person3, text: UntranslatedL10n.screenInteractiveCatalogFactPlayersGroup)
+    private static func fact(_ fact: SpiralCatalogFact) -> InteractivePostCatalogFact {
+        let (id, symbol, text): (String, SFSymbol, String) = switch fact {
+        case .playersSolo: ("players", .person, UntranslatedL10n.screenInteractiveCatalogFactPlayersSolo)
+        case .playersTwo: ("players", .person2, UntranslatedL10n.screenInteractiveCatalogFactPlayersTwo)
+        case .playersGroup: ("players", .person3, UntranslatedL10n.screenInteractiveCatalogFactPlayersGroup)
+        case .sealed: ("sealed", .eyeSlash, UntranslatedL10n.screenInteractiveCatalogFactSealed)
+        case .sealedTwo: ("sealed", .eyeSlash, UntranslatedL10n.screenInteractiveCatalogFactSealedTwo)
+        case .secret: ("secret", .lock, UntranslatedL10n.screenInteractiveCatalogFactSecret)
+        case .turns: ("turns", .arrowLeftArrowRight, UntranslatedL10n.screenInteractiveCatalogFactTurns)
+        case .live: ("live", .dotRadiowavesLeftAndRight, UntranslatedL10n.screenInteractiveCatalogFactLive)
+        case .sameForAll: ("sameForAll", .equalCircle, UntranslatedL10n.screenInteractiveCatalogFactSameForAll)
+        case .score: ("score", .trophy, UntranslatedL10n.screenInteractiveCatalogFactScore)
+        case .names: ("names", .personTextRectangle, UntranslatedL10n.screenInteractiveCatalogFactNames)
+        case .agentFills: ("agentFills", .sparkles, UntranslatedL10n.screenInteractiveCatalogFactAgentFills)
+        case .shown: ("shown", .eye, UntranslatedL10n.screenInteractiveCatalogFactShown)
+        case .together: ("together", .plusCircle, UntranslatedL10n.screenInteractiveCatalogFactTogether)
         }
-    }
-
-    private static func trait(_ trait: SpiralAppTemplate.Trait, players: SpiralAppTemplate.Players?) -> InteractivePostCatalogFact {
-        let (symbol, text): (SFSymbol, String) = switch trait {
-        case .sealed: (.eyeSlash, players == .two ? UntranslatedL10n.screenInteractiveCatalogFactSealedTwo : UntranslatedL10n.screenInteractiveCatalogFactSealed)
-        case .secret: (.lock, UntranslatedL10n.screenInteractiveCatalogFactSecret)
-        case .turns: (.arrowLeftArrowRight, UntranslatedL10n.screenInteractiveCatalogFactTurns)
-        case .live: (.dotRadiowavesLeftAndRight, UntranslatedL10n.screenInteractiveCatalogFactLive)
-        case .sameForAll: (.equalCircle, UntranslatedL10n.screenInteractiveCatalogFactSameForAll)
-        case .score: (.trophy, UntranslatedL10n.screenInteractiveCatalogFactScore)
-        case .names: (.personTextRectangle, UntranslatedL10n.screenInteractiveCatalogFactNames)
-        case .agentFills: (.sparkles, UntranslatedL10n.screenInteractiveCatalogFactAgentFills)
-        case .shown: (.eye, UntranslatedL10n.screenInteractiveCatalogFactShown)
-        case .together: (.plusCircle, UntranslatedL10n.screenInteractiveCatalogFactTogether)
-        }
-        return .init(id: trait.rawValue, symbol: symbol, text: text)
+        return .init(id: id, symbol: symbol, text: text)
     }
 }
 
 /// What the catalogue shows under its chips.
 enum InteractivePostCatalogContent: Equatable {
     /// Every section, a shelf each.
-    case shelves([SpiralAppCatalog.Section])
+    case shelves([SpiralCatalogSection])
     /// One section, or what a search found, as a grid.
-    case grid([SpiralAppTemplate])
+    case grid([SpiralCatalogItem])
     /// A search that found nothing.
     case noResults(query: String)
 }
 
 /// The post page: the posts it swipes through, one section's, and the one on screen.
 struct InteractivePostCatalogPage: Equatable {
-    let section: SpiralAppCatalog.Section
+    let section: SpiralCatalogSection
     var currentID: String
 
     var position: Int {
-        (section.items.firstIndex(of: currentID) ?? 0) + 1
+        (section.items.firstIndex { $0.id == currentID } ?? 0) + 1
+    }
+
+    /// The template the page is on, from the page's own section.
+    var current: SpiralCatalogItem? {
+        section.items.first { $0.id == currentID }
     }
 }
 
@@ -169,11 +167,17 @@ struct InteractivePostCatalogScreenViewState: BindableState {
 
     /// The one-time introduction is over, or was never wanted (a link).
     var hasSeenIntroduction = true
-    var catalog: SpiralAppCatalog?
+    var catalog: SpiralCatalog?
     var catalogLoad = InteractivePostCatalogLoad.loading
     /// The catalogue's sections as this room shows them, ordered once, as the
     /// catalogue arrives: shelves never move under a reader.
-    var shelves: [SpiralAppCatalog.Section] = []
+    var shelves: [SpiralCatalogSection] = []
+    /// The room's people the shelves were ordered for: a search goes through
+    /// the shelves in the same order. Nil when they weren't known.
+    var shelvesPeople: UInt32?
+    /// The introduction's fan and the «New» slider, read with the shelves.
+    var introduction: [SpiralCatalogItem] = []
+    var newTemplates: [SpiralCatalogItem] = []
     /// Every template packed as the room would receive it, by id — read once
     /// the catalogue arrives, so the page runs the template itself (§ 5.61).
     var artifacts: [String: SpiralAppArtifact] = [:]
@@ -209,40 +213,48 @@ extension InteractivePostCatalogScreenViewState {
         bindings.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// The chips' sections, then the search, decide what shows.
+    /// The catalogue as this room shows it, read once as it arrives: the shelves
+    /// ordered for the room's people, the introduction and what is new.
+    mutating func show(_ catalog: SpiralCatalog, peopleInRoom: Int?) {
+        let people = peopleInRoom.map { UInt32(clamping: $0) }
+        self.catalog = catalog
+        shelves = catalog.sections(people: people)
+        shelvesPeople = people
+        introduction = catalog.introduction()
+        newTemplates = catalog.newItems()
+    }
+
+    /// The chips' sections, then the search, decide what shows. Rust searches
+    /// (`SpiralCatalog.search`): nil is no search, an empty list found nothing.
     var content: InteractivePostCatalogContent {
-        let query = trimmedQuery
-        let chosen = bindings.sectionID.flatMap(section)
-        guard !query.isEmpty else {
-            return chosen.map { .grid(templates(of: $0)) } ?? .shelves(shelves)
+        guard let catalog else {
+            return trimmedQuery.isEmpty ? .shelves(shelves) : .noResults(query: trimmedQuery)
         }
-        let sections = chosen.map { [$0] } ?? shelves
-        var seen = Set<String>()
-        let found = sections
-            .flatMap { section in templates(of: section).filter { matches($0, in: section, query: query) } }
-            .filter { seen.insert($0.id).inserted }
-        return found.isEmpty ? .noResults(query: query) : .grid(found)
+        guard let found = catalog.search(query: bindings.searchQuery, people: shelvesPeople, sectionId: bindings.sectionID) else {
+            return bindings.sectionID.flatMap(section).map { .grid($0.items) } ?? .shelves(shelves)
+        }
+        return found.isEmpty ? .noResults(query: trimmedQuery) : .grid(found)
     }
 
-    /// A template's own words, and the name of any section it is in.
-    func matches(_ template: SpiralAppTemplate, in section: SpiralAppCatalog.Section, query: String) -> Bool {
-        [template.localizedTitle, template.localizedDescription, section.localizedTitle].contains { $0.localizedStandardContains(query) }
+    func templates(of section: SpiralCatalogSection) -> [SpiralCatalogItem] {
+        section.items
     }
 
-    func templates(of section: SpiralAppCatalog.Section) -> [SpiralAppTemplate] {
-        section.items.compactMap { catalog?.template($0) }
-    }
-
-    func section(_ id: String) -> SpiralAppCatalog.Section? {
+    func section(_ id: String) -> SpiralCatalogSection? {
         shelves.first { $0.id == id }
     }
 
+    /// A template a shelf holds.
+    func template(_ id: String) -> SpiralCatalogItem? {
+        shelves.lazy.flatMap(\.items).first { $0.id == id }
+    }
+
     /// The first section on screen that holds a template: the one its page swipes through.
-    func homeSection(of templateID: String) -> SpiralAppCatalog.Section? {
-        if let chosen = bindings.sectionID.flatMap(section), chosen.items.contains(templateID) {
+    func homeSection(of templateID: String) -> SpiralCatalogSection? {
+        if let chosen = bindings.sectionID.flatMap(section), chosen.holds(templateID) {
             return chosen
         }
-        return shelves.first { $0.items.contains(templateID) }
+        return shelves.first { $0.holds(templateID) }
     }
 
     /// The still a post shows when it isn't the running one: as it was left, or the catalogue's.
@@ -251,40 +263,23 @@ extension InteractivePostCatalogScreenViewState {
     }
 
     /// The introduction's fan, left, middle, right (question 412, introduction C): three real posts
-    /// with little text — dots and boxes, the who's-it wheel, sea battle — chosen when stills were
-    /// English for everyone (question 384). Stills are now drawn in uk, ru and en (question 412), so
-    /// these read in the app's language too. A catalogue without one of them takes the next template it holds.
+    /// with little text — dots and boxes, the who's-it wheel, sea battle; Rust takes the next template
+    /// the shelves hold for one the catalogue lacks.
     var introductionTemplateIDs: [String] {
-        let wanted = ["dots", "who-wheel", "sea-battle"]
-        let held = shelves.flatMap(\.items)
-        var spare = held.filter { !wanted.contains($0) }.makeIterator()
-        return wanted.compactMap { held.contains($0) ? $0 : spare.next() }
+        introduction.map(\.id)
     }
 
     /// The catalogue's «New» slider: every new template in the catalogue's order, over the
-    /// shelves only — a chosen section or a search shows what was asked for.
-    var newCardTemplates: [SpiralAppTemplate] {
-        guard trimmedQuery.isEmpty, bindings.sectionID == nil, let catalog else { return [] }
-        // Only ones a shelf holds: a page swipes through its shelf's section. The catalogue drops duplicates.
-        return catalog.newIDs.filter { id in shelves.contains { $0.items.contains(id) } }.compactMap(catalog.template)
+    /// shelves only — a chosen section or a search shows what was asked for. Whether the
+    /// shelves show is `content`'s, so Rust alone says what a search is: a query it folds
+    /// to nothing shows the shelves, and «New» with them.
+    var newCardTemplates: [SpiralCatalogItem] {
+        guard case .shelves = content else { return [] }
+        return newTemplates
     }
 
-    /// Whether a card wears the small «New» badge.
-    func isNew(_ templateID: String) -> Bool {
-        catalog?.newIDs.contains(templateID) ?? false
-    }
-
-    /// The first thing a room is likely to want: a game for two in a room of
-    /// two, otherwise a way to decide. Unknown people leave the catalogue's
-    /// own order.
-    static func shelves(of catalog: SpiralAppCatalog, peopleInRoom: Int?) -> [SpiralAppCatalog.Section] {
-        guard let peopleInRoom else { return catalog.sections }
-        let first = peopleInRoom == 2 ? "two" : "decide"
-        return catalog.sections.filter { $0.id == first } + catalog.sections.filter { $0.id != first }
-    }
-
-    func choiceAction(for template: SpiralAppTemplate) -> InteractivePostCatalogChoiceAction {
-        guard let ask = template.localizedAsk else {
+    func choiceAction(for template: SpiralCatalogItem) -> InteractivePostCatalogChoiceAction {
+        guard let ask = template.ask else {
             return .publish(canChange: assistant == .available)
         }
         switch assistant {
@@ -293,6 +288,18 @@ extension InteractivePostCatalogScreenViewState {
         case .settingUp: return .agentSettingUp
         case .unknown: return .agentUnknown
         }
+    }
+
+    /// Send goes once the template's files are here and every reader would open the post (the posts crate's limit).
+    func canSend(_ template: SpiralCatalogItem) -> Bool {
+        artifacts[template.id]?.opensForReaders ?? false
+    }
+
+    /// What a Send that is off says because the post is past what readers open, nil otherwise. Files on their way
+    /// are no refusal: Send waits without a line.
+    func sendRefusal(for template: SpiralCatalogItem) -> String? {
+        guard let artifact = artifacts[template.id], !artifact.opensForReaders else { return nil }
+        return SpiralAppPublisher.tooLargeToSendMessage
     }
 
     /// Send's whole sentence for VoiceOver: the button itself only says «Send» (question 412, A1).
@@ -310,8 +317,8 @@ enum InteractivePostCatalogScreenViewAction {
     case showYours
     case startNew(description: String?)
     case openThread(InteractivePostThreadItem)
-    case publishTemplate(SpiralAppTemplate)
-    case changeTemplate(SpiralAppTemplate)
+    case publishTemplate(SpiralCatalogItem)
+    case changeTemplate(SpiralCatalogItem)
     case showAgents
     case retryAgents
     case retryCatalog

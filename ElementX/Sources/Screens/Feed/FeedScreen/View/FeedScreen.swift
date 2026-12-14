@@ -291,7 +291,7 @@ struct FeedScreen_Previews: PreviewProvider, TestablePreview, SpiralGatedPreview
     static let loadingViewModel = makeViewModel(.failure(.transport), answers: false)
     static let pendingViewModel = makeViewModel(.success(FeedPage(items: [FeedPreviewData.textPost], nextCursor: nil, pinned: nil)),
                                                 failedPost: "Morning walk by the river, the first frost of the year.",
-                                                syncState: .waiting(attempt: 1, isOffline: true))
+                                                syncStatus: .noConnection)
 
     static var previews: some View {
         preview(loadedViewModel, name: "Loaded", expect: loadedViewModel.context.observe(\.viewState.newPostsCount).map { $0 == 3 })
@@ -329,7 +329,7 @@ struct FeedScreen_Previews: PreviewProvider, TestablePreview, SpiralGatedPreview
                               unreadNotices: Int = 0,
                               unreadActivity: Int = 0,
                               failedPost: String? = nil,
-                              syncState: PlatformSyncConnectionState = .live,
+                              syncStatus: PlatformSyncStatus? = nil,
                               answers: Bool = true) -> FeedScreenViewModel {
         let service = FeedServiceMock()
         if answers {
@@ -351,8 +351,10 @@ struct FeedScreen_Previews: PreviewProvider, TestablePreview, SpiralGatedPreview
         service.draftReturnValue = nil
         let clientProxy = ClientProxyMock(.init(userID: "@me:spiral.md"))
         clientProxy.ignoredUsersPublisher = CurrentValueSubject<[String]?, Never>([]).asCurrentValuePublisher()
-        let store = FeedStore(feedService: service, currentUserID: "@me:spiral.md")
-        store.connectionState = syncState
+        let store = FeedStore.standalone(feedService: service, currentUserID: "@me:spiral.md")
+        #if DEBUG
+        store.previewSyncStatus = syncStatus
+        #endif
         let viewModel = FeedScreenViewModel(feedService: service,
                                             engagement: FeedEngagementController(store: store, userIndicatorController: UserIndicatorControllerMock()),
                                             clientProxy: clientProxy,
@@ -361,7 +363,7 @@ struct FeedScreen_Previews: PreviewProvider, TestablePreview, SpiralGatedPreview
         if newPosts > 0 || failedPost != nil {
             Task {
                 await viewModel.loadFirstPage()
-                store.apply((0..<newPosts).map { .postPublished(postID: "new-\($0)", authorID: "@olena:spiral.md") })
+                store.addNewPosts((0..<newPosts).map { "new-\($0)" })
                 if let failedPost {
                     await store.publishPost(text: failedPost, idempotencyKey: UUID())
                 }

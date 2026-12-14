@@ -288,12 +288,12 @@ struct PublicProfileScreen_Previews: PreviewProvider, TestablePreview, SpiralGat
             case .failed:
                 return .failure(.serverError(status: 500))
             case .loading, .selfLookup:
-                try? await Task.sleep(for: .seconds(60))
+                await PreviewRequest.neverAnswers()
                 return .failure(.serverError(status: 0))
             }
         }
         return PublicProfileScreenViewModel(targetMXID: "@alice:spiral.md",
                                             currentUserMXID: state == .selfLookup ? "@alice:spiral.md" : "@viewer:spiral.md",
-                                            store: AgentsStore(service: service))
+                                            store: AgentsStore.standalone(service: service))
     }
 }

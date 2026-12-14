@@ -73,8 +73,14 @@ targets:
     info:
       path: Info.plist
       properties:
+        # AGENT-PLATFORM (1.0.4 cold start, operator 2026-12-12, «Так, лого + плавно»): a cold start shows the logo
+        # centred on the canvas, white in light and black in dark, as the splash screen's first frame does with the same
+        # assets. The image is the tile with its edge and shadow baked in (gen-ios-assets.mjs), centred on the whole
+        # screen.
         UILaunchScreen:
           UIColorName: colors/background-color
+          UIImageName: images/launch-logo
+          UIImageRespectsSafeAreaInsets: false
         CFBundleDisplayName: $(APP_DISPLAY_NAME)
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
@@ -107,6 +113,8 @@ targets:
         appGroupIdentifier: $(APP_GROUP_IDENTIFIER)
         # AGENT-PLATFORM (Brief 0086): the server ClipInviteHandOff.swift reads, as the App Clip does.
         spiralServerName: $(SPIRAL_ASSOCIATED_DOMAIN)
+        # AGENT-PLATFORM (1.0.4): the App Clip that Apple's default link names; ClipInviteLink reads it, as the Clip does.
+        appClipBundleIdentifier: $(APP_CLIP_BUNDLE_IDENTIFIER)
         baseBundleIdentifier: $(BASE_BUNDLE_IDENTIFIER)
         keychainAccessGroupIdentifier: $(KEYCHAIN_ACCESS_GROUP_IDENTIFIER)
         # AGENT-PLATFORM (Brief 0083 L1b): no classicApp* keys, Element Classic's import is gone.
@@ -144,6 +152,9 @@ targets:
         - UTTypeConformsTo: [public.text]
           UTTypeDescription: Mention Pills
           UTTypeIdentifier: $(PILLS_UT_TYPE_IDENTIFIER)
+        - UTTypeConformsTo: [public.data]
+          UTTypeDescription: Custom Emoticons
+          UTTypeIdentifier: $(EMOTICONS_UT_TYPE_IDENTIFIER)
         CFBundleDocumentTypes:
         - CFBundleTypeName: Mention Pills
           CFBundleTypeRole: Viewer
@@ -172,7 +183,7 @@ targets:
         - webcredentials:$(SPIRAL_ASSOCIATED_DOMAIN)
         # AGENT-PLATFORM (Brief 0086): the app names its App Clip (App Store Connect asks for it at upload).
         com.apple.developer.associated-appclip-app-identifiers:
-        - $(AppIdentifierPrefix)$(BASE_BUNDLE_IDENTIFIER).Clip
+        - $(AppIdentifierPrefix)$(APP_CLIP_BUNDLE_IDENTIFIER)
         com.apple.developer.usernotifications.communication: true
         com.apple.security.app-sandbox: true
         com.apple.security.application-groups:
@@ -198,6 +209,7 @@ targets:
         SWIFT_OBJC_BRIDGING_HEADER: ElementX/SupportingFiles/ElementX-Bridging-Header.h
         SWIFT_OBJC_INTERFACE_HEADER_NAME: GeneratedInterface-Swift.h
         PILLS_UT_TYPE_IDENTIFIER: $(BASE_BUNDLE_IDENTIFIER).pills
+        EMOTICONS_UT_TYPE_IDENTIFIER: $(BASE_BUNDLE_IDENTIFIER).emoticons
         DEVELOPMENT_ASSET_PATHS: Components/DevelopmentAssets/Media
         SWIFT_VERSION: 6
         SWIFT_APPROACHABLE_CONCURRENCY: YES

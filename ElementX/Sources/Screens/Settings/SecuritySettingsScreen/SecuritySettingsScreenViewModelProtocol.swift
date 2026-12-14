@@ -16,7 +16,9 @@ protocol SecuritySettingsScreenViewModelProtocol {
     var actionsPublisher: AnyPublisher<SecuritySettingsScreenViewModelAction, Never> { get }
     var context: SecuritySettingsScreenViewModelType.Context { get }
     
-    func loadSignInMethods()
-    /// A New phrase or Add Apple flow ended, whatever its outcome.
-    func signInFlowFinished()
+    @discardableResult
+    func loadSignInMethods() -> Task<SignInMethods?, Never>?
+    /// A New phrase, Add Apple or Add Google flow ended, whatever its outcome; the task is the re-read of the sign-in methods.
+    @discardableResult
+    func signInFlowFinished() -> Task<SignInMethods?, Never>?
 }

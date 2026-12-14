@@ -8,6 +8,7 @@
 import Combine
 import Compound
 import GameController
+import SpiralComponents // AGENT-PLATFORM (1.0.4)
 import SwiftUI
 import SwiftUIIntrospect
 
@@ -38,6 +39,7 @@ struct SearchScreen<Base: View>: View {
     private var showsResults: Bool {
         isPreviewingResults || context.isSearchPresented
     }
+    @State private var isPresentingHistoryLimitSheet = false
     
     /// The ids of the rows the user can select, in display order. These are the breadcrumbs
     /// until a query is entered, after which they're the active tab's results.
@@ -128,7 +130,7 @@ struct SearchScreen<Base: View>: View {
                 }
             case .messages:
                 if context.viewState.messages.isEmpty {
-                    if context.viewState.isLoadingMessages {
+                    if context.viewState.isLoadingMessages || context.viewState.isSearchPending {
                         loadingState
                     } else {
                         emptyState
@@ -162,11 +164,16 @@ struct SearchScreen<Base: View>: View {
         .onChange(of: context.viewState.bindings.searchMode) {
             selectedID = selectableIDs.first
         }
+        .sheet(isPresented: $isPresentingHistoryLimitSheet) {
+            SearchScreenHistoryLimitSheet()
+        }
     }
     
     @ViewBuilder
     private var emptyState: some View {
-        if context.viewState.isSearching {
+        if context.viewState.isSearching, context.viewState.bindings.searchMode == .messages {
+            SearchScreenMessagesNoResultsView(query: context.searchQuery) { isPresentingHistoryLimitSheet = true }
+        } else if context.viewState.isSearching {
             TitleAndIcon(title: L10n.commonNoResults,
                          subtitle: L10n.screenSearchNoResultsMessage(context.searchQuery),
                          icon: \.search,
@@ -356,10 +363,9 @@ private struct SearchScreenRoomCell: View {
                     SearchScreenRowHeightPlaceholder()
                     
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(room.title)
+                        title // AGENT-PLATFORM (1.0.4)
                             .font(.compound.bodyLGSemibold)
                             .foregroundStyle(.compound.textPrimary)
-                            .lineLimit(1)
                         
                         if !room.description.isEmpty {
                             Text(room.description)
@@ -383,6 +389,17 @@ private struct SearchScreenRoomCell: View {
         .listRowInsets(.init())
         .listRowSeparator(.hidden)
         .rowDivider()
+    }
+    
+    /// AGENT-PLATFORM (1.0.4): an agent's name gives way in its owner's part, never in its role («Olena Kov… · assistant»).
+    @ViewBuilder
+    private var title: some View {
+        if room.avatar.heroUserID.map(SpiralAppPostSession.isAgent) ?? false {
+            SpiralAgentNameLine(room.title)
+        } else {
+            Text(room.title)
+                .lineLimit(1)
+        }
     }
     
     @ViewBuilder

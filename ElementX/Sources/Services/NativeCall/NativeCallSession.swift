@@ -85,6 +85,11 @@ enum NativeCallEndReason: Equatable {
 /// used to be English literals on the reason).
 enum NativeCallFailure: Equatable {
     case couldNotJoin
+    /// AGENT-PLATFORM (1.0.4, the ring bound): the join couldn't reach the room in time — its members unread, its
+    /// ring not started, or the SDK silent past the ceiling. Not the SFU's `couldNotConnect`.
+    case couldNotConnectToCall
+    /// The same, for a person answering or joining a call already running: they didn't start one.
+    case couldNotConnectToJoin
     case serverUnreachable
     case couldNotConnect
     case audioReset
@@ -93,6 +98,8 @@ enum NativeCallFailure: Equatable {
     var localizedDescription: String {
         switch self {
         case .couldNotJoin: UntranslatedL10n.screenNativeCallFailureJoin
+        case .couldNotConnectToCall: UntranslatedL10n.screenNativeCallFailureJoinConnection
+        case .couldNotConnectToJoin: UntranslatedL10n.screenNativeCallFailureJoiningConnection
         case .serverUnreachable: UntranslatedL10n.screenNativeCallFailureServer
         case .couldNotConnect: UntranslatedL10n.screenNativeCallFailureConnect
         case .audioReset: UntranslatedL10n.screenNativeCallFailureAudioReset
@@ -242,6 +249,8 @@ final class NativeCallSession: NSObject {
     private var publishedLanguage: String?
     /// The membership is published: a language change republishes it rather than waiting for the join.
     private var isMembershipPublished = false
+    /// Counts the joins this start made and the ones it gave up on: a join's answer counts only while it is the newest.
+    private var joinAttempt = 0
     /// A republish is on the wire: a change made meanwhile goes when it returns.
     private var isRepublishingLanguage = false
     /// A failed republish is sent again after this, doubling up to `languageRetryLimit` times while in the call.
@@ -263,12 +272,13 @@ final class NativeCallSession: NSObject {
     /// How long a dropped transport may try to come back before the call is
     /// declared lost, the way phone calls give up rather than hang forever.
     private let reconnectTimeoutDuration: Duration
-    /// How long the MatrixRTC join gets. It publishes a membership state event
-    /// and, when it rings, a notification event too — a homeserver round trip
-    /// each, the same one the leave below makes, with room for the SDK's own
-    /// retry on a slow network. Past this the callee's ring has aged out of
-    /// usefulness and the caller has been staring at "connecting" for a while.
-    private let joinTimeout: Duration
+    /// AGENT-PLATFORM (1.0.4, the ring bound): the most the MatrixRTC join gets. Rust bounds the join itself and
+    /// answers a failure within 33 s and a success within 35 s; this ceiling is reached only when the SDK wedges,
+    /// and the leave that follows makes Rust's join publish and ring nothing.
+    private let joinCeiling: Duration
+    /// How long a read the start makes besides the join gets: whether the room's call is only this device's, and
+    /// the ring's notification ID.
+    private let startReadTimeout: Duration
     /// How long the SFU authorization round trip gets: one HTTP request that
     /// mints a token. At this point it is a dead request, not a slow one.
     private let credentialsTimeout: Duration
@@ -341,6 +351,9 @@ final class NativeCallSession: NSObject {
     /// wrapper cancels on assignment, and the worker clears its own handle
     /// when it converges — it would cancel itself mid-walk.
     private var trackSubscriptionTask: Task<Void, Never>?
+    /// How many media tracks the SFU has subscribed us to on this connection, which the log says in place of whose
+    /// (1.0.4 low defect #32). A rejoin starts again from 0.
+    private var subscribedTrackCount = 0
 
     /// Keys that arrived before we knew the participant they belong to are
     /// still installed: the key provider is keyed by identity, not by an
@@ -480,12 +493,6 @@ final class NativeCallSession: NSObject {
         guard inputs.stagedUserID != userID else { return }
         inputs.stagedUserID = userID
         applySubscriptionPlanIfChanged(NativeCallStateDerivation.derive(inputs).subscriptionPlan)
-    }
-
-    /// Live member-hints update: an agent attached mid-call re-badges as
-    /// soon as the backend publishes its hint.
-    func updateServiceMembers(_ members: Set<String>) {
-        updateInputs { $0.serviceMembers = members }
     }
 
     /// THE single choke point for state: every event handler mutates the
@@ -764,12 +771,11 @@ final class NativeCallSession: NSObject {
          notifyRoom: Bool,
          isAnswer: Bool = false,
          configuration: NativeCallConfiguration,
-         serviceMembers: Set<String> = [],
-         serviceMembersPublisher: AnyPublisher<Set<String>, Never>? = nil,
          transport: NativeCallTransportProtocol? = nil,
          unansweredRingDuration: Duration = .seconds(30),
          reconnectTimeoutDuration: Duration = .seconds(30),
-         joinTimeout: Duration = .seconds(15),
+         joinCeiling: Duration = .seconds(40),
+         startReadTimeout: Duration = .seconds(15),
          credentialsTimeout: Duration = .seconds(10),
          transportConnectTimeout: Duration = .seconds(15),
          mediaPublishTimeout: Duration = .seconds(10),
@@ -783,12 +789,12 @@ final class NativeCallSession: NSObject {
         self.isAnswer = isAnswer
         self.configuration = configuration
         self.transport = transport ?? LiveKitCallTransport(encryptMedia: isRoomEncrypted)
-        inputs.serviceMembers = serviceMembers
         inputs.ownIdentity = rtcSession.ownIdentity
         inputs.isRoomEncrypted = isRoomEncrypted
         self.unansweredRingDuration = unansweredRingDuration
         self.reconnectTimeoutDuration = reconnectTimeoutDuration
-        self.joinTimeout = joinTimeout
+        self.joinCeiling = joinCeiling
+        self.startReadTimeout = startReadTimeout
         self.credentialsTimeout = credentialsTimeout
         self.transportConnectTimeout = transportConnectTimeout
         self.mediaPublishTimeout = mediaPublishTimeout
@@ -804,16 +810,11 @@ final class NativeCallSession: NSObject {
         observeAudioInterruptions()
         observeTermination()
 
-        // External sources of truth arrive as PUBLISHERS, not as pokes
-        // from other layers: member hints re-badge the roster live. The
-        // live translation truth needs no feed at all — it rides the
-        // agent's `spiral.agent.state` participant attributes inside the
-        // transport snapshot.
-        serviceMembersPublisher?
-            .sink { [weak self] members in
-                Task { @MainActor in self?.updateServiceMembers(members) }
-            }
-            .store(in: &cancellables)
+        // Who is an agent needs no feed: its membership or SFU identity says
+        // it (`NativeCallConfiguration.isAgent`), and the room's member hints
+        // aren't trusted for it (defect 4, adjacent). Nor does the live
+        // translation truth — it rides the agent's `spiral.agent.state`
+        // participant attributes inside the transport snapshot.
     }
 
     /// Join the MatrixRTC session and connect the media transport.
@@ -840,12 +841,21 @@ final class NativeCallSession: NSObject {
         // one's own assistant starts on the speaker too.
         audioOwner = NativeCallAudio.prepareForCallKit(media: configuration.media, scope: configuration.scope)
 
-        guard await joinsWithinTimeout() else {
-            await failStart(.couldNotJoin)
-            return
-        }
+        let joined = await joinsWithinCeiling()
+        // A hang-up during the join left Rust's join with nothing to publish: the reason on screen is the hang-up's.
         if startWasAbandoned {
             await abortAbandonedStart()
+            return
+        }
+        switch joined {
+        case .joined:
+            break
+        case .failed(.joinConnection), .pastCeiling:
+            // The starter's words only for the one who starts the call (a fresh call included).
+            await failStart(notifyRoom ? .couldNotConnectToCall : .couldNotConnectToJoin)
+            return
+        case .failed:
+            await failStart(.couldNotJoin)
             return
         }
         // A language changed while the join was out isn't on the membership yet (ADR-0094 A.1).
@@ -1068,7 +1078,7 @@ final class NativeCallSession: NSObject {
     /// member's room membership can't be told yet (bug S2): an unknown
     /// member may be the one already in the call, so nothing rings.
     private func isOnlyThisDeviceInTheRoomCall() async -> Bool {
-        let memberships = try? await bounded(by: joinTimeout) { @MainActor [weak self] () -> [MatrixRTCParticipant]? in
+        let memberships = try? await bounded(by: startReadTimeout) { @MainActor [weak self] () -> [MatrixRTCParticipant]? in
             guard let self, case let .success(memberships) = await rtcSession.memberships() else { return nil }
             return memberships
         }
@@ -1117,6 +1127,7 @@ final class NativeCallSession: NSObject {
         // the caller, if the closure got there first but its result was
         // dropped by the expired runner.
         let race = LateConnectRace()
+        subscribedTrackCount = 0 // AGENT-PLATFORM (1.0.4 low defect #32): the log counts per connection.
         do {
             try await bounded(by: transportConnectTimeout) { @MainActor [weak self] in
                 guard let self else { return }
@@ -1545,6 +1556,11 @@ final class NativeCallSession: NSObject {
                 case .encryptionKeyReceived(let key):
                     apply(key, for: key.participantIdentity)
                 case .ended:
+                    // AGENT-PLATFORM (1.0.4, the ring bound): this `Ended` is this call's own. Each session holds its
+                    // own Rust handle (`JoinedRoomProxy.matrixRtcSession`), joins once (`joinsWithinCeiling`), and
+                    // Swift never drops a join's future, so another attempt's `Ended` never reaches this subscriber.
+                    // The ceiling's leave ends a join Rust had finished while `failStart` holds `isStopping`, and
+                    // `stop()` ignores it then. Two `Ended`s are never told apart by timing.
                     Task { await self.stop(reason: .remoteEnded) }
                 }
             }
@@ -1620,7 +1636,9 @@ final class NativeCallSession: NSObject {
         // authorize their subscriptions — one input write covers both.
         updateInputs { _ = $0.identitiesWithKeys.insert(identity) }
 
-        MXLog.info("Applied a media key for \(identity) at index \(key.index)")
+        // 1.0.4 low defect #32: at info, counts only; whose key it is (an MXID and a device) only at verbose.
+        MXLog.info("Applied a media key at index \(key.index); \(inputs.identitiesWithKeys.count) participants have keys")
+        MXLog.verbose("Applied a media key for \(identity) at index \(key.index)")
     }
 
     /// One credentialed rejoin after a HARD transport drop (token expiry,
@@ -1883,7 +1901,10 @@ final class NativeCallSession: NSObject {
                 case .participantsUpdated:
                     refreshTransportInputs()
                 case .didSubscribeToTrack(let identity):
-                    MXLog.info("Subscribed to a media track from \(identity)")
+                    // 1.0.4 low defect #32: whose track it is (an MXID and a device) only at verbose.
+                    subscribedTrackCount += 1
+                    MXLog.info("Subscribed to a media track (\(subscribedTrackCount) on this connection)")
+                    MXLog.verbose("Subscribed to a media track from \(identity)")
                     // Hearing someone is the strongest answer signal, and the
                     // funnel derives it from the refreshed roster.
                     refreshTransportInputs()
@@ -1991,24 +2012,44 @@ extension NativeCallSession {
 // MARK: - The bounded steps of the start
 
 extension NativeCallSession {
-    /// Join the MatrixRTC session, giving up if the SDK wedges. Only the
-    /// timeout throws — a join that merely fails reports itself.
-    private func joinsWithinTimeout() async -> Bool {
+    /// What became of the join.
+    enum JoinOutcome {
+        case joined
+        case failed(MatrixRTCSessionError)
+        /// The SDK said nothing within the ceiling.
+        case pastCeiling
+    }
+
+    /// Join the MatrixRTC session, giving up if the SDK wedges past the ceiling.
+    ///
+    /// A join given up on keeps running in Rust (Swift never drops its future); the leave `failStart` sends next
+    /// makes it return without joining. Its late answer then changes nothing here: only a join the start still
+    /// waits for marks the membership published.
+    private func joinsWithinCeiling() async -> JoinOutcome {
+        joinAttempt += 1
+        let attempt = joinAttempt
         do {
-            return try await bounded(by: joinTimeout) { @MainActor [weak self] () -> Bool in
-                guard let self else { return false }
+            return try await bounded(by: joinCeiling) { @MainActor [weak self] () -> JoinOutcome in
+                guard let self else { return .failed(.roomInvalid) }
                 let sentLanguage = language
-                guard case .success = await rtcSession.join(encryptMedia: isRoomEncrypted,
-                                                            notification: notifyRoom ? configuration.freshCallNotification : nil,
-                                                            media: configuration.media,
-                                                            language: sentLanguage) else { return false }
+                let result = await rtcSession.join(encryptMedia: isRoomEncrypted,
+                                                   notification: notifyRoom ? configuration.freshCallNotification : nil,
+                                                   media: configuration.media,
+                                                   language: sentLanguage)
+                if case .failure(let error) = result { return .failed(error) }
+                guard attempt == joinAttempt, !startWasAbandoned else {
+                    MXLog.info("A MatrixRTC join answered after the start gave up on it; ignoring it")
+                    return .pastCeiling
+                }
                 isMembershipPublished = true
                 publishedLanguage = sentLanguage
-                return true
+                return .joined
             }
         } catch {
-            MXLog.error("The MatrixRTC join did not finish within \(joinTimeout); failing the call instead of waiting")
-            return false
+            // The late answer above must not count, whenever it comes.
+            joinAttempt += 1
+            MXLog.error("The MatrixRTC join did not answer within \(joinCeiling); failing the call instead of waiting")
+            return .pastCeiling
         }
     }
 
@@ -2017,12 +2058,12 @@ extension NativeCallSession {
     /// as the join itself would. Losing it only costs the decline listener.
     private func ringNotificationIDWithinTimeout() async -> String? {
         do {
-            return try await bounded(by: joinTimeout) { @MainActor [weak self] () -> String? in
+            return try await bounded(by: startReadTimeout) { @MainActor [weak self] () -> String? in
                 guard let self else { return nil }
                 return await rtcSession.rtcNotificationEventID()
             }
         } catch {
-            MXLog.error("The ring notification identifier did not arrive within \(joinTimeout); declines will not be observed")
+            MXLog.error("The ring notification identifier did not arrive within \(startReadTimeout); declines will not be observed")
             return nil
         }
     }

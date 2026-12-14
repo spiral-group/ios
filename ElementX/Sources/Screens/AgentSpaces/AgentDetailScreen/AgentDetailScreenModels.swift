@@ -114,6 +114,12 @@ struct AgentDetailScreenViewState: BindableState {
         readModel?.avatarMXC ?? card.avatarMXC
     }
 
+    /// AGENT-PLATFORM (1.0.4, operator 2026-11-29 «Не писати + банер»): the person left or declined their DM with
+    /// the agent, which can't reach them there. Only a read says so: no banner while loading or after a failed read.
+    var showsOwnerDMUnreachableBanner: Bool {
+        readModel?.ownerDMReachable == false
+    }
+
     /// «На паузе» under the name (decision 194).
     var isPaused: Bool {
         readModel?.paused ?? card.isPaused

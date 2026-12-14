@@ -491,10 +491,40 @@ final class TimelineSeenRowsTests {
         load([row("1")])
         
         let arrivals = seenRows.noteArrivals(in: [row("1"), row("2")], isSwitchingTimelines: false, moment: Self.scrolledUp)
-        
+
         #expect(arrivals.firstRowMissedAtEnd == nil)
     }
-    
+
+    // MARK: - Under a covering screen (1.0.4 low defect #30, W3 Q8)
+
+    /// Watching is being at the end, with the app active, and with the chat the screen on top. A sheet or a pushed screen
+    /// over the chat covers it, so none of the three alone is watching.
+    @Test(arguments: [(isAtEnd: true, isAppActive: true, isChatOnTop: true, isWatching: true),
+                      (isAtEnd: true, isAppActive: true, isChatOnTop: false, isWatching: false),
+                      (isAtEnd: true, isAppActive: false, isChatOnTop: true, isWatching: false),
+                      (isAtEnd: false, isAppActive: true, isChatOnTop: true, isWatching: false)])
+    func watchingNeedsTheChatOnTop(isAtEnd: Bool, isAppActive: Bool, isChatOnTop: Bool, isWatching: Bool) {
+        let moment = TimelineSeenRows.Moment(isAtEnd: isAtEnd, isAppActive: isAppActive, isChatOnTop: isChatOnTop,
+                                             cameBackAt: Self.cameBackAt, isNewShowing: false)
+
+        #expect(moment.isWatching == isWatching)
+    }
+
+    /// A row arriving at the end while another screen covers the chat wasn't watched: it keeps "New" above it and counts as
+    /// missed at the end.
+    @Test
+    func aRowArrivingUnderACoveringScreenKeepsTheMarker() {
+        load([row("1")])
+        let covered = TimelineSeenRows.Moment(isAtEnd: true, isAppActive: true, isChatOnTop: false,
+                                              cameBackAt: Self.cameBackAt, isNewShowing: false)
+
+        let items: [RoomTimelineItemProtocol] = [row("1"), Self.marker, row("2")]
+        let arrivals = seenRows.noteArrivals(in: items, isSwitchingTimelines: false, moment: covered)
+
+        #expect(arrivals.firstRowMissedAtEnd == .init("2"))
+        #expect(ids(seenRows.placingReadMarker(in: items)) == ["1", "marker", "2"])
+    }
+
     // MARK: - Helpers
     
     private func load(_ items: [RoomTimelineItemProtocol]) {

@@ -26,7 +26,7 @@ class SettingsScreenViewModel: SettingsScreenViewModelType, SettingsScreenViewMo
     }
     
     init(userSession: UserSessionProtocol,
-         isBugReportServiceEnabled: Bool,
+         availableSessionsPublisher: CurrentValuePublisher<[UserSessionDetails], Never>, // AGENT-PLATFORM (1.0.4)
          isInSecondaryWindow: Bool,
          userIndicatorController: UserIndicatorControllerProtocol,
          allowsDeveloperOptions: Bool = AppSettings.appBuildType != .release) { // AGENT-PLATFORM (Brief 0078)
@@ -39,12 +39,14 @@ class SettingsScreenViewModel: SettingsScreenViewModelType, SettingsScreenViewMo
                                            userProfile: userSession.clientProxy.userProfilePublisher.value,
                                            // AGENT-PLATFORM (1.0.3): the same link other people's profiles share.
                                            shareLink: SpiralLink(userID: userSession.clientProxy.userID)?.webURL,
+                                           // AGENT-PLATFORM (1.0.4): nothing pops in.
+                                           otherAccounts: Self.otherAccounts(in: availableSessionsPublisher.value, shownUserID: userSession.clientProxy.userID),
                                            // AGENT-PLATFORM (Brief 0078): a Spiral account is deleted through the platform.
                                            showAccountDeactivation: userSession.clientProxy.canDeactivateAccount || userSession.agentPlatformService != nil,
                                            showYourData: userSession.agentPlatformService != nil, // AGENT-PLATFORM (Brief 0078)
                                            showDeveloperOptions: allowsDeveloperOptions && userSettings.app.developerOptionsEnabled, // AGENT-PLATFORM (Brief 0078)
                                            showAnalyticsSettings: userSettings.app.canPromptForAnalytics,
-                                           isBugReportServiceEnabled: isBugReportServiceEnabled,
+                                           isBugReportServiceEnabled: userSettings.account.bugReportRageshakeConfiguration.publisher.value.isEnabled,
                                            navigationBarVisibility: isInSecondaryWindow ? .hidden : .automatic,
                                            bindings: .init(userSettings: userSettings)),
                    mediaProvider: userSession.mediaProvider)
@@ -52,6 +54,14 @@ class SettingsScreenViewModel: SettingsScreenViewModelType, SettingsScreenViewMo
         userSettings.app.developerOptionsEnabledPublisher
             .map { allowsDeveloperOptions && $0 } // AGENT-PLATFORM (Brief 0078): a stored `true` from an older build stays hidden.
             .weakAssign(to: \.state.showDeveloperOptions, on: self)
+            .store(in: &cancellables)
+        
+        let shownUserID = userSession.clientProxy.userID
+        availableSessionsPublisher
+            .dropFirst()
+            .map { Self.otherAccounts(in: $0, shownUserID: shownUserID) }
+            .receive(on: DispatchQueue.main)
+            .weakAssign(to: \.state.otherAccounts, on: self)
             .store(in: &cancellables)
         
         userSession.clientProxy.userProfilePublisher
@@ -80,6 +90,11 @@ class SettingsScreenViewModel: SettingsScreenViewModelType, SettingsScreenViewMo
             
         case .userDetails:
             actionsSubject.send(.userDetails)
+        case .addAccount: // AGENT-PLATFORM (1.0.4, multi-account iOS-5)
+            actionsSubject.send(.addAccount)
+        case .switchAccount(let userID): // AGENT-PLATFORM (1.0.4, multi-account iOS-5): the shown one is already shown.
+            guard userID != clientProxy.userID else { return }
+            actionsSubject.send(.switchAccount(userID: userID))
         case .userStatus(.pickStatus):
             state.bindings.isPresentingStatusPicker = true
         case .userStatus(.customStatus):
@@ -127,6 +142,12 @@ class SettingsScreenViewModel: SettingsScreenViewModelType, SettingsScreenViewMo
     }
     
     // MARK: - Private
+    
+    /// AGENT-PLATFORM (1.0.4, multi-account; operator 2026-11-30, concept A): the accounts Settings lists, every one
+    /// but the shown one, which the profile card above already is.
+    private static func otherAccounts(in accounts: [UserSessionDetails], shownUserID: String) -> [UserSessionDetails] {
+        accounts.filter { $0.userID != shownUserID }
+    }
     
     private var pickCustomEmojiCancellable: AnyCancellable?
     private func pickCustomEmoji() {

@@ -141,7 +141,7 @@ struct AgentBlockedScreen_Previews: PreviewProvider, TestablePreview {
                                                                       displayName: "Anna's assistant", avatarMXC: nil, kind: "personal_assistant",
                                                                       visibility: "public", lifecycleState: "active", roomCount: 1, activeToolCount: 0),
                                            agentPlatformService: service,
-                                           store: AgentsStore(service: service),
+                                           store: AgentsStore.standalone(service: service),
                                            userIndicatorController: UserIndicatorControllerMock())
     }
 }

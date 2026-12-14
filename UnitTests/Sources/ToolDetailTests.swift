@@ -3,23 +3,13 @@
 //
 
 import Foundation
+import MatrixRustSDK
 @testable import Spiral
 import Testing
 
 @MainActor
 struct ToolDetailTests {
     // MARK: - `applies_to_viewer`
-    
-    @Test(arguments: [("yes", ToolAppliesToViewer.yes),
-                      ("no", .no),
-                      ("not_applicable", .notApplicable),
-                      ("unknown", .unknown),
-                      // Decision 96: a newer value says nothing, and above all not "no".
-                      ("sometimes", .unknown),
-                      ("", .unknown)])
-    func theWireValueMapsAndANewerOneIsUnknown(wire: String, value: ToolAppliesToViewer) {
-        #expect(ToolAppliesToViewer(wire: wire) == value)
-    }
     
     @Test(arguments: [(ToolAppliesToViewer.yes, UntranslatedL10n.screenToolDetailYourMessagesProcessed as String?),
                       (.no, UntranslatedL10n.screenToolDetailYourMessagesNotProcessed),

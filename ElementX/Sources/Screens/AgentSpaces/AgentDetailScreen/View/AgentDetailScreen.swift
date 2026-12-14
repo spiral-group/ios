@@ -26,6 +26,8 @@ struct AgentDetailScreen: View {
                           mediaProvider: context.mediaProvider) {
             headerSection
             
+            ownerDMUnreachableBannerSection
+            
             verificationBannerSection
             
             activitySection
@@ -122,6 +124,36 @@ struct AgentDetailScreen: View {
             AgentActivityRows(onActivity: { context.send(viewAction: .openActivity) },
                               onUsage: { context.send(viewAction: .openUsage) })
         }
+    }
+    
+    // MARK: Owner-left banner
+    
+    /// AGENT-PLATFORM (1.0.4, operator 2026-11-29 «Не писати + банер»): the person left or declined their DM with the
+    /// agent, which can't reach them now. The banner only says so and points at the hero's Message above it, which
+    /// invites them back and opens the chat (operator 2026-11-29, «Як на Android»: no button of its own).
+    @ViewBuilder
+    private var ownerDMUnreachableBannerSection: some View {
+        if context.viewState.showsOwnerDMUnreachableBanner {
+            Section {
+                ListRow(kind: .custom { ownerDMUnreachableBanner })
+                    .accessibilityIdentifier(A11yIdentifiers.agentDetailScreen.ownerDMUnreachableBanner)
+            }
+        }
+    }
+    
+    /// As the approval's banners are drawn: a glyph and the text, on the card's own fill.
+    private var ownerDMUnreachableBanner: some View {
+        HStack(alignment: .top, spacing: CompoundDesignTokens.space3X) {
+            CompoundIcon(\.chatProblem, size: .medium, relativeTo: .compound.bodyMD)
+                .foregroundStyle(.compound.iconCriticalPrimary)
+                .accessibilityHidden(true)
+            Text(UntranslatedL10n.screenAgentDetailOwnerDmUnreachable(context.viewState.displayName))
+                .font(.compound.bodyMD)
+                .foregroundStyle(.compound.textPrimary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(CompoundDesignTokens.space4X)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
     
     // MARK: Verification banner
@@ -285,6 +317,7 @@ struct AgentDetailScreen_Previews: PreviewProvider, TestablePreview, SpiralGated
     static let viewModel = makeViewModel()
     static let roleViewModel = makeViewModel(isRoleAgent: true)
     static let pausedViewModel = makeViewModel(isPaused: true)
+    static let ownerLeftViewModel = makeViewModel(ownerDMReachable: false)
     static let photoViewModel = makeViewModel(avatarMXC: URL.mockMXCUserAvatar.absoluteString)
     static let loadingViewModel = makeViewModel(isLoading: true)
     static let roleLoadingViewModel = makeViewModel(isRoleAgent: true, isLoading: true)
@@ -307,6 +340,13 @@ struct AgentDetailScreen_Previews: PreviewProvider, TestablePreview, SpiralGated
         }
         .snapshotPreferences(expect: hasLoaded(pausedViewModel))
         .previewDisplayName("Paused")
+        
+        // The person left their DM with the assistant, which can't reach them (1.0.4).
+        ElementNavigationStack {
+            AgentDetailScreen(context: ownerLeftViewModel.context)
+        }
+        .snapshotPreferences(expect: hasLoaded(ownerLeftViewModel))
+        .previewDisplayName("Owner left the chat")
         
         // The field from the agent's picture; the other states have the agent's own colour (question 400).
         ElementNavigationStack {
@@ -342,6 +382,7 @@ struct AgentDetailScreen_Previews: PreviewProvider, TestablePreview, SpiralGated
     
     static func makeViewModel(isRoleAgent: Bool = false,
                               isPaused: Bool = false,
+                              ownerDMReachable: Bool = true,
                               avatarMXC: String? = nil,
                               isLoading: Bool = false,
                               hasFailed: Bool = false) -> AgentDetailScreenViewModel {
@@ -370,7 +411,8 @@ struct AgentDetailScreen_Previews: PreviewProvider, TestablePreview, SpiralGated
                                                                        roleBrief: isRoleAgent ? "Qualify inbound leads and answer pricing questions." : nil,
                                                                        voiceLanguage: isRoleAgent ? nil : .ru,
                                                                        visitorPolicy: isRoleAgent ? nil : .askFirst,
-                                                                       paused: isPaused))
+                                                                       paused: isPaused,
+                                                                       ownerDMReachable: ownerDMReachable))
         service.listBlockedContactsAgentIDCursorLimitReturnValue = .success(.init(blocks: isRoleAgent ? [] : [.init(contactMXID: "@spam:example.org",
                                                                                                                    displayName: nil,
                                                                                                                    blockedAt: .now)],
@@ -406,7 +448,7 @@ struct AgentDetailScreen_Previews: PreviewProvider, TestablePreview, SpiralGated
                                           clientProxy: clientProxy,
                                           mediaProvider: MediaProviderMock(.init()),
                                           userIndicatorController: UserIndicatorControllerMock(),
-                                          store: AgentsStore(service: service))
+                                          store: AgentsStore.standalone(service: service))
     }
     
     /// A read that stays on its way: the snapshot suites share a view model in one run, which can outlast a minute.

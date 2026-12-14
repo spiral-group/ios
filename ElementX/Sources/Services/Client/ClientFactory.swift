@@ -11,6 +11,12 @@ import MatrixRustSDK
 
 /// A wrapper around `ClientBuilder` to allow for mocked clients to be injected into tests.
 nonisolated struct ClientFactory: ClientFactoryProtocol {
+    private let clientBuilderFactory: ClientBuilderFactoryProtocol
+    
+    init(clientBuilderFactory: ClientBuilderFactoryProtocol = ClientBuilderFactory()) {
+        self.clientBuilderFactory = clientBuilderFactory
+    }
+    
     // MARK: Authentication
     
     #if IS_MAIN_APP
@@ -93,6 +99,12 @@ nonisolated struct ClientFactory: ClientFactoryProtocol {
     
     // MARK: - Helpers
     
+    /// AGENT-PLATFORM (1.0.4, lane AU): the event types that are never news — no push actions, no notification, no
+    /// unread notification or mention. The agents' «Not translated» marker is drawn under its message and nothing more
+    /// (matrix-sdk-ffi `docs/silent-event-types.md`). Every builder sets them: the sign-in one becomes the session's, and
+    /// the NSE's must filter the marker out.
+    static let silentEventTypes = ["com.spiral.tool.skipped"]
+    
     /// A helper method that applies the common builder modifiers needed for the app.
     private func makeBaseBuilder(setupEncryption: Bool = true,
                                  crossProcessLockHolderName: String = InfoPlistReader.main.bundleIdentifier, // AGENT-PLATFORM: feed (Brief 0082)
@@ -104,7 +116,7 @@ nonisolated struct ClientFactory: ClientFactoryProtocol {
                                  requestTimeout: UInt64? = 30000,
                                  maxRequestRetryTime: UInt64? = nil,
                                  threadsEnabled: Bool) -> ClientBuilder {
-        var builder = ClientBuilder()
+        var builder = clientBuilderFactory.makeBuilder()
             .crossProcessLockConfig(crossProcessLockConfig: .multiProcess(holderName: crossProcessLockHolderName)) // AGENT-PLATFORM: feed (Brief 0082)
             .setSessionDelegate(sessionDelegate: sessionDelegate)
             .userAgent(userAgent: UserAgentBuilder.makeASCIIUserAgent())
@@ -114,6 +126,7 @@ nonisolated struct ClientFactory: ClientFactoryProtocol {
                                          maxConcurrentRequests: nil,
                                          maxRetryTime: maxRequestRetryTime))
             .dmRoomDefinition(dmRoomDefinition: .twoMembers)
+            .silentEventTypes(eventTypes: Self.silentEventTypes) // AGENT-PLATFORM (1.0.4, lane AU)
         
         if discoverSlidingSync {
             builder = builder.slidingSyncVersionBuilder(versionBuilder: .discoverNative)
@@ -150,13 +163,15 @@ nonisolated struct ClientFactory: ClientFactoryProtocol {
     private func build(_ builder: ClientBuilder,
                        for mode: BuildMode,
                        appHooks: AppHooks) async throws -> ClientProtocol {
-        let client: ClientProtocol = try await appHooks.clientFactoryHook.configure(builder, toRestore: mode.session).build()
+        var client: ClientProtocol = try await appHooks.clientFactoryHook.configure(builder, toRestore: mode.session).build()
         
         switch mode {
         case .authentication:
+            // The hook is run in the authentication service.
             break
         case .restoration(let session, let roomLoadSettings):
             try await client.restoreSessionWith(session: session, roomLoadSettings: roomLoadSettings)
+            client = await appHooks.clientFactoryHook.updateRestoredClient(client)
         } // AGENT-PLATFORM (Brief 0083 L1b): no classicAppAccount mode
         
         return client

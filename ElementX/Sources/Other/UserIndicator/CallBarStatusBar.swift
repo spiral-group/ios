@@ -20,7 +20,17 @@ final class OverlayHostingController<Content: View>: UIHostingController<Content
         didSet { setNeedsStatusBarAppearanceUpdate() }
     }
     
+    // AGENT-PLATFORM (1.0.4 cold start): the launch screen's logo on the canvas, over whatever screen is beneath it.
+    weak var launchScreen: UIView? {
+        didSet { setNeedsStatusBarAppearanceUpdate() }
+    }
+    
     override var preferredStatusBarStyle: UIStatusBarStyle {
+        // The canvas is white or black with the system's appearance, as the system's launch screen, whatever the
+        // app's own setting this window carries; the start screen's white ink beneath it would be white on white.
+        if launchScreen?.window != nil {
+            return view.window?.windowScene?.screen.traitCollection.userInterfaceStyle == .dark ? .lightContent : .darkContent
+        }
         if let window = lightStatusBarScreen?.window, !window.isCoveredFullScreen {
             return .lightContent
         }
@@ -35,7 +45,7 @@ final class OverlayHostingController<Content: View>: UIHostingController<Content
     }
     
     // The cover decides the ink too: the viewer is black whatever the app's appearance, and the default style
-    // followed this window's light traits, black on black (Opus review, M1).
+    // followed this window's light traits, black on black (review, M1).
     override var childForStatusBarStyle: UIViewController? {
         statusBarCover
     }
@@ -72,6 +82,7 @@ private protocol CallBarStatusBarHost: UIViewController {
 @MainActor
 private protocol LightStatusBarHost: UIViewController {
     var lightStatusBarScreen: UIView? { get set }
+    var launchScreen: UIView? { get set }
 }
 
 private extension UIWindow {
@@ -170,6 +181,40 @@ private struct LightStatusBarAnchor: UIViewRepresentable {
             host = window?.windowScene?.windows.lazy.compactMap { $0.rootViewController as? any LightStatusBarHost }.first
             if isActive, window != nil {
                 host?.lightStatusBarScreen = self
+            }
+        }
+    }
+}
+
+// MARK: - Launch screen status bar (AGENT-PLATFORM, 1.0.4 cold start)
+
+extension View {
+    /// The appearance's own status bar ink while the launch screen is up, whatever the screen beneath it asks for.
+    func launchScreenStatusBar() -> some View {
+        background(LaunchScreenStatusBarAnchor())
+    }
+}
+
+/// Tells the overlay window's controller while the launch screen is in a window.
+private struct LaunchScreenStatusBarAnchor: UIViewRepresentable {
+    func makeUIView(context: Context) -> AnchorView {
+        AnchorView()
+    }
+    
+    func updateUIView(_ uiView: AnchorView, context: Context) { }
+    
+    final class AnchorView: UIView {
+        private weak var host: (any LightStatusBarHost)?
+        
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            isUserInteractionEnabled = false
+            if host?.launchScreen === self {
+                host?.launchScreen = nil
+            }
+            host = window?.windowScene?.windows.lazy.compactMap { $0.rootViewController as? any LightStatusBarHost }.first
+            if window != nil {
+                host?.launchScreen = self
             }
         }
     }

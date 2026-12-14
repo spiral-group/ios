@@ -5,7 +5,7 @@
 # demote* alert-button lookups, UTType descriptions…) assume an ENGLISH
 # simulator. Fresh simulators inherit the host macOS language (ru on the
 # operator's Mac), so this script finds-or-creates a dedicated en-locale
-# simulator named "Spiral-UnitTests-en-27" (iOS 27.0) and runs the whole
+# simulator named "Spiral-UnitTests-en-27" (iOS 27.2) and runs the whole
 # UnitTests scheme on it. BUILDING.md § Tests says what the tests need.
 #
 # Usage: Tools/Scripts/run-unit-tests.sh [extra xcodebuild args…]
@@ -14,12 +14,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-# iOS 27.0 since the Element X 1.0.2 sync: upstream's expected sizes in
+# iOS 27.2 since the Element X 26.11.3 sync (27.0 from the 1.0.2 sync): upstream's expected sizes in
 # MediaUploadingPreprocessorTests are iOS 27's transcoder output. Branches
 # still on 26.5 keep their own "Spiral-UnitTests-en".
 SIM_NAME="Spiral-UnitTests-en-27"
 DEVICE_TYPE="iPhone 17 Pro"
-RUNTIME="com.apple.CoreSimulator.SimRuntime.iOS-27-0"
+RUNTIME="com.apple.CoreSimulator.SimRuntime.iOS-27-2"
 
 source Tools/Scripts/test-simulator.sh
 prepare_test_simulator "$SIM_NAME" "$DEVICE_TYPE" "$RUNTIME"

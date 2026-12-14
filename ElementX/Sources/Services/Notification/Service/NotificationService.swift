@@ -17,9 +17,23 @@ final class NotificationService: NotificationServiceProtocol {
     private let userSettings: UserSettings
     // AGENT-PLATFORM (Brief 0043, ADR-0057): the Spiral push registry.
     private let agentPlatformService: AgentPlatformServiceProtocol?
+    /// AGENT-PLATFORM (1.0.4): reads the account's `client_secret` in the registry, its pushes' `cs`, at each
+    /// registration; nil when the keychain refuses it, and then the account isn't registered that time.
+    private let spiralPushSecret: () -> String?
     
     /// The APNs token, unknown until the app registers for remote notifications.
     private var deviceToken: Data?
+    /// AGENT-PLATFORM (1.0.4): the last pusher update queued. Each one waits for the one before, so quick
+    /// toggles reach the homeserver and the Spiral registry in order and the last state wins.
+    private var pusherUpdateTask: Task<Void, Never>?
+    /// AGENT-PLATFORM (1.0.4): set by `tearDown()`. A token or a switch change that arrives later (sign-out awaits
+    /// several steps, and resetting the account's settings publishes the switch) registers nothing again.
+    private var isTornDown = false
+    /// AGENT-PLATFORM (1.0.4): set once `tearDown()` stops waiting. Sign-out revokes the session next, so an update
+    /// still running leaves the client alone.
+    private var isSigningOut = false
+    /// AGENT-PLATFORM (1.0.4): how long sign-out waits for the pushes to come off before it goes on without them.
+    private let teardownTimeout: Duration
     private var cancellables = Set<AnyCancellable>()
     
     private let actionsSubject = PassthroughSubject<NotificationServiceAction, Never>()
@@ -40,10 +54,21 @@ final class NotificationService: NotificationServiceProtocol {
         userSettings.account.enableNotifications
     }
     
-    init(clientProxy: ClientProxyProtocol, userSettings: UserSettings, agentPlatformService: AgentPlatformServiceProtocol? = nil) {
+    // AGENT-PLATFORM (1.0.4): the platform the account's `AgentPlatformService` talks to (`UserSessionStore`).
+    var spiralPushRegistryURL: URL {
+        userSettings.app.agentPlatformBaseURL(forUserID: userID)
+    }
+    
+    init(clientProxy: ClientProxyProtocol,
+         userSettings: UserSettings,
+         agentPlatformService: AgentPlatformServiceProtocol? = nil,
+         spiralPushSecret: @escaping () -> String? = { nil }, // AGENT-PLATFORM (1.0.4)
+         teardownTimeout: Duration = .seconds(10)) { // AGENT-PLATFORM (1.0.4)
         self.clientProxy = clientProxy
         self.userSettings = userSettings
         self.agentPlatformService = agentPlatformService
+        self.spiralPushSecret = spiralPushSecret
+        self.teardownTimeout = teardownTimeout
         // AGENT-PLATFORM: the badge counts the room list's own truth, see `attentionCount(in:)`.
         badgeCountSubject = .init(Self.attentionCount(in: clientProxy.staticRoomSummaryProvider.roomListPublisher.value,
                                                       accountSettings: userSettings.account))
@@ -52,9 +77,22 @@ final class NotificationService: NotificationServiceProtocol {
     }
     
     func register(deviceToken: Data) async {
+        guard !isTornDown else { return } // AGENT-PLATFORM (1.0.4)
         self.deviceToken = deviceToken
         // A failure is retried on the next launch, which registers the token again.
-        await updatePusher(isEnabled: isEnabled)
+        await enqueuePusherUpdate(isEnabled: isEnabled).value
+    }
+    
+    func registerSpiralPushDevice(takerClientSecret: String?) async -> SpiralPushRegistrationOutcome {
+        guard !isTornDown else { return .skipped }
+        // Behind the account's own updates, so a switch turned off before it still wins.
+        let previousTask = pusherUpdateTask
+        let registration = Task { [weak self] () -> SpiralPushRegistrationOutcome in
+            await previousTask?.value
+            return await self?.runSpiralPushRegistration(takerClientSecret: takerClientSecret) ?? .skipped
+        }
+        pusherUpdateTask = Task { _ = await registration.value }
+        return await registration.value
     }
     
     func requestAuthorization() {
@@ -87,7 +125,13 @@ final class NotificationService: NotificationServiceProtocol {
     }
     
     func tearDown() async {
-        await updatePusher(isEnabled: false)
+        // AGENT-PLATFORM (1.0.4): also when already off, as a removal that failed then is retried here. Bounded, so a
+        // stalled platform doesn't hold sign-out for minutes; the extension drops Spiral pushes with nobody signed in.
+        isTornDown = true
+        if await !Self.wait(for: enqueuePusherUpdate(isEnabled: false), atMost: teardownTimeout) {
+            MXLog.error("Taking the device off the pushes is taking too long, signing out without waiting.")
+        }
+        isSigningOut = true
         actionsSubject.send(.removeDeliveredNotifications { _ in true })
     }
     
@@ -128,45 +172,242 @@ final class NotificationService: NotificationServiceProtocol {
     }
     
     private func enableNotificationsChanged(to isEnabled: Bool) {
+        guard !isTornDown else { return } // AGENT-PLATFORM (1.0.4)
         MXLog.info("Notifications turned \(isEnabled ? "on" : "off") for \(userID)")
-        // The extension drops pushes for an account turned off, so a pusher that fails to update is fixed on the next launch.
-        Task { await updatePusher(isEnabled: isEnabled) }
+        // AGENT-PLATFORM (1.0.4): a failed update is retried on the next launch. Meanwhile the extension drops
+        // Matrix and Spiral pushes for an account turned off.
+        enqueuePusherUpdate(isEnabled: isEnabled)
         
         if isEnabled {
+            // AGENT-PLATFORM (1.0.4): the accounts on the Spiral registry changed, so the manager registers them all.
+            actionsSubject.send(.registerSpiralPushDevices)
             requestAuthorization()
         }
     }
     
-    /// Sets the pusher when enabled and deletes it otherwise. Nothing to update until the device token is known.
-    private func updatePusher(isEnabled: Bool) async {
-        guard let deviceToken else { return }
-        
-        let identifiers = PusherIdentifiers(pushkey: deviceToken.base64EncodedString(), appId: userSettings.app.pusherAppID)
-        do {
-            if isEnabled {
-                try await clientProxy.setPusher(with: pusherConfiguration(for: identifiers))
-                MXLog.info("Set pusher succeeded")
-                await registerSpiralPushDevice(pushkey: identifiers.pushkey)
-            } else {
-                try await clientProxy.deletePusher(with: identifiers)
-                MXLog.info("Delete pusher succeeded")
+    /// AGENT-PLATFORM (1.0.4): queues a `PusherUpdate` behind the update before it. The queue holds the service
+    /// weakly, so an update sign-out stopped waiting for doesn't keep the session alive.
+    @discardableResult
+    private func enqueuePusherUpdate(isEnabled: Bool) -> Task<Void, Never> {
+        let previousTask = pusherUpdateTask
+        // AGENT-PLATFORM (1.0.4): a removal still queued when the service goes (sign-out stopped waiting for a stalled
+        // update ahead of it) runs anyway, with the keys known when it was queued.
+        var orphanedRemoval: (() async -> Void)?
+        if !isEnabled, let agentPlatformService {
+            var pushkeys = [String]()
+            for pushkey in [deviceToken?.base64EncodedString(), userSettings.account.spiralRegisteredPushkey].compactMap(\.self)
+                where !pushkeys.contains(pushkey) {
+                pushkeys.append(pushkey)
             }
-        } catch {
-            MXLog.error("Updating the pusher failed: \(error)")
+            orphanedRemoval = {
+                for pushkey in pushkeys {
+                    _ = await agentPlatformService.removePushDevice(pushkey: pushkey)
+                }
+            }
+        }
+        let task = Task { [weak self] in
+            await previousTask?.value
+            // Made when it runs, so it sees the token and the stored key of that moment.
+            if let update = self?.makePusherUpdate(isEnabled: isEnabled) {
+                await update.run()
+            } else {
+                await orphanedRemoval?()
+            }
+        }
+        pusherUpdateTask = task
+        return task
+    }
+    
+    /// AGENT-PLATFORM (1.0.4): waits for `task` for at most `timeout`, returning whether it finished. The task carries on.
+    private static func wait(for task: Task<Void, Never>, atMost timeout: Duration) async -> Bool {
+        let (outcomes, continuation) = AsyncStream<Bool>.makeStream()
+        Task {
+            await task.value
+            continuation.yield(true)
+        }
+        let timer = Task {
+            try? await Task.sleep(for: timeout)
+            continuation.yield(false)
+        }
+        var didFinish = false
+        for await outcome in outcomes {
+            didFinish = outcome
+            break
+        }
+        continuation.finish()
+        timer.cancel()
+        return didFinish
+    }
+    
+    /// AGENT-PLATFORM (1.0.4): the Spiral registration for the token, the switch and the teardown as they are now,
+    /// with the secret read from the keychain now.
+    private func runSpiralPushRegistration(takerClientSecret: String?) async -> SpiralPushRegistrationOutcome {
+        guard !isTornDown, isEnabled, let deviceToken, let agentPlatformService else { return .skipped }
+        guard let secret = spiralPushSecret() else {
+            MXLog.error("Not registering \(userID) for Spiral pushes: its push secret couldn't be read.")
+            return .secretUnreadable
+        }
+        return await SpiralPushRegistration(pushkey: deviceToken.base64EncodedString(),
+                                            appID: userSettings.app.pusherAppID,
+                                            clientSecret: secret,
+                                            takerClientSecret: takerClientSecret,
+                                            accountSettings: userSettings.account,
+                                            agentPlatformService: agentPlatformService,
+                                            service: self).run()
+    }
+    
+    /// AGENT-PLATFORM (1.0.4): the update for the token and the switch as they are now.
+    private func makePusherUpdate(isEnabled: Bool) -> PusherUpdate {
+        let identifiers = deviceToken.map { PusherIdentifiers(pushkey: $0.base64EncodedString(), appId: userSettings.app.pusherAppID) }
+        var configuration: PusherConfiguration?
+        if isEnabled, let identifiers {
+            do {
+                configuration = try pusherConfiguration(for: identifiers)
+            } catch {
+                MXLog.error("Setting the pusher failed: \(error)")
+            }
+        }
+        return PusherUpdate(isEnabled: isEnabled,
+                            identifiers: identifiers,
+                            configuration: configuration,
+                            accountSettings: userSettings.account,
+                            clientProxy: clientProxy,
+                            agentPlatformService: agentPlatformService,
+                            service: self)
+    }
+    
+    /// Sets the pusher when enabled and deletes it otherwise. Nothing to update until the device token is known.
+    ///
+    /// AGENT-PLATFORM (1.0.4): turned off, the Spiral registry follows; turned on, the manager's round registers it. It
+    /// holds the service, the client and the platform only weakly: sign-out waits a bounded time, and an update it stopped waiting for must neither keep the session
+    /// alive nor use its client afterwards.
+    private struct PusherUpdate {
+        let isEnabled: Bool
+        let identifiers: PusherIdentifiers?
+        let configuration: PusherConfiguration?
+        let accountSettings: AccountSettings
+        weak var clientProxy: ClientProxyProtocol?
+        weak var agentPlatformService: AgentPlatformServiceProtocol?
+        weak var service: NotificationService?
+        
+        /// Sign-out started: register nothing.
+        private var isTornDown: Bool {
+            service?.isTornDown ?? true
+        }
+        
+        /// Sign-out went on without this update: leave the client alone.
+        private var isSigningOut: Bool {
+            service?.isSigningOut ?? true
+        }
+        
+        func run() async {
+            if isEnabled {
+                // An update queued before the teardown that runs after it registers nothing. The Spiral registry is
+                // registered by the manager's round, which knows the other accounts on the key (`SpiralPushRegistration`).
+                guard let configuration, !isTornDown, let clientProxy else { return }
+                do {
+                    try await clientProxy.setPusher(with: configuration)
+                    MXLog.info("Set pusher succeeded")
+                } catch {
+                    MXLog.error("Setting the pusher failed: \(error)")
+                }
+            } else {
+                // The Spiral registry first: the logout deletes the device's Matrix pushers but not this registration,
+                // so a stalled homeserver doesn't use up the time sign-out waits. Its removal needs no token from this
+                // launch, as the key registered before is stored with the account; it is left when the pusher's
+                // deletion fails too.
+                await removeSpiralPushDevices(currentPushkey: identifiers?.pushkey)
+                guard let identifiers, !isSigningOut, let clientProxy else { return }
+                do {
+                    try await clientProxy.deletePusher(with: identifiers)
+                    MXLog.info("Delete pusher succeeded")
+                } catch {
+                    MXLog.error("Deleting the pusher failed: \(error)")
+                }
+            }
+        }
+        
+        /// AGENT-PLATFORM (1.0.4): take the device off the Spiral push registry, with notifications turned off and at
+        /// sign-out (before the token is revoked): this launch's key and the one stored at the last registration, which
+        /// is all there is when iOS gave no token this launch. A failure is retried on the next launch with them off.
+        private func removeSpiralPushDevices(currentPushkey: String?) async {
+            guard let agentPlatformService else { return }
+            var pushkeys = [String]()
+            for pushkey in [currentPushkey, accountSettings.spiralRegisteredPushkey].compactMap(\.self) where !pushkeys.contains(pushkey) {
+                pushkeys.append(pushkey)
+            }
+            
+            for pushkey in pushkeys {
+                switch await agentPlatformService.removePushDevice(pushkey: pushkey) {
+                case .success:
+                    MXLog.info("Spiral push device removed")
+                    // Not after sign-out went on: its reset cleared the key, and the same account signed in again may
+                    // have stored it since.
+                    if !isSigningOut, accountSettings.spiralRegisteredPushkey == pushkey {
+                        accountSettings.spiralRegisteredPushkey = nil
+                    }
+                case .failure(let error):
+                    MXLog.error("Spiral push device removal failed: \(error)")
+                }
+            }
         }
     }
     
-    /// AGENT-PLATFORM (Brief 0043, ADR-0057): mirror the device into the Spiral
-    /// push registry so the orchestrator can notify this device directly (no
-    /// Matrix carrier event). Best-effort — the hub/SSE reconciles when a push
-    /// is lost.
-    private func registerSpiralPushDevice(pushkey: String) async {
-        guard let agentPlatformService else { return }
-        switch await agentPlatformService.registerPushDevice(pushkey: pushkey, appID: userSettings.app.pusherAppID) {
-        case .success:
-            MXLog.info("Spiral push device registered")
-        case .failure(let error):
-            MXLog.error("Spiral push device registration failed: \(error)")
+    /// AGENT-PLATFORM (Brief 0043, ADR-0057; 1.0.4): mirror the device into the Spiral push registry so the
+    /// orchestrator can notify this device directly (no Matrix carrier event), with the account's secret, which its
+    /// pushes carry back as `cs`. Best-effort — the hub/SSE reconciles when a push is lost. Like `PusherUpdate` it
+    /// holds the service and the platform weakly.
+    private struct SpiralPushRegistration {
+        let pushkey: String
+        let appID: String
+        let clientSecret: String
+        /// The round's taker's `client_secret`, with which the account appends and the key's other owners keep it:
+        /// every account of the round but its first. Nil takes the key.
+        let takerClientSecret: String?
+        let accountSettings: AccountSettings
+        weak var agentPlatformService: AgentPlatformServiceProtocol?
+        weak var service: NotificationService?
+        
+        func run() async -> SpiralPushRegistrationOutcome {
+            // A sign-out that started meanwhile gets no registration, and no key written back into the signed-out
+            // account's settings.
+            guard let service, !service.isTornDown, service.isEnabled, let agentPlatformService else { return .skipped }
+            // A new key (iOS gave a new token): the account's row on the old one comes off first, an append that landed
+            // there while the token changed included. Best-effort: a failure leaves it on a key no phone has.
+            if let previousPushkey = accountSettings.spiralRegisteredPushkey, previousPushkey != pushkey {
+                switch await agentPlatformService.removePushDevice(pushkey: previousPushkey) {
+                case .success:
+                    MXLog.info("Spiral push device on the previous key removed")
+                case .failure(let error):
+                    MXLog.error("Spiral push device removal on the previous key failed: \(error)")
+                }
+                guard !service.isTornDown, service.isEnabled else { return .skipped }
+            }
+            // Stored before the call, so a registration whose answer is lost is still removed.
+            accountSettings.spiralRegisteredPushkey = pushkey
+            switch await agentPlatformService.registerPushDevice(pushkey: pushkey, appID: appID, clientSecret: clientSecret, takerClientSecret: takerClientSecret) {
+            case .success:
+                MXLog.info("Spiral push device registered\(takerClientSecret != nil ? " beside the other accounts" : "")")
+                return .registered(clientSecret: clientSecret)
+            case .failure(.pushKeyConflict(let type)):
+                MXLog.error("Spiral push device registration refused: \(type)")
+                return .conflict
+            case .failure(let error) where Self.isPermanent(error):
+                MXLog.error("Spiral push device registration refused for good: \(error)")
+                return .refused
+            case .failure(let error):
+                MXLog.error("Spiral push device registration failed: \(error)")
+                return .failed
+            }
+        }
+        
+        /// A 4xx that a retry can't change (400, 403, 415, 422). Not a 429 (`serverError(429)`, undocumented here), a 401,
+        /// which can outlast the token's refresh, or a 404, which is also what a deploy answers.
+        private static func isPermanent(_ error: AgentPlatformError) -> Bool {
+            switch error {
+            case .validation, .forbidden: true
+            default: false
+            }
         }
     }
     
@@ -206,23 +447,10 @@ final class NotificationService: NotificationServiceProtocol {
                                                                defaultPayload: defaultPayload.toJsonString())),
                                        appDisplayName: "\(InfoPlistReader.main.bundleDisplayName) (iOS)",
                                        deviceDisplayName: UIDevice.current.name,
-                                       profileTag: pusherProfileTag(),
+                                       profileTag: nil,
                                        lang: Bundle.app.preferredLocalizations.first ?? "en",
                                        // Otherwise accounts on the same homeserver delete each other's pusher.
-                                       append: userSettings.app.multiAccountEnabled)
-    }
-    
-    private func pusherProfileTag() -> String {
-        if let currentTag = userSettings.app.pusherProfileTag {
-            return currentTag
-        }
-        let chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
-        let newTag = (0..<16).map { _ in
-            let offset = Int.random(in: 0..<chars.count)
-            return String(chars[chars.index(chars.startIndex, offsetBy: offset)])
-        }.joined()
-        
-        userSettings.app.pusherProfileTag = newTag
-        return newTag
+                                       // AGENT-PLATFORM (1.0.4, multi-account Q9): always, multi-account is the only path.
+                                       append: true)
     }
 }

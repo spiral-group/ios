@@ -104,4 +104,94 @@ struct DeclineAndBlockScreenViewModelTests {
         let expected = reportFails || blockFails ? L10n.errorUnknown : L10n.commonSuccess
         #expect(titles.last == expected)
     }
+    
+    // MARK: - Block (1.0.4, AD63)
+    
+    /// review L2: with no block offered, plain Decline stays possible; with one, turning it off still needs a report.
+    @Test
+    func declineStaysPossibleWhenNoBlockIsOffered() {
+        var state = DeclineAndBlockScreenViewState()
+        state.offersBlock = false
+        state.bindings.shouldBlockUser = false
+        #expect(!state.isDeclineDisabled)
+        state.offersBlock = true
+        #expect(state.isDeclineDisabled)
+    }
+    
+    @Test
+    func aPersonIsOfferedTheBlock() async {
+        let store = await AgentProfileMock.readStore(.answers)
+        let (viewModel, _) = Self.makeViewModel(userID: "@alice:matrix.org", agentsStore: store)
+        #expect(viewModel.context.viewState.offersBlock)
+        #expect(viewModel.context.shouldBlockUser)
+    }
+    
+    @Test
+    func anAgentIsOfferedTheBlockWithoutTheAgentPlatform() {
+        let (viewModel, _) = Self.makeViewModel(userID: AgentProfileMock.othersAgentID, agentsStore: nil)
+        #expect(viewModel.context.viewState.offersBlock)
+        #expect(viewModel.context.shouldBlockUser)
+    }
+    
+    @Test
+    func someoneElsesAgentIsOfferedTheBlockAndBlocked() async throws {
+        let store = await AgentProfileMock.readStore(.answers)
+        let (viewModel, clientProxy) = Self.makeViewModel(userID: AgentProfileMock.othersAgentID, agentsStore: store)
+        #expect(viewModel.context.viewState.offersBlock)
+        #expect(viewModel.context.shouldBlockUser)
+        
+        try await Self.decline(viewModel)
+        #expect(clientProxy.ignoreUserReceivedUserID == AgentProfileMock.othersAgentID)
+    }
+    
+    /// The person's own agent: the invite is declined, never blocked, even with the binding turned on.
+    @Test
+    func theOwnAgentIsNotOfferedTheBlockAndNeverBlocked() async throws {
+        let store = await AgentProfileMock.readStore(.answers)
+        let (viewModel, clientProxy) = Self.makeViewModel(userID: AgentProfileMock.salesAgent.matrixUserID, agentsStore: store)
+        #expect(!viewModel.context.viewState.offersBlock)
+        #expect(!viewModel.context.shouldBlockUser, "the toggle starts off")
+        
+        viewModel.context.shouldBlockUser = true
+        try await Self.decline(viewModel)
+        #expect(!clientProxy.ignoreUserCalled)
+    }
+    
+    /// An agent whose owner can't be read may be the person's own: no block either.
+    @Test
+    func anAgentWhoseOwnerCantBeReadIsNotOfferedTheBlockAndNeverBlocked() async throws {
+        let store = await AgentProfileMock.readStore(.fails)
+        let (viewModel, clientProxy) = Self.makeViewModel(userID: AgentProfileMock.othersAgentID, agentsStore: store)
+        #expect(!viewModel.context.viewState.offersBlock)
+        #expect(!viewModel.context.shouldBlockUser, "the toggle starts off")
+        
+        viewModel.context.shouldBlockUser = true
+        try await Self.decline(viewModel)
+        #expect(!clientProxy.ignoreUserCalled)
+    }
+    
+    // MARK: - Helpers
+    
+    private static func makeViewModel(userID: String, agentsStore: AgentsStore?) -> (DeclineAndBlockScreenViewModel, ClientProxyMock) {
+        let clientProxy = ClientProxyMock(.init())
+        clientProxy.roomForIdentifierClosure = { id in
+            let roomProxy = InvitedRoomProxyMock(.init(id: id))
+            roomProxy.rejectInvitationReturnValue = .success(())
+            return .invited(roomProxy)
+        }
+        clientProxy.ignoreUserReturnValue = .success(())
+        let viewModel = DeclineAndBlockScreenViewModel(userID: userID,
+                                                       roomID: "!room:matrix.org",
+                                                       clientProxy: clientProxy,
+                                                       userIndicatorController: UserIndicatorControllerMock(),
+                                                       agentsStore: agentsStore)
+        return (viewModel, clientProxy)
+    }
+    
+    /// Declines and waits until the screen is done: the invite was declined.
+    private static func decline(_ viewModel: DeclineAndBlockScreenViewModel) async throws {
+        let declined = deferFulfillment(viewModel.actionsPublisher) { $0 == .dismiss(hasDeclined: true) }
+        viewModel.context.send(viewAction: .decline)
+        try await declined.fulfill()
+    }
 }

@@ -8,7 +8,6 @@
 import Combine
 import Foundation
 import Macros
-import Synchronization // AGENT-PLATFORM (1.0.3)
 
 final nonisolated class AccountSettings: @unchecked Sendable {
     /// UserDefaults to be used on reads and writes.
@@ -20,6 +19,10 @@ final nonisolated class AccountSettings: @unchecked Sendable {
     /// When this account was last selected, used to order the accounts most recently selected first.
     @UserPreference
     var lastSelectedDate: Date?
+    
+    /// The last version of the app that this account's session has been migrated to.
+    @UserPreference
+    var lastVersionMigrated: String?
     
     @UserPreference(defaultValue: false)
     var hasRunIdentityConfirmationOnboarding: Bool
@@ -56,6 +59,16 @@ final nonisolated class AccountSettings: @unchecked Sendable {
     @UserPreference(key: "spiralSignInMethods")
     var signInMethods: SignInMethods?
     
+    /// AGENT-PLATFORM (1.0.4): the APNs pushkey last sent to the platform's push registry for this account, so turning
+    /// notifications off or signing out removes it even in a launch that got no token. Cleared once a removal succeeds.
+    @UserPreference(key: "spiralRegisteredPushkey")
+    var spiralRegisteredPushkey: String?
+
+    /// AGENT-PLATFORM (1.0.4): whether the feed answered as on (`true`) or off (`false`, `FEED_MODE=off`) last time, so
+    /// Notifications decides on the first frame whether its feed section is there. Cleared with the account.
+    @UserPreference(key: "spiralFeedIsOn")
+    var feedIsOn: Bool?
+    
     // MARK: Visible Preferences
     
     @UserPreference(defaultValue: true)
@@ -65,9 +78,6 @@ final nonisolated class AccountSettings: @unchecked Sendable {
     @UserPreference(defaultValue: true)
     var enableNotifications: Bool
     
-    /// The tone played when the user hasn't selected one, which the homeserver can configure remotely.
-    let defaultNotificationTone: RemotePreference<NotificationTone> = .init(.default)
-    
     /// The sound played when delivering noisy notifications. If nil, use ``defaultNotificationTone``.
     @UserPreference
     var selectedNotificationTone: NotificationTone?
@@ -75,16 +85,38 @@ final nonisolated class AccountSettings: @unchecked Sendable {
     @UserPreference(defaultValue: true)
     var sharePresence: Bool
     
-    /// AGENT-PLATFORM (1.0.3): set by `reset()` at sign-out, so a read that answers afterwards
-    /// (the Security screen's sign-in methods) doesn't write the account's values back.
-    private let wasReset = Atomic<Bool>(false)
+    /// AGENT-PLATFORM (1.0.3, 1.0.4): whether the account was reset (signed out) since this instance was made, so a read
+    /// that answers afterwards (Security's sign-in methods, the feed's answer) doesn't write the account's values back.
+    /// Sign-out resets another instance (`UserSessionStore.logout(userID:)`), so the mark is in the shared store.
     var isReset: Bool {
-        wasReset.load(ordering: .acquiring)
+        store.object(forKey: Self.resetMarkKey) as? String != resetMarkAtInit
     }
     
-    init(userID: String, store: UserDefaultsProtocol) {
+    /// AGENT-PLATFORM (1.0.4): a fresh mark written by each `reset()`; the one this instance saw when it was made.
+    /// A signed-out account's mark is removed at the next launch (`removeResetMarks(in:keeping:)`).
+    private static let resetMarkKey = "spiralResetMark"
+    private let resetMarkAtInit: String?
+    
+    // MARK: Configuration
+    
+    /// The tone played when the user hasn't selected one, which the homeserver can configure remotely.
+    let defaultNotificationTone: RemotePreference<NotificationTone> = .init(.default)
+    
+    /// The MapTiler configuration used to build map URLs, which the homeserver can configure remotely.
+    let mapTilerConfiguration: RemotePreference<MapTilerConfiguration>
+    
+    /// Where this account's bug reports are sent, which the homeserver can configure remotely.
+    let bugReportRageshakeConfiguration: RemotePreference<RageshakeConfiguration>
+    
+    init(userID: String,
+         store: UserDefaultsProtocol,
+         bundledMapTilerConfiguration: MapTilerConfiguration,
+         bundledBugReportRageshakeConfiguration: RageshakeConfiguration) {
         self.store = .init(userID: userID, store: store)
         self.userID = userID
+        resetMarkAtInit = self.store.object(forKey: Self.resetMarkKey) as? String // AGENT-PLATFORM (1.0.4)
+        mapTilerConfiguration = .init(bundledMapTilerConfiguration)
+        bugReportRageshakeConfiguration = .init(bundledBugReportRageshakeConfiguration)
     }
     
     func migrateAppSettingsValue(_ keyPath: KeyPath<AccountSettings, UserPreferenceKey>) {
@@ -108,9 +140,22 @@ final nonisolated class AccountSettings: @unchecked Sendable {
         case current, show, hide
     }
     
+    /// AGENT-PLATFORM (1.0.4): removes the reset mark of every account not in `signedInUserIDs`, the one key `reset()`
+    /// leaves, which names the signed-out account. Only at launch, before any session or instance is made: a signed-in
+    /// account's mark stays, or its live instances would read as reset.
+    static func removeResetMarks(in store: UserDefaultsProtocol, keeping signedInUserIDs: Set<String>) {
+        let prefix = "account[", suffix = "]." + resetMarkKey
+        for key in store.dictionaryRepresentation().keys where key.hasPrefix(prefix) && key.hasSuffix(suffix) {
+            let userID = String(key.dropFirst(prefix.count).dropLast(suffix.count))
+            if !signedInUserIDs.contains(userID) {
+                store.removeObject(forKey: key)
+            }
+        }
+    }
+    
     func reset() {
         MXLog.warning("Resetting AccountSettings for \(userID).")
-        wasReset.store(true, ordering: .releasing) // AGENT-PLATFORM (1.0.3)
         store.reset()
+        store.set(UUID().uuidString, forKey: Self.resetMarkKey) // AGENT-PLATFORM (1.0.4): every instance sees `isReset`.
     }
 }

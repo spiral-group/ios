@@ -57,7 +57,7 @@ struct AgentSpacesScreenViewModelTests {
             }
         }
         return AgentSpacesScreenViewModel(userSession: UserSessionMock(.init(clientProxy: ClientProxyMock(.init(userID: "@owner:spiral.md")))),
-                                          store: store ?? AgentsStore(service: service))
+                                          store: store ?? AgentsStore.standalone(service: service))
     }
     
     // MARK: - Loading
@@ -154,14 +154,14 @@ struct AgentSpacesScreenViewModelTests {
         let service = AgentPlatformServiceMock()
         service.listMyAgentSpacesReturnValue = .success(.init(spaces: [Self.personalSpace],
                                                               provisioningStatus: .ready))
-        let store = AgentsStore(service: service)
+        let store = try await AgentsStore.streamed(service: service)
         
         let viewModel = makeViewModel(service: service, store: store)
         let loaded = deferFulfillment(viewModel.context.observe(\.viewState.listState)) { $0 == Self.loaded([Self.personalSpace]) }
         try await loaded.fulfill()
         
         service.listMyAgentSpacesReturnValue = .failure(.transport(underlying: URLError(.notConnectedToInternet)))
-        store.apply([.spaceUpdated(spaceID: Self.personalSpace.orgID)])
+        try await store.apply([.spaceUpdated(spaceID: Self.personalSpace.orgID)])
         await store.settle()
         
         #expect(service.listMyAgentSpacesCallsCount == 2)
@@ -174,14 +174,14 @@ struct AgentSpacesScreenViewModelTests {
     func aCompanyFromTheStreamStaysHidden() async throws {
         let service = AgentPlatformServiceMock()
         service.listMyAgentSpacesReturnValue = .success(.init(spaces: [Self.personalSpace], provisioningStatus: .ready))
-        let store = AgentsStore(service: service)
+        let store = try await AgentsStore.streamed(service: service)
         
         let viewModel = makeViewModel(service: service, store: store)
         let loaded = deferFulfillment(viewModel.context.observe(\.viewState.listState)) { $0 == Self.loaded([Self.personalSpace]) }
         try await loaded.fulfill()
         
         service.listMyAgentSpacesReturnValue = .success(.init(spaces: [Self.personalSpace, Self.companySpace], provisioningStatus: .ready))
-        store.apply([.spaceUpdated(spaceID: Self.companySpace.orgID)])
+        try await store.apply([.spaceUpdated(spaceID: Self.companySpace.orgID)])
         await store.settle()
         
         #expect(service.listMyAgentSpacesCallsCount == 2)
@@ -194,7 +194,7 @@ struct AgentSpacesScreenViewModelTests {
     func provisioningEndsByTheStreamNotByAPoll() async throws {
         let service = AgentPlatformServiceMock()
         service.listMyAgentSpacesReturnValue = .success(.init(spaces: [], provisioningStatus: .inProgress))
-        let store = AgentsStore(service: service)
+        let store = try await AgentsStore.streamed(service: service)
         
         let viewModel = makeViewModel(service: service, store: store)
         let provisioning = deferFulfillment(viewModel.context.observe(\.viewState.listState)) { $0 == .provisioning }
@@ -204,7 +204,7 @@ struct AgentSpacesScreenViewModelTests {
         
         service.listMyAgentSpacesReturnValue = .success(.init(spaces: [Self.personalSpace], provisioningStatus: .ready))
         let loaded = deferFulfillment(viewModel.context.observe(\.viewState.listState)) { $0 == Self.loaded([Self.personalSpace]) }
-        store.apply([.agentUpdated(agentID: Self.assistant.agentID, spaceID: Self.personalSpace.orgID)])
+        try await store.apply([.agentUpdated(agentID: Self.assistant.agentID, spaceID: Self.personalSpace.orgID)])
         try await loaded.fulfill()
     }
     
@@ -216,7 +216,7 @@ struct AgentSpacesScreenViewModelTests {
         service.fetchNotificationsActivityCursorLimitReturnValue = .success(.init(needsAction: [.approval(.init(id: "a1", agentID: "agent-1", draftBody: "x",
                                                                                                                  targetRoomID: "!r:host", createdAt: .now))],
                                                                                   activity: [], nextActivityCursor: nil, lastSeenAt: nil, unseenCount: 0))
-        let store = AgentsStore(service: service)
+        let store = AgentsStore.standalone(service: service)
         let viewModel = makeViewModel(service: service, store: store)
         
         let counted = deferFulfillment(viewModel.context.observe(\.viewState.pendingApprovalsCount)) { $0 == 1 }
@@ -292,7 +292,7 @@ struct AgentSpacesScreenViewModelTests {
         viewModel.context.send(viewAction: .disappeared)
 
         Self.serveAssistant(avatarMXC: "mxc://host/new", from: service)
-        store.apply([.agentUpdated(agentID: Self.assistant.agentID, spaceID: Self.personalSpace.orgID)])
+        try await store.apply([.agentUpdated(agentID: Self.assistant.agentID, spaceID: Self.personalSpace.orgID)])
         let changed = deferFulfillment(viewModel.context.observe(\.viewState.listState)) { $0.avatar(of: Self.assistant.agentID) == "mxc://host/new" }
         try await changed.fulfill()
         #expect(viewModel.context.viewState.listGeneration == 0, "nothing is made anew off screen")
@@ -317,7 +317,7 @@ struct AgentSpacesScreenViewModelTests {
         let (viewModel, store, service) = try await shownViewModel()
 
         Self.serveAssistant(avatarMXC: "mxc://host/new", from: service)
-        store.apply([.agentUpdated(agentID: Self.assistant.agentID, spaceID: Self.personalSpace.orgID)])
+        try await store.apply([.agentUpdated(agentID: Self.assistant.agentID, spaceID: Self.personalSpace.orgID)])
         let changed = deferFulfillment(viewModel.context.observe(\.viewState.listState)) { $0.avatar(of: Self.assistant.agentID) == "mxc://host/new" }
         try await changed.fulfill()
         viewModel.context.send(viewAction: .disappeared)
@@ -331,7 +331,7 @@ struct AgentSpacesScreenViewModelTests {
         let (viewModel, store, service) = try await shownViewModel()
         Self.serveAssistant(avatarMXC: "mxc://host/streamed", from: service)
 
-        store.apply([.agentUpdated(agentID: Self.assistant.agentID, spaceID: Self.personalSpace.orgID)])
+        try await store.apply([.agentUpdated(agentID: Self.assistant.agentID, spaceID: Self.personalSpace.orgID)])
         let changed = deferFulfillment(viewModel.context.observe(\.viewState.listState)) { $0.avatar(of: Self.assistant.agentID) == "mxc://host/streamed" }
         try await changed.fulfill()
     }
@@ -340,7 +340,7 @@ struct AgentSpacesScreenViewModelTests {
     private func shownViewModel() async throws -> (AgentSpacesScreenViewModel, AgentsStore, AgentPlatformServiceMock) {
         let service = AgentPlatformServiceMock()
         service.listMyAgentSpacesReturnValue = .success(.init(spaces: [Self.personalSpace], provisioningStatus: .ready))
-        let store = AgentsStore(service: service)
+        let store = try await AgentsStore.streamed(service: service)
         let viewModel = makeViewModel(service: service, store: store)
         let loaded = deferFulfillment(viewModel.context.observe(\.viewState.listState)) { $0 == Self.loaded([Self.personalSpace]) }
         try await loaded.fulfill()

@@ -13,16 +13,31 @@ import SwiftUI
 struct EncryptionResetScreen: View {
     @Bindable var context: EncryptionResetScreenViewModel.Context
     
+    private var mode: EncryptionResetScreenMode {
+        context.viewState.mode
+    }
+    
     var body: some View {
         // AGENT-PLATFORM (Brief 0083, decision 313): the identity path's margins, for the content and the button alike.
         FullscreenDialog(horizontalPadding: CompoundDesignTokens.space6X, bottomHorizontalPadding: CompoundDesignTokens.space6X) {
             mainContent
         } bottomContent: {
-            Button(UntranslatedL10n.screenEncryptionResetActionContinueResetSpiral, role: .destructive) { // AGENT-PLATFORM (Brief 0083, decision 314)
-                context.send(viewAction: .reset)
+            // AGENT-PLATFORM (Brief 0083, decision 314): Spiral's copy; upstream's sign-out when resetting is the only way on.
+            VStack(spacing: CompoundDesignTokens.space4X) {
+                Button(UntranslatedL10n.screenEncryptionResetActionContinueResetSpiral, role: mode.isResetTheOnlyOption ? nil : .destructive) {
+                    context.send(viewAction: .reset)
+                }
+                .buttonStyle(.compound(.primary))
+                .accessibilityIdentifier(A11yIdentifiers.encryptionResetScreen.continueReset)
+                
+                if context.viewState.showsSignOut { // AGENT-PLATFORM (spiral.28): was `mode.isResetTheOnlyOption`, with `canSignOut`
+                    Button(UntranslatedL10n.screenIdentityConfirmationSignOutSpiral) {
+                        context.send(viewAction: .signOut)
+                    }
+                    .buttonStyle(.compound(.tertiary))
+                    .accessibilityIdentifier(A11yIdentifiers.encryptionResetScreen.signOut)
+                }
             }
-            .buttonStyle(.compound(.primary))
-            .accessibilityIdentifier(A11yIdentifiers.encryptionResetScreen.continueReset)
         }
         .background()
         .backgroundStyle(.compound.bgCanvasDefault)
@@ -37,19 +52,43 @@ struct EncryptionResetScreen: View {
     /// The main content of the screen that is shown inside the scroll view.
     private var mainContent: some View {
         VStack(alignment: .leading, spacing: CompoundDesignTokens.space8X) {
-            SpiralDialogHeader(icon: \.errorSolid, tone: .critical, title: UntranslatedL10n.screenEncryptionResetTitleSpiral)
+            if mode.isResetTheOnlyOption {
+                // Upstream's copy for an account that can only reset: a copy question for the operator.
+                SpiralDialogHeader(icon: \.errorSolid,
+                                   tone: .critical,
+                                   title: L10n.screenEncryptionResetNoOptionsTitle,
+                                   message: L10n.screenEncryptionResetNoOptionsSubtitle)
+            } else {
+                SpiralDialogHeader(icon: \.errorSolid, tone: .critical, title: UntranslatedL10n.screenEncryptionResetTitleSpiral)
+            }
             
-            VStack(alignment: .leading, spacing: CompoundDesignTokens.space4X) {
-                SpiralCard {
-                    consequence(UntranslatedL10n.screenEncryptionResetBullet1Spiral, isKept: true, showsSeparator: true)
-                    consequence(UntranslatedL10n.screenEncryptionResetBullet2Spiral, isKept: false, showsSeparator: true)
-                    consequence(UntranslatedL10n.screenEncryptionResetBullet3Spiral, isKept: false, showsSeparator: false)
+            switch mode {
+            case .hasConfirmationOptions:
+                VStack(alignment: .leading, spacing: CompoundDesignTokens.space4X) {
+                    consequences(showsDevicesItem: true)
+                    
+                    Text(UntranslatedL10n.screenEncryptionResetFooterSpiral)
+                        .font(.compound.bodyMDSemibold)
+                        .foregroundColor(.compound.textPrimary)
+                        .padding(.horizontal, CompoundDesignTokens.space4X)
                 }
-                
-                Text(UntranslatedL10n.screenEncryptionResetFooterSpiral)
-                    .font(.compound.bodyMDSemibold)
-                    .foregroundColor(.compound.textPrimary)
-                    .padding(.horizontal, CompoundDesignTokens.space4X)
+            case .noOptionsWithEncryptedRooms:
+                consequences(showsDevicesItem: false)
+            case .noOptionsWithoutEncryptedRooms:
+                SpiralCard {
+                    consequence(L10n.screenEncryptionResetNoChatsMessage, isKept: true, showsSeparator: false)
+                }
+            }
+        }
+    }
+    
+    private func consequences(showsDevicesItem: Bool) -> some View {
+        SpiralCard {
+            consequence(UntranslatedL10n.screenEncryptionResetBullet1Spiral, isKept: true, showsSeparator: true)
+            consequence(UntranslatedL10n.screenEncryptionResetBullet2Spiral, isKept: false, showsSeparator: true)
+            consequence(UntranslatedL10n.screenEncryptionResetBullet3Spiral, isKept: false, showsSeparator: showsDevicesItem)
+            if showsDevicesItem {
+                consequence(L10n.screenEncryptionResetBullet4, isKept: false, showsSeparator: false) // Upstream's, new in 26.11
             }
         }
     }
@@ -66,9 +105,12 @@ struct EncryptionResetScreen: View {
     
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
-        ToolbarItem(placement: .cancellationAction) {
-            Button(L10n.actionCancel) {
-                context.send(viewAction: .cancel)
+        if context.viewState.showsCancel { // AGENT-PLATFORM (spiral.28): was `!mode.isResetTheOnlyOption`, with `canSignOut`
+            ToolbarItem(placement: .cancellationAction) {
+                Button(L10n.actionCancel) {
+                    context.send(viewAction: .cancel)
+                }
+                .accessibilityIdentifier(A11yIdentifiers.encryptionResetScreen.cancel)
             }
         }
     }
@@ -77,11 +119,30 @@ struct EncryptionResetScreen: View {
 // MARK: - Previews
 
 struct EncryptionResetScreen_Previews: PreviewProvider, TestablePreview, SpiralGatedPreview { // AGENT-PLATFORM (Brief 0083)
-    static let viewModel = EncryptionResetScreenViewModel(clientProxy: ClientProxyMock(.init()),
-                                                          userIndicatorController: UserIndicatorControllerMock())
+    static let hasOptionsViewModel = makeViewModel(mode: .hasConfirmationOptions)
+    static let encryptedRoomsViewModel = makeViewModel(mode: .noOptionsWithEncryptedRooms)
+    static let noRoomsViewModel = makeViewModel(mode: .noOptionsWithoutEncryptedRooms)
+    
     static var previews: some View {
         ElementNavigationStack {
-            EncryptionResetScreen(context: viewModel.context)
+            EncryptionResetScreen(context: hasOptionsViewModel.context)
         }
+        .previewDisplayName("Has confirmation options")
+        
+        ElementNavigationStack {
+            EncryptionResetScreen(context: encryptedRoomsViewModel.context)
+        }
+        .previewDisplayName("No options, encrypted chats")
+        
+        ElementNavigationStack {
+            EncryptionResetScreen(context: noRoomsViewModel.context)
+        }
+        .previewDisplayName("No options, no chats")
+    }
+    
+    static func makeViewModel(mode: EncryptionResetScreenMode) -> EncryptionResetScreenViewModel {
+        EncryptionResetScreenViewModel(clientProxy: ClientProxyMock(.init()),
+                                       mode: mode,
+                                       userIndicatorController: UserIndicatorControllerMock())
     }
 }

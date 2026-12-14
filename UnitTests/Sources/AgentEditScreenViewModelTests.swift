@@ -56,7 +56,8 @@ struct AgentEditScreenViewModelTests {
                        roomCount: card.roomCount,
                        activeToolCount: card.activeToolCount,
                        configVersionNumber: 1,
-                       persona: card.kind == "personal_assistant" ? persona : nil)
+                       persona: card.kind == "personal_assistant" ? persona : nil,
+                       ownerDMReachable: true)
     }
 
     private func makeViewModel(service: AgentPlatformServiceMock,
@@ -67,7 +68,7 @@ struct AgentEditScreenViewModelTests {
         service.listVerificationsForAgentAgentIDReturnValue = .success([])
         return AgentEditScreenViewModel(agent: card,
                                         agentPlatformService: service,
-                                        store: store ?? AgentsStore(service: service, retryDelays: []),
+                                        store: store ?? AgentsStore.standalone(service: service),
                                         userSession: UserSessionMock(.init(clientProxy: clientProxy ?? ClientProxyMock(.init()))),
                                         userIndicatorController: UserIndicatorControllerMock())
     }
@@ -78,7 +79,7 @@ struct AgentEditScreenViewModelTests {
         service.fetchAgentReadModelAgentIDReturnValue = .success(Self.readModel(for: Self.paCard, displayName: displayName))
         service.fetchAgentRoomsAgentIDReturnValue = .success([])
         service.listVerificationsForAgentAgentIDReturnValue = .success([])
-        let store = AgentsStore(service: service, retryDelays: [])
+        let store = AgentsStore.standalone(service: service)
         await store.reread(.agent(agentID: Self.paCard.agentID))
         await store.reread(.editSchema(agentID: Self.paCard.agentID))
         return store
@@ -275,7 +276,8 @@ struct AgentEditScreenViewModelTests {
         let answer = AgentReadModel(agentID: Self.paCard.agentID, matrixUserID: Self.paCard.matrixUserID, displayName: Self.paCard.displayName,
                                     avatarMXC: "mxc://host/new-avatar", kind: Self.paCard.kind, visibility: Self.paCard.visibility,
                                     lifecycleState: Self.paCard.lifecycleState, organizationID: "org-1", roomCount: 1, activeToolCount: 0,
-                                    configVersionNumber: 2, persona: Self.persona)
+                                    configVersionNumber: 2, persona: Self.persona,
+                                    ownerDMReachable: true)
         service.editAgentAgentIDPatchReturnValue = .success(answer)
         let clientProxy = ClientProxyMock(.init())
         clientProxy.uploadMediaReturnValue = .success("mxc://host/new-avatar")
@@ -447,7 +449,8 @@ struct AgentEditScreenViewModelTests {
         let landed = AgentReadModel(agentID: "agent-1", matrixUserID: Self.paCard.matrixUserID, displayName: "Renamed",
                                     avatarMXC: nil, kind: Self.paCard.kind, visibility: "public", lifecycleState: "active",
                                     organizationID: "org-1", roomCount: 1, activeToolCount: 0, configVersionNumber: 2,
-                                    persona: Self.persona)
+                                    persona: Self.persona,
+                                    ownerDMReachable: true)
         service.editAgentAgentIDPatchReturnValue = .failure(.serverError(status: 500))
         service.fetchAgentReadModelAgentIDReturnValue = .success(landed)
         try await save(viewModel, expecting: true)

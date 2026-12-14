@@ -7,8 +7,10 @@
 // reaches the Taptic engine. This is the whole of `ui.haptic` on the native
 // side — a switch over five strengths, generators kept alive between taps so
 // a game does not pay the warm-up on every hit.
+// AGENT-PLATFORM (1.0.4, posts crate P5): the strength is Rust's enum.
 //
 
+import MatrixRustSDK
 import UIKit
 
 @MainActor
@@ -21,20 +23,21 @@ enum SpiralAppFeedback {
 
     private static let notice = UINotificationFeedbackGenerator()
 
-    /// Play one, named as the SDK names it. An unknown name is a light tap
-    /// rather than nothing: a post from a newer runtime still feels alive.
-    static func play(_ strength: String) {
+    /// Play one. Rust read the strength off the request
+    /// (`spiralPostBridgeRequest`), an unknown name as light: a post from a
+    /// newer runtime still feels alive.
+    static func play(_ strength: SpiralBridgeHapticStrength) {
         switch strength {
-        case "medium":
-            impacts[.medium]?.impactOccurred()
-        case "heavy":
-            impacts[.heavy]?.impactOccurred()
-        case "success":
-            notice.notificationOccurred(.success)
-        case "warning":
-            notice.notificationOccurred(.warning)
-        default:
+        case .light:
             impacts[.light]?.impactOccurred()
+        case .medium:
+            impacts[.medium]?.impactOccurred()
+        case .heavy:
+            impacts[.heavy]?.impactOccurred()
+        case .success:
+            notice.notificationOccurred(.success)
+        case .warning:
+            notice.notificationOccurred(.warning)
         }
     }
 

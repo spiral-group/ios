@@ -4,7 +4,7 @@
 // AGENT-PLATFORM: feed (Brief 0082). The public feed: the read side (lane
 // I1), text posting (lane I2), engagement, reports and notices (lane I3),
 // activity and who liked (lane I5). What changed comes over the platform
-// sync stream (`PlatformSyncService`, decision 289).
+// sync stream (`spiral-platform` in the SDK, decision 289; 1.0.4 R1).
 // Reached as `agentPlatformService.feed`; ViewModels see the app-owned types
 // in `FeedModels.swift`, `FeedPostingModels.swift`,
 // `FeedEngagementModels.swift` and `FeedModerationModels.swift`, never the

@@ -15,20 +15,22 @@ import Testing
 struct UserSessionStoreTests {
     let keychainController = KeychainControllerMock(.init())
     let clientFactory = ClientFactoryMock(.init())
+    let appSettings = AppSettings.volatile()
     let store: UserSessionStore
     
     init() {
         store = UserSessionStore(keychainController: keychainController,
                                  clientFactory: clientFactory,
-                                 appSettings: .volatile(),
+                                 appSettings: appSettings,
                                  analyticsService: AnalyticsServiceMock(.init()),
                                  appHooks: AppHooks(),
-                                 networkMonitor: NetworkMonitorMock(.init()))
+                                 networkMonitor: NetworkMonitorMock(.init()),
+                                 targetContext: .mock)
     }
     
     // MARK: - Accessors
     
-    @Test
+    @Test("The store has sessions once credentials are stored")
     func hasSessions() {
         #expect(!store.hasSessions)
         
@@ -36,7 +38,7 @@ struct UserSessionStoreTests {
         #expect(store.hasSessions)
     }
     
-    @Test
+    @Test("The user IDs come from the stored credentials")
     func userIDs() {
         keychainController.restorationTokensReturnValue = [makeCredentials(sessionDirectories: .init(), userID: "@alice:matrix.org"),
                                                            makeCredentials(sessionDirectories: .init(), userID: "@bob:matrix.org")]
@@ -45,7 +47,7 @@ struct UserSessionStoreTests {
     
     // MARK: - Restoration
     
-    @Test
+    @Test("Restoring an account without credentials fails")
     func restoreUnknownAccount() async {
         guard case .failure(.unknownAccount) = await store.restoreUserSession(userID: "@alice:matrix.org") else {
             Issue.record("Restoration should fail when there are no credentials.")
@@ -53,11 +55,12 @@ struct UserSessionStoreTests {
         }
     }
     
-    @Test
+    @Test("Restoring without the account's data fails and discards its credentials and settings")
     func restoreWithMissingUserData() async {
         // Given credentials whose session data is no longer on disk.
         let credentials = makeCredentials(sessionDirectories: .init())
         keychainController.restorationTokensReturnValue = [credentials]
+        appSettings.userSettings(for: credentials.userID).account.seenInvites = ["!room:matrix.org"]
         
         // When restoring the session.
         guard case .failure(.failedRestoringLogin) = await store.restoreUserSession(userID: credentials.userID) else {
@@ -65,11 +68,12 @@ struct UserSessionStoreTests {
             return
         }
         
-        // Then the credentials should have been discarded.
+        // Then the credentials and settings should have been discarded.
         #expect(keychainController.removeRestorationTokenForUsernameReceivedInvocations == [credentials.userID])
+        #expect(appSettings.userSettings(for: credentials.userID).account.seenInvites.isEmpty)
     }
     
-    @Test
+    @Test("Restoring fails and discards the credentials when the client can't be created")
     func restoreWhenClientCreationFails() async throws {
         // Given valid session data but a client factory that fails.
         let sessionDirectories = try makeValidSessionDirectories()
@@ -116,7 +120,7 @@ struct UserSessionStoreTests {
         #expect(keychainController.removeRestorationTokenForUsernameReceivedInvocations == [credentials.userID])
     }
     
-    @Test
+    @Test("Restoring builds a user session for the account's client")
     func restoreSucceeds() async throws {
         // Given valid session data for Alice, stored after another account.
         let sessionDirectories = try makeValidSessionDirectories()
@@ -136,7 +140,7 @@ struct UserSessionStoreTests {
     
     // MARK: - Session creation
     
-    @Test
+    @Test("A user session is built for a new client and its credentials are stored")
     func userSessionForClientSucceeds() async {
         // Given a freshly authenticated client from the SDK.
         let client = ClientSDKMock(.init(userID: "@alice:matrix.org"))
@@ -176,7 +180,7 @@ struct UserSessionStoreTests {
         #expect(keychainController.setRestorationTokenForUsernameReceivedArguments?.restorationToken.session == refreshed)
     }
     
-    @Test
+    @Test("Nothing is stored when a new client can't provide its session")
     func userSessionForClientFails() async {
         // Given a freshly authenticated client that fails to provide its session.
         let client = ClientSDKMock(.init(userID: "@alice:matrix.org"))
@@ -194,21 +198,114 @@ struct UserSessionStoreTests {
     
     // MARK: - Logout/Reset
     
-    @Test
+    @Test("Logging out deletes the account's credentials and settings")
     func logout() {
-        // Given a stored session.
+        // Given a stored session with some account settings.
         let userID = "@alice:matrix.org"
         keychainController.restorationTokensReturnValue = [makeCredentials(sessionDirectories: .init(), userID: userID)]
-        let userSession = UserSessionMock(.init(clientProxy: ClientProxyMock(.init(userID: userID))))
+        appSettings.userSettings(for: userID).account.seenInvites = ["!room:matrix.org"]
         
         // When logging out.
-        store.logout(userSession: userSession)
+        store.logout(userID: userID)
         
-        // Then the stored credentials should be removed.
+        // Then the stored credentials and settings should be removed.
         #expect(keychainController.removeRestorationTokenForUsernameReceivedInvocations == [userID])
+        #expect(appSettings.userSettings(for: userID).account.seenInvites.isEmpty)
     }
     
-    @Test
+    // AGENT-PLATFORM (1.0.4): sign-out resets an instance of the account's settings made for it; a session's own
+    // instance must see it too, or a read answering afterwards writes the signed-out account's values back.
+    @Test("Logging out reaches every instance of the account's settings, and only that account's")
+    func logoutReachesEveryInstance() {
+        let alice = "@alice:matrix.org", bob = "@bob:matrix.org"
+        keychainController.restorationTokensReturnValue = [makeCredentials(sessionDirectories: .init(), userID: alice),
+                                                           makeCredentials(sessionDirectories: .init(), userID: bob)]
+        let aliceSession = appSettings.userSettings(for: alice).account
+        let bobSession = appSettings.userSettings(for: bob).account
+        
+        store.logout(userID: alice)
+        
+        #expect(aliceSession.isReset)
+        #expect(!bobSession.isReset)
+        #expect(!appSettings.userSettings(for: alice).account.isReset) // the next sign-in's settings
+    }
+    
+    @Test("The feed's answer after logout isn't kept")
+    func feedAnswerAfterLogoutIsNotKept() async {
+        let alice = "@alice:matrix.org"
+        keychainController.restorationTokensReturnValue = [makeCredentials(sessionDirectories: .init(), userID: alice)]
+        let aliceSession = appSettings.userSettings(for: alice).account
+        aliceSession.feedIsOn = false
+        let feedService = FeedServiceMock()
+        feedService.notificationSettingsClosure = { [store] in
+            store.logout(userID: alice) // signed out while the read is on its way
+            return .success(FeedNotificationSettings(likes: .everyone, comments: .everyone, replies: .everyone))
+        }
+        
+        let viewModel = FeedNotificationSettingsViewModel(feedService: feedService, accountSettings: aliceSession,
+                                                          userIndicatorController: UserIndicatorControllerMock())
+        await viewModel.firstRead?.value
+        aliceSession.keepFeedIsOn(true) // Latest's first page, answering after it too
+        
+        #expect(appSettings.userSettings(for: alice).account.feedIsOn == nil)
+    }
+    
+    @Test("Every logout writes a new reset mark")
+    func everyLogoutWritesANewMark() {
+        let alice = "@alice:matrix.org"
+        keychainController.restorationTokensReturnValue = [makeCredentials(sessionDirectories: .init(), userID: alice)]
+        store.logout(userID: alice)
+        
+        let nextSignIn = appSettings.userSettings(for: alice).account
+        #expect(!nextSignIn.isReset)
+        
+        store.logout(userID: alice)
+        #expect(nextSignIn.isReset)
+    }
+    
+    @Test("Launch removes what signed-out accounts' logouts left, and keeps a signed-in account's mark")
+    func launchRemovesSignedOutAccountsMarks() {
+        let defaults = VolatileUserDefaults()
+        let appSettings = AppSettings(store: defaults)
+        let alice = "@alice:matrix.org", bob = "@bob:[::1]:8448"
+        keychainController.restorationTokensReturnValue = [makeCredentials(sessionDirectories: .init(), userID: alice),
+                                                           makeCredentials(sessionDirectories: .init(), userID: bob)]
+        let store = makeStore(appSettings: appSettings)
+        store.logout(userID: alice)
+        store.logout(userID: bob)
+        let bobSession = appSettings.userSettings(for: bob).account // bob signed in again
+        let bobsMark = defaults.dictionaryRepresentation().filter { $0.key.hasPrefix("account[\(bob)]") }
+        
+        keychainController.restorationTokensReturnValue = [makeCredentials(sessionDirectories: .init(), userID: bob)]
+        _ = makeStore(appSettings: appSettings) // the next launch
+        
+        #expect(!defaults.dictionaryRepresentation().keys.contains { $0.hasPrefix("account[\(alice)]") })
+        #expect(defaults.dictionaryRepresentation().filter { $0.key.hasPrefix("account[\(bob)]") }.keys == bobsMark.keys)
+        #expect(!bobSession.isReset)
+    }
+    
+    @Test("Security's sign-in methods after logout aren't kept")
+    func signInMethodsAfterLogoutAreNotKept() async throws {
+        let alice = "@alice:matrix.org"
+        keychainController.restorationTokensReturnValue = [makeCredentials(sessionDirectories: .init(), userID: alice)]
+        let userSession = UserSessionMock(.init())
+        userSession.userSettings = appSettings.userSettings(for: alice)
+        let service = AgentPlatformServiceMock()
+        service.fetchSignInMethodsClosure = { [store] in
+            store.logout(userID: alice) // signed out while the read is on its way
+            return .success(SignInMethods(phrase: false, apple: true, appleAvailable: true))
+        }
+        userSession.agentPlatformService = service
+        
+        let viewModel = SecuritySettingsScreenViewModel(userSession: userSession, appSettings: appSettings)
+        try await Task.sleep(for: .milliseconds(200))
+        
+        #expect(service.fetchSignInMethodsCallsCount == 1)
+        #expect(appSettings.userSettings(for: alice).account.signInMethods == nil)
+        #expect(viewModel.context.viewState.signInMethods == .unknown) // also keeps the screen alive meanwhile
+    }
+    
+    @Test("Resetting deletes every account's credentials")
     func reset() {
         store.reset()
         #expect(keychainController.removeAllRestorationTokensCalled)
@@ -217,6 +314,16 @@ struct UserSessionStoreTests {
     // MARK: - Helpers
     
     private enum TestError: Error { case generic }
+    
+    private func makeStore(appSettings: AppSettings) -> UserSessionStore {
+        UserSessionStore(keychainController: keychainController,
+                         clientFactory: clientFactory,
+                         appSettings: appSettings,
+                         analyticsService: AnalyticsServiceMock(.init()),
+                         appHooks: AppHooks(),
+                         networkMonitor: NetworkMonitorMock(.init()),
+                         targetContext: .mock)
+    }
     
     private func makeCredentials(sessionDirectories: SessionDirectories, userID: String = "@alice:matrix.org") -> KeychainCredentials {
         let session = Session(accessToken: "accessToken",
@@ -239,5 +346,51 @@ struct UserSessionStoreTests {
         try FileManager.default.createDirectory(at: sessionDirectories.cacheDirectory, withIntermediateDirectories: true)
         sessionDirectories.generateMockData()
         return sessionDirectories
+    }
+}
+
+// AGENT-PLATFORM (1.0.4 R1, review N1): the session the store builds asks the real liveness before it gives the platform
+// sync's stream back after a failed sign-out request: the keychain still holds the account, and no sign-out began.
+extension UserSessionStoreTests {
+    @Test
+    func theSessionsPlatformSyncIsGivenBackOnlyWhileTheSessionIsLive() async throws {
+        let (userSession, sdkSync) = try await makeSessionWithAPlatformSync()
+        let platformSync = try #require(userSession.platformSync)
+        platformSync.start()
+
+        platformSync.stopForASignOutRequest()
+        platformSync.startAgainAfterAFailedSignOutRequest()
+        #expect(sdkSync.startInBackgroundCallsCount == 2, "a live session gets its stream back")
+
+        platformSync.stopForASignOutRequest()
+        keychainController.restorationTokensReturnValue = []
+        platformSync.startAgainAfterAFailedSignOutRequest()
+        #expect(sdkSync.startInBackgroundCallsCount == 2, "not once the keychain entry is gone")
+    }
+
+    @Test
+    func theSessionsPlatformSyncStaysClosedOnceItsLogoutHasBegun() async throws {
+        let (userSession, sdkSync) = try await makeSessionWithAPlatformSync()
+        let platformSync = try #require(userSession.platformSync)
+        platformSync.start()
+        platformSync.stopForASignOutRequest()
+
+        await userSession.clientProxy.logout()
+        platformSync.startAgainAfterAFailedSignOutRequest()
+
+        #expect(sdkSync.startInBackgroundCallsCount == 1)
+    }
+
+    private func makeSessionWithAPlatformSync() async throws -> (UserSessionProtocol, SpiralPlatformSyncSDKMock) {
+        let client = ClientSDKMock(.init(userID: "@alice:matrix.org"))
+        let sdkSync = SpiralPlatformSyncSDKMock.overStandaloneCores()
+        client.spiralPlatformSyncConfigMeEffectsThrowableError = nil
+        client.spiralPlatformSyncConfigMeEffectsReturnValue = sdkSync
+        keychainController.restorationTokensReturnValue = [makeCredentials(sessionDirectories: .init())]
+        guard case .success(let userSession) = await store.userSession(for: client, sessionDirectories: .init(), passphrase: RestorationTokenFixtures.passphrase) else {
+            Issue.record("Creating the session should succeed.")
+            throw CancellationError()
+        }
+        return (userSession, sdkSync)
     }
 }

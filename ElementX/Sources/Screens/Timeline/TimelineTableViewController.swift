@@ -6,6 +6,7 @@
 // Please see LICENSE files in the repository root for full details.
 //
 
+import Algorithms
 import Combine
 import Compound
 import MatrixRustSDK
@@ -214,6 +215,9 @@ class TimelineTableViewController: UIViewController {
     
     /// The table's diffable data source.
     private var dataSource: UITableViewDiffableDataSource<TimelineSection, TimelineItemIdentifier.UniqueID>?
+    /// The IDs of the pagination indicators, which aren't part of the timeline's content.
+    private static let paginationIndicatorIDs: Set<TimelineItemIdentifier.UniqueID> = [PaginationIndicatorRoomTimelineItem(position: .start).id.uniqueID,
+                                                                                       PaginationIndicatorRoomTimelineItem(position: .end).id.uniqueID]
     private var cancellables = Set<AnyCancellable>()
     
     /// A publisher used to throttle back pagination requests.
@@ -307,6 +311,14 @@ class TimelineTableViewController: UIViewController {
             }
             .store(in: &cancellables)
         
+        // AGENT-PLATFORM (1.0.4, operator 2026-12-13): the keyboard sets how close the newest message sits to the composer.
+        NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)
+            .merge(with: NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification))
+            .sink { [weak self] notification in
+                self?.keyboardWillChange(notification)
+            }
+            .store(in: &cancellables)
+        
         configureDataSource()
     }
     
@@ -372,10 +384,38 @@ class TimelineTableViewController: UIViewController {
         didSet { updateContentInsets() }
     }
     
+    /// Whether the keyboard covers the bottom of the timeline. AGENT-PLATFORM (1.0.4, operator 2026-12-13)
+    private var isKeyboardUp = false {
+        didSet {
+            guard isKeyboardUp != oldValue else { return }
+            updateContentInsets()
+        }
+    }
+    
+    private func keyboardWillChange(_ notification: Notification) {
+        guard notification.name != UIResponder.keyboardWillHideNotification,
+              let window = view.window,
+              let endFrame = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else {
+            isKeyboardUp = false
+            return
+        }
+        // Against the window, not the view: SwiftUI keeps the view above the keyboard, so the two never meet. A window
+        // that stops short of the screen's bottom (Stage Manager) isn't covered by a keyboard under it.
+        isKeyboardUp = Self.isKeyboardUp(keyboardFrame: window.convert(endFrame, from: window.screen.coordinateSpace),
+                                         windowBounds: window.bounds)
+    }
+    
+    /// Whether a keyboard with this frame, in the window's coordinates, covers the window. A hidden keyboard reports a
+    /// frame below the screen, an undocked one an empty frame.
+    nonisolated static func isKeyboardUp(keyboardFrame: CGRect, windowBounds: CGRect) -> Bool {
+        !keyboardFrame.isEmpty && keyboardFrame.intersects(windowBounds)
+    }
+    
     private var composerClearance: CGFloat {
         Self.composerClearance(supportsGlass: Compound.supportsGlass,
                                composerBarHeight: composerBarHeight,
-                               safeAreaBottom: view.safeAreaInsets.bottom)
+                               safeAreaBottom: view.safeAreaInsets.bottom,
+                               isKeyboardUp: isKeyboardUp)
     }
 
     /// How far the newest message stays above the composer's bar.
@@ -388,10 +428,32 @@ class TimelineTableViewController: UIViewController {
     /// table stops above it, so the newest message sat 2 pt over the bar, 11 pt from the field. It keeps the 12 pt
     /// Liquid Glass keeps at rest, 23 pt from the field as on iOS 26. There's no edge effect to clear, so the keyboard
     /// doesn't change it.
-    nonisolated static func composerClearance(supportsGlass: Bool, composerBarHeight: CGFloat, safeAreaBottom: CGFloat) -> CGFloat {
+    ///
+    /// AGENT-PLATFORM (1.0.4, operator 2026-12-13): with the keyboard up the 32 pt left the newest message about 42 pt
+    /// from the field, twice Android's. The bottom edge effect is hidden while the keyboard is up instead
+    /// (`hidesComposerEdgeEffect`), so the message keeps the 12 pt it has at rest. A drag dismisses the keyboard and
+    /// brings the effect back, so nothing scrolls under the bar unblurred.
+    nonisolated static func composerClearance(supportsGlass: Bool, composerBarHeight: CGFloat, safeAreaBottom: CGFloat, isKeyboardUp: Bool) -> CGFloat {
         guard supportsGlass else { return 12 }
         guard composerBarHeight > 0 else { return 0 }
-        return safeAreaBottom > 0 ? 12 : 32
+        return safeAreaBottom > 0 || isKeyboardUp ? 12 : 32
+    }
+    
+    /// Whether the soft edge effect under the composer is hidden: while the keyboard is up and the timeline is at its
+    /// newest message, so nothing is under the bar (operator 2026-12-13). Away from it — a reply to an older message, a
+    /// jump to a quote — rows sit under the bar with the keyboard up, and the effect blurs them as before.
+    nonisolated static func hidesComposerEdgeEffect(composerBarHeight: CGFloat, isKeyboardUp: Bool, isAtNewestItem: Bool) -> Bool {
+        composerBarHeight > 0 && isKeyboardUp && isAtNewestItem
+    }
+    
+    private func updateComposerEdgeEffect() {
+        guard #available(iOS 26, *) else { return }
+        let isHidden = Self.hidesComposerEdgeEffect(composerBarHeight: composerBarHeight,
+                                                    isKeyboardUp: isKeyboardUp,
+                                                    isAtNewestItem: isAtNewestItem)
+        if edgeEffectView.bottomEdgeEffect.isHidden != isHidden {
+            edgeEffectView.bottomEdgeEffect.isHidden = isHidden
+        }
     }
     
     /// The content offset at the newest message: the top inset, as the table is flipped.
@@ -422,6 +484,7 @@ class TimelineTableViewController: UIViewController {
     }
     
     private func updateContentInsets() {
+        defer { updateComposerEdgeEffect() } // AGENT-PLATFORM (1.0.4): the bar, the keyboard and the offset all set it.
         let safeArea = view.safeAreaInsets
         let top = safeArea.bottom + composerBarHeight + composerClearance
         let bottom = safeArea.top + headerBlockHeight
@@ -480,6 +543,7 @@ class TimelineTableViewController: UIViewController {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .environment(\.timelineContext, coordinator.context)
                     .environment(\.timelineRowMotion, coordinator.context.viewState.rowMotion)
+                    .environment(\.timelineToday, coordinator.context.viewState.today) // AGENT-PLATFORM (1.0.4)
                     .environment(\.shouldAutomaticallyLoadImages, !hideTimelineMedia)
                     .environment(\.isChatBackgroundDrawn, isOnChatBackground)
             }
@@ -524,9 +588,10 @@ class TimelineTableViewController: UIViewController {
         let currentSnapshot = dataSource.snapshot()
         
         // We only animate when new items come at the end of a live timeline, ignoring transitions through empty.
-        let newestItemIdentifier = snapshot.mainItemIdentifiers.first
-        let currentNewestItemIdentifier = currentSnapshot.mainItemIdentifiers.first
-        let newestItemIDChanged = snapshot.numberOfMainItems > 0 && currentSnapshot.numberOfMainItems > 0 && newestItemIdentifier != currentNewestItemIdentifier
+        // A timeline that only shows its pagination indicators is still empty, its first items aren't new messages.
+        let snapshotMainItemIDs = snapshot.mainItemIdentifiers.trimming { Self.paginationIndicatorIDs.contains($0) }
+        let currentMainItemIDs = currentSnapshot.mainItemIdentifiers.trimming { Self.paginationIndicatorIDs.contains($0) }
+        let newestItemIDChanged = !snapshotMainItemIDs.isEmpty && !currentMainItemIDs.isEmpty && snapshotMainItemIDs.first != currentMainItemIDs.first
         let animated = isLive && !isSwitchingTimelines && newestItemIDChanged
         
         let layout: Layout? = if !isLive, newestItemIDChanged {
@@ -770,6 +835,7 @@ extension TimelineTableViewController: UITableViewDelegate {
         paginatePublisher.send(())
         
         updateScrollState()
+        updateComposerEdgeEffect() // AGENT-PLATFORM (1.0.4): rows leaving or reaching the newest message under the bar.
         
         stepOffNewestEdge(scrollView, isTracking: scrollView.isTracking)
         
@@ -1037,11 +1103,6 @@ extension TimelineTableViewController {
 }
 
 private extension NSDiffableDataSourceSnapshot<TimelineTableViewController.TimelineSection, TimelineItemIdentifier.UniqueID> {
-    var numberOfMainItems: Int {
-        guard sectionIdentifiers.contains(.main) else { return 0 }
-        return numberOfItems(inSection: .main)
-    }
-    
     var mainItemIdentifiers: [TimelineItemIdentifier.UniqueID] {
         guard sectionIdentifiers.contains(.main) else { return [] }
         return itemIdentifiers(inSection: .main)

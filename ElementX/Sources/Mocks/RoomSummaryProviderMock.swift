@@ -8,6 +8,7 @@
 
 import Combine
 import Foundation
+import MatrixRustSDK
 import MatrixRustSDKMocks
 
 enum RoomSummaryProviderMockConfigurationState {
@@ -72,6 +73,7 @@ extension RoomSummaryProviderMock {
 extension RoomSummary {
     // AGENT-PLATFORM (Brief 0063): unread/notification knobs added so the
     // `RoomSummary.needsAttention` badge tests can build summaries per case.
+    // AGENT-PLATFORM (1.0.4, owner DM re-invite): `membership`, the room's own, for tests of a membership the sync changes.
     static func mock(id: String,
                      name: String,
                      canonicalAlias: String? = nil,
@@ -83,8 +85,9 @@ extension RoomSummary {
                      joinRequestType: RoomSummary.JoinRequestType? = nil,
                      isDirect: Bool = false,
                      isSpace: Bool = false,
-                     isJoined: Bool = true) -> RoomSummary {
-        RoomSummary(room: RoomSDKMock(.init()),
+                     isJoined: Bool = true,
+                     membership: Membership = .joined) -> RoomSummary {
+        RoomSummary(room: RoomSDKMock(.init(membership: membership)),
                     id: id,
                     joinRequestType: joinRequestType,
                     isJoined: isJoined,

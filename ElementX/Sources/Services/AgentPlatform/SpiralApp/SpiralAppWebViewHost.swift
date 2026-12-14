@@ -27,6 +27,7 @@
 
 import Combine
 import Foundation
+import MatrixRustSDK
 import Network
 import SpiralAppShell
 import WebKit
@@ -78,6 +79,10 @@ protocol SpiralAppHostProtocol: AnyObject {
     /// registry's policy for a dead app is policy, and policy is what the
     /// fake exists to let tests drive.
     var onContentProcessDied: (@MainActor () -> Void)? { get set }
+    /// Called when the web process reports an activation it ran itself
+    /// (VoiceOver, Switch Control), which no recogniser of this app sees.
+    /// Set by the instance that owns this host, cleared when it lets go.
+    var onActivation: (@MainActor () -> Void)? { get set }
 }
 
 /// Words the shell and the host both have to know.
@@ -122,6 +127,8 @@ final class SpiralAppWebViewHost: NSObject, SpiralAppHostProtocol {
 
     /// See the protocol. Set by the instance that owns this host.
     var onContentProcessDied: (@MainActor () -> Void)?
+    /// See the protocol. Set by the instance that owns this host.
+    var onActivation: (@MainActor () -> Void)?
 
     /// Where bridge calls go. Swapped by `bind`/`unmount`; the bridge itself
     /// is registered once and calls through this indirection, so the web
@@ -129,11 +136,13 @@ final class SpiralAppWebViewHost: NSObject, SpiralAppHostProtocol {
     private var boundHandler: SpiralAppMethodHandler = SpiralAppWebViewHost.unboundHandler
 
     private static let unboundHandler: SpiralAppMethodHandler = { _, _, _ in
-        SpiralAppBridge.failure(code: "gone", message: "this app is no longer mounted")
+        spiralPostBridgeFailure(code: .gone, message: "this app is no longer mounted")
     }
 
     private var webView: WKWebView!
     private let schemeHandler: SpiralAppSchemeHandler
+    /// Hears the listener in the host world of every frame: see `SpiralAppActivationRelay`.
+    private let activationRelay = SpiralAppActivationRelay()
     private var mounted: SpiralAppMount?
     /// Counted so a mount can tell it was given back while it waited.
     private var unmounts = 0
@@ -229,6 +238,17 @@ final class SpiralAppWebViewHost: NSObject, SpiralAppHostProtocol {
         controller.add(SpiralAppConsoleRelay(),
                        contentWorld: SpiralAppContentWorld.host,
                        name: SpiralAppConsoleRelay.handlerName)
+        // VoiceOver's and Switch Control's activations, which WebKit runs in
+        // the web process: a listener in the host world of EVERY frame, the
+        // post's included, reports them, and only this web view's count.
+        activationRelay.onActivation = { [weak self] in self?.onActivation?() }
+        controller.add(activationRelay,
+                       contentWorld: SpiralAppContentWorld.host,
+                       name: SpiralAppActivationRelay.handlerName)
+        controller.addUserScript(WKUserScript(source: SpiralAppContentWorld.activationScript,
+                                              injectionTime: .atDocumentStart,
+                                              forMainFrameOnly: false,
+                                              in: SpiralAppContentWorld.host))
 
         // Carries requests between the page world and the isolated one.
         // Main frame only: an artifact's frame gets no relay at all.
@@ -272,6 +292,7 @@ final class SpiralAppWebViewHost: NSObject, SpiralAppHostProtocol {
         TimelineBenchProbe.shared.webViewsMade += 1
         #endif
         webView = WKWebView(frame: .zero, configuration: configuration)
+        activationRelay.webView = webView
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.isOpaque = false
@@ -407,6 +428,23 @@ final class SpiralAppWebViewHost: NSObject, SpiralAppHostProtocol {
         }
     }
 
+    /// What the shell's `mount` is handed for `mount`.
+    static func mountRequest(_ mount: SpiralAppMount) -> [String: Any] {
+        var request: [String: Any] = [
+            "instanceId": mount.instanceID,
+            "documentUrl": mount.documentURL.absoluteString,
+            "capabilities": mount.capabilities.map(\.rawValue),
+            "runtimeVersion": mount.artifact.runtimeVersion,
+            "viewerId": mount.viewerID,
+            "language": mount.language
+        ]
+        // AGENT-PLATFORM (1.0.4): the post's title for the shell's page; a shell that doesn't know it ignores it.
+        if let title = mount.cappedTitle {
+            request["title"] = title
+        }
+        return request
+    }
+
     /// Replace whatever is running with `mount`.
     ///
     /// The previous app's frame is destroyed by the shell before the new one
@@ -432,14 +470,7 @@ final class SpiralAppWebViewHost: NSObject, SpiralAppHostProtocol {
         schemeHandler.register(mount.artifact)
         mounted = mount
 
-        let request: [String: Any] = [
-            "instanceId": mount.instanceID,
-            "documentUrl": mount.documentURL.absoluteString,
-            "capabilities": mount.capabilities.map(\.rawValue),
-            "runtimeVersion": mount.artifact.runtimeVersion,
-            "viewerId": mount.viewerID,
-            "language": mount.language
-        ]
+        let request = Self.mountRequest(mount)
         // `callAsyncJavaScript`, not `evaluateJavaScript`, because `mount`
         // resolves when the app has DRAWN and only the former waits for a
         // promise. `evaluateJavaScript` would return the moment the shell
@@ -718,6 +749,7 @@ final class SpiralAppWebViewHost: NSObject, SpiralAppHostProtocol {
         webView.navigationDelegate = nil
         webView.uiDelegate = nil
         webView.configuration.userContentController.removeAllScriptMessageHandlers()
+        activationRelay.webView = nil
         webView.removeFromSuperview()
         schemeHandler.unregisterAll()
         mounted = nil
@@ -777,6 +809,23 @@ final class SpiralAppWebViewHost: NSObject, SpiralAppHostProtocol {
     ///   - a capturing listener on the window that cancels a real tap.
     /// Shadow roots are all open, so neither the walk nor a tap's path can
     /// miss a link inside one.
+    ///
+    /// AGENT-PLATFORM (AD68, 1.0.4 lane BC): the locked `click` and
+    /// `dispatchEvent` also turn every picker field (date, time, colour,
+    /// file…) they can reach into a text field first, by the post runtime's
+    /// rule (`popups.ts`), which can't wrap them under this lock: every field
+    /// on the walk the event takes (a slot before a parent, a shadow root's
+    /// host), every label's control on it and every tree it passes through.
+    /// A label picks its control after the listeners ran, which may have
+    /// moved it out of the document and handed it a new field, so every
+    /// scripted click on a label or anything inside one is refused (a tap
+    /// still works); a throw in these checks refuses the click too, unless
+    /// the engine refused the `this` itself; turning a field is followed by a
+    /// second walk that must find the same path, and the link check runs
+    /// last; `customElements.define` refuses `extends` (lane BF, after three
+    /// review rounds). Byte-identical to Android's
+    /// `link-guard.js`; the shell's `src/host/guards.test.ts` holds the two
+    /// equal.
     private static let linkGuardScript = """
     (function () {
       'use strict';
@@ -800,6 +849,14 @@ final class SpiralAppWebViewHost: NSObject, SpiralAppHostProtocol {
       var nativeAttachShadow = Element.prototype.attachShadow;
       var assign = Object.assign;
       var refuse = function () { throw new TypeError('not available in a post'); };
+      var prototypeOf = Object.getPrototypeOf;
+      var typeErrorPrototype = TypeError.prototype;
+      // The engine refuses a `this` or an argument of the wrong kind with a
+      // TypeError: that is the one throw a check below may take as an answer.
+      // Any other, such as a stack the post ran nearly dry first, goes on up and
+      // the activation doesn't happen.
+      var wrongKind = function (error) { return prototypeOf(error) === typeErrorPrototype; };
+      var onlyWrongKind = function (error) { if (!wrongKind(error)) throw error; };
       var isLink = function (node) {
         var name = apply(localName, node, []);
         return name === 'a' || name === 'area';
@@ -810,11 +867,19 @@ final class SpiralAppWebViewHost: NSObject, SpiralAppHostProtocol {
       var labelReachesLink = function (label) {
         if (apply(querySelector, label, ['a, area'])) return true;
         var control = null;
-        try { control = apply(labelControl, label, []); } catch (notALabel) { return false; }
+        try { control = apply(labelControl, label, []); } catch (notALabel) { onlyWrongKind(notALabel); return false; }
         return !!control && touchesLink(control, true);
       };
+      // Whether `target` is a node; anything else the native method refuses
+      // itself, with the TypeError this check takes as its answer.
+      var isNode = function (target) {
+        try { apply(nodeType, target, []); } catch (notANode) { onlyWrongKind(notANode); return false; }
+        return true;
+      };
       // The event path's own walk: a slot before a parent, a shadow root's host.
+      // Any throw on the way counts as a link: the activation doesn't happen.
       var touchesLink = function (target, fromLabel) {
+        if (!isNode(target)) return false;
         var node = target;
         try {
           for (var depth = 0; node; depth++) {
@@ -825,15 +890,153 @@ final class SpiralAppWebViewHost: NSObject, SpiralAppHostProtocol {
             var next = type === 1 ? apply(elementSlot, node, []) : type === 3 ? apply(textSlot, node, []) : null;
             if (!next) next = apply(parentNode, node, []);
             if (!next && type === 11) {
-              try { next = apply(shadowHost, node, []); } catch (notShadow) { next = null; }
+              try { next = apply(shadowHost, node, []); } catch (notShadow) { onlyWrongKind(notShadow); next = null; }
             }
             node = next;
           }
-        } catch (notANode) {
-          return false;
+        } catch (failed) {
+          return true;
         }
         return false;
       };
+      // The runtime's popup guard (popups.ts) can't wrap the `click` and
+      // `dispatchEvent` locked below, so they coerce by its rule: whatever the
+      // activation can reach whose type opens a picker becomes a text field.
+      // Without this a field outside the document, which no observer sees,
+      // raised its picker through `HTMLElement.prototype.click.call(field)`.
+      var namespace = get(Element.prototype, 'namespaceURI');
+      var queries = [Element.prototype.querySelectorAll, Document.prototype.querySelectorAll, DocumentFragment.prototype.querySelectorAll];
+      var listLength = get(NodeList.prototype, 'length');
+      var listItem = NodeList.prototype.item;
+      var getAttribute = Element.prototype.getAttribute;
+      var setAttribute = Element.prototype.setAttribute;
+      var charCode = String.prototype.charCodeAt;
+      var pickerTypes = ['date', 'time', 'datetime-local', 'month', 'week', 'color', 'file'];
+      // ASCII case-insensitive, as the browser matches the attribute.
+      var opensPicker = function (value) {
+        for (var t = 0; t < pickerTypes.length; t++) {
+          var type = pickerTypes[t];
+          if (value.length !== type.length) continue;
+          for (var i = 0; i < type.length; i++) {
+            var code = apply(charCode, value, [i]);
+            if (code >= 65 && code <= 90) code += 32;
+            if (code !== apply(charCode, type, [i])) break;
+          }
+          if (i === type.length) return true;
+        }
+        return false;
+      };
+      var isField = function (node) {
+        return apply(nodeType, node, []) === 1 && apply(localName, node, []) === 'input' &&
+          apply(namespace, node, []) === 'http://www.w3.org/1999/xhtml';
+      };
+      // 1 when the field had to be turned, else 0.
+      var coerce = function (field) {
+        var type = apply(getAttribute, field, ['type']);
+        if (type === null || !opensPicker(type)) return 0;
+        apply(setAttribute, field, ['type', 'text']);
+        return 1;
+      };
+      // Every field in one tree; a query doesn't enter the shadow roots in it.
+      var coerceTree = function (root) {
+        var turned = isField(root) ? coerce(root) : 0;
+        var found = null;
+        for (var q = 0; q < queries.length && !found; q++) {
+          try { found = apply(queries[q], root, ['input[type]']); } catch (notThisKind) { onlyWrongKind(notThisKind); }
+        }
+        if (!found) return turned;
+        for (var f = 0, count = apply(listLength, found, []); f < count; f++) turned += coerce(apply(listItem, found, [f]));
+        return turned;
+      };
+      var create = Object.create;
+      // The walk `touchesLink` takes, the event path's: a slot before a parent,
+      // a shadow root's host. It turns every field on it, every label's control
+      // on it, and every field in each tree it passes through whose root it
+      // reaches (the document's are the runtime's observer's and listeners').
+      // It records the nodes it went through in `path` (no prototype, so no
+      // setter of the post's runs) and returns how many fields it turned.
+      // Anything deeper than its 4096 steps `touchesLink` refuses.
+      var walk = function (target, path) {
+        var node = target;
+        var turned = 0;
+        var count = 0;
+        path.label = false;
+        for (var depth = 0; node && depth <= 4096; depth++) {
+          path[count++] = node;
+          var type = apply(nodeType, node, []);
+          if (isField(node)) turned += coerce(node);
+          else if (type === 1 && apply(localName, node, []) === 'label') {
+            path.label = true;
+            var control = null;
+            try { control = apply(labelControl, node, []); } catch (notALabel) { onlyWrongKind(notALabel); }
+            if (control && isField(control)) turned += coerce(control);
+          }
+          var next = type === 1 ? apply(elementSlot, node, []) : type === 3 ? apply(textSlot, node, []) : null;
+          if (!next) next = apply(parentNode, node, []);
+          if (!next) {
+            if (type !== 9) turned += coerceTree(node);
+            if (type === 11) {
+              try { next = apply(shadowHost, node, []); } catch (notShadow) { onlyWrongKind(notShadow); next = null; }
+            }
+          }
+          node = next;
+        }
+        path.count = count;
+        return turned;
+      };
+      var REFUSE = 0;
+      var CLEAR = 1;
+      var LABEL = 2;
+      // Turning a field runs the post's code where it can hook an attribute
+      // change (a customised built-in's callback, a mutation event): it could
+      // move the target, or hand the walk a new field. So after a walk that
+      // turned anything, a second walk must find the same path and nothing to
+      // turn; no post code runs after that one. REFUSE otherwise, or on any
+      // throw. LABEL when the path meets a label: a label picks its control as
+      // its click lands, after the listeners ran, which may have moved it out
+      // of the document and handed it a picker field made meanwhile, so no
+      // scripted click on a label or anything inside one lands (a tap on one is
+      // the engine's, not these). CLEAR else, and for a `this` that is no node,
+      // which the native method refuses itself.
+      var defusePickers = function (target) {
+        if (!isNode(target)) return CLEAR;
+        try {
+          var path = create(null);
+          if (walk(target, path)) {
+            var again = create(null);
+            if (walk(target, again) || again.count !== path.count) return REFUSE;
+            for (var i = 0; i < path.count; i++) if (again[i] !== path[i]) return REFUSE;
+            path = again;
+          }
+          return path.label ? LABEL : CLEAR;
+        } catch (failed) {
+          return REFUSE;
+        }
+      };
+      var eventType = get(Event.prototype, 'type');
+      // Only a click activates a label (DOMActivate, its old name, too); any
+      // other event reaches a label's subtree as before.
+      var isClick = function (event) {
+        try {
+          var name = apply(eventType, event, []);
+          return name === 'click' || name === 'DOMActivate';
+        } catch (notAnEvent) {
+          onlyWrongKind(notAnEvent);
+          return false;
+        }
+      };
+      // A customised built-in (`<input is=…>`) runs the post's callback when
+      // the walk turns its type, inside the checks above. No post needs one,
+      // and WebKit has none: `define` refuses `extends`, read once and never
+      // passed on.
+      var registry = window.CustomElementRegistry && CustomElementRegistry.prototype;
+      if (registry && registry.define) {
+        var nativeDefine = registry.define;
+        lock(registry, 'define', function define(name, constructor, options) {
+          if (options !== undefined && options !== null && options.extends !== undefined) refuse();
+          return apply(nativeDefine, this, [name, constructor]);
+        });
+      }
       // A closed shadow root hides its slots from the walk below and its
       // links from a tap's path, so every root is open. The parser's ways to
       // a closed one, declarative shadow DOM, are not available.
@@ -844,12 +1047,16 @@ final class SpiralAppWebViewHost: NSObject, SpiralAppHostProtocol {
        [Document.prototype, 'write'], [Document.prototype, 'writeln'], [Document.prototype, 'open']].forEach(function (entry) {
         if (entry[1] in entry[0]) lock(entry[0], entry[1], refuse);
       });
+      // The pickers first, since turning a field may run post code; the event's
+      // type and the link check last, on the final walk, with no post code
+      // between them and the native call.
       lock(HTMLElement.prototype, 'click', function click() {
-        if (touchesLink(this)) return;
+        if (defusePickers(this) !== CLEAR || touchesLink(this)) return;
         return apply(nativeClick, this, arguments);
       });
       lock(EventTarget.prototype, 'dispatchEvent', function dispatchEvent(event) {
-        if (touchesLink(this)) return false;
+        var pickers = defusePickers(this);
+        if (pickers === REFUSE || (pickers === LABEL && isClick(event)) || touchesLink(this)) return false;
         return apply(nativeDispatch, this, arguments);
       });
       window.addEventListener('click', function (event) {

@@ -102,24 +102,19 @@ final class NativeCallScreenCoordinator: CoordinatorProtocol, SelfMinimizingOver
         switch parameters.roomProxy.matrixRTCSession() {
         case .success(let rtcSession):
             let roomProxy = parameters.roomProxy
-            // Every external source of truth feeds the session as a
-            // PUBLISHER; the session's derivation reacts to any change.
             // The live translation truth needs no publisher here: it rides
             // the agent's `spiral.agent.state` participant attributes
             // (ADR-0071 D8) inside the transport snapshot, identically on
-            // every device.
+            // every device. Who is an agent needs none either: the room's
+            // member hints aren't read for it (defect 4, adjacent).
             let session = NativeCallSession(rtcSession: rtcSession,
                                             isRoomEncrypted: parameters.isRoomEncrypted,
                                             notifyRoom: parameters.notifyRoom,
                                             isAnswer: parameters.isAnswer,
-                                            configuration: parameters.configuration,
-                                            serviceMembers: roomProxy.infoPublisher.value.serviceMembers,
-                                            serviceMembersPublisher: roomProxy.infoPublisher
-                                                .map(\.serviceMembers)
-                                                .removeDuplicates()
-                                                .eraseToAnyPublisher())
+                                            configuration: parameters.configuration)
 
             let agentCenter = NativeAgentCenterController(agentPlatformService: parameters.agentPlatformService,
+                                                          agentsStore: parameters.agentsStore,
                                                           roomID: roomProxy.id,
                                                           roomMemberMxids: {
                                                               let members = await roomProxy.members() ?? roomProxy.membersPublisher.value
@@ -141,7 +136,8 @@ final class NativeCallScreenCoordinator: CoordinatorProtocol, SelfMinimizingOver
                                                               // D6: the moderator's own client removes the assistant (ADR-0082). One
                                                               // already out of the room is removed (bug S2): no error for a second tap.
                                                               if case .failure(let error) = await roomProxy.removeFromRoom(mxid) {
-                                                                  MXLog.warning("Agent center: removing \(mxid) from the chat failed: \(error)")
+                                                                  // 1.0.4 low defect #32: no MXID above verbose.
+                                                                  MXLog.warning("Agent center: removing an assistant from the chat failed: \(error)")
                                                                   return false
                                                               }
                                                               return true
@@ -186,6 +182,7 @@ final class NativeCallScreenCoordinator: CoordinatorProtocol, SelfMinimizingOver
                                                   mediaProvider: parameters.mediaProvider,
                                                   isVideoCall: parameters.configuration.media == .video,
                                                   roomID: parameters.roomProxy.id,
+                                                  ownUserID: parameters.roomProxy.ownUserID,
                                                   roomName: roomInfo.displayName ?? "",
                                                   scope: parameters.configuration.scope,
                                                   roomAvatar: roomInfo.avatar,

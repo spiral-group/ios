@@ -209,7 +209,8 @@ struct FeedComposerScreen_Previews: PreviewProvider, TestablePreview, SpiralGate
         service.draftReturnValue = text.map { FeedDraft(text: $0, idempotencyKey: UUID()) }
         service.standingReturnValue = .success(standing)
         let clientProxy = ClientProxyMock(.init(userID: "@me:spiral.md", displayName: "Mira"))
-        let viewModel = FeedComposerScreenViewModel(feedService: service, clientProxy: clientProxy, mediaProvider: MediaProviderMock(.init()))
+        let viewModel = FeedComposerScreenViewModel(feedService: service, store: FeedStore.standalone(feedService: service, currentUserID: "@me:spiral.md"),
+                                                    clientProxy: clientProxy, mediaProvider: MediaProviderMock(.init()))
         // Set at once so the snapshot does not wait on the read.
         viewModel.state.standing = standing
         return viewModel

@@ -207,7 +207,7 @@ struct SpiralAppLayoutLabScreen: View {
             preview.setViewport(.expanded)
         }
         MXLog.info("[SpiralApp/lab] module \(module.id) aspect \(module.aspect) box \(box.rawValue)")
-        preview.start(artifact, viewerID: "@lab:spiral.md")
+        preview.start(artifact, viewerID: "@lab:spiral.md", title: module.id)
         if box == .full {
             // The viewport mark must follow the box; a freshly mounted app
             // starts in "row" until told otherwise.

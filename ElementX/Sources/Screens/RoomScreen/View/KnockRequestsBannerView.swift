@@ -7,6 +7,7 @@
 //
 
 import Compound
+import SpiralComponents // AGENT-PLATFORM (1.0.4): Text(identifier:)
 import SwiftUI
 
 struct KnockRequestInfo: Equatable {
@@ -86,7 +87,7 @@ private struct SingleKnockRequestBannerContent: View {
                     KnockRequestsBannerDismissButton(onDismiss: onDismiss)
                 }
                 if request.displayName != nil {
-                    Text(request.userID)
+                    Text(identifier: request.userID) // AGENT-PLATFORM (1.0.4): iOS 27 hyphenated the ID at AX sizes.
                         .lineLimit(2)
                         .font(.compound.bodySM)
                         .foregroundStyle(.compound.textSecondary)

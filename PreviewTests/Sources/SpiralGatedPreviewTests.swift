@@ -14,12 +14,12 @@ import Testing
 // references sit next to upstream's: `fooScreen.Content-iPhone-en-GB-dark.png`.
 
 /// Every state of a `SpiralGatedPreview`, in dark, at AX3 and right to left on iOS 27, where
-/// upstream's suite has the light one. On iOS 18.6, the pre-glass lane, in all four.
+/// upstream's suite has the light one; in the pseudo-language only at AX3 (1.0.4, `PreviewTests`).
+/// On iOS 18.6, the pre-glass lane, in all four, in both languages.
 ///
-/// A test renders every state three times over on two devices, and a render through the key window settles over up to
-/// `SpiralGlassRendering.settlingRenders` renders, so the larger previews outrun the test plan's 60 s default: in the
-/// 1.0.2 final pass `approvalDetailScreen`, `nativeCallScreen`, `roomDetailsScreen` and the pre-glass `roomScreen` were
-/// stopped at 60 s, and the runner restarted the app without recording their last states.
+/// A test renders every state three times over on two devices, so the larger previews outrun the test plan's 60 s
+/// default: in the 1.0.2 final pass `approvalDetailScreen`, `nativeCallScreen`, `roomDetailsScreen` and the pre-glass
+/// `roomScreen` were stopped at 60 s, and the runner restarted the app without recording their last states.
 @Suite(.timeLimit(.minutes(5)))
 struct SpiralGatedPreviewTests {
     private let previewTests = PreviewTests(lanes: [.current, .preGlass])
@@ -67,15 +67,6 @@ enum SnapshotLane {
         }
     }
 
-    /// Whether a gated preview renders through the key window, where Liquid Glass shows (`SpiralGlassRendering`).
-    /// iOS 18.6 has no glass to draw, so the pre-glass lane keeps its renders as they were.
-    var drawsGlass: Bool {
-        switch self {
-        case .current: true
-        case .preGlass: false
-        }
-    }
-
     /// `nil` keeps swift-snapshot-testing's default, the folder named after PreviewTests.swift.
     var snapshotDirectory: String? {
         switch self {
@@ -85,41 +76,18 @@ enum SnapshotLane {
     }
 }
 
-/// Liquid Glass in snapshots (Brief 0083 end stage, operator 2026-11-14).
-///
-/// swift-snapshot-testing draws a view with `layer.render(in:)` by default, which draws no Liquid Glass, no scroll edge
-/// effect and no other backdrop: on iOS 27 the bars' buttons and capsules came out bare, light bar buttons vanished on
-/// light content and dark bar labels had no glass behind them. A render through the app's key window
-/// (`drawViewHierarchy(in:afterScreenUpdates:)`, the library's `drawHierarchyInKeyWindow`) goes through the render
-/// server and draws them. So the previews that conform to `SpiralGatedPreview` render that way on iOS 27, in
-/// upstream's suite (their light references) and in `SpiralGatedPreviewTests` (dark, AX3, right to left). Upstream's
-/// other previews keep `layer.render(in:)`, so their references don't move.
-///
-/// The render server settles glass and the scroll edge effect over a few frames, and what the previous test drew in the
-/// key window shows in the first renders: run in another order, 18 of 112 renders of RoomScreen came out with or without
-/// the header's glass, or a few points apart. So a render is repeated until two in a row are the same (at most
-/// `settlingRenders`) before the compared one. Settled, two runs in different orders gave 71 of 72 RoomScreen renders
-/// byte-identical and one with one pixel one level apart (2026-11-14). These renders compare at a perceptual precision of
-/// 0.98 (a pixel matches within a Delta E of 2, under what an eye tells apart), with every pixel still required to match.
-/// A preview that asks for less keeps its own.
-enum SpiralGlassRendering {
-    static let perceptualPrecision: Float = 0.98
-    /// At most this many renders before the compared one, until two in a row are the same.
-    static let settlingRenders = 6
-
-    static func drawsGlass(suite: String) -> Bool {
-        SpiralGatedPreviewTests.suites.contains(suite)
-    }
-}
+/// No Liquid Glass in snapshots (1.0.4, operator 2026-11-27), as upstream: every preview renders with
+/// swift-snapshot-testing's `layer.render(in:)`, which draws no glass, scroll edge effect or other backdrop. From
+/// 2026-11-14 the gated previews rendered through the app's key window to show the glass, but that window is shared,
+/// and what the previous test drew carried into the glass under the header: in random order the same screen passed alone
+/// and failed in a full run. The glass is checked by eye in the lab and on the phone.
 
 /// The system spinner, still, in every snapshot (1.0.3 snapshot gate).
 ///
-/// A render through the key window goes through the render server, which runs a `UIActivityIndicatorView`'s animation,
-/// so a spinner never gave two equal renders: its states never settled, and their references caught whichever frame the
-/// recording run stopped on (DEBT § Final pass 1.0.2, "gated states that never settle"; `roomDetailsScreen` outran its
-/// time limit on it). Under the tests a spinner that is asked to spin stays visible and still instead: one frame, the
-/// same on every render, with the colour and size it was given (SwiftUI's `ProgressView` is one of these).
-/// `keyWindow.layer.speed = 0` didn't stop it.
+/// Under the tests a spinner that is asked to spin stays visible and still: one frame, the same on every render, with the
+/// colour and size it was given (SwiftUI's `ProgressView` is one of these). It came in while the gated previews rendered
+/// through the key window, where the render server ran the spinner's animation and its states never settled (DEBT §
+/// Final pass 1.0.2, "gated states that never settle"); it stays so a spinner's frame doesn't depend on timing.
 enum SnapshotStillSpinners {
     static let installed: Void = {
         guard let spin = class_getInstanceMethod(UIActivityIndicatorView.self, #selector(UIActivityIndicatorView.startAnimating)),

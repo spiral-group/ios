@@ -338,6 +338,38 @@ struct FeedServiceWireTests {
         #expect(service.cachedFirstPage()?.items.map(\.id) == [Self.postID])
     }
 
+    // MARK: - The feed's on/off answer (1.0.4)
+
+    /// Latest's first page keeps whether the feed is on, for Notifications' first frame: a page is on, the feed off is off.
+    @Test
+    func latestKeepsWhetherTheFeedIsOn() async throws {
+        let accountSettings = UserSettings.mock().account
+        let service = try makeService(language: nil, accountSettings: accountSettings)
+
+        stub(status: 503, body: Self.problem(status: 503, type: FeedError.unavailableType))
+        _ = await service.latest(cursor: nil, limit: 20)
+        #expect(accountSettings.feedIsOn == false)
+
+        stub(status: 200, body: Self.page(items: []))
+        _ = await service.latest(cursor: nil, limit: 20)
+        #expect(accountSettings.feedIsOn == true)
+    }
+
+    /// No answer, or not the first page: what was kept stays.
+    @Test
+    func aFailedOrLaterPageKeepsTheLastAnswer() async throws {
+        let accountSettings = UserSettings.mock().account
+        accountSettings.feedIsOn = true
+        let service = try makeService(language: nil, accountSettings: accountSettings)
+
+        stub(status: 500, body: Self.problem(status: 500, type: "/errors/internal"))
+        _ = await service.latest(cursor: nil, limit: 20)
+        stub(status: 503, body: Self.problem(status: 503, type: FeedError.unavailableType))
+        _ = await service.latest(cursor: "c1", limit: 20)
+
+        #expect(accountSettings.feedIsOn == true)
+    }
+
     // MARK: - Writes (lane I2)
 
     @Test
@@ -744,14 +776,14 @@ struct FeedServiceWireTests {
     }
 
     /// A second service on this test's stubs, reading in `language`.
-    private func makeService(language: String?) throws -> FeedService {
+    private func makeService(language: String?, accountSettings: AccountSettings? = nil) throws -> FeedService {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [FeedURLProtocol.self]
         configuration.httpAdditionalHeaders = [FeedURLProtocol.testIDHeader: testID]
         let client = try AgentPlatformClient(serverURL: "https://platform.test",
                                              authProvider: StaticAuthTokenProvider(token: "mat_test"),
                                              urlSession: URLSession(configuration: configuration))
-        return FeedService(client: client, cacheDirectory: nil, language: language)
+        return FeedService(client: client, cacheDirectory: nil, accountSettings: accountSettings, language: language)
     }
 
     private func stub(status: Int, body: Data, headers: [String: String] = [:]) {

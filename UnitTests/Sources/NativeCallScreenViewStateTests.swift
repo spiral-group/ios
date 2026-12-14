@@ -12,6 +12,21 @@ import Testing
 struct NativeCallScreenViewStateTests {
     private let agentMxid = "@assistant-alice:spiral.md"
 
+    @Test
+    func theCallBarSaysMutedOnlyWhileTheCallIsLive() {
+        var state = NativeCallScreenViewState(roomName: "Bohdan")
+        state.isMicrophoneEnabled = false
+        for live in [NativeCallScreenState.connecting, .ringing, .connected, .onHold, .reconnecting] {
+            state.callState = live
+            #expect(state.isMutedInALiveCall, "\(live)")
+        }
+        state.callState = .ended(status: "Call ended")
+        #expect(!state.isMutedInALiveCall)
+        state.callState = .connected
+        state.isMicrophoneEnabled = true
+        #expect(!state.isMutedInALiveCall)
+    }
+
     private func participant(_ userID: String, role: NativeCallParticipant.Role) -> NativeCallParticipant {
         NativeCallParticipant(id: "\(userID):DEVICE",
                               userID: userID,

@@ -11,13 +11,16 @@ import SwiftUI
 
 struct SettingsScreenCoordinatorParameters {
     let userSession: UserSessionProtocol
-    let isBugReportServiceEnabled: Bool
+    let availableSessionsPublisher: CurrentValuePublisher<[UserSessionDetails], Never> // AGENT-PLATFORM (1.0.4)
     let isInSecondaryWindow: Bool
     let userIndicatorController: UserIndicatorControllerProtocol
 }
 
 enum SettingsScreenCoordinatorAction {
     case userDetails
+    // AGENT-PLATFORM (1.0.4, multi-account iOS-5): the account list.
+    case addAccount
+    case switchAccount(userID: String)
     case userStatusEmojiPicker(EmojiPickerScreenContinuation)
     case invitePeople // AGENT-PLATFORM (Brief 0073).
     case security // AGENT-PLATFORM (decision 187).
@@ -48,7 +51,7 @@ final class SettingsScreenCoordinator: CoordinatorProtocol {
     
     init(parameters: SettingsScreenCoordinatorParameters) {
         viewModel = SettingsScreenViewModel(userSession: parameters.userSession,
-                                            isBugReportServiceEnabled: parameters.isBugReportServiceEnabled,
+                                            availableSessionsPublisher: parameters.availableSessionsPublisher,
                                             isInSecondaryWindow: parameters.isInSecondaryWindow,
                                             userIndicatorController: parameters.userIndicatorController)
         
@@ -60,6 +63,10 @@ final class SettingsScreenCoordinator: CoordinatorProtocol {
                     
                 case .userDetails:
                     actionsSubject.send(.userDetails)
+                case .addAccount: // AGENT-PLATFORM (1.0.4, multi-account iOS-5)
+                    actionsSubject.send(.addAccount)
+                case .switchAccount(let userID): // AGENT-PLATFORM (1.0.4, multi-account iOS-5)
+                    actionsSubject.send(.switchAccount(userID: userID))
                 case let .userStatusEmojiPicker(continuation):
                     actionsSubject.send(.userStatusEmojiPicker(continuation))
                 case .invitePeople: // AGENT-PLATFORM (Brief 0073).

@@ -1,11 +1,3 @@
-"soft_logout_clear_data_dialog_content" = "Очистити всі дані, збережені на цьому пристрої?\nУвійдіть знову, щоб отримати доступ до даних облікового запису та повідомлень.";
-"soft_logout_clear_data_dialog_title" = "Очистити дані";
-"soft_logout_clear_data_notice" = "Увага: ваші особисті дані (зокрема ключі шифрування) досі зберігаються на цьому пристрої.\n\nОчистьте їх, якщо ви більше не користуєтеся цим пристроєм або хочете увійти в інший обліковий запис.";
-"soft_logout_clear_data_submit" = "Очистити всі дані";
-"soft_logout_clear_data_title" = "Очистити особисті дані";
-"soft_logout_signin_e2e_warning_notice" = "Увійдіть, щоб відновити ключі шифрування, які зберігаються лише на цьому пристрої. Вони потрібні, щоб читати всі ваші захищені повідомлення на будь-якому пристрої.";
-"soft_logout_signin_notice" = "Адміністратор вашого домашнього сервера (%1$s) завершив ваш сеанс в обліковому записі %2$s (%3$s).";
-"soft_logout_signin_title" = "Увійти";
 "screen_home_tab_agents" = "Агенти";
 "screen_agent_spaces_title" = "Агенти";
 "screen_agent_spaces_kind_personal" = "Особисте";
@@ -19,6 +11,7 @@
 "screen_agent_detail_error_title" = "Не вдалося завантажити цього агента";
 /* AGENT-PLATFORM (1.0.2 critic polish): Spiral's “Couldn't load …” for each failed read, the recovery key's unknown state, the catalogue's setting-up and update actions, and a room's name in quotes. Localazy: change %1$@ -> %1$s */
 "screen_add_tool_load_failed" = "Не вдалося завантажити інструменти";
+"screen_add_tool_agent_joining" = "Асистент приєднується до чату…";
 "screen_agent_sheet_load_failed" = "Не вдалося завантажити агентів цього чату";
 "screen_agent_activity_load_failed" = "Не вдалося завантажити активність";
 "screen_notifications_hub_load_failed" = "Не вдалося завантажити сповіщення";
@@ -35,7 +28,6 @@
 "screen_agent_room_tool_trigger_messages" = "Кожне повідомлення";
 "screen_agent_room_tool_trigger_calls" = "Кожен дзвінок";
 "screen_agent_room_owner_dm" = "Особистий чат";
-"screen_agent_detail_verification_banner" = "%1$d запит на верифікацію чекає на вас";
 "screen_agent_in_room_section_title" = "Інструменти";
 "screen_agent_in_room_no_tools" = "У цьому чаті поки що немає інструментів.";
 "screen_agent_in_room_remove" = "Прибрати агента з чату";
@@ -133,7 +125,17 @@
 "screen_approval_detail_action_edit" = "Редагувати чернетку";
 "screen_approval_detail_action_save" = "Зберегти й надіслати";
 "screen_approval_detail_send_failed_title" = "Не вдалося доставити повідомлення";
-"screen_approval_detail_send_failed_subtitle" = "Ваше рішення записано, але повідомлення не дійшло до кімнати. Можете спробувати ще раз або закрити — оркестратор повторить спробу автоматично.";
+"screen_approval_detail_send_failed_message" = "Повідомлення не надіслано. Можете написати його знову в чаті.";
+"screen_approval_detail_send_failed_message_not_in_chat" = "Повідомлення не надіслано.";
+"screen_approval_detail_closed_approved" = "Ви це схвалили.";
+"screen_approval_detail_closed_edited" = "Ви схвалили це зі своїми правками.";
+"screen_approval_detail_closed_rejected" = "Ви це відхилили.";
+"screen_approval_detail_closed_not_blocked" = "Ви вирішили не блокувати цю людину.";
+"screen_approval_detail_closed_expired" = "Цей запит закрито. Нічого не надіслано.";
+"screen_approval_detail_closed_approved_not_sent" = "Ви це схвалили, але повідомлення не надіслано.";
+"screen_approval_detail_closed_edited_not_sent" = "Ви схвалили це зі своїми правками, але повідомлення не надіслано.";
+"screen_approval_detail_closed_expired_block" = "Цей запит закрито. Нікого не заблоковано.";
+"screen_approval_detail_sent_section_title" = "Повідомлення надіслано";
 /* AGENT-PLATFORM (Brief 0078): what the card says for each escalation_reason tag. */
 "screen_approval_detail_escalation_first_contact" = "Вашому агентові вперше написала нова людина, тож перед відповіддю він питає вас.";
 "screen_approval_detail_escalation_cold_outreach" = "Ваш агент хоче вперше написати цій людині.";
@@ -251,6 +253,7 @@
 "screen_agent_activity_action_drafted_post" = "Підготував чернетку допису";
 "screen_agent_activity_action_worked_on_post" = "Працював з вами над дописом";
 "screen_agent_activity_action_published_post" = "Опублікував допис";
+"screen_agent_activity_action_record_call" = "Запис дзвінка";
 "screen_agent_activity_action_other" = "Інша дія";
 "screen_agent_activity_reason_owner_bypass" = "Ви попросили";
 "screen_agent_activity_reason_relationship_approved" = "Схвалений контакт";
@@ -284,6 +287,11 @@
 "screen_agent_activity_reason_already_asked_owner" = "Уже спитав вас";
 "screen_agent_activity_reason_booth_displacement_voice_master" = "Його замінив інший переклад";
 "screen_agent_activity_reason_relationship_unavailable" = "Не вдалося перевірити контакт";
+"screen_agent_activity_reason_recording_covered" = "Дзвінок уже записує інший асистент";
+"screen_agent_activity_reason_e2ee_state_unknown" = "Не вдалося перевірити шифрування чату";
+"screen_agent_activity_reason_owner_dm_unreachable" = "Вас не було в чаті з асистентом";
+"screen_agent_activity_reason_agent_not_joined" = "Асистент ще не приєднався до чату";
+"screen_agent_activity_reason_tool_member_unavailable" = "Людина з його списку більше недоступна";
 "screen_agent_activity_outcome_other" = "Інше";
 "screen_public_profile_title" = "Профіль";
 "screen_public_profile_agents_section_title" = "Публічні агенти";
@@ -394,6 +402,9 @@
 "screen_agent_tools_list_needs_update_title" = "Оновіть застосунок, щоб змінити цей інструмент";
 "screen_agent_tools_list_needs_update_message" = "Ця версія застосунку не показує, коли спрацьовує інструмент. Вимкнути його можна й так.";
 "screen_agent_tools_list_unavailable_message" = "Цей інструмент не працює для цього агента в цьому чаті. Його можна вимкнути.";
+"screen_agent_tools_list_not_editable_subtitle" = "Тут не змінити";
+"screen_agent_tools_list_not_editable_title" = "Цей інструмент тут не змінити";
+"screen_agent_tools_list_not_editable_message" = "Його налаштовано так, як цей екран не може показати. Його можна вимкнути.";
 
 "screen_tool_member_picker_title" = "Виберіть людей";
 "screen_tool_member_picker_section_title" = "У цьому чаті";
@@ -435,6 +446,8 @@
 "screen_native_call_status_connection_lost" = "Звʼязок втрачено";
 "screen_native_call_error_title" = "Дзвінок не вдався";
 "screen_native_call_failure_join" = "Не вдалося приєднатися до дзвінка.";
+"screen_native_call_failure_join_connection" = "Не вдалося почати дзвінок — перевірте з'єднання.";
+"screen_native_call_failure_joining_connection" = "Не вдалося приєднатися до дзвінка — перевірте з'єднання.";
 "screen_native_call_failure_server" = "Не вдалося зв'язатися з сервером дзвінків.";
 "screen_native_call_failure_connect" = "Не вдалося підключитися до дзвінка.";
 "screen_native_call_failure_audio_reset" = "Система скинула аудіо дзвінка.";
@@ -449,6 +462,7 @@
 "screen_native_call_agent_center_error_not_owner" = "Змінювати цю сесію може лише її власник.";
 "screen_native_call_agent_center_error_conflict" = "Хтось змінив це раніше. Спробуйте ще раз.";
 "screen_native_call_agent_center_error_gone" = "Ця сесія агента вже завершилася.";
+"screen_native_call_agent_center_error_agent_left" = "Асистент вийшов із цього чату.";
 "screen_native_call_agent_center_error_unavailable" = "Платформа агентів недосяжна.";
 "a11y_native_call_mute_microphone" = "Вимкнути мікрофон";
 "a11y_native_call_unmute_microphone" = "Увімкнути мікрофон";
@@ -506,7 +520,6 @@
 "screen_native_call_tile_group" = "Груповий дзвінок";
 "screen_native_call_tile_not_joined" = "Ви не приєдналися";
 "a11y_spiral_app_post" = "Інтерактив, %1$@";
-"notification_spiral_app_post" = "Інтерактив: %1$@";
 "common_interactive_post" = "Інтерактив";
 "spiral_app_not_running" = "Інтерактив";
 "common_interactive_draft" = "Чернетка";
@@ -527,11 +540,23 @@
 "screen_room_interactive_post_link_needs_update" = "Для цього поста потрібна новіша версія Spiral. Оновіть застосунок, щоб ним скористатися.";
 "screen_room_interactive_post_request_body" = "Інтерактивний пост для «%1$@»";
 "screen_room_interactive_draft_published_into" = "Опубліковано в %1$@";
+"screen_room_interactive_draft_updated_into" = "Оновлено в %1$@";
 "screen_room_interactive_post_edit" = "Змінити";
 "screen_room_interactive_post_update" = "Оновити пост";
 "screen_room_interactive_post_publish_new" = "Опублікувати як новий";
+"screen_room_interactive_draft_checking" = "Перевірка…";
+"screen_room_interactive_draft_live_post_unknown" = "Не вдалося перевірити";
 "screen_room_interactive_post_updated" = "Пост оновлено";
+"screen_room_interactive_post_too_large" = "Цей пост більший за 2 MB, тож його ніхто не зміг би відкрити. Його не опубліковано.";
+"screen_room_interactive_post_too_large_to_send" = "Цей пост більший за 2 MB, тому його не можна надіслати.";
 "screen_room_interactive_post_no_origin" = "Цей пост створено до того, як з'явилася змога змінювати його з гілки.";
+"screen_room_interactive_post_change_too_large" = "Цей пост завеликий, щоб надіслати його асистентові.";
+"screen_room_interactive_post_update_too_large" = "Це оновлення завелике, щоб його надіслати.";
+"screen_room_interactive_post_update_deleted" = "Цей пост видалено, тому його не можна оновити.";
+"screen_room_interactive_post_update_not_possible" = "Цей пост не можна оновити.";
+"screen_room_interactive_post_publish_too_large" = "Цей пост завеликий, щоб його опублікувати.";
+"screen_room_spiral_post_moves_paused" = "Ваші ходи в цьому чаті призупинено через зміну безпеки.";
+"screen_room_spiral_post_moves_paused_review" = "Переглянути";
 "screen_room_interactive_post_marker_published" = "Опубліковано в «%1$@»";
 "screen_room_interactive_post_marker_updated" = "Оновлено «%1$@» у «%2$@»";
 "screen_room_interactive_post_marker_editing" = "Змінюю «%1$@» у «%2$@»";
@@ -553,6 +578,11 @@
 "notification_interactive_post_result" = "Гру завершено";
 "notification_interactive_post_mention" = "Вас згадали";
 "spiral_app_needs_update" = "Оновіть застосунок, щоб відкрити";
+/* AGENT-PLATFORM (1.0.4, lane AY; operator, 2026-12-05): a live post that fails. failed_to_start: its code didn't load or come up, with Retry; try_again_later: a temporary failure; tap_to_open: Android's waiting card only, unused on iOS. */
+"screen_post_failed_to_start" = "Не вдалося запустити цей пост";
+"screen_post_tap_to_open" = "Натисніть, щоб відкрити";
+"screen_post_try_again_later" = "Зараз не вдалося відкрити пост. Спробуйте ще раз";
+"screen_interactive_post_move_not_counted" = "Хтось походив раніше — ваш хід не зараховано";
 "screen_room_interactive_generating_hint" = "Зазвичай до хвилини";
 "screen_room_interactive_generating_failed" = "Не вдалося створити";
 "screen_room_interactive_generating_failed_hint" = "Напишіть ще раз — спробую знову";
@@ -591,6 +621,7 @@
 "screen_start_invited_hint" = "Створіть акаунт, щоб приєднатися.";
 "invite_link_opened_while_signed_in" = "Це запрошення приєднатися до Spiral — ви вже тут.";
 "screen_invite_people_share_message" = "Приєднуйся до мене у Spiral — %1$@";
+"screen_invite_people_share_message_with_clip" = "Приєднуйся до мене у Spiral — %1$@\nНа iPhone: %2$@";
 "screen_invite_people_seats_left" = "Лишилося запрошень: %1$d з %2$d";
 "screen_invite_people_exhausted" = "Усі %1$d запрошень використано. У кожної людини одне посилання з фіксованою кількістю місць.";
 "screen_invite_people_title" = "Запросити в Spiral";
@@ -608,14 +639,16 @@
 
 /* AGENT-PLATFORM (Brief 0075): a new account phrase from a signed-in device. */
 "screen_settings_new_phrase_title" = "Нова фраза входу";
-"screen_settings_new_phrase_message" = "Скористайтеся цим, якщо загубили фразу входу. Ви оберете 12 нових слів, а стара фраза перестане діяти. Ключі входу (passkeys) буде відкликано. На цьому пристрої ви лишитеся в Spiral, переписки це не зачепить.";
+"screen_settings_new_phrase_message" = "Скористайтеся цим, якщо загубили фразу входу. Ви оберете 12 нових слів, а стара фраза перестане діяти. Ключі входу (passkeys) буде відкликано, а вхід через Google чи Apple — від'єднано; його можна знову додати тут. На цьому пристрої ви лишитеся в Spiral, переписки це не зачепить.";
 "screen_settings_new_phrase_auth_reason" = "Підтвердьте, що це ви, щоб змінити фразу входу";
 "screen_settings_new_phrase_passcode_required" = "Спершу встановіть код-пароль пристрою — він захищає зміну фрази";
 "screen_settings_new_phrase_done" = "Фразу входу змінено";
 "screen_settings_new_phrase_failed" = "Не вдалося почати зміну фрази. Спробуйте ще раз.";
+/* AGENT-PLATFORM (1.0.4, lane BU; operator 2026-12-07 «Чесний текст»): the change's page opened, then the flow failed; whether the phrase changed is unknown. */
+"screen_settings_new_phrase_unconfirmed" = "Не вдалося підтвердити зміну. Якщо ви зберегли нову фразу, входьте з нею.";
 /* AGENT-PLATFORM (1.0.3): sign-in methods — the first phrase for an account made with Apple, Sign in with Apple for a phrase account. */
 "screen_settings_add_phrase_title" = "Додати фразу входу";
-"screen_settings_add_phrase_message" = "Ви оберете 12 слів. Вони відкривають акаунт на будь-якому пристрої, разом із входом через Apple. На цьому пристрої ви лишитеся в Spiral, переписки це не зачепить.";
+"screen_settings_add_phrase_message" = "Ви оберете 12 слів. Вони відкривають акаунт на будь-якому пристрої, поряд з іншими способами входу. На цьому пристрої ви лишитеся в Spiral, переписки це не зачепить.";
 "screen_settings_add_phrase_auth_reason" = "Підтвердьте, що це ви, щоб додати фразу входу";
 "screen_settings_add_phrase_done" = "Фразу входу додано";
 "screen_settings_add_phrase_failed" = "Не вдалося почати додавання фрази. Спробуйте ще раз.";
@@ -625,8 +658,16 @@
 "screen_settings_apple_add_title" = "Додати вхід через Apple";
 "screen_settings_apple_auth_reason" = "Підтвердьте, що це ви, щоб додати вхід через Apple";
 "screen_settings_apple_linked" = "Вхід через Apple додано";
-"screen_settings_apple_taken" = "Цей Apple ID уже використовується в іншому акаунті Spiral";
+"screen_settings_apple_taken" = "Цей Apple ID уже прив'язаний до іншого акаунта Spiral.";
 "screen_settings_apple_failed" = "Не вдалося почати додавання входу через Apple. Спробуйте ще раз.";
+/* AGENT-PLATFORM (1.0.4, G7): Sign in with Google for an account, shaped like the Apple keys. */
+"screen_settings_google_title" = "Вхід через Google";
+"screen_settings_google_connected" = "Під’єднано";
+"screen_settings_google_add_title" = "Додати вхід через Google";
+"screen_settings_google_auth_reason" = "Підтвердьте, що це ви, щоб додати вхід через Google";
+"screen_settings_google_linked" = "Вхід через Google додано";
+"screen_settings_google_taken" = "Цей акаунт Google уже прив’язаний до іншого акаунта Spiral.";
+"screen_settings_google_failed" = "Не вдалося почати додавання входу через Google. Спробуйте ще раз.";
 "screen_deactivate_account_spiral_description" = "Видалення акаунта %1$@. Ось що станеться:";
 "screen_deactivate_account_spiral_description_bold_part" = "незворотне";
 "screen_deactivate_account_spiral_list_item_1" = "Ваш акаунт буде %1$@: ви не зможете знову увійти, а ваше ім'я користувача ніхто не зможе зайняти.";
@@ -640,12 +681,17 @@
 "screen_deactivate_account_spiral_handle_placeholder" = "Ваше ім'я користувача";
 "screen_deactivate_account_spiral_handle_mismatch" = "Це не ваше ім'я користувача. Нічого не видалено.";
 "screen_deactivate_account_spiral_failed" = "Не вдалося видалити акаунт. Спробуйте ще раз за хвилину.";
+"screen_deactivate_account_spiral_confirmation" = "Видалити акаунт %1$@? Цю дію не можна скасувати.";
+"screen_deactivate_account_spiral_account_header" = "Буде видалено";
 "notice_phrase_changed_title" = "Фразу входу змінено";
 "notice_phrase_changed_body" = "Стара фраза більше не відкриває акаунт.";
 "notice_phrase_changed_on_device" = "Змінено на пристрої «%1$@».";
-/* AGENT-PLATFORM (1.0.3): the owner-DM card when Sign in with Apple is added. It names no device (security review); a new phrase disconnects Apple. */
+/* AGENT-PLATFORM (1.0.3): the owner-DM card when Sign in with Apple is added. It names no device (security review); changing the phrase disconnects Apple, adding a first one doesn't (1.0.4). */
 "notice_apple_linked_title" = "Вхід через Apple додано";
-"notice_apple_linked_body" = "Якщо це були не ви — змініть фразу входу: це від’єднає Apple.";
+"notice_apple_linked_body" = "Якщо це були не ви — відкрийте «Безпеку» і задайте нову фразу входу (якщо фрази немає — додайте, а тоді змініть): це від'єднає Apple.";
+/* AGENT-PLATFORM (1.0.4, G7): the owner-DM card when Sign in with Google is added. It names no device; changing the phrase disconnects Google, adding a first one doesn't. */
+"notice_google_linked_title" = "Вхід через Google додано";
+"notice_google_linked_body" = "Якщо це були не ви — відкрийте «Безпеку» і задайте нову фразу входу (якщо фрази немає — додайте, а тоді змініть): це від’єднає Google.";
 
 /* AGENT-PLATFORM (Brief 0079): notices the server used to write in English. */
 "notice_reply_failed_title" = "Не вдалося відповісти";
@@ -667,6 +713,7 @@
 "notice_relayed_to_owner_room" = "У чаті «%1$@»";
 "notice_relayed_to_owner_room_unknown" = "У чаті зі мною";
 "notice_ai_consent_needed_title" = "Для відповідей потрібен ШІ";
+"notice_ai_consent_needed_allowed_title" = "ШІ увімкнено";
 "notice_ai_consent_needed_body" = "%1$@ працює з ШІ. Щоб отримувати відповіді, дозвольте ШІ в налаштуваннях.";
 "notice_ai_consent_needed_action" = "Відкрити налаштування";
 "notice_ai_consent_needed_allowed_body" = "Ви дозволили ШІ. %1$@ відповідатиме на ваші нові повідомлення.";
@@ -682,6 +729,8 @@
 "screen_ai_consent_prompt_privacy_policy" = "Політика конфіденційності";
 "screen_ai_consent_prompt_allow" = "Дозволити";
 "screen_ai_consent_prompt_failed" = "Не вдалося зберегти ваш вибір. Перевірте з'єднання й спробуйте ще раз.";
+/* AGENT-PLATFORM (operator, 2026-12-03): the consent sheet over a room tool's arm, the line on top; %1$@ is the tool's name. Localazy: change %1$@ -> %1$s */
+"screen_ai_consent_prompt_tool_context" = "Інструмент «%1$@» працює з ШІ. Щоб увімкнути його, дозвольте ШІ.";
 "screen_advanced_settings_ai_consent_title" = "Сторонній ШІ";
 "screen_advanced_settings_ai_consent_description" = "Дозволити асистентам обробляти те, що ви пишете й говорите, через OpenAI і Google. Якщо вимкнути, ваш асистент не працює, а асистенти інших людей не зважають на ваші повідомлення.";
 
@@ -775,10 +824,11 @@
 "screen_security_messages_section" = "Повідомлення";
 "screen_security_this_device_section" = "Цей пристрій";
 "screen_security_sign_in_footer" = "Фраза входу відкриває ваш акаунт на новому пристрої. «Пристрої та сеанси» відкривають сторінку акаунта в браузері.";
+"screen_security_sign_in_footer_no_phrase" = "Ваші способи входу відкривають акаунт на новому пристрої. «Пристрої та сеанси» відкривають сторінку акаунта в браузері.";
 "screen_security_messages_footer" = "Ключ відновлення відкриває історію повідомлень на новому пристрої. Це не фраза входу.";
 "screen_signout_preference_item_spiral" = "Вийти";
 "screen_signout_confirmation_dialog_title_spiral" = "Вийти?";
-"screen_signout_confirmation_dialog_content_spiral" = "Цей пристрій вийде зі Spiral. Увійти знову можна за фразою входу.";
+"screen_signout_confirmation_dialog_content_spiral" = "Цей пристрій вийде зі Spiral. Щоб користуватися акаунтом на цьому пристрої, треба буде увійти знову.";
 "screen_signout_confirmation_dialog_submit_spiral" = "Вийти";
 "screen_agent_room_tool_audience_anyone" = "для всіх";
 "screen_agent_room_tool_audience_others" = "для всіх, крім мене";
@@ -808,6 +858,7 @@
 "screen_agent_detail_pause_description" = "Нікому не відповідає, не запускає інструменти й не заходить у дзвінки";
 "screen_agent_detail_blocked" = "Заблоковані";
 "screen_agent_detail_control_section" = "Контроль";
+"screen_agent_detail_owner_dm_unreachable" = "Ви вийшли з чату з %1$@, тож асистент не може з вами зв’язатися. Натисніть «Написати», щоб повернутися в чат.";
 "screen_agent_settings_people_title" = "Спілкування з людьми";
 "screen_agent_settings_calls_title" = "Дзвінки";
 "screen_agent_settings_visitor_section" = "Коли вашому асистенту пише хтось інший";
@@ -846,6 +897,20 @@
 "screen_native_call_agent_center_error_agent_paused" = "Агент на паузі — зніміть паузу, щоб додати його до дзвінка.";
 "notification_approval_action_agent_paused_title" = "Агент на паузі";
 "notification_approval_action_agent_paused_body" = "Нічого не надіслано. Зніміть паузу й схваліть ще раз.";
+"notification_approval_action_unconfirmed_title" = "Ваше рішення могло не дійти";
+"notification_approval_action_unconfirmed_body" = "Відкрийте запит, щоб перевірити.";
+"notification_approval_action_send_failed_title" = "Схвалено, але повідомлення не надіслано.";
+"notification_approval_action_not_sent_title" = "Ваше рішення не надіслано";
+"notification_approval_action_not_sent_signed_out_body" = "Ви вийшли з акаунта, на який це прийшло. Увійдіть у нього, тоді відкрийте запит.";
+"notification_approval_action_not_sent_no_account_body" = "Відкрийте запит у Spiral, щоб вирішити.";
+"screen_account_route_end_call_to_switch" = "Завершіть дзвінок, щоб перемкнути акаунт.";
+"screen_call_back_sign_in_to_account" = "Увійдіть у той акаунт, щоб передзвонити.";
+"screen_call_back_open_chat" = "Відкрийте чат, щоб передзвонити.";
+"screen_account_route_not_opened" = "Перемкніться на той акаунт, щоб це побачити.";
+"screen_account_route_still_loading" = "Той акаунт ще завантажується. Спробуйте за мить.";
+"screen_account_switcher_title" = "Акаунти";
+"screen_add_account_already_signed_in" = "Ви вже ввійшли як %1$@. Виберіть інший акаунт, щоб додати.";
+"common_add_another_account" = "Додати акаунт";
 
 // AGENT-PLATFORM: feed (Brief 0082)
 "screen_home_tab_feed" = "Стрічка";
@@ -883,6 +948,9 @@
 "screen_feed_author_block_message" = "Ви не бачитимете дописів одне одного, і ця людина не зможе вам писати. Блокування діє всюди в Spiral, а не лише в стрічці. Розблокувати можна в Налаштуваннях.";
 "screen_feed_author_block_failed" = "Не вдалося заблокувати. Спробуйте ще раз.";
 "screen_feed_author_chat_failed" = "Не вдалося відкрити чат. Спробуйте ще раз.";
+"screen_feed_author_chat_agent_paused" = "Ваш агент на паузі. Відновіть його, щоб із ним листуватися.";
+"screen_feed_author_chat_rate_limited" = "Забагато спроб. Зачекайте хвилину й спробуйте ще раз.";
+"screen_feed_author_chat_setup_failed" = "Не вдалося налаштувати чат із вашим агентом. Напишіть на support@spiral.md.";
 "screen_feed_author_no_posts" = "Дописів ще немає";
 "screen_feed_author_not_available" = "Дописи цього акаунта недоступні.";
 "screen_feed_author_posts_load_failed" = "Не вдалося завантажити дописи";
@@ -1179,7 +1247,7 @@
 "screen_identity_confirmation_cannot_confirm_spiral" = "Немає пристрою чи ключа відновлення?";
 "screen_identity_confirmation_sign_out_spiral" = "Вийти";
 "screen_identity_confirmation_sign_out_title_spiral" = "Вийти?";
-"screen_identity_confirmation_sign_out_content_spiral" = "Цей пристрій вийде зі Spiral. Увійти знову можна за фразою входу.";
+"screen_identity_confirmation_sign_out_content_spiral" = "Цей пристрій вийде зі Spiral. Щоб користуватися акаунтом на цьому пристрої, треба буде увійти знову.";
 "screen_identity_confirmation_sign_out_submit_spiral" = "Вийти";
 "screen_recovery_key_confirm_title_spiral" = "Відкрийте історію повідомлень";
 "screen_recovery_key_confirm_description_spiral" = "Введіть ключ відновлення. Переконайтеся, що ніхто не бачить ваш екран.";
@@ -1191,13 +1259,10 @@
 "screen_recovery_key_confirm_success_spiral" = "Історію повідомлень відкрито";
 "screen_recovery_key_setup_title_spiral" = "Створіть ключ відновлення";
 "screen_recovery_key_setup_description_spiral" = "Він відкриває історію повідомлень на новому пристрої. Якщо втратите його, новий можна створити в Налаштуваннях.";
-"screen_recovery_key_setup_generate_key_spiral" = "Створити ключ відновлення";
 "screen_recovery_key_setup_generate_key_description_spiral" = "Нікому його не показуйте.";
 "screen_recovery_key_change_title_spiral" = "Створити новий ключ відновлення?";
 "screen_recovery_key_change_description_spiral" = "Зробіть це, якщо втратили поточний ключ. Щойно ви створите новий, старий перестане діяти.";
-"screen_recovery_key_change_generate_key_spiral" = "Створити новий ключ";
 "screen_recovery_key_change_generate_key_description_spiral" = "Нікому його не показуйте.";
-"screen_recovery_key_generating_key_spiral" = "Створення…";
 "screen_recovery_key_save_title_spiral" = "Збережіть ключ у надійному місці";
 "screen_recovery_key_save_description_spiral" = "Збережіть його в менеджері паролів чи зашифрованій нотатці або запишіть і тримайте в надійному місці.";
 "screen_recovery_key_save_key_description_spiral" = "Скопіюйте або збережіть його, перш ніж продовжити.";
@@ -1205,8 +1270,6 @@
 "screen_recovery_key_copied_to_clipboard_spiral" = "Ключ відновлення скопійовано";
 "screen_recovery_key_setup_confirmation_title_spiral" = "Зберегли ключ?";
 "screen_recovery_key_setup_confirmation_description_spiral" = "Після цього кроку цей ключ більше не можна буде побачити.";
-"screen_recovery_key_setup_success_spiral" = "Ключ відновлення створено";
-"screen_recovery_key_change_success_spiral" = "Новий ключ відновлення створено";
 "screen_encryption_reset_title_spiral" = "Скинути шифрування";
 "screen_encryption_reset_footer_spiral" = "Скидайте шифрування, лише якщо не можете підтвердити на іншому пристрої й не маєте ключа відновлення.";
 "screen_encryption_reset_bullet_1_spiral" = "Акаунт, контакти, налаштування й список чатів залишаться.";
@@ -1526,6 +1589,7 @@
 "screen_native_call_assistants_new_translation_others" = "Ваш асистент перекладе: %1$@. Решту вже перекладають безкоштовно.";
 "screen_native_call_assistants_start_translation" = "Почати переклад";
 "screen_native_call_assistants_start_translation_detail" = "Витрачає ваш ліміт. Хто обере цю мову, слухає безкоштовно.";
+"screen_native_call_assistants_start_translation_alone" = "Почати переклад можна, коли хтось приєднається.";
 "screen_native_call_assistants_listen_language" = "Слухати переклад: %1$@";
 "screen_native_call_assistants_listen_free_by" = "Безкоштовно — вже перекладає асистент %1$@.";
 "screen_native_call_assistants_listen_free" = "Безкоштовно — вже перекладає інший асистент.";
@@ -1622,3 +1686,24 @@
 "screen_invites_assistant_decline_warning_spiral" = "Якщо це ваш власний асистент, його чат не вдасться відновити після відмови.";
 "a11y_roomlist_remove_filter" = "Прибрати фільтр: %1$@";
 "a11y_settings_share_profile" = "Поділитися моїм профілем";
+
+/* AGENT-PLATFORM (1.0.4, upstream 26.11.3): the recovery-key flow taken from upstream (operator, 2026-11-26), its sign-out choices, and the search window. Localazy: change %1$@ -> %1$s */
+"action_got_it" = "Зрозуміло";
+"screen_media_upload_preview_a11y_draw" = "Малювати";
+"screen_search_history_limit_title" = "Пошук охоплює останні 3 місяці";
+"screen_search_history_limit_message" = "Пошук працює на вашому пристрої, тож зашифровані повідомлення лишаються приватними.\nПристрій зберігає повідомлення за останні 3 місяці, тому старіші поки не шукаються.";
+"screen_search_messages_no_results_title" = "Нічого за останні 3 місяці";
+"screen_search_messages_no_results_message" = "У нещодавніх повідомленнях немає результатів за запитом «%1$@».";
+"screen_recovery_key_check_title" = "Перевірте ключ відновлення";
+"screen_recovery_key_check_subtitle" = "Введіть збережений ключ відновлення, щоб переконатися, що він правильний і діє.";
+"screen_recovery_key_check_key_title" = "Введіть ключ відновлення";
+"screen_recovery_key_check_success_title" = "Ваш ключ відновлення діє";
+"screen_recovery_key_success_title" = "Новий ключ відновлення вже діє";
+"screen_signout_save_recovery_key_action_check" = "Перевірити ключ відновлення";
+"screen_signout_save_recovery_key_action_generate" = "Створити новий ключ відновлення";
+"screen_room_agents_cancel_invite_message" = "Скасовує запрошення для %1$@. Власник може запросити його знову.";
+"screen_room_agents_remove_from_chat_message" = "Вилучає %1$@ з цього чату. Його інструменти в цьому чаті зупиняться. Власник може додати його знову.";
+"screen_room_timeline_not_translated" = "Не перекладено";
+"crypto_identity_change_pin_violation_got_it_spiral" = "Зрозуміло";
+"screen_room_interactive_post_accept_invite_first" = "Прийміть запрошення асистента, потім створіть пост ще раз.";
+"screen_room_header_connecting" = "Зʼєднання…";

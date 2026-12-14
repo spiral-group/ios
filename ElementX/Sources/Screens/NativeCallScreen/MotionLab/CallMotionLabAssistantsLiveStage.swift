@@ -342,6 +342,8 @@ final class NativeCallAssistantsLiveLab {
     let viewModel: NativeCallScreenViewModel
     private let session: NativeCallSession
     let controller: NativeAgentCenterController
+    /// The lab's Agents store, held here: the controller holds the session's weakly.
+    private let agentsStore: AgentsStore
     private let sessionDelegate: LabSessionDelegate
     private var documents: [String: SpiralAgentStateReader.AgentClaim] = [:]
     private var languages: [String: String] = [:]
@@ -364,7 +366,10 @@ final class NativeCallAssistantsLiveLab {
                                     notifyRoom: false,
                                     configuration: .init(media: .audio, scope: backend.scope),
                                     transport: transport)
-        controller = NativeAgentCenterController(agentPlatformService: backend.makeService(),
+        let service = backend.makeService()
+        agentsStore = AgentsStore.standalone(service: service)
+        controller = NativeAgentCenterController(agentPlatformService: service,
+                                                 agentsStore: agentsStore,
                                                  roomID: NativeCallAssistantsLabBackend.roomID,
                                                  roomMemberMxids: { backend.roomMembers },
                                                  inviteAgent: { _ in true },

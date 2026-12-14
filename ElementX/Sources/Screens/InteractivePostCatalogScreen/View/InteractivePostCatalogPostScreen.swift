@@ -11,6 +11,7 @@
 //
 
 import Compound
+import MatrixRustSDK
 import SFSafeSymbols
 import SpiralTokens
 import SwiftUI
@@ -170,7 +171,7 @@ private struct InteractivePostCatalogPagerPill: View {
     var body: some View {
         HStack(spacing: 6) {
             // In the bar there is no second line: a long section name shrinks a little first.
-            Text(page.section.localizedTitle)
+            Text(page.section.title)
                 .font(.compound.bodyMDSemibold)
                 .foregroundStyle(.compound.textPrimary)
                 .minimumScaleFactor(0.8)
@@ -195,7 +196,7 @@ private struct InteractivePostCatalogPagerPill: View {
 /// line and facts under it, the actions at the bottom — all on the first screen, the post sized to what is left.
 private struct InteractivePostCatalogPostPage: View {
     let context: InteractivePostCatalogScreenViewModel.Context
-    let template: SpiralAppTemplate
+    let template: SpiralCatalogItem
     /// The page's height to the bottom edge, under the home indicator too.
     let height: CGFloat
     let bottomInset: CGFloat
@@ -236,7 +237,7 @@ private struct InteractivePostCatalogPostPage: View {
             if isLive {
                 InteractivePostCatalogLivePost(preview: context.viewState.livePreview,
                                                still: context.viewState.still(of: template.id),
-                                               title: template.localizedTitle)
+                                               title: template.title)
                     .background(InteractivePostCatalogTouchGuard())
             } else {
                 InteractivePostCatalogStill(image: context.viewState.still(of: template.id))
@@ -246,13 +247,13 @@ private struct InteractivePostCatalogPostPage: View {
         .clipShape(RoundedRectangle(cornerRadius: SpiralRadius.listCard, style: .continuous))
         .chatElevation(cornerRadius: SpiralRadius.listCard)
         .accessibilityElement(children: isLive ? .contain : .ignore)
-        .accessibilityLabel(UntranslatedL10n.a11ySpiralAppPost(template.localizedTitle))
+        .accessibilityLabel(UntranslatedL10n.a11ySpiralAppPost(template.title))
         .accessibilityAddTraits(.isHeader)
         .accessibilityIdentifier(A11yIdentifiers.interactivePostCatalogScreen.currentTitle, isEnabled: isCurrent)
     }
 
     /// The manifest's shape, held to what a conversation would give it.
-    static func aspectRatio(of template: SpiralAppTemplate) -> CGFloat {
+    static func aspectRatio(of template: SpiralCatalogItem) -> CGFloat {
         let parts = template.aspect.split(separator: ":").compactMap { Double($0) }
         guard parts.count == 2, parts[0] > 0, parts[1] > 0 else { return 1 }
         return min(max(CGFloat(parts[0] / parts[1]), SpiralAppPost.narrowestAspectRatio), SpiralAppPost.widestAspectRatio)
@@ -364,12 +365,12 @@ private struct InteractivePostCatalogLivePost: View {
 
 /// Under the post: its one line, and up to three facts as chips that wrap.
 private struct InteractivePostCatalogPostDetails: View {
-    let template: SpiralAppTemplate
+    let template: SpiralCatalogItem
     let isCurrent: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(template.localizedDescription)
+            Text(template.description)
                 .font(.compound.bodyLG)
                 .foregroundStyle(.compound.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -384,7 +385,7 @@ private struct InteractivePostCatalogPostDetails: View {
 /// the agent», or the way to an agent, with what happens next in quiet text under it.
 private struct InteractivePostCatalogPostActions: View {
     let context: InteractivePostCatalogScreenViewModel.Context
-    let template: SpiralAppTemplate
+    let template: SpiralCatalogItem
     let isCurrent: Bool
 
     @ScaledMetric(relativeTo: .body) private var circle: CGFloat = 54
@@ -427,17 +428,41 @@ private struct InteractivePostCatalogPostActions: View {
         }
     }
 
+    /// A post past what readers open (1.0.4): Send is off before any tap and says why in its own place, where «Send»
+    /// was. The template's files may arrive after the page is up, so the line takes no room of its own: «Send» keeps
+    /// the button's size, hidden, and the line is drawn over it — nothing on the page moves. Changing it with the
+    /// agent stays open.
     private var send: some View {
-        Button { context.send(viewAction: .publishTemplate(template)) } label: {
+        let refusal = context.viewState.sendRefusal(for: template)
+        return Button { context.send(viewAction: .publishTemplate(template)) } label: {
             Label(L10n.actionSend, icon: \.send)
                 .labelStyle(.titleAndIcon)
                 .lineLimit(1)
                 .minimumScaleFactor(dynamicTypeSize.isAccessibilitySize ? 0.75 : 1) // One word: it can't wrap.
                 .frame(minHeight: 24)
+                .opacity(refusal == nil ? 1 : 0)
         }
         .buttonStyle(.compound(.primary))
-        .disabled(context.viewState.artifacts[template.id] == nil)
+        .disabled(!context.viewState.canSend(template))
+        .overlay {
+            if let refusal {
+                // The primary ink: the secondary read about 3.2:1 on the light disabled fill.
+                Text(refusal)
+                    .font(.compound.bodyXSSemibold)
+                    .foregroundStyle(.compound.textPrimary)
+                    .multilineTextAlignment(.center)
+                    // The button's height is Send's, so a longer language or a large text size shrinks the line
+                    // to fit rather than cut it (the pseudo-language at AX3 lost its end at two lines and 0.7).
+                    .lineLimit(3)
+                    .minimumScaleFactor(0.5)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 4)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
         .accessibilityLabel(context.viewState.sendAccessibilityLabel)
+        .accessibilityValue(refusal ?? "")
         .accessibilityIdentifier(A11yIdentifiers.interactivePostCatalogScreen.publish, isEnabled: isCurrent)
     }
 
@@ -683,6 +708,8 @@ struct InteractivePostCatalogPostScreen_Previews: PreviewProvider, TestablePrevi
     static let send = fixture.viewModel(page: "dice")
     static let longRoomName = fixture.viewModel(roomName: "Saturday football in the park, with the neighbours and their kids", page: "dice")
     static let noAgent = fixture.viewModel(assistant: .none, page: "dice")
+    /// A post past what readers open: Send off, the line in its place (1.0.4).
+    static let tooLarge = fixture.viewModel(page: "dice", pageTooLarge: true)
     static let fillIn = fixture.viewModel(page: "invite")
     static let fillInNoAgent = fixture.viewModel(assistant: .none, page: "invite")
     static let fillInSettingUp = fixture.viewModel(assistant: .settingUp, page: "invite")
@@ -698,6 +725,14 @@ struct InteractivePostCatalogPostScreen_Previews: PreviewProvider, TestablePrevi
         screen(send, "Send")
         screen(longRoomName, "Send to a long room name")
         screen(noAgent, "Send, no agent")
+        screen(tooLarge, "Send, too large")
+        // The page scrolls at AX sizes, so its snapshot stops above Send: the row alone shows the line fits in it.
+        if let template = fixture.catalog().items().first(where: { $0.id == "dice" }) {
+            InteractivePostCatalogPostActions(context: tooLarge.context, template: template, isCurrent: true)
+                .padding()
+                .previewLayout(.sizeThatFits)
+                .previewDisplayName("Send, too large, the row")
+        }
         screen(fillIn, "Filled in with the agent")
         screen(fillInNoAgent, "Filled in, no agent")
         screen(fillInSettingUp, "Filled in, the agent setting up")

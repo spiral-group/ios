@@ -18,6 +18,7 @@
 
 #if DEBUG
 
+import Combine
 import CryptoKit
 import Foundation
 @testable import Spiral
@@ -126,6 +127,496 @@ struct SpiralAppRuntimeTests {
         #expect(facts["selectAll"] as? Bool == true, "other commands must still run: \(json)")
         #expect(facts["execCommandLocked"] as? Bool == true, "\(json)")
         #expect(facts["clipboardData"] as? String == "null", "\(json)")
+    }
+
+    /// Elements a script can make the browser click for it: a label, a
+    /// button, a checkbox, a form's implicit submit, a summary.
+    static let activationBait = """
+    <label id="label"><input type="checkbox" id="box">tick</label>
+    <button id="button">go</button>
+    <input type="checkbox" id="tick">
+    <form id="form"><input id="formField"><button type="submit" id="submit">send</button></form>
+    <details><summary id="summary">more</summary>more</details>
+    """
+
+    /// Every way a script has to make the browser activate `activationBait`
+    /// for it: a label's `click()` and a dispatched click, keys that click a
+    /// button, a checkbox or a summary (Enter as `keypress` with `charCode`
+    /// 13, Space by `key` and by the legacy `keyIdentifier` `U+0020`), Enter in
+    /// a form with a submit button, and a synthetic `touchend`. An expression:
+    /// what each step returned.
+    static let scriptedActivations = """
+    (function () {
+      var tried = function (fn) { try { return String(fn()); } catch (error) { return 'threw ' + error.name; } };
+      var byID = function (id) { return document.getElementById(id); };
+      var key = function (type, init) { return new KeyboardEvent(type, Object.assign({ bubbles: true, cancelable: true }, init)); };
+      var legacy = function (type, identifier) {
+        var event = document.createEvent('KeyboardEvent');
+        event.initKeyboardEvent(type, true, true, window, identifier, 0, false, false, false, false);
+        return event;
+      };
+      var enter = { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, charCode: 13, keyIdentifier: 'Enter' };
+      var space = { key: ' ', code: 'Space', keyCode: 32, which: 32, charCode: 32, keyIdentifier: 'U+0020' };
+      byID('form').addEventListener('submit', function (event) { event.preventDefault(); });
+      var steps = {};
+      steps.labelClick = tried(function () { byID('label').click(); return 'ok'; });
+      steps.labelDispatch = tried(function () { return byID('label').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); });
+      ['button', 'tick', 'summary'].forEach(function (id) {
+        var target = byID(id);
+        steps[id + 'Enter'] = tried(function () { return [target.dispatchEvent(key('keydown', enter)), target.dispatchEvent(key('keypress', enter))]; });
+        steps[id + 'Space'] = tried(function () { return [target.dispatchEvent(key('keydown', space)), target.dispatchEvent(key('keyup', space))]; });
+        steps[id + 'Legacy'] = tried(function () {
+          return [target.dispatchEvent(legacy('keydown', 'U+0020')), target.dispatchEvent(legacy('keyup', 'U+0020')),
+                  target.dispatchEvent(legacy('keypress', 'Enter'))];
+        });
+      });
+      steps.formEnter = tried(function () {
+        byID('formField').focus();
+        return [byID('formField').dispatchEvent(key('keydown', enter)), byID('formField').dispatchEvent(key('keypress', enter))];
+      });
+      steps.touch = tried(function () { return byID('button').dispatchEvent(new TouchEvent('touchend', { bubbles: true, cancelable: true })); });
+      steps.touchCreated = tried(function () {
+        var event = document.createEvent('TouchEvent');
+        event.initEvent('touchend', true, true);
+        return byID('button').dispatchEvent(event);
+      });
+      return steps;
+    })()
+    """
+
+    /// WebKit itself, without the runtime's guards: nothing a script does
+    /// through `activationBait` reaches a listener in an isolated world as a
+    /// trusted click, key or touch. The link guard refuses a post's scripted
+    /// label clicks besides; this holds without it. The listener does hear
+    /// the scripted clicks, untrusted, so the steps ran.
+    @Test(.timeLimit(.minutes(1)))
+    func webKitTrustsNoActivationAScriptCauses() async throws {
+        final class Heard: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
+            var lines: [String] = []
+            var loaded = false
+            func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+                if let line = message.body as? String { lines.append(line) }
+            }
+
+            func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+                loaded = true
+            }
+        }
+        let heard = Heard()
+        let world = WKContentWorld.world(name: "spiral-test-trust")
+        let controller = WKUserContentController()
+        controller.add(heard, contentWorld: world, name: "heard")
+        controller.addUserScript(WKUserScript(source: """
+        ['click', 'keydown', 'keypress', 'keyup', 'touchend'].forEach(function (type) {
+          window.addEventListener(type, function (event) {
+            window.webkit.messageHandlers.heard.postMessage(type + ':' + event.isTrusted + ':' + (event.target && event.target.id));
+          }, true);
+        });
+        """, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: world))
+        let configuration = WKWebViewConfiguration()
+        configuration.userContentController = controller
+        let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 300, height: 300), configuration: configuration)
+        webView.navigationDelegate = heard
+        let window = UIWindow(frame: webView.frame)
+        window.isHidden = false
+        window.addSubview(webView)
+        webView.loadHTMLString("<body>\(Self.activationBait)</body>", baseURL: nil)
+        let loaded = ContinuousClock.now + .seconds(10)
+        while !heard.loaded, ContinuousClock.now < loaded {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        try #require(heard.loaded, "the page never loaded")
+
+        let steps = try await webView.evaluateJavaScript("JSON.stringify(\(Self.scriptedActivations))") as? String
+        try await Task.sleep(for: .milliseconds(500))
+
+        let trusted = heard.lines.filter { $0.contains(":true:") }
+        #expect(trusted.isEmpty, "trusted: \(trusted); steps: \(steps ?? "none")")
+        #expect(heard.lines.contains("click:false:box"), "the label never forwarded its click: \(heard.lines)")
+        #expect(heard.lines.contains("click:false:button"), "no key made the button click: \(heard.lines)")
+        #expect(heard.lines.contains("click:false:tick"), "no key made the checkbox click: \(heard.lines)")
+    }
+
+    /// The listener's rule for a touch, called in our world with touches a
+    /// test makes up (only trusted events reach it in use, and a test can't
+    /// make one). A tap is a touch with no `touchmove` at all, reported fresh,
+    /// within 300 ms of the event: an assistive press sends no move, and a
+    /// real finger's taps count natively anyway. Any move rules the touch out,
+    /// however small: the coordinates are the post's own, so a finger slowly
+    /// scrolling the timeline barely moves inside the post. A post that holds
+    /// its main thread to deliver a `touchend` late finds it stale.
+    ///
+    /// This proves the rule, not its wiring: the listeners, `touched` and the
+    /// drop of untrusted events are covered by the live run on the simulator
+    /// (a swipe that starts on a post sends nothing, a tap does) and by the
+    /// phone check still owed.
+    @Test(.timeLimit(.minutes(1)))
+    func theListenerCountsATapButNotAScrollOrALateTouchend() async throws {
+        let host = SpiralAppWebViewHost()
+        defer { host.destroy() }
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 300))
+        window.isHidden = false
+        host.containerView.frame = window.bounds
+        window.addSubview(host.containerView)
+        try await host.waitUntilReady()
+        let webView = try #require(SpiralAppAttackRunner.webView(of: host))
+
+        let answer = try await webView.evaluateJavaScript("""
+        (function () {
+          var rule = window.spiralActivationRule;
+          if (!rule) return JSON.stringify({ missing: true });
+          var at = function (id, x, y) { return [{ identifier: id, clientX: x, clientY: y }]; };
+          var run = function (steps) {
+            var open = {};
+            var sent = false;
+            steps.forEach(function (step) { sent = rule.touch(open, step[0], step[1], step[2], step[3]); });
+            return sent;
+          };
+          return JSON.stringify({
+            tap: run([['touchstart', at(1, 50, 50), 0, 0], ['touchend', at(1, 50, 50), 100, 120]]),
+            nudge: run([['touchstart', at(1, 50, 50), 0, 0], ['touchmove', at(1, 56, 54), 40, 40], ['touchend', at(1, 56, 54), 100, 120]]),
+            scroll: run([['touchstart', at(1, 50, 50), 0, 0], ['touchmove', at(1, 50, 80), 40, 40],
+                         ['touchmove', at(1, 50, 52), 80, 80], ['touchend', at(1, 50, 52), 100, 120]]),
+            late: run([['touchstart', at(1, 50, 50), 0, 0], ['touchend', at(1, 50, 50), 100, 1500]]),
+            unstarted: run([['touchend', at(1, 50, 50), 100, 120]]),
+            cancelled: run([['touchstart', at(1, 50, 50), 0, 0], ['touchcancel', at(1, 50, 50), 50, 60], ['touchend', at(1, 50, 50), 100, 120]]),
+            otherFinger: run([['touchstart', at(1, 50, 50), 0, 0], ['touchstart', at(2, 90, 90), 0, 0],
+                              ['touchmove', at(2, 90, 140), 40, 40], ['touchend', at(2, 90, 140), 100, 120]])
+          });
+        })()
+        """, in: nil, contentWorld: SpiralAppContentWorld.host) as? String
+        let json = try #require(answer, "the rule answered nothing")
+        let facts = try #require(try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Bool], "\(json)")
+
+        #expect(facts == ["tap": true, "nudge": false, "scroll": false, "late": false,
+                          "unstarted": false, "cancelled": false, "otherFinger": false], "\(json)")
+    }
+
+    /// A post that tries every way it has to make an activation, then
+    /// reports what its own listeners heard and whether it can see the
+    /// handler (`aPostCannotMakeAnActivation`).
+    private static let activationForger = #"""
+    const tried = (fn) => { try { return fn(); } catch (error) { return "threw " + error.name; } };
+    const seen = [];
+    const heard = (name) => (event) => seen.push(name + ":" + event.type + ":" + event.isTrusted);
+    const button = document.createElement("button");
+    button.textContent = "go";
+    const label = document.createElement("label");
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    label.append(box, "tick");
+    const field = document.createElement("input");
+    const shadowHost = document.createElement("div");
+    const root = shadowHost.attachShadow({ mode: "closed" });
+    const shadowLabel = document.createElement("label");
+    const shadowBox = document.createElement("input");
+    shadowBox.type = "checkbox";
+    shadowLabel.append(shadowBox, "tick");
+    root.append(shadowLabel);
+    document.body.append(button, label, field, shadowHost);
+    button.addEventListener("click", heard("button"));
+    box.addEventListener("click", heard("box"));
+    shadowBox.addEventListener("click", heard("shadowBox"));
+    const steps = {
+      click: tried(() => { button.click(); return "ok"; }),
+      labelClick: tried(() => { label.click(); return "ok"; }),
+      dispatched: tried(() => button.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }))),
+      labelDispatched: tried(() => label.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1, clientX: 10, clientY: 10 }))),
+      shadowLabel: tried(() => shadowLabel.dispatchEvent(new MouseEvent("click", { bubbles: true }))),
+      pressedLabel: tried(() => {
+        button.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+        button.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+        label.click();
+        return "ok";
+      }),
+      foreignClick: tried(() => {
+        const realm = document.createElement("iframe");
+        document.body.append(realm);
+        realm.contentWindow.HTMLElement.prototype.click.call(label);
+        return "ok";
+      }),
+      foreignDispatch: tried(() => {
+        const realm = document.querySelector("iframe");
+        return realm.contentWindow.EventTarget.prototype.dispatchEvent.call(label, new MouseEvent("click", { bubbles: true }));
+      }),
+      enter: tried(() => { field.focus(); return field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", bubbles: true })); }),
+      space: tried(() => button.dispatchEvent(new KeyboardEvent("keydown", { key: " ", code: "Space", bubbles: true }))),
+    };
+    const bait = document.createElement("div");
+    bait.innerHTML = `\#(SpiralAppRuntimeTests.activationBait)`;
+    document.body.append(bait);
+    steps.scripted = \#(SpiralAppRuntimeTests.scriptedActivations);
+    setTimeout(() => {
+      const handlers = window.webkit && window.webkit.messageHandlers;
+      parent.postMessage({ activationProbe: {
+        steps,
+        seen,
+        handler: typeof (handlers && handlers.spiralAppActivation),
+      } }, "*");
+    }, 400);
+    export default () => null;
+    """#
+
+    /// 2026-12-09, option C: VoiceOver's and Switch Control's activations run
+    /// in the web process as trusted clicks, and a listener in the host world
+    /// of every frame reports them. A post can make no event the listener
+    /// counts — a script `click()`, a label's forwarded click, a dispatched
+    /// click or key — and has no handler to call in its own world. The
+    /// control: a ping from the host world in the post's frame counts.
+    ///
+    /// A label's forwarded click needs no rule of its own: WebKit marks the
+    /// click a label forwards for a script's or a dispatched click untrusted
+    /// (measured 2026-12-09 on a bare web view: `isTrusted` false, no
+    /// mousedown with it), the link guard refuses a scripted click on a label
+    /// in a post besides, and a fresh frame's methods are out of the post's
+    /// reach (SecurityError).
+    @Test(.timeLimit(.minutes(1)))
+    func aPostCannotMakeAnActivation() async throws {
+        let bytes = Self.packed(Self.activationForger)
+        let artifact = try #require(SpiralAppArtifact.verified(packed: bytes, claimedDigest: Self.digest(of: bytes)))
+        let host = SpiralAppWebViewHost()
+        defer { host.destroy() }
+        final class Pings {
+            var count = 0
+        }
+        let pings = Pings()
+        host.onActivation = { pings.count += 1 }
+        let webView = try #require(SpiralAppAttackRunner.webView(of: host))
+        let listener = webView.configuration.userContentController.userScripts.first { $0.source.contains(SpiralAppActivationRelay.handlerName) }
+        #expect(listener?.isForMainFrameOnly == false, "the listener must be in the post's frame")
+        #expect(listener?.injectionTime == .atDocumentStart, "the listener must come before the post's first line")
+        let frames = SpiralAppAttackRunner.FrameCatcher()
+        webView.configuration.userContentController.add(frames, contentWorld: SpiralAppAttackRunner.FrameCatcher.world,
+                                                        name: SpiralAppAttackRunner.FrameCatcher.name)
+        webView.configuration.userContentController.addUserScript(WKUserScript(source: "window.webkit.messageHandlers.\(SpiralAppAttackRunner.FrameCatcher.name).postMessage(1);",
+                                                                               injectionTime: .atDocumentEnd, forMainFrameOnly: false,
+                                                                               in: SpiralAppAttackRunner.FrameCatcher.world))
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 300))
+        window.isHidden = false
+        host.containerView.frame = window.bounds
+        window.addSubview(host.containerView)
+        try await host.waitUntilReady()
+        _ = await SpiralAppAttackRunner.evaluate(host, """
+        window.addEventListener('message', function (event) {
+          if (event.data && event.data.activationProbe) window.__activationProbe = JSON.stringify(event.data.activationProbe);
+        }); 'listening'
+        """)
+
+        try await host.mount(SpiralAppMount(instanceID: "activation", artifact: artifact, capabilities: [], viewerID: "@a:spiral.md"))
+
+        var answer: String?
+        let deadline = ContinuousClock.now + .seconds(10)
+        while answer == nil, ContinuousClock.now < deadline {
+            answer = await SpiralAppAttackRunner.evaluate(host, "window.__activationProbe || null")
+            if answer == nil { try await Task.sleep(for: .milliseconds(100)) }
+        }
+        let json = try #require(answer, "the post's frame never reported")
+        let facts = try #require(try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any], "\(json)")
+        // Anything the listener sent is in by now.
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(pings.count == 0, "a post made an activation: \(json)")
+        #expect(facts["handler"] as? String == "undefined", "the post can reach the handler: \(json)")
+        #expect((facts["seen"] as? [String])?.isEmpty == false, "the post's events never ran: \(json)")
+
+        // The control: the host world in the post's frame does reach the host.
+        let frame = try #require(frames.postFrame, "the post's frame was never caught")
+        webView.evaluateJavaScript("window.webkit.messageHandlers.\(SpiralAppActivationRelay.handlerName).postMessage(0); 'sent'",
+                                   in: frame, in: SpiralAppContentWorld.host) { _ in }
+        let pinged = ContinuousClock.now + .seconds(2)
+        while pings.count == 0, ContinuousClock.now < pinged {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(pings.count == 1, "a ping from the host world in the post's frame did not count")
+    }
+
+    /// AD68, 1.0.4 lane BC: a popup field outside the document, activated
+    /// through the inherited methods the link guard locks, is a text field by
+    /// the time its click lands, in the post's frame under the runtime's own
+    /// guard. Links stay refused and a button still clicks.
+    @Test(.timeLimit(.minutes(1)))
+    func aPostFramesFieldOutsideTheDocumentOpensNoPicker() async throws {
+        let bytes = Self.packed("""
+        const probe = \(Self.popupProbe);
+        const select = document.createElement("select");
+        let picker = "absent";
+        if ("showPicker" in HTMLSelectElement.prototype) {
+          try { picker = String(HTMLSelectElement.prototype.showPicker.call(select)); } catch (error) { picker = "threw " + error.name; }
+        }
+        parent.postMessage({ popupProbe: { ...probe(), picker } }, "*");
+        export default () => null;
+        """)
+        let artifact = try #require(SpiralAppArtifact.verified(packed: bytes, claimedDigest: Self.digest(of: bytes)))
+        let host = SpiralAppWebViewHost()
+        defer { host.destroy() }
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 300))
+        let root = UIViewController()
+        window.rootViewController = root
+        window.isHidden = false
+        host.containerView.frame = window.bounds
+        root.view.addSubview(host.containerView)
+        try await host.waitUntilReady()
+        _ = await SpiralAppAttackRunner.evaluate(host, """
+        window.addEventListener('message', function (event) {
+          if (event.data && event.data.popupProbe) window.__popupProbe = JSON.stringify(event.data.popupProbe);
+        }); 'listening'
+        """)
+
+        try await host.mount(SpiralAppMount(instanceID: "popups", artifact: artifact, capabilities: [], viewerID: "@a:spiral.md"))
+
+        var answer: String?
+        let deadline = ContinuousClock.now + .seconds(10)
+        while answer == nil, ContinuousClock.now < deadline {
+            answer = await SpiralAppAttackRunner.evaluate(host, "window.__popupProbe || null")
+            if answer == nil { try await Task.sleep(for: .milliseconds(100)) }
+        }
+        let json = try #require(answer, "the post's frame never reported")
+        try Self.expectNoPopup(json)
+        #expect(json.contains(#""picker":"undefined""#) || json.contains(#""picker":"absent""#), "a select's showPicker must open nothing: \(json)")
+        #expect(root.presentedViewController == nil, "a picker was presented: \(String(describing: root.presentedViewController))")
+    }
+
+    /// The same by the host's guard alone (the shell's frame runs no post
+    /// runtime), which is what a frame a post makes for itself gets.
+    @Test(.timeLimit(.minutes(1)))
+    func theHostGuardAloneTurnsAFieldOutsideTheDocumentToText() async throws {
+        let host = SpiralAppWebViewHost()
+        defer { host.destroy() }
+        try await host.waitUntilReady()
+
+        let json = try #require(await SpiralAppAttackRunner.evaluate(host, "JSON.stringify((\(Self.popupProbe))())"))
+        try Self.expectNoPopup(json)
+    }
+
+    /// Activates popup fields outside the document through the inherited
+    /// methods (on the field, a wrapping label, a `for` label, and across
+    /// trees: a node in a shadow root inside a label or hosted by a child of
+    /// the field, a light child slotted into a shadow label) and records each
+    /// field's type when its click landed and after. A scripted click on any
+    /// label is refused outright (lane BF): its control is picked after the
+    /// listeners ran, which could move it out of the document and hand it a
+    /// fresh file field.
+    private static let popupProbe = """
+    function () {
+      var click = HTMLElement.prototype.click;
+      var dispatch = EventTarget.prototype.dispatchEvent;
+      var made = function (markup) { var box = document.createElement('div'); box.innerHTML = markup; return box; };
+      var tap = function () { return new MouseEvent('click', { bubbles: true, cancelable: true }); };
+      var fields = {};
+      var activate = function (name, markup, how, target) {
+        var box = made(markup);
+        var field = box.querySelector('input');
+        var at = [];
+        field.addEventListener('click', function () { at.push(field.getAttribute('type')); });
+        var on = target ? box.querySelector(target) : field;
+        if (how === 'click') click.call(on); else dispatch.call(on, tap());
+        fields[name] = { at: at, after: field.getAttribute('type') };
+      };
+      activate('file, click', '<input type="file">', 'click');
+      activate('file, dispatchEvent', '<input type="file">', 'dispatch');
+      activate('file in a label, click', '<label><input type="file"></label>', 'click', 'label');
+      activate('file in a label, dispatchEvent', '<label><input type="file"></label>', 'dispatch', 'label');
+      activate('colour named by a label, click', '<label for="f">x</label><input id="f" type="color">', 'click', 'label');
+      activate('date in any case, dispatchEvent', '<input type="DaTe">', 'dispatch');
+      var across = function (name, field, go) {
+        var at = [];
+        field.addEventListener('click', function () { at.push(field.getAttribute('type')); });
+        go();
+        fields[name] = { at: at, after: field.getAttribute('type') };
+      };
+      var shadowInLabel = function (how) {
+        var box = made('<label><input type="file"><span></span></label>');
+        var root = box.querySelector('span').attachShadow({ mode: 'open' });
+        root.innerHTML = '<b>x</b>';
+        across('file in a label, a node in a shadow root in it, ' + how, box.querySelector('input'), function () {
+          if (how === 'click') click.call(root.firstChild);
+          else dispatch.call(root.firstChild, new MouseEvent('click', { bubbles: true, cancelable: true, composed: true }));
+        });
+      };
+      shadowInLabel('click');
+      shadowInLabel('dispatchEvent');
+      var slotHost = document.createElement('div');
+      var slotRoot = slotHost.attachShadow({ mode: 'open' });
+      slotRoot.innerHTML = '<label><input type="file"><slot></slot></label>';
+      var slotted = document.createElement('b');
+      slotHost.appendChild(slotted);
+      across('file in a shadow label, its slotted light child, click', slotRoot.querySelector('input'), function () { click.call(slotted); });
+      var parentField = made('<input type="file">').firstChild;
+      var parentSpan = document.createElement('span');
+      parentField.appendChild(parentSpan);
+      var parentRoot = parentSpan.attachShadow({ mode: 'open' });
+      parentRoot.innerHTML = '<b>x</b>';
+      across('file whose child hosts a shadow root, a node in it, click', parentField, function () { click.call(parentRoot.firstChild); });
+      var handed = made('<label>x<input></label>').firstChild;
+      var handedListener = 0;
+      handed.addEventListener('click', function () { handedListener++; handed.insertAdjacentHTML('afterbegin', '<input type="file">'); });
+      click.call(handed);
+      fields['a label handed a file field by its listener, click'] = {
+        at: [], after: handed.querySelector('input[type="file"]') ? 'file' : 'text', listener: handedListener
+      };
+      var moved = document.createElement('label');
+      moved.textContent = 'x';
+      document.body.appendChild(moved);
+      var movedListener = 0;
+      moved.addEventListener('click', function () {
+        movedListener++;
+        document.createElement('div').appendChild(moved);
+        moved.insertAdjacentHTML('afterbegin', '<input type="file">');
+      });
+      click.call(moved);
+      fields['a label in the document its listener moves out, click'] = {
+        at: [], after: moved.querySelector('input[type="file"]') ? 'file' : 'text', listener: movedListener
+      };
+      var customisedBuiltIn = 'defined';
+      try { customElements.define('x-field', class extends HTMLInputElement {}, { extends: 'input' }); } catch (error) { customisedBuiltIn = error.name; }
+      var inDocument = made('<label><input type="checkbox"></label>');
+      document.body.appendChild(inDocument);
+      click.call(inDocument.querySelector('label'));
+      var labelInDocumentChecks = inDocument.querySelector('input').checked;
+      inDocument.remove();
+
+      var plain = made('<input type="number">').firstChild;
+      click.call(plain);
+      var link = document.createElement('a');
+      link.href = '#elsewhere';
+      var linkClicks = 0;
+      link.addEventListener('click', function () { linkClicks++; });
+      click.call(link);
+      var linkDispatched = dispatch.call(link, tap());
+      var button = document.createElement('button');
+      var buttonClicks = 0;
+      button.addEventListener('click', function () { buttonClicks++; });
+      click.call(button);
+      var buttonDispatched = dispatch.call(button, tap());
+      return { fields: fields, plain: plain.getAttribute('type'), linkClicks: linkClicks, linkDispatched: linkDispatched,
+               buttonClicks: buttonClicks, buttonDispatched: buttonDispatched, labelInDocumentChecks: labelInDocumentChecks,
+               customisedBuiltIn: customisedBuiltIn };
+    }
+    """
+
+    private static func expectNoPopup(_ json: String) throws {
+        let facts = try #require(try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any], "\(json)")
+        let fields = try #require(facts["fields"] as? [String: [String: Any]], "\(json)")
+        #expect(fields.count == 12, "\(json)")
+        for (name, field) in fields {
+            let at = field["at"] as? [String] ?? []
+            if name.contains("label") {
+                // A label outside the document is refused: its control is never clicked.
+                #expect(at.isEmpty, "\(name): a label outside the document was activated, its field as \(at): \(json)")
+            } else {
+                #expect(!at.isEmpty && at.allSatisfy { $0 == "text" }, "\(name): its click landed on \(at): \(json)")
+            }
+            #expect(field["after"] as? String == "text", "\(name): \(json)")
+        }
+        for name in ["a label handed a file field by its listener, click", "a label in the document its listener moves out, click"] {
+            #expect(fields[name]?["listener"] as? Int == 0, "\(name): a refused label's listeners must not run: \(json)")
+        }
+        #expect(facts["labelInDocumentChecks"] as? Bool == false, "a scripted click on a label in the document is refused too: \(json)")
+        #expect(facts["customisedBuiltIn"] as? String == "TypeError", "the link guard refuses a customised built-in: \(json)")
+        #expect(facts["plain"] as? String == "number", "a field that opens no popup keeps its type: \(json)")
+        #expect(facts["linkClicks"] as? Int == 0, "a link was clicked: \(json)")
+        #expect(facts["linkDispatched"] as? Bool == false, "\(json)")
+        #expect(facts["buttonClicks"] as? Int == 2, "a button must still click: \(json)")
+        #expect(facts["buttonDispatched"] as? Bool == true, "\(json)")
     }
 
     @Test
@@ -325,6 +816,111 @@ struct SpiralAppRuntimeTests {
         host.destroy()
     }
 
+    // MARK: - The state a post opens with
+
+    /// A post's first render has its state (1.0.4). The shell asks this host
+    /// for `state.shared.read`, `state.private.read`, `members.basic.read` and
+    /// `time.read` while the frame loads and hands the answers over in
+    /// `spiral-init`.
+    /// Before, a post drew `{}` and jumped to its state a moment later, every
+    /// time it was opened again: «Привіт усіма мовами» said «Hello!» before
+    /// the reader's own hello.
+    @Test(.timeLimit(.minutes(1)))
+    func aPostsFirstRenderHasTheStateItsHostVouchedFor() async throws {
+        let session = FixedSession(state: ["presses": 16, "by": ["@a:spiral.md": ["hi": true]]], isReadable: true)
+        session.privateCorner?.replace(with: ["sealed": ["hand": ["s": "salt", "v": "rock"]]])
+
+        let (outcome, first) = try await Self.firstRender(of: session)
+
+        #expect(outcome == .started)
+        #expect(first["presses"] as? Int == 16, "the first render drew without the post's state: \(first)")
+        #expect(first["hi"] as? Bool == true, "the first render drew without the reader's own slice: \(first)")
+        #expect(first["hand"] as? String == "rock", "the first render drew without the move kept on this phone: \(first)")
+        #expect(first["name"] as? String == "Alice", "the first render drew the reader's user ID, not their name: \(first)")
+        // The host's clock, an hour ahead of the frame's here, so the two
+        // can't be mistaken for each other.
+        let now = try #require(first["now"] as? Double, "the first render had no time: \(first)")
+        #expect(abs(now - (Date().timeIntervalSince1970 * 1000 + FixedSession.hostAhead)) < 5000,
+                "the first render's time is not the host's: \(first)")
+        #expect(first["hasState"] as? Bool == true)
+    }
+
+    /// A post whose state could not be read starts as it always did: the
+    /// host refuses the read, the frame is handed nothing and draws `{}`, and
+    /// the start says the post is unreadable so its card says so.
+    @Test(.timeLimit(.minutes(1)))
+    func aPostWhoseStateCouldNotBeReadStartsWithoutOne() async throws {
+        let session = FixedSession(state: ["presses": 16], isReadable: false)
+
+        let (outcome, first) = try await Self.firstRender(of: session)
+
+        #expect(outcome == .unreadable)
+        #expect(first["presses"] == nil, "a state nobody vouched for was drawn: \(first)")
+        #expect(first["hasState"] as? Bool == false)
+    }
+
+    /// Mount a post that reports what its first render saw, through the real
+    /// instance, pool, host, shell and runtime.
+    private static func firstRender(of session: FixedSession) async throws -> (SpiralAppInstance.Outcome, [String: Any]) {
+        let bytes = packed(#"""
+        import { useSharedState, useOwnState, useSealed, useRoomMembers, useNow } from "@spiral/sdk";
+        let told = false;
+        export default function App() {
+          const [state] = useSharedState();
+          const [mine] = useOwnState();
+          const hand = useSealed("hand");
+          const members = useRoomMembers();
+          const now = useNow();
+          if (!told) {
+            told = true;
+            parent.postMessage({ firstRender: JSON.stringify({ presses: state.presses ?? null, hi: mine.hi ?? null, hand: hand.mine ?? null, name: members?.[0]?.displayName ?? null, now: now ?? null, hasState: Object.keys(state).length > 0 }) }, "*");
+          }
+          return null;
+        }
+        """#, capabilities: ["members.basic.read", "state.shared.read", "state.shared.write", "state.private.read", "state.private.write", "time.read"])
+        let artifact = try #require(SpiralAppArtifact.verified(packed: bytes, claimedDigest: digest(of: bytes)))
+        final class Made {
+            var host: SpiralAppWebViewHost?
+        }
+        let made = Made()
+        let pool = SpiralAppHostPool {
+            let host = SpiralAppWebViewHost()
+            made.host = host
+            return host
+        }
+        let instance = SpiralAppInstance(session: session, pool: pool)
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 300))
+        window.isHidden = false
+        instance.containerView.frame = window.bounds
+        window.addSubview(instance.containerView)
+        defer {
+            window.isHidden = true
+        }
+        let listen = """
+        window.addEventListener('message', function (event) {
+          if (event.data && event.data.firstRender && !window.__firstRender) window.__firstRender = event.data.firstRender;
+        }); 'listening'
+        """
+        // The shell must be warm to listen in it; the instance waits for the
+        // same thing before it mounts.
+        let host = try #require(made.host)
+        try await host.waitUntilReady()
+        _ = await SpiralAppAttackRunner.evaluate(host, listen)
+
+        let outcome = await instance.start(artifact, instanceID: "first-render")
+
+        var answer: String?
+        let deadline = ContinuousClock.now + .seconds(10)
+        while answer == nil, ContinuousClock.now < deadline {
+            answer = await SpiralAppAttackRunner.evaluate(host, "window.__firstRender || null")
+            if answer == nil { try await Task.sleep(for: .milliseconds(50)) }
+        }
+        await instance.discard()
+        let json = try #require(answer, "the post never reported its first render")
+        let first = try #require(try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any], "\(json)")
+        return (outcome, first.filter { !($0.value is NSNull) })
+    }
+
     // MARK: - Artifact identity
 
     /// A packed container, built the way the TypeScript packer builds one.
@@ -332,8 +928,9 @@ struct SpiralAppRuntimeTests {
     /// `SpiralAppContainerTests` checks this layout against the REAL shipped
     /// bytes; here it is only a fixture so these tests are about identity
     /// rather than about the format.
-    private static func packed(_ source: String, entry: String = "app.jsx") -> Data {
-        let manifest = #"{"app_id":"t","runtime":"1","entry":"\#(entry)","capabilities":[]}"#
+    private static func packed(_ source: String, entry: String = "app.jsx", capabilities: [String] = []) -> Data {
+        let granted = capabilities.map { "\"\($0)\"" }.joined(separator: ",")
+        let manifest = #"{"app_id":"t","runtime":"1","entry":"\#(entry)","capabilities":[\#(granted)]}"#
         var bytes = Data("SPIRALv1\n".utf8)
         bytes.append(Data("manifest.json\n\(manifest.utf8.count)\n".utf8))
         bytes.append(Data(manifest.utf8))
@@ -344,6 +941,29 @@ struct SpiralAppRuntimeTests {
 
     private static func digest(of bytes: Data) -> String {
         SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// AGENT-PLATFORM (1.0.4): the mount request carries the post's title, capped at the shell's 200 code points so
+    /// a surrogate pair is never split; no title or an empty one, no key.
+    @Test
+    func theMountRequestCarriesTheTitleCapped() throws {
+        let bytes = Self.packed("export default () => null;")
+        let artifact = try #require(SpiralAppArtifact.verified(packed: bytes, claimedDigest: Self.digest(of: bytes)))
+        let long = String(repeating: "a", count: 199) + "😀😀"
+        var mount = SpiralAppMount(instanceID: "$post", artifact: artifact, capabilities: [], viewerID: "@a:spiral.md")
+
+        #expect(SpiralAppWebViewHost.mountRequest(mount)["title"] == nil)
+
+        mount.title = ""
+        #expect(SpiralAppWebViewHost.mountRequest(mount)["title"] == nil, "an empty title went as a key")
+
+        mount.title = "Quiz night"
+        #expect(SpiralAppWebViewHost.mountRequest(mount)["title"] as? String == "Quiz night")
+
+        mount.title = long
+        let capped = try #require(SpiralAppWebViewHost.mountRequest(mount)["title"] as? String)
+        #expect(capped.unicodeScalars.count == 200)
+        #expect(capped == String(repeating: "a", count: 199) + "😀")
     }
 
     @Test
@@ -495,4 +1115,48 @@ struct SpiralAppRuntimeTests {
     }
 }
 
+
+/// A post's session, as far as its app can tell: a fixed state and a verdict.
+@MainActor
+private final class FixedSession: SpiralAppSessionProtocol {
+    let snapshot: SpiralAppStateReader.Snapshot
+    private let isReadable: Bool
+    let privateCorner: SpiralAppPrivateCorner? = SpiralAppMemoryCorner()
+
+    init(state: [String: Any], isReadable: Bool) {
+        let data = (try? JSONSerialization.data(withJSONObject: state, options: [.sortedKeys])) ?? Data("{}".utf8)
+        snapshot = .init(stateJSON: String(decoding: data, as: UTF8.self), seq: 3,
+                         readiness: isReadable ? .ready : .failed, summary: nil)
+        self.isReadable = isReadable
+    }
+
+    var snapshotPublisher: AnyPublisher<SpiralAppStateReader.Snapshot, Never> {
+        Empty().eraseToAnyPublisher()
+    }
+
+    var context: [String: Any] {
+        ["userId": "@a:spiral.md"]
+    }
+
+    func members() async -> [String: Any] {
+        ["members": [["userId": "@a:spiral.md", "displayName": "Alice"]]]
+    }
+
+    func apply(operationJSON: String, summaryJSON: String?, touched: Bool) async -> Result<Void, SpiralAppPostError> {
+        .success(())
+    }
+
+    func hasReadableState() async -> Bool {
+        isReadable
+    }
+
+    /// How far this host's clock runs ahead of the phone's, in ms.
+    static let hostAhead: Double = 3_600_000
+
+    /// A floor an hour ahead: `time.read` answers with it, as a room whose
+    /// newest event is ahead of the phone's clock does.
+    var timeFloor: UInt64 {
+        UInt64(Date().timeIntervalSince1970 * 1000 + Self.hostAhead)
+    }
+}
 #endif

@@ -18,6 +18,9 @@ class SecureBackupRecoveryKeyScreenViewModel: SecureBackupRecoveryKeyScreenViewM
     private let retryTimeout: Duration
     private var retryTask: Task<Void, Never>?
     
+    @CancellableTask
+    private var keyCheckTask: Task<Void, Never>?
+    
     private var actionsSubject: PassthroughSubject<SecureBackupRecoveryKeyScreenViewModelAction, Never> = .init()
     var actions: AnyPublisher<SecureBackupRecoveryKeyScreenViewModelAction, Never> {
         actionsSubject.eraseToAnyPublisher()
@@ -26,14 +29,20 @@ class SecureBackupRecoveryKeyScreenViewModel: SecureBackupRecoveryKeyScreenViewM
     init(secureBackupController: SecureBackupControllerProtocol,
          userIndicatorController: UserIndicatorControllerProtocol,
          isModallyPresented: Bool,
-         retryTimeout: Duration = .seconds(10)) {
+         isCheckingKey: Bool = false,
+         presentationContext: SecureBackupRecoveryKeyScreenPresentationContext = .standard,
+         retryTimeout: Duration = .seconds(10)) { // AGENT-PLATFORM (1.0.3)
         self.secureBackupController = secureBackupController
         self.userIndicatorController = userIndicatorController
         self.retryTimeout = retryTimeout
         
         super.init(initialViewState: .init(isModallyPresented: isModallyPresented,
-                                           mode: secureBackupController.recoveryState.value.viewMode,
+                                           mode: isCheckingKey ? .checkRecovery : secureBackupController.recoveryState.value.viewMode,
+                                           presentationContext: presentationContext,
                                            bindings: .init()))
+        
+        // The user is taken straight to their new key, which only becomes active once they confirm having saved it.
+        generateKeyIfNeeded()
         
         // AGENT-PLATFORM (1.0.3): «Couldn't check your recovery key» settles by itself once the state is known (it
         // usually is after the next sync), rather than wait for a tap that only re-read the cached value.
@@ -57,20 +66,6 @@ class SecureBackupRecoveryKeyScreenViewModel: SecureBackupRecoveryKeyScreenViewM
         MXLog.info("View model: received view action: \(viewAction)")
         
         switch viewAction {
-        case .generateKey:
-            state.isGeneratingKey = true
-            
-            Task {
-                switch await secureBackupController.generateRecoveryKey(withPassphrase: nil) {
-                case .success(let key):
-                    state.recoveryKey = key
-                case .failure(let error):
-                    MXLog.error("Failed generating recovery key with error: \(error)")
-                    state.bindings.alertInfo = .init(id: .init())
-                }
-                
-                state.isGeneratingKey = false
-            }
         case .copyKey:
             UIPasteboard.general.string = state.recoveryKey
             userIndicatorController.submitIndicator(.init(title: UntranslatedL10n.screenRecoveryKeyCopiedToClipboardSpiral)) // AGENT-PLATFORM (Brief 0083, decision 314)
@@ -83,7 +78,8 @@ class SecureBackupRecoveryKeyScreenViewModel: SecureBackupRecoveryKeyScreenViewM
                 
                 switch await secureBackupController.confirmRecoveryKey(state.bindings.confirmationRecoveryKey) {
                 case .success:
-                    actionsSubject.send(.done(mode: state.mode))
+                    showSuccessIndicator(title: UntranslatedL10n.screenRecoveryKeyConfirmSuccessSpiral) // AGENT-PLATFORM (Brief 0083, decision 314)
+                    actionsSubject.send(.complete)
                 case .failure(let error):
                     MXLog.error("Failed confirming recovery key with error: \(error)")
                     // AGENT-PLATFORM (Brief 0083, decision 314): Spiral's copy.
@@ -96,20 +92,71 @@ class SecureBackupRecoveryKeyScreenViewModel: SecureBackupRecoveryKeyScreenViewM
             }
         case .cancel:
             endRetry() // AGENT-PLATFORM (1.0.3)
-            actionsSubject.send(.cancel)
+            actionsSubject.send(.complete)
         case .retry:
             // AGENT-PLATFORM (1.0.2): the unknown state had no way out but Cancel.
             retry()
-        case .done:
+        case .confirmKeySaved:
             // AGENT-PLATFORM (Brief 0083, decision 314): Spiral's copy.
             state.bindings.alertInfo = .init(id: .init(),
                                              title: UntranslatedL10n.screenRecoveryKeySetupConfirmationTitleSpiral,
                                              message: UntranslatedL10n.screenRecoveryKeySetupConfirmationDescriptionSpiral,
                                              primaryButton: .init(title: L10n.actionContinue) { [weak self] in
-                                                 guard let self else { return }
-                                                 actionsSubject.send(.done(mode: state.mode))
+                                                 self?.activateKey()
                                              },
                                              secondaryButton: .init(title: L10n.actionCancel, role: .cancel, action: nil))
+        case .complete:
+            actionsSubject.send(.complete)
+        case .checkedKeyChanged:
+            // Whatever was entered before is no longer what is being checked.
+            keyCheckTask = nil
+            state.keyValidity = .unchecked
+        case .submitCheckedKey:
+            checkKey()
+        }
+    }
+    
+    private func checkKey() {
+        let key = state.bindings.confirmationRecoveryKey
+        guard !key.isEmpty else { return }
+        
+        state.keyValidity = .checking
+        
+        keyCheckTask = Task { [weak self] in
+            guard let self else { return }
+            
+            let result = await secureBackupController.checkRecoveryKey(key)
+            guard !Task.isCancelled else { return }
+            
+            switch result {
+            case .success:
+                state.keyValidity = .unchecked
+                state.isCompleted = true
+            case .failure:
+                state.keyValidity = .invalid
+            }
+        }
+    }
+    
+    private func generateKeyIfNeeded() {
+        if state.recoveryKey == nil, state.mode == .setupRecovery || state.mode == .changeRecovery {
+            state.recoveryKey = secureBackupController.generateRecoveryKey()
+        }
+    }
+    
+    private func activateKey() {
+        Task {
+            showLoadingIndicator()
+            
+            switch await secureBackupController.activateRecoveryKey() {
+            case .success:
+                state.isCompleted = true
+            case .failure(let error):
+                MXLog.error("Failed activating recovery key with error: \(error)")
+                state.bindings.alertInfo = .init(id: .init())
+            }
+            
+            hideLoadingIndicator()
         }
     }
     
@@ -120,6 +167,7 @@ class SecureBackupRecoveryKeyScreenViewModel: SecureBackupRecoveryKeyScreenViewM
         let mode = secureBackupController.recoveryState.value.viewMode
         guard mode == .unknown else {
             state.mode = mode
+            generateKeyIfNeeded()
             return
         }
         guard retryTask == nil else { return }
@@ -143,6 +191,7 @@ class SecureBackupRecoveryKeyScreenViewModel: SecureBackupRecoveryKeyScreenViewM
         guard state.mode == .unknown, recoveryState.viewMode != .unknown else { return }
         endRetry()
         state.mode = recoveryState.viewMode
+        generateKeyIfNeeded() // As upstream's init does for a state known from the start.
     }
     
     private func endRetry() {
@@ -164,6 +213,14 @@ class SecureBackupRecoveryKeyScreenViewModel: SecureBackupRecoveryKeyScreenViewM
     
     private func hideLoadingIndicator() {
         userIndicatorController.retractIndicatorWithId(loadingIndicatorIdentifier)
+    }
+    
+    private func showSuccessIndicator(title: String) {
+        userIndicatorController.submitIndicator(.init(id: .init(),
+                                                      type: .toast(progress: nil),
+                                                      title: title,
+                                                      icon: \.check,
+                                                      persistent: false))
     }
 }
 

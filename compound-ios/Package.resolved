@@ -1,13 +1,13 @@
 {
-  "originHash" : "103fe8c22adb066669d083af2f41be18cf72a283a97814198fd7a0b63efd5445",
+  "originHash" : "760f0a9677d50337bc943134fbd55c071b8a59bb09e313af1c87da8e5d859bcc",
   "pins" : [
     {
       "identity" : "compound-design-tokens",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/spiral-group/compound-design-tokens",
       "state" : {
-        "revision" : "8c97443840a680cd60b9b162363443667dd41757",
-        "version" : "11.3.1-spiral.4"
+        "revision" : "39f2b57cb61950621654d84bc41fda36c674ee6e",
+        "version" : "11.3.1-spiral.5"
       }
     },
     {
@@ -33,8 +33,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/pointfreeco/swift-snapshot-testing",
       "state" : {
-        "revision" : "28e5de025e3fd98991791bfbf83023ab3708da03",
-        "version" : "1.19.6"
+        "revision" : "1488390b0735e726564b948bf08b384398bdab5c",
+        "version" : "1.19.7"
       }
     },
     {

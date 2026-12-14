@@ -6,8 +6,13 @@
 // Please see LICENSE files in the repository root for full details.
 //
 
+import Combine
 @testable import Spiral
 import Testing
+
+private enum SpiralResolveTestError: Error { // AGENT-PLATFORM (1.0.4)
+    case failed
+}
 
 @MainActor
 struct ResolveVerifiedUserSendFailureScreenViewModelTests {
@@ -50,6 +55,144 @@ struct ResolveVerifiedUserSendFailureScreenViewModelTests {
         try await verifyResolving(viewModel: viewModel, userIDs: userIDs)
     }
     
+    // AGENT-PLATFORM (1.0.4): a second tap while an answer is being carried out is ignored. Each tap used to start
+    // its own resolve, which could agree for the next user before the sheet showed them.
+    @Test
+    func aTapWhileAnAnswerIsCarriedOutIsIgnored() async throws {
+        let userIDs = ["@alice:matrix.org", "@bob:matrix.org"]
+        let failure = TimelineItemSendFailure.VerifiedUser.changedIdentity(users: userIDs)
+        var answered: [TimelineItemSendFailure.VerifiedUser] = []
+        var resends = 0
+        var letGo = false
+        let resolver = VerifiedUserSendFailureResolver(roomProxy: roomProxy,
+                                                       resolve: { current, _, _ in
+                                                           answered.append(current)
+                                                           while !letGo {
+                                                               try? await Task.sleep(for: .milliseconds(1))
+                                                           }
+                                                           return .success(())
+                                                       },
+                                                       resend: {
+                                                           resends += 1
+                                                           return .success(())
+                                                       })
+        let viewModel = ResolveVerifiedUserSendFailureScreenViewModel(failure: failure, resolver: resolver,
+                                                                      userIndicatorController: UserIndicatorControllerMock())
+        let context = viewModel.context
+
+        context.send(viewAction: .resolveAndResend)
+        for _ in 0..<500 where answered.isEmpty {
+            await Task.yield()
+        }
+        context.send(viewAction: .resolveAndResend)
+        context.send(viewAction: .resend)
+        for _ in 0..<50 {
+            await Task.yield()
+        }
+        #expect(answered == [.changedIdentity(users: ["@alice:matrix.org"])], "a second tap answered for someone not shown")
+        #expect(resends == 0, "«Retry» went while an answer was being carried out")
+
+        letGo = true
+        for _ in 0..<500 where context.viewState.currentFailure != .changedIdentity(users: ["@bob:matrix.org"]) {
+            await Task.yield()
+        }
+        #expect(context.viewState.currentFailure == .changedIdentity(users: ["@bob:matrix.org"]))
+
+        // The next user is answered as before, once the first answer is done.
+        let deferred = deferFulfillment(viewModel.actionsPublisher) { $0 == .dismiss }
+        context.send(viewAction: .resolveAndResend)
+        try await deferred.fulfill()
+        #expect(answered == [.changedIdentity(users: ["@alice:matrix.org"]), .changedIdentity(users: ["@bob:matrix.org"])])
+    }
+    
+    // AGENT-PLATFORM (1.0.4): the sheet was told to go («Cancel») while an answer was carried out. Closing is final:
+    // the answer's late result dismisses nothing more and shows no error, so it can't take down the sheet that
+    // replaced this one, and a tap after it does nothing.
+    @Test(arguments: [true, false])
+    func anAnswerReturningAfterTheSheetClosedChangesNothing(succeeded: Bool) async throws {
+        let failure = TimelineItemSendFailure.VerifiedUser.changedIdentity(users: ["@alice:matrix.org"])
+        var resolving = false
+        var letGo = false
+        var resolves = 0
+        let resolver = VerifiedUserSendFailureResolver(roomProxy: roomProxy,
+                                                       resolve: { _, _, _ in
+                                                           resolves += 1
+                                                           resolving = true
+                                                           while !letGo {
+                                                               try? await Task.sleep(for: .milliseconds(1))
+                                                           }
+                                                           return succeeded ? .success(()) : .failure(SpiralResolveTestError.failed)
+                                                       },
+                                                       resend: { .success(()) })
+        let indicators = UserIndicatorControllerMock()
+        let viewModel = ResolveVerifiedUserSendFailureScreenViewModel(failure: failure, resolver: resolver,
+                                                                      userIndicatorController: indicators)
+        var dismissals = 0
+        let subscription = viewModel.actionsPublisher.sink { if $0 == .dismiss { dismissals += 1 } }
+        defer { subscription.cancel() }
+
+        viewModel.context.send(viewAction: .resolveAndResend)
+        for _ in 0..<500 where !resolving {
+            await Task.yield()
+        }
+        try #require(resolving)
+
+        viewModel.context.send(viewAction: .cancel)
+        #expect(dismissals == 1, "«Cancel» didn't take the sheet down")
+
+        letGo = true
+        for _ in 0..<100 {
+            await Task.yield()
+        }
+        #expect(dismissals == 1, "the late result asked for the sheet to go again")
+        #expect(!indicators.submitIndicatorDelayCalled, "the late result showed an error on a closed sheet")
+
+        viewModel.context.send(viewAction: .resolveAndResend)
+        viewModel.context.send(viewAction: .cancel)
+        for _ in 0..<50 {
+            await Task.yield()
+        }
+        #expect(resolves == 1, "a tap after the sheet closed was carried out")
+        #expect(dismissals == 1)
+    }
+    
+    // AGENT-PLATFORM (1.0.4, SDK spiral.28): «Review» on the banner for a post's refused move sets aside exactly whom
+    // the refusal names, as a draft's resolve does, and sends nothing: the refused move was let go.
+    @Test
+    func aPostsPausedMovesAreResolvedForWhomTheyNameWithNothingSent() async throws {
+        let room = JoinedRoomProxyMock(.init())
+        room.withdrawVerificationUserIDsReturnValue = .success(())
+        room.ignoreDeviceTrustDevicesReturnValue = .success(())
+        var finished = 0
+        let resolver = VerifiedUserSendFailureResolver.spiralMovesPaused(roomProxy: room) { finished += 1 }
+        
+        let identity = TimelineItemSendFailure.VerifiedUser.changedIdentity(users: ["@alice:matrix.org"])
+        _ = try await resolver.resolve(identity, identity, true).get()
+        let devices = TimelineItemSendFailure.VerifiedUser.hasUnsignedDevice(devices: ["@bob:matrix.org": ["DEVICE"]])
+        _ = try await resolver.resolve(devices, devices, true).get()
+        _ = try await resolver.resend().get()
+        resolver.finished()
+        
+        #expect(room.withdrawVerificationUserIDsReceivedUserIDs == ["@alice:matrix.org"])
+        #expect(room.ignoreDeviceTrustDevicesReceivedDevices == ["@bob:matrix.org": ["DEVICE"]])
+        #expect(!room.sendSpiralPostActionContentTransactionIDStartMayHaveSentCalled, "a move was sent")
+        #expect(!room.withdrawVerificationAndResendUserIDsSendHandleCalled && !room.ignoreDeviceTrustAndResendDevicesSendHandleCalled)
+        #expect(finished == 1)
+    }
+    
+    // AGENT-PLATFORM (1.0.4, SDK spiral.28): the sheet opened for a post's paused moves has nothing to send again, so
+    // its second button says «Done», not «Retry»; a draft's and a queued message's keep «Retry».
+    @Test
+    func aPostsPausedMovesSheetSaysDoneWhereADraftsSaysRetry() {
+        let failure = TimelineItemSendFailure.VerifiedUser.changedIdentity(users: ["@alice:matrix.org"])
+        let paused = ResolveVerifiedUserSendFailureScreenViewModel(failure: failure,
+                                                                   resolver: .spiralMovesPaused(roomProxy: roomProxy) { },
+                                                                   userIndicatorController: UserIndicatorControllerMock())
+        
+        #expect(paused.context.viewState.resendButtonTitle == L10n.actionDone)
+        #expect(makeViewModel(with: failure).context.viewState.resendButtonTitle == L10n.actionRetry)
+    }
+    
     // MARK: Helpers
     
     private func makeViewModel(with failure: TimelineItemSendFailure.VerifiedUser) -> ResolveVerifiedUserSendFailureScreenViewModel {
@@ -69,7 +212,7 @@ struct ResolveVerifiedUserSendFailureScreenViewModelTests {
             }
             
             // When resolving the first failure.
-            let deferredFailure = deferFailure(viewModel.actionsPublisher, timeout: .seconds(1)) { $0 == .dismiss }
+            let deferredFailure = deferFailure(viewModel.actionsPublisher, timeout: .milliseconds(300)) { $0 == .dismiss }
             context.send(viewAction: .resolveAndResend)
             
             // Then the sheet should remain open for the next failure.

@@ -5,6 +5,7 @@
 // settings per kind: a row moves only on the server's answer, a failed read
 // is never "off", one change is on its way at a time, all three kinds go with
 // it, and a value newer than this build is shown, never offered or replaced.
+// The section is there or not from the first frame, on the last answer (1.0.4).
 //
 
 import Foundation
@@ -14,15 +15,82 @@ import Testing
 @MainActor
 struct FeedNotificationSettingsViewModelTests {
     private let service = FeedServiceMock()
+    private let userSettings = UserSettings.mock()
     private static let everyone = FeedNotificationSettings(likes: .everyone, comments: .everyone, replies: .everyone)
 
-    private func loadedViewModel(_ result: Result<FeedNotificationSettings, FeedError>) async throws -> FeedNotificationSettingsViewModel {
-        service.notificationSettingsReturnValue = result
-        let viewModel = FeedNotificationSettingsViewModel(feedService: service, userIndicatorController: UserIndicatorControllerMock())
-        let settled = deferFulfillment(viewModel.context.observe(\.viewState.settingsState)) { if case .loading = $0 { false } else { true } }
-        try await settled.fulfill()
-        return viewModel
+    // MARK: - The section's presence (stable UI)
+
+    /// The feed was off last time: no section and no loading rows on the first frame, nor once the read answers.
+    @Test
+    func anOffFeedHasNoSectionFromTheFirstFrame() async {
+        userSettings.account.feedIsOn = false
+        let viewModel = makeViewModel(.failure(.unavailable))
+
+        #expect(viewModel.context.viewState.settingsState == .unavailable)
+
+        await viewModel.firstRead?.value
+        #expect(viewModel.context.viewState.settingsState == .unavailable)
+        #expect(userSettings.account.feedIsOn == false)
     }
+
+    /// The feed was on last time: the section is there on the first frame, its rows waiting.
+    @Test
+    func anOnFeedHasTheSectionFromTheFirstFrame() async {
+        userSettings.account.feedIsOn = true
+        let viewModel = makeViewModel(.success(Self.everyone))
+
+        #expect(viewModel.context.viewState.settingsState == .loading)
+
+        await viewModel.firstRead?.value
+        #expect(viewModel.context.viewState.settingsState == .loaded(Self.everyone))
+    }
+
+    /// No answer kept yet: a first page the feed once gave says it is on; nothing says it is off, as prod's feed is.
+    @Test(arguments: [true, false])
+    func withoutAKeptAnswerTheFeedsCacheDecides(hasCachedPage: Bool) {
+        service.cachedFirstPageReturnValue = hasCachedPage ? FeedPage(items: [], nextCursor: nil, pinned: nil) : nil
+        let viewModel = makeViewModel(.success(Self.everyone), readsAtOnce: false)
+
+        #expect(viewModel.context.viewState.settingsState == (hasCachedPage ? .loading : .unavailable))
+    }
+
+    /// The feed turned on since: the section appears, and the answer is kept for next time.
+    @Test
+    func aFeedTurnedOnShowsTheSection() async {
+        userSettings.account.feedIsOn = false
+        let viewModel = makeViewModel(.success(Self.everyone))
+
+        await viewModel.firstRead?.value
+
+        #expect(viewModel.context.viewState.settingsState == .loaded(Self.everyone))
+        #expect(userSettings.account.feedIsOn == true)
+    }
+
+    /// The feed turned off since: the section goes, and the answer is kept for next time.
+    @Test
+    func aFeedTurnedOffHidesTheSection() async {
+        userSettings.account.feedIsOn = true
+        let viewModel = makeViewModel(.failure(.unavailable))
+
+        await viewModel.firstRead?.value
+
+        #expect(viewModel.context.viewState.settingsState == .unavailable)
+        #expect(userSettings.account.feedIsOn == false)
+    }
+
+    /// A failure is no answer: a section hidden on the last answer doesn't appear with a Retry, and nothing is kept.
+    @Test
+    func aFailedReadLeavesAHiddenSectionHidden() async {
+        userSettings.account.feedIsOn = false
+        let viewModel = makeViewModel(.failure(.transport))
+
+        await viewModel.firstRead?.value
+
+        #expect(viewModel.context.viewState.settingsState == .unavailable)
+        #expect(userSettings.account.feedIsOn == false)
+    }
+
+    // MARK: - The rows
 
     /// A failure is not an answer: settings that could not be read are not shown as off.
     @Test
@@ -98,5 +166,30 @@ struct FeedNotificationSettingsViewModelTests {
         let viewModel = try await loadedViewModel(.failure(.unavailable))
 
         #expect(viewModel.context.viewState.settingsState == .unavailable)
+    }
+
+    // MARK: - Helpers
+
+    /// - Parameter readsAtOnce: `false` holds the read, for what the first frame shows on its own.
+    private func makeViewModel(_ result: Result<FeedNotificationSettings, FeedError>, readsAtOnce: Bool = true) -> FeedNotificationSettingsViewModel {
+        if readsAtOnce {
+            service.notificationSettingsReturnValue = result
+        } else {
+            service.notificationSettingsClosure = {
+                try? await Task.sleep(for: .seconds(5))
+                return result
+            }
+        }
+        return FeedNotificationSettingsViewModel(feedService: service,
+                                                 accountSettings: userSettings.account,
+                                                 userIndicatorController: UserIndicatorControllerMock())
+    }
+
+    /// The feed was on last time, so the rows wait in the section until the read answers.
+    private func loadedViewModel(_ result: Result<FeedNotificationSettings, FeedError>) async throws -> FeedNotificationSettingsViewModel {
+        userSettings.account.feedIsOn = true
+        let viewModel = makeViewModel(result)
+        await viewModel.firstRead?.value
+        return viewModel
     }
 }

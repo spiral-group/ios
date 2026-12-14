@@ -45,7 +45,7 @@ struct NativeCallBar: View {
                 .layoutPriority(1)
 
                 // Question 383: muted is a state you can talk into from the chat list without knowing.
-                if !context.viewState.isMicrophoneEnabled, !isEnded {
+                if context.viewState.isMutedInALiveCall {
                     Image(systemName: "mic.slash.fill")
                         .font(.compound.bodyXSSemibold)
                         .accessibilityLabel(UntranslatedL10n.a11yNativeCallParticipantMuted)
@@ -74,12 +74,7 @@ struct NativeCallBar: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(UntranslatedL10n.a11yNativeCallBar(context.viewState.roomName))
-        .accessibilityValue(context.viewState.isMicrophoneEnabled ? "" : UntranslatedL10n.a11yNativeCallParticipantMuted)
-    }
-
-    private var isEnded: Bool {
-        if case .ended = context.viewState.callState { return true }
-        return false
+        .accessibilityValue(context.viewState.isMutedInALiveCall ? UntranslatedL10n.a11yNativeCallParticipantMuted : "")
     }
 }
 

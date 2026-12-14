@@ -46,8 +46,10 @@ final class NotificationSettingsScreenCoordinator: CoordinatorProtocol {
                                                         notificationSettingsProxy: parameters.userSession.clientProxy.notificationSettings,
                                                         userIndicatorController: parameters.userIndicatorController,
                                                         isModallyPresented: parameters.isModallyPresented)
-        feedViewModel = parameters.userSession.agentPlatformService.map { // AGENT-PLATFORM: feed (Brief 0082)
-            FeedNotificationSettingsViewModel(feedService: $0.feed, userIndicatorController: parameters.userIndicatorController)
+        feedViewModel = parameters.userSession.agentPlatformService.map { // AGENT-PLATFORM: feed (Brief 0082; the last answer, 1.0.4)
+            FeedNotificationSettingsViewModel(feedService: $0.feed,
+                                              accountSettings: parameters.userSession.userSettings.account,
+                                              userIndicatorController: parameters.userIndicatorController)
         }
     }
     

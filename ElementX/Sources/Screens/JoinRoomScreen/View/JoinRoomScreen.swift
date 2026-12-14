@@ -55,6 +55,7 @@ struct JoinRoomScreen: View {
         .background()
         .backgroundStyle(.compound.bgCanvasDefault)
         .toolbarRole(RoomHeaderView.toolbarRole)
+        .fixesTitleViewOnCancelledPop()
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { toolbar }
         .shouldScrollOnKeyboardDidShow(focus == .knockMessage, to: Focus.knockMessage)
@@ -291,7 +292,8 @@ struct JoinRoomScreen: View {
     
     @ViewBuilder
     var declineAndBlockButton: some View {
-        if let inviter = context.viewState.roomDetails?.inviter, context.viewState.assistantInvite.allowsDecline { // AGENT-PLATFORM (1.0.3 A2)
+        if let inviter = context.viewState.roomDetails?.inviter, context.viewState.assistantInvite.allowsDecline, // AGENT-PLATFORM (1.0.3 A2)
+           context.viewState.offersBlockInviter { // AGENT-PLATFORM (1.0.4)
             Button(L10n.screenJoinRoomDeclineAndBlockButtonTitle, role: .destructive) {
                 context.send(viewAction: .declineInviteAndBlock(userID: inviter.id))
             }

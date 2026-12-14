@@ -7,6 +7,7 @@
 // it, and only this device keeps the listening language. Every change is stored at once, as a chat tool's switch is.
 
 import Compound
+import MatrixRustSDK
 import SpiralTokens
 import SwiftUI
 
@@ -55,7 +56,8 @@ struct CallTranslationToolScreen: View {
                         kind: .navigationLink {
                             context.isLanguagePresented = true
                         })
-                    .disabled(!isInteractive || !tool.isEnabled || context.viewState.catalog.isEmpty)
+                        // A tool set for some speakers only can't be changed here (Rust's): only turned off.
+                        .disabled(!isInteractive || !tool.isEnabled || !tool.isEditable || context.viewState.catalog.isEmpty)
                 ListRow(label: .plain(title: UntranslatedL10n.screenNativeCallTranslationToolFallback,
                                       description: UntranslatedL10n.screenNativeCallTranslationToolFallbackDetail),
                         kind: .toggle(Binding(get: { tool.translatesIfNobodyDoes },
@@ -75,6 +77,7 @@ struct CallTranslationToolScreen: View {
             }
         }
         .spiralGroupedList()
+        .toolAIConsentSheet($context.aiConsentPrompt) { context.send(viewAction: .aiConsentPromptDismissed(id: $0)) }
         .navigationTitle(UntranslatedL10n.screenNativeCallTranslationToolTitle)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -155,9 +158,9 @@ struct CallTranslationToolScreen_Previews: PreviewProvider, TestablePreview {
             .success(tool)
         }
 
-        func storeTranslationTool(_ tool: NativeCallTranslationTool) async -> Bool {
+        func storeTranslationTool(_ tool: NativeCallTranslationTool, consent: ToolArmingConsent?) async -> NativeCallTranslationToolWrite {
             self.tool = tool.isEnabled ? tool : nil
-            return true
+            return .stored
         }
     }
 }

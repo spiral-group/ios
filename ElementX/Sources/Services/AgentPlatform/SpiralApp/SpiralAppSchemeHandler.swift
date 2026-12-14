@@ -19,8 +19,21 @@
 //                             control its own <head>, its CSP, or what
 //                             scripts the document loads.
 //
+// AGENT-PLATFORM (1.0.4, posts crate P5, SDK spiral.22): the artifact's
+// document and both policies are Rust's (`spiralPostArtifactDocument`,
+// `spiralPostShellCsp`), the same bytes Android serves: written from the
+// module and the two origins, never read from the artifact. They now carry
+// `webrtc 'block'`. The guard scripts stay outside the document, added by the
+// host at the document's start (`SpiralAppWebViewHost`).
+//
+// AGENT-PLATFORM (1.0.4, the write path's costs): a registered artifact keeps
+// its module (shared with the mount) and its policy, not its page: the page
+// carries the module again, escaped, up to ~4 MB beside a 2 MiB post. It is
+// written from the module whenever it is asked for, once per mount.
+//
 
 import Foundation
+import MatrixRustSDK
 import SpiralAppShell
 import WebKit
 
@@ -35,7 +48,17 @@ final class SpiralAppSchemeHandler: NSObject, WKURLSchemeHandler {
     /// Registering is what makes an artifact reachable at all. An unknown
     /// host is refused, so a frame cannot ask for an artifact that was never
     /// approved for it.
-    private var artifactsByHost: [String: SpiralAppArtifact] = [:]
+    private var artifactsByHost: [String: Registered] = [:]
+
+    /// An artifact and its document's policy, which also covers every runtime
+    /// file served on its origin. The page itself isn't kept: it is written
+    /// from `artifact.source` each time a frame asks for it, and the policy
+    /// is kept from the last time it was written (the same value each time:
+    /// the document is built the same way from the same artifact).
+    private struct Registered {
+        let artifact: SpiralAppArtifact
+        var csp: String?
+    }
 
     /// The bundle's files, read once per process: they can't change, and each
     /// was read from disk on the main thread for every frame of every post.
@@ -62,7 +85,7 @@ final class SpiralAppSchemeHandler: NSObject, WKURLSchemeHandler {
     }
 
     func register(_ artifact: SpiralAppArtifact) {
-        artifactsByHost[artifact.originHost] = artifact
+        artifactsByHost[artifact.originHost] = Registered(artifact: artifact)
     }
 
     /// Whether `host` is an artifact this handler serves right now.
@@ -101,11 +124,11 @@ final class SpiralAppSchemeHandler: NSObject, WKURLSchemeHandler {
         case SpiralAppScheme.shellHost:
             serveShell(path: path, task: urlSchemeTask, url: url)
         default:
-            guard let artifact = artifactsByHost[host] else {
+            guard let registered = artifactsByHost[host] else {
                 fail(urlSchemeTask, reason: "unknown artifact origin: \(host)")
                 return
             }
-            serveArtifact(artifact, path: path, task: urlSchemeTask, url: url)
+            serveArtifact(registered, host: host, path: path, task: urlSchemeTask, url: url)
         }
     }
 
@@ -127,7 +150,7 @@ final class SpiralAppSchemeHandler: NSObject, WKURLSchemeHandler {
             // The shell is ours, but it still gets a policy: it must not be
             // able to reach the network either, and it has no reason to.
             respond(task, url: url, data: data, mime: "text/html", extraHeaders: [
-                "Content-Security-Policy": Self.shellPolicy(origin: Self.origin(for: SpiralAppScheme.shellHost))
+                "Content-Security-Policy": Self.shellPolicy
             ])
 
         case "/shell.js":
@@ -135,7 +158,7 @@ final class SpiralAppSchemeHandler: NSObject, WKURLSchemeHandler {
                          task: task,
                          url: url,
                          mime: "text/javascript",
-                         origin: Self.origin(for: SpiralAppScheme.shellHost))
+                         policy: Self.shellPolicy)
 
         default:
             // Vite emits a source map reference; refusing it is harmless and
@@ -146,20 +169,21 @@ final class SpiralAppSchemeHandler: NSObject, WKURLSchemeHandler {
 
     // MARK: - Artifact origin
 
-    private func serveArtifact(_ artifact: SpiralAppArtifact, path: String, task: any WKURLSchemeTask, url: URL) {
+    private func serveArtifact(_ registered: Registered, host: String, path: String, task: any WKURLSchemeTask, url: URL) {
         switch path {
         case "/", "/index.html":
-            let html = Self.synthesisedDocument(for: artifact)
-            respond(task, url: url, data: Data(html.utf8), mime: "text/html", extraHeaders: [
-                "Content-Security-Policy": Self.artifactPolicy(origin: Self.origin(for: artifact.originHost))
+            let document = Self.document(for: registered.artifact)
+            artifactsByHost[host]?.csp = document.csp
+            respond(task, url: url, data: Data(document.html.utf8), mime: "text/html", extraHeaders: [
+                "Content-Security-Policy": document.csp
             ])
 
         case "/app.jsx":
             // The bytes were verified when the artifact was constructed
             // (`SpiralAppArtifact.verified`), so anything registered here has
             // already matched its digest.
-            respond(task, url: url, data: artifact.source, mime: "text/plain", extraHeaders: [
-                "Content-Security-Policy": Self.artifactPolicy(origin: Self.origin(for: artifact.originHost))
+            respond(task, url: url, data: registered.artifact.source, mime: "text/plain", extraHeaders: [
+                "Content-Security-Policy": policy(for: registered, host: host)
             ])
 
         case "/runtime/v1/bootstrap.js", "/runtime/v1/react.js", "/runtime/v1/sdk.js",
@@ -168,32 +192,43 @@ final class SpiralAppSchemeHandler: NSObject, WKURLSchemeHandler {
                          task: task,
                          url: url,
                          mime: "text/javascript",
-                         origin: Self.origin(for: artifact.originHost))
+                         policy: policy(for: registered, host: host))
 
         case "/runtime/v1/ui.css":
             serveBundled(path: path,
                          task: task,
                          url: url,
                          mime: "text/css",
-                         origin: Self.origin(for: artifact.originHost))
+                         policy: policy(for: registered, host: host))
 
         default:
             fail(task, reason: "not published on an artifact origin: \(path)")
         }
     }
 
+    /// The artifact's policy: kept from its page, or, for a file asked for
+    /// before the page, written as the page would be and kept.
+    private func policy(for registered: Registered, host: String) -> String {
+        if let csp = registered.csp {
+            return csp
+        }
+        let csp = Self.document(for: registered.artifact).csp
+        artifactsByHost[host]?.csp = csp
+        return csp
+    }
+
     private func serveBundled(path: String,
                               task: any WKURLSchemeTask,
                               url: URL,
                               mime: String,
-                              origin: String) {
+                              policy: String) {
         guard let file = SpiralAppShell.bundledResource(forPath: path),
               let data = Self.contents(of: file) else {
             fail(task, reason: "bundled resource missing: \(path)")
             return
         }
         respond(task, url: url, data: data, mime: mime, extraHeaders: [
-            "Content-Security-Policy": Self.artifactPolicy(origin: origin)
+            "Content-Security-Policy": policy
         ])
     }
 
@@ -211,140 +246,36 @@ final class SpiralAppSchemeHandler: NSObject, WKURLSchemeHandler {
 
     // MARK: - Documents and policy
 
-    /// The document an artifact runs in.
+    /// The document an artifact runs in, and its policy: Rust's
+    /// (`spiralPostArtifactDocument`).
     ///
     /// Synthesised rather than read from the artifact so the app cannot
     /// choose its own policy, inject a script tag, or add an import map. The
-    /// only script it loads is our bootstrap.
+    /// only script it loads is our bootstrap; the module travels inside the
+    /// document as JSON with every `<` escaped, so `connect-src 'none'` stays
+    /// absolute (the bootstrap never fetches its own source). `#root` scrolls
+    /// only in the full-screen viewer, which the bootstrap marks from the
+    /// host's `viewport.changed`.
     ///
-    /// `#root` scrolls ONLY in the full-screen viewer. In a row it did
-    /// (`overflow:auto`), and a swipe that began on a post scrolled the post's
-    /// insides instead of the timeline — on a row with a tall app the
-    /// timeline was unreachable from most of the screen (2026-09-17). The
-    /// bootstrap marks the document from the host's `viewport.changed`.
-    ///
-    /// The preloads turn a waterfall into one fetch: an import is only found
-    /// once the module before it has run, and React waits on the bootstrap, the
-    /// SDK on the compiled app. They name our own runtime and nothing else, and
-    /// `script-src` governs them as it does the imports they stand in for.
-    /// The compiler is not among them: only a module that arrives as source
-    /// loads it (question 374). `data-compiled` is a fixed word, never text
-    /// from the manifest, and only spares the compiler — the bootstrap
-    /// checks a compiled module's imports as it checks a compiled source's.
-    private static func synthesisedDocument(for artifact: SpiralAppArtifact) -> String {
-        """
-        <!doctype html>
-        <html lang="en">
-        <head>
-        <meta charset="utf-8">
-        <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-        <meta name="color-scheme" content="light dark">
-        <title>Spiral app</title>
-        <link rel="modulepreload" href="/runtime/v1/bootstrap.js">
-        <link rel="modulepreload" href="/runtime/v1/react.js">
-        <link rel="modulepreload" href="/runtime/v1/sdk.js">
-        <link rel="modulepreload" href="/runtime/v1/ui.js">
-        <link rel="stylesheet" href="/runtime/v1/ui.css">
-        <style>
-          html,body{margin:0;padding:0;height:100%;background:transparent;overflow:hidden;
-            font:14px/1.4 -apple-system,system-ui,sans-serif;-webkit-text-size-adjust:100%}
-          #root{position:absolute;inset:0;overflow:hidden}
-          html[data-spiral-viewport=expanded] #root{overflow:auto;-webkit-overflow-scrolling:touch}
-        </style>
-        </head>
-        <body>
-        <div id="root"></div>
-        <script type="application/json" id="spiral-artifact-source"\(artifact.manifest.isCompiled ? " data-compiled" : "")>\(embeddedSource(artifact.source))</script>
-        <script type="module" src="/runtime/v1/bootstrap.js"></script>
-        </body>
-        </html>
-        """
+    /// The policy names the artifact's origin and the shell's rather than
+    /// `'self'`, which WebKit doesn't resolve for a custom scheme: no network
+    /// (`connect-src 'none'`), no nested frame (`frame-src 'none'`), no
+    /// WebRTC (`webrtc 'block'`), framed by the shell alone.
+    static func document(for artifact: SpiralAppArtifact) -> SpiralPostDocument {
+        spiralPostArtifactDocument(source: artifact.source,
+                                   isCompiled: artifact.manifest.isCompiled,
+                                   origin: origin(for: artifact.originHost),
+                                   shellOrigin: origin(for: SpiralAppScheme.shellHost))
     }
 
-    /// The artifact's source, embedded in its own document.
-    ///
-    /// The bootstrap used to `fetch("./app.jsx")`, which `connect-src 'none'`
-    /// correctly refused — the policy cannot tell "my own source" from "a
-    /// beacon". Relaxing `connect-src` to the artifact's origin would have
-    /// worked, but `connect-src 'none'` with **no exceptions** is a far
-    /// easier claim to verify, so the source travels in the document instead
-    /// and the strongest line in the policy stays absolute.
-    ///
-    /// JSON-encoded, then `<` is escaped so no byte sequence in generated
-    /// code can close the script element early.
-    private static func embeddedSource(_ source: Data) -> String {
-        let text = String(decoding: source, as: UTF8.self)
-        guard let encoded = try? JSONSerialization.data(withJSONObject: [text]),
-              let array = String(data: encoded, encoding: .utf8) else {
-            return "\"\""
-        }
-        // `JSONSerialization` cannot encode a bare string, so it went through
-        // a one-element array; drop the brackets.
-        let json = String(array.dropFirst().dropLast())
-        return json.replacingOccurrences(of: "<", with: "\\u003c")
-    }
+    /// The shell's policy: Rust's (`spiralPostShellCsp`). Its own scripts, no
+    /// network, and frames from `spiral-app:` alone, since artifact origins
+    /// are per digest.
+    static let shellPolicy = spiralPostShellCsp(shellOrigin: origin(for: SpiralAppScheme.shellHost))
 
-    /// Policy for an untrusted artifact.
-    ///
-    /// `connect-src 'none'` is the load-bearing line: it stops fetch, XHR,
-    /// WebSocket, EventSource and sendBeacon below the JavaScript layer, so
-    /// hostile code cannot argue its way past it. `frame-src 'none'` matters
-    /// almost as much — a nested frame would be a fresh realm where the
-    /// bootstrap's WebRTC hardening never ran.
-    ///
-    /// `blob:` in `script-src` is required by the zero-build design (the
-    /// bootstrap compiles the artifact and imports it as a blob). It grants
-    /// nothing to an attacker who is already running scripts: the network is
-    /// governed by `connect-src`, not by `script-src`. Spike item 6 verifies
-    /// that empirically rather than on this reasoning alone.
     /// Full origin of a host on our scheme, e.g. `spiral-app://a-9f2c…`.
-    ///
-    /// Policies name this explicitly instead of relying on `'self'`.
-    /// `'self'` is defined against the protected resource's origin, and
-    /// WebKit does not resolve it the way one would hope for a **custom**
-    /// scheme: with `script-src 'self'` the shell's own `shell.js` was
-    /// refused and `window.__spiralShell` never appeared. Naming the origin
-    /// is both explicit and narrower than the obvious workaround of
-    /// allowlisting the bare `spiral-app:` scheme, which would have let one
-    /// artifact's document load another artifact's code.
     private static func origin(for host: String) -> String {
         "\(SpiralAppScheme.scheme)://\(host)"
-    }
-
-    private static func artifactPolicy(origin: String) -> String {
-        [
-            "default-src 'none'",
-            "script-src \(origin) blob:",
-            "style-src \(origin) 'unsafe-inline'",
-            "img-src \(origin) data: blob:",
-            "font-src \(origin)",
-            "media-src \(origin) blob:",
-            "connect-src 'none'",
-            "frame-src 'none'",
-            "child-src 'none'",
-            "worker-src 'none'",
-            "object-src 'none'",
-            "base-uri 'none'",
-            "form-action 'none'",
-            "frame-ancestors \(self.origin(for: SpiralAppScheme.shellHost))"
-        ].joined(separator: "; ")
-    }
-
-    /// The shell is trusted code, but it has no reason to reach the network
-    /// either, so it gets the same denial with room for the frame it hosts.
-    private static func shellPolicy(origin: String) -> String {
-        [
-            "default-src 'none'",
-            "script-src \(origin)",
-            "style-src \(origin) 'unsafe-inline'",
-            "connect-src 'none'",
-            // The shell must be able to frame an artifact, and artifact
-            // origins are per-digest, so this one cannot name a single host.
-            "frame-src \(SpiralAppScheme.scheme):",
-            "object-src 'none'",
-            "base-uri 'none'",
-            "form-action 'none'"
-        ].joined(separator: "; ")
     }
 
     // MARK: - Responses

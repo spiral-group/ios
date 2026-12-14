@@ -66,13 +66,13 @@ struct SpiralDeveloperOptionsGateTests {
                                                                            accountSettings: appSettings.userSettings(for: "@alice:spiral.md").account)))
         if let allowsDeveloperOptions {
             return SettingsScreenViewModel(userSession: userSession,
-                                           isBugReportServiceEnabled: false,
+                                           availableSessionsPublisher: .init([.init(userSession: userSession)]),
                                            isInSecondaryWindow: false,
                                            userIndicatorController: UserIndicatorControllerMock(),
                                            allowsDeveloperOptions: allowsDeveloperOptions)
         }
         return SettingsScreenViewModel(userSession: userSession,
-                                       isBugReportServiceEnabled: false,
+                                       availableSessionsPublisher: .init([.init(userSession: userSession)]),
                                        isInSecondaryWindow: false,
                                        userIndicatorController: UserIndicatorControllerMock())
     }

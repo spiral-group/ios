@@ -477,6 +477,49 @@ struct RoomMembersListScreenViewModelTests {
         }.fulfill()
     }
     
+    // MARK: - People without this server's agents (1.0.4)
+    
+    @Test("Joined agents the member hint names, and this server's invited agents, are not listed under People")
+    mutating func agentsAreLeftOut() async throws {
+        let agent = RoomMemberProxyMock(with: .init(userID: "@agent-acme-1:matrix.org", displayName: "Acme", membership: .join, isServiceMember: true))
+        let assistant = RoomMemberProxyMock(with: .init(userID: "@assistant-alice:matrix.org", displayName: "Alice · assistant", membership: .join, isServiceMember: true))
+        let invitedAssistant = RoomMemberProxyMock(with: .init(userID: "@assistant-bob:matrix.org", displayName: "Bob · assistant", membership: .invite))
+        setup(members: [.mockMe, .mockAlice, agent, assistant, invitedAssistant, .mockInvited])
+        
+        try await deferFulfillment(context.$viewState) { $0.visibleJoinedMembers.count == 2 && $0.visibleInvitedMembers.count == 1 }.fulfill()
+        
+        #expect(Set(context.viewState.visibleJoinedMembers.map(\.member.id)) == [RoomMemberProxyMock.mockMe.userID, RoomMemberProxyMock.mockAlice.userID])
+        #expect(context.viewState.visibleInvitedMembers.map(\.member.id) == [RoomMemberProxyMock.mockInvited.userID])
+    }
+    
+    @Test("A joined agent the member hint doesn't name is listed, as the room's name counts it")
+    mutating func unhintedAgentIsListed() async throws {
+        let assistant = RoomMemberProxyMock(with: .init(userID: "@assistant-alice:matrix.org", displayName: "Alice · assistant", membership: .join))
+        setup(members: [.mockMe, .mockAlice, assistant])
+        
+        try await deferFulfillment(context.$viewState) { $0.visibleJoinedMembers.count == 3 }.fulfill()
+    }
+    
+    @Test("Another server's agent, and a person named like one, still count as people")
+    mutating func otherServersAgentsArePeople() async throws {
+        let foreignAgent = RoomMemberProxyMock(with: .init(userID: "@agent-x:example.org", displayName: "X", membership: .join))
+        let foreignAssistant = RoomMemberProxyMock(with: .init(userID: "@assistant-carol:example.org", displayName: "Carol · assistant", membership: .join))
+        setup(members: [.mockMe, foreignAgent, foreignAssistant])
+        
+        try await deferFulfillment(context.$viewState) { $0.visibleJoinedMembers.count == 3 }.fulfill()
+    }
+    
+    @Test("A banned agent of this server stays under Banned, where it can be unbanned")
+    mutating func bannedLocalAgentStaysBanned() async throws {
+        let bannedAgent = RoomMemberProxyMock(with: .init(userID: "@agent-acme-1:matrix.org", displayName: "Acme", membership: .ban))
+        setup(members: [.mockMeAdmin, .mockAlice, bannedAgent])
+        
+        try await deferFulfillment(context.$viewState) { $0.bannedMembersCount == 1 }.fulfill()
+        
+        context.mode = .banned
+        #expect(context.viewState.visibleBannedMembers.map(\.member.id) == [bannedAgent.userID])
+    }
+    
     private static func online(_ userID: String) -> UserPresence {
         UserPresence(userID: userID, state: .online, lastActiveAgo: 1, currentlyActive: true, receivedAt: .now)
     }

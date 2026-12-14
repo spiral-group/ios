@@ -19,6 +19,7 @@ class AuthenticationService: AuthenticationServiceProtocol {
     private let clientFactory: ClientFactoryProtocol
     private let appSettings: AppSettings
     private let appHooks: AppHooks
+    private let targetContext: Target.Context
     
     private let homeserverSubject: CurrentValueSubject<LoginHomeserver, Never>
     /// The currently configured homeserver.
@@ -35,7 +36,8 @@ class AuthenticationService: AuthenticationServiceProtocol {
          encryptionKeyProvider: EncryptionKeyProviderProtocol,
          clientFactory: ClientFactoryProtocol = ClientFactory(),
          appSettings: AppSettings,
-         appHooks: AppHooks) {
+         appHooks: AppHooks,
+         targetContext: Target.Context) {
         sessionDirectories = .init()
         passphrase = encryptionKeyProvider.generateKey()
         
@@ -43,6 +45,7 @@ class AuthenticationService: AuthenticationServiceProtocol {
         self.clientFactory = clientFactory
         self.appSettings = appSettings
         self.appHooks = appHooks
+        self.targetContext = targetContext
         
         // When updating these, don't forget to update the reset method too.
         homeserverSubject = .init(LoginHomeserver(accountProvider: appSettings.defaultAccountProvider, loginMode: .unknown))
@@ -111,6 +114,10 @@ class AuthenticationService: AuthenticationServiceProtocol {
             MXLog.error("Failed to get URL for OAuth login: \(error)")
             return .failure(.oAuthError(.urlFailure))
         }
+    }
+    
+    func discardSignIn(_ userSession: UserSessionProtocol) async { // AGENT-PLATFORM (1.0.4, lane U)
+        await userSessionManager.discardSignIn(userSession)
     }
     
     func abortOAuthLogin(data: OAuthAuthorizationDataProxy) async {
@@ -238,6 +245,7 @@ class AuthenticationService: AuthenticationServiceProtocol {
         homeserverSubject.send(LoginHomeserver(accountProvider: appSettings.defaultAccountProvider, loginMode: .unknown))
         flow = .login
         client = nil
+        targetContext.startAuthentication()
     }
     
     // MARK: - Private
@@ -254,8 +262,9 @@ class AuthenticationService: AuthenticationServiceProtocol {
                                                                       appSettings: appSettings,
                                                                       appHooks: appHooks)
         // AGENT-PLATFORM (Brief 0083 L1b): no /.well-known/element/element.json fetch (Element Pro).
+        targetContext.updateAuthentication(homeserver: client.homeserver())
         
-        return appHooks.clientFactoryHook.updateAuthenticationClient(client)
+        return await appHooks.clientFactoryHook.updateAuthenticationClient(client)
     }
     
     private func rotateSessionDirectory() {
@@ -264,12 +273,31 @@ class AuthenticationService: AuthenticationServiceProtocol {
     }
     
     private func userSession(for client: ClientProtocol) async -> Result<UserSessionProtocol, AuthenticationServiceError> {
+        let userID: String
+        do {
+            userID = try client.userId()
+        } catch {
+            MXLog.error("Failed getting the user ID after logging in: \(error)")
+            return .failure(.failedLoggingIn)
+        }
+        
+        // AGENT-PLATFORM (1.0.4, lane U): reserved, not just checked, so a second flow signing in the same account
+        // meanwhile (Add account reopened while a left one completes) is refused too, before its credentials replace these.
+        guard userSessionManager.reserveSignIn(userID: userID) else {
+            MXLog.warning("There's already an account logged in as \(userID), logging out the new session.")
+            _ = try? await client.logout()
+            rotateSessionDirectory()
+            return .failure(.accountAlreadyLoggedIn(userID: userID))
+        }
+        
         switch await userSessionManager.userSession(for: client, sessionDirectories: sessionDirectories, passphrase: passphrase) {
         case .success(let clientProxy):
             // AGENT-PLATFORM (1.0.3): the welcome after sign-in comes from the platform (`InviteWelcomeOffer`), so a
             // pending invitation can't greet the wrong account; the app coordinator drops it once a session starts.
+            // AGENT-PLATFORM (1.0.4, lane U): reserved until the root registers it (`add`).
             return .success(clientProxy)
         case .failure:
+            userSessionManager.releaseSignIn(userID: userID) // AGENT-PLATFORM (1.0.4, lane U)
             return .failure(.failedLoggingIn)
         }
     }
@@ -310,6 +338,7 @@ extension AuthenticationService {
                               encryptionKeyProvider: EncryptionKeyProvider(),
                               clientFactory: ClientFactoryMock(.init()),
                               appSettings: .volatile(),
-                              appHooks: AppHooks()) // AGENT-PLATFORM (Brief 0083 L1b): no Classic app manager
+                              appHooks: AppHooks(), // AGENT-PLATFORM (Brief 0083 L1b): no Classic app manager
+                              targetContext: .mock)
     }
 }

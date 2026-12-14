@@ -55,7 +55,8 @@ struct ChatsTabFlowCoordinatorTests {
                                                   appMediator: AppMediatorMock(.init()),
                                                   analytics: AnalyticsServiceMock(.init()),
                                                   userIndicatorController: userIndicatorController,
-                                                  stateMachineFactory: stateMachineFactory)
+                                                  stateMachineFactory: stateMachineFactory,
+                                                  signOutDeletedAccount: { _ in }) // AGENT-PLATFORM (1.0.4 R1)
         chatsTabFlowCoordinator = ChatsTabFlowCoordinator(navigationSplitCoordinator: splitCoordinator,
                                                           flowParameters: flowParameters)
         
@@ -146,7 +147,7 @@ struct ChatsTabFlowCoordinatorTests {
         #expect(detailNavigationStack?.rootCoordinator is RoomDetailsScreenCoordinator)
         #expect(detailCoordinator != nil)
         
-        let unexpectedFulfillment = deferFailure(stateMachineFactory.chatsTabFlowStatePublisher, timeout: .seconds(1)) { _ in true }
+        let unexpectedFulfillment = deferFailure(stateMachineFactory.chatsTabFlowStatePublisher, timeout: .milliseconds(300)) { _ in true }
         chatsTabFlowCoordinator.handleAppRoute(.roomDetails(roomID: "1"), animated: true)
         try await unexpectedFulfillment.fulfill()
         
@@ -171,7 +172,7 @@ struct ChatsTabFlowCoordinatorTests {
         #expect(detailNavigationStack?.rootCoordinator is RoomScreenCoordinator)
         #expect(detailCoordinator != nil)
         
-        let unexpectedFulfillment = deferFailure(stateMachineFactory.chatsTabFlowStatePublisher, timeout: .seconds(1)) { _ in true }
+        let unexpectedFulfillment = deferFailure(stateMachineFactory.chatsTabFlowStatePublisher, timeout: .milliseconds(300)) { _ in true }
         chatsTabFlowCoordinator.handleAppRoute(.roomDetails(roomID: "1"), animated: true)
         try await unexpectedFulfillment.fulfill()
         
@@ -281,7 +282,7 @@ struct ChatsTabFlowCoordinatorTests {
         try await deferredSheet.fulfill()
         
         #expect(detailNavigationStack?.rootCoordinator is RoomScreenCoordinator)
-        #expect((splitCoordinator.sheetCoordinator as? NavigationStackCoordinator)?.rootCoordinator is MediaUploadPreviewScreenCoordinator)
+        #expect(splitCoordinator.sheetCoordinator is MediaUploadPreviewScreenCoordinator)
     }
     
     @Test
@@ -356,7 +357,7 @@ struct ChatsTabFlowCoordinatorTests {
         agentPlatformService.listMyPersonalAgentsReturnValue = AgentsRead.agents(count: 1).result // the chat it opens
         agentPlatformService.fetchRoomToolsRoomIDReturnValue = .success(.init(roomID: "1", agents: []))
         userSession.agentPlatformService = agentPlatformService
-        userSession.agentsStore = AgentsStore(service: agentPlatformService, retryDelays: [])
+        userSession.agentsStore = AgentsStore.standalone(service: agentPlatformService)
         let sheetStack = try #require(splitCoordinator.sheetCoordinator as? NavigationStackCoordinator)
         let pushed = deferFulfillment(sheetStack.observe(\.stackCoordinators.count)) { $0 == 1 }
         chatsTabFlowCoordinator.startAgentRowFlow(row: .usage, card: AgentProfileMock.assistant, on: sheetStack)

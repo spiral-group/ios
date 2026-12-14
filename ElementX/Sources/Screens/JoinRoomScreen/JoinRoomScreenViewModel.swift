@@ -26,6 +26,11 @@ class JoinRoomScreenViewModel: JoinRoomScreenViewModelType, JoinRoomScreenViewMo
     // AGENT-PLATFORM (1.0.3 A2): whose assistant asks, when an assistant does.
     private var assistantInviteWatch: AssistantInviteSpacesWatch?
     private var hasLookedAtAssistantInvite = false
+    // AGENT-PLATFORM (1.0.4, AD63): whose agent the inviter is, when an agent invites.
+    private let agentsStore: AgentsStore?
+    private var inviterCardObservation: AgentCardObservation?
+    // AGENT-PLATFORM (1.0.4, owner DM re-invite): the one watch of a left room for the invite sent again.
+    private var leftRoomMembershipChangeCancellable: AnyCancellable?
     
     private let actionsSubject: PassthroughSubject<JoinRoomScreenViewModelAction, Never> = .init()
     var actionsPublisher: AnyPublisher<JoinRoomScreenViewModelAction, Never> {
@@ -40,6 +45,7 @@ class JoinRoomScreenViewModel: JoinRoomScreenViewModelType, JoinRoomScreenViewMo
         userSettings = userSession.userSettings
         clientProxy = userSession.clientProxy
         self.userIndicatorController = userIndicatorController
+        agentsStore = userSession.agentsStore
         
         let (roomID, _) = source.roomIDAndVia()
         super.init(initialViewState: JoinRoomScreenViewState(roomID: roomID), mediaProvider: userSession.mediaProvider)
@@ -95,7 +101,7 @@ class JoinRoomScreenViewModel: JoinRoomScreenViewModelType, JoinRoomScreenViewMo
         case .dismiss:
             actionsSubject.send(.dismiss)
         case .declineInviteAndBlock(let userID):
-            guard allowsDecline else { return }
+            guard allowsDecline, offersBlock(userID) else { return }
             Task { await showDeclineAndBlockConfirmationAlert(userID: userID) }
         }
     }
@@ -166,6 +172,8 @@ class JoinRoomScreenViewModel: JoinRoomScreenViewModelType, JoinRoomScreenViewMo
             watchForMembershipChange(from: .knocked)
         case .banned(let bannedRoomProxy):
             roomInfo = bannedRoomProxy.info
+        case .left:
+            watchForLeftRoomMembershipChange() // AGENT-PLATFORM (1.0.4, owner DM re-invite)
         default:
             break
         }
@@ -178,6 +186,7 @@ class JoinRoomScreenViewModel: JoinRoomScreenViewModelType, JoinRoomScreenViewMo
         }
         await updateMode()
         updateAssistantInvite() // AGENT-PLATFORM (1.0.3 A2)
+        updateInviterBlock() // AGENT-PLATFORM (1.0.4)
         
         // The homeserver can join us to the room without a join request from this client:
         // it auto-joined us after our knock was accepted
@@ -199,12 +208,52 @@ class JoinRoomScreenViewModel: JoinRoomScreenViewModelType, JoinRoomScreenViewMo
         return true
     }
     
+    /// AGENT-PLATFORM (1.0.4, AD63): «Decline and block» isn't offered for an agent whose owner isn't known: it may be
+    /// the person's own (`SpiralBlockRule`). Plain Decline follows its own rule.
+    private func updateInviterBlock() {
+        let inviterID = state.mode.isInvite ? state.roomDetails?.inviter?.id : nil
+        if inviterCardObservation?.userID != inviterID {
+            inviterCardObservation = AgentCardObservation(userID: inviterID, store: agentsStore) { [weak self] ownership in
+                guard let self, let inviterID else { return }
+                setInviterMayBeBlocked(SpiralBlockRule.offersBlock(userID: inviterID, ownership: ownership, isBlocked: false))
+            }
+        }
+        if inviterCardObservation == nil {
+            setInviterMayBeBlocked(true)
+        }
+    }
+    
+    private func setInviterMayBeBlocked(_ mayBeBlocked: Bool) {
+        state.inviterMayBeBlocked = mayBeBlocked
+        dismissDeclineAndBlockAlertNoLongerOffered()
+    }
+    
+    private func dismissDeclineAndBlockAlertNoLongerOffered() {
+        if !state.offersBlockInviter, state.bindings.alertInfo?.id == .declineInviteAndBlock {
+            state.bindings.alertInfo = nil
+        }
+    }
+    
+    /// Also refuses an assistant's invite still being told: its «someone else's» may be a new account's first read, read
+    /// again by `AssistantInviteSpacesWatch` while the store still says it (review, 1.0.4 M1).
+    private func offersBlock(_ userID: String) -> Bool {
+        guard state.assistantInvite == AssistantInvite.none, agentsStore?.offersBlock(userID: userID, isBlocked: false) ?? true else {
+            MXLog.error("Ignoring a block of an agent whose owner isn't known")
+            return false
+        }
+        return true
+    }
+    
     /// AGENT-PLATFORM (1.0.3 A2): follows whose assistant sent a direct invite, for as long as the screen shows it. Opening
     /// the screen asks again about an invite whose owner couldn't be told.
     private func updateAssistantInvite() {
         guard let assistantInviteWatch else { return }
         let inviterID = state.roomDetails?.inviter?.id
-        let isDirect = state.roomDetails?.isDirect == true
+        // AGENT-PLATFORM (1.0.4): with no inviter, only an invite in the local store is one whose sender couldn't be
+        // read; a preview without the room says nothing of its sender (review L3).
+        var isInvitedRoom = false
+        if case .invited = room { isInvitedRoom = true }
+        let isDirect = state.roomDetails?.isDirect == true && (inviterID != nil || isInvitedRoom)
         guard state.mode.isInvite, AssistantInvite.isCandidate(inviterID: inviterID, isDirect: isDirect) else {
             assistantInviteWatch.update(isNeeded: false)
             state.assistantInvite = .none
@@ -222,7 +271,30 @@ class JoinRoomScreenViewModel: JoinRoomScreenViewModelType, JoinRoomScreenViewMo
             if !invite.allowsDecline, [.declineInvite, .declineInviteAndBlock].contains(state.bindings.alertInfo?.id) {
                 state.bindings.alertInfo = nil
             }
+            dismissDeclineAndBlockAlertNoLongerOffered() // AGENT-PLATFORM (1.0.4)
         }
+    }
+    
+    /// AGENT-PLATFORM (1.0.4, owner DM re-invite): a room the person left stays in the store as left, and this screen
+    /// can open on it before the invite sent again arrives (their own agent's DM). It reloads once, when the sync says
+    /// the room's membership is something else, so the person can accept the invite here. Armed once, never again, so a
+    /// lookup that still says left can't make it reload on every room list change; a room missing from the list is no
+    /// change. Spaces keep upstream's behaviour: only a room whose preview says it isn't a space is watched.
+    private func watchForLeftRoomMembershipChange() {
+        guard leftRoomMembershipChangeCancellable == nil,
+              case .generic = source,
+              let roomPreview, !roomPreview.info.isSpace else {
+            return
+        }
+        let roomID = state.roomID
+        leftRoomMembershipChangeCancellable = clientProxy
+            .staticRoomSummaryProvider
+            .roomListPublisher
+            .compactMap { summaries in summaries.first { $0.id == roomID }?.room.membership() }
+            .first { $0 != .left }
+            .sink { [weak self] _ in
+                Task { await self?.loadRoomDetails() }
+            }
     }
     
     private func watchForMembershipChange(from membership: Membership) {
@@ -301,8 +373,10 @@ class JoinRoomScreenViewModel: JoinRoomScreenViewModelType, JoinRoomScreenViewMo
                 switch spaceServiceRoom.joinRule {
                 case .invite:
                     state.mode = .inviteRequired
-                case .knock, .knockRestricted:
+                case .knock:
                     state.mode = .knockable
+                case .knockRestricted(let rules):
+                    state.mode = clientProxy.canJoinRoom(with: rules) ? .joinable : .knockable
                 case .restricted(let rules):
                     state.mode = clientProxy.canJoinRoom(with: rules) ? .joinable : .restricted
                 default:
@@ -324,8 +398,10 @@ class JoinRoomScreenViewModel: JoinRoomScreenViewModelType, JoinRoomScreenViewMo
                 switch roomPreview.info.joinRule {
                 case .invite:
                     state.mode = .inviteRequired
-                case .knock, .knockRestricted:
+                case .knock:
                     state.mode = .knockable
+                case .knockRestricted(let rules):
+                    state.mode = clientProxy.canJoinRoom(with: rules) ? .joinable : .knockable
                 case .restricted(let rules):
                     state.mode = clientProxy.canJoinRoom(with: rules) ? .joinable : .restricted
                 default:
@@ -474,28 +550,17 @@ class JoinRoomScreenViewModel: JoinRoomScreenViewModelType, JoinRoomScreenViewMo
     }
     
     private func showDeclineAndBlockConfirmationAlert(userID: String) async {
+        // AGENT-PLATFORM (1.0.4, AD63): an assistant whose owner couldn't be told is never offered a block, so this
+        // alert needs no warning about the person's own assistant's chat (plain Decline keeps it).
         if await clientProxy.isReportRoomSupported {
-            // AGENT-PLATFORM (1.0.3): the decline-and-block screen asks nothing first, so an assistant whose owner
-            // couldn't be told gets the warning here before it opens.
-            guard state.assistantInvite.declineNeedsWarning else {
-                actionsSubject.send(.presentDeclineAndBlock(userID: userID))
-                return
-            }
-            state.bindings.alertInfo = .init(id: .declineInviteAndBlock,
-                                             title: L10n.screenJoinRoomDeclineAndBlockAlertTitle,
-                                             message: UntranslatedL10n.screenInvitesAssistantDeclineWarningSpiral,
-                                             primaryButton: .init(title: L10n.actionCancel, role: .cancel, action: nil),
-                                             secondaryButton: .init(title: L10n.actionDeclineAndBlock, role: .destructive) { [weak self] in
-                                                 guard let self, allowsDecline else { return }
-                                                 actionsSubject.send(.presentDeclineAndBlock(userID: userID))
-                                             })
+            actionsSubject.send(.presentDeclineAndBlock(userID: userID))
         } else {
             state.bindings.alertInfo = .init(id: .declineInviteAndBlock,
                                              title: L10n.screenJoinRoomDeclineAndBlockAlertTitle,
-                                             message: withAssistantDeclineWarning(L10n.screenJoinRoomDeclineAndBlockAlertMessage(userID)),
+                                             message: L10n.screenJoinRoomDeclineAndBlockAlertMessage(userID),
                                              primaryButton: .init(title: L10n.actionCancel, role: .cancel, action: nil),
                                              secondaryButton: .init(title: L10n.screenJoinRoomDeclineAndBlockAlertConfirmation, role: .destructive) { [weak self] in
-                                                 guard let self, allowsDecline else { return } // AGENT-PLATFORM (1.0.3): checked again
+                                                 guard let self, allowsDecline, offersBlock(userID) else { return } // AGENT-PLATFORM (1.0.3, 1.0.4): checked again
                                                  Task { await self.declineAndBlock(userID: userID) }
                                              })
         }

@@ -15,11 +15,13 @@ import SwiftUI
 struct VoiceMessageRecordingComposer<Trailing: View>: View {
     @ObservedObject var recorderState: AudioRecorderState
     let trailing: Trailing
+    /// AGENT-PLATFORM (Brief 0083): upstream's reply header for a voice message reply, inside Spiral's field.
+    var replyHeader: MessageComposerReplyHeader?
     
     var body: some View {
         VoiceMessageRecordingView(recorderState: recorderState)
             .padding(.leading, CompoundDesignTokens.space2X)
-            .messageComposerStyle(trailing: trailing, insetsContent: false)
+            .messageComposerStyle(header: replyHeader, trailing: trailing, insetsContent: false)
     }
 }
 

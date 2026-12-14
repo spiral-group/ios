@@ -43,8 +43,9 @@ final class AuthenticationStartScreenViewModelTests {
             (.loginWithQR, .loginWithQR),
             (.login, .login),
             // AGENT-PLATFORM (1.0.3): Create account goes straight on, no invitation screen.
-            (.register, .register),
-            (.reportProblem, .reportProblem)
+            (.register, .register)
+            // AGENT-PLATFORM (1.0.3): no `.reportProblem` — the start screen reads the bundled rageshake
+            // configuration since 26.11.3, and Spiral ships none (`reportingAProblemDoesNothingWithoutARageshakeURL`).
         ]
         
         for action in actions {
@@ -57,6 +58,18 @@ final class AuthenticationStartScreenViewModelTests {
             #expect(client.urlForOauthOauthConfigurationPromptLoginHintDeviceIdAdditionalScopesCallsCount == 0)
             #expect(authenticationService.homeserver.value.loginMode == .unknown)
         }
+    }
+    
+    // AGENT-PLATFORM (1.0.3): Spiral ships no rageshake endpoint (`Secrets.rageshakeURL` is nil), so the start screen
+    // offers no bug report. Until 26.11.3 the test passed `isBugReportServiceEnabled: true` and the app passed false.
+    @Test
+    func reportingAProblemDoesNothingWithoutARageshakeURL() async throws {
+        await setupViewModel()
+        #expect(Secrets.rageshakeURL == nil)
+        
+        let deferred = deferFailure(viewModel.actions, timeout: .milliseconds(100)) { $0 == .reportProblem }
+        context.send(viewAction: .reportProblem)
+        try await deferred.fulfill()
     }
     
     // AGENT-PLATFORM (Brief 0083 L1b): no provisioned* tests, Element's provisioning links are gone.
@@ -175,11 +188,43 @@ final class AuthenticationStartScreenViewModelTests {
         #expect(!context.viewState.showQRCodeLoginButton)
     }
     
+    // AGENT-PLATFORM (1.0.4, multi-account iOS-5)
+    @Test("Add account arriving back at an account already signed in says which, in place of «Unknown error»")
+    func accountAlreadySignedIn() async {
+        await setupViewModel(isAddingAccount: true)
+        
+        viewModel.showAccountAlreadySignedIn(userID: "@alice:spiral.md")
+        
+        #expect(context.alertInfo?.id == .accountAlreadySignedIn)
+        #expect(context.alertInfo?.title == "You're already signed in as @alice:spiral.md. Choose another account to add.")
+    }
+    
+    // AGENT-PLATFORM (1.0.4, lane T): the blue start screen hides the bar, so it draws Add account's back button itself.
+    @Test("In Add account, the back button shows and takes the person back to their account")
+    func backInAddAccount() async throws {
+        await setupViewModel(isAddingAccount: true)
+        #expect(context.viewState.showsBackButton)
+        
+        let deferred = deferFulfillment(viewModel.actions) { $0 == .cancelAddingAccount }
+        context.send(viewAction: .cancelAddingAccount)
+        try await deferred.fulfill()
+    }
+    
+    @Test("A first sign-in has no back button, and no way to cancel adding an account")
+    func noBackOnFirstSignIn() async throws {
+        await setupViewModel(isAddingAccount: false)
+        #expect(!context.viewState.showsBackButton)
+        
+        let deferred = deferFailure(viewModel.actions, timeout: .milliseconds(100)) { $0 == .cancelAddingAccount }
+        context.send(viewAction: .cancelAddingAccount)
+        try await deferred.fulfill()
+    }
+    
     // MARK: - Helpers
     
     // AGENT-PLATFORM (Brief 0083 L1b): no provisioning parameters, Classic account or supportsPasswordLogin;
     // only the removed provisioning and Classic tests set them.
-    private func setupViewModel(supportsOAuth: Bool = true) async {
+    private func setupViewModel(isAddingAccount: Bool = false, supportsOAuth: Bool = true) async {
         // AGENT-PLATFORM: the fork ships a closed single-provider default
         // (`accountProviders = ["spiral.md"]`, `allowOtherAccountProviders =
         // false`), which changes the start-screen defaults these upstream tests
@@ -206,10 +251,11 @@ final class AuthenticationStartScreenViewModelTests {
                                                       encryptionKeyProvider: EncryptionKeyProvider(),
                                                       clientFactory: clientFactory,
                                                       appSettings: appSettings,
-                                                      appHooks: AppHooks())
+                                                      appHooks: AppHooks(),
+                                                      targetContext: .mock)
         
         viewModel = AuthenticationStartScreenViewModel(authenticationService: authenticationService,
-                                                       isBugReportServiceEnabled: true,
+                                                       isAddingAccount: isAddingAccount,
                                                        appSettings: appSettings,
                                                        userIndicatorController: UserIndicatorControllerMock())
         
@@ -241,7 +287,7 @@ final class AuthenticationStartScreenViewModelTests {
                              historySharingDetailsURL: appSettings.historySharingDetailsURL, // AGENT-PLATFORM (Brief 0083 L1b): no accountProvisioningHost
                              bugReportApplicationID: appSettings.bugReportApplicationID,
                              analyticsTermsURL: appSettings.analyticsTermsURL,
-                             mapTilerConfiguration: AppSettings.bundledMapTilerConfiguration)
+                             bundledMapTilerConfiguration: appSettings.bundledMapTilerConfiguration)
     }
 }
 

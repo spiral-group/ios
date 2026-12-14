@@ -45,14 +45,16 @@ struct SpiralAgentProfile: Equatable {
         ownCard == nil && !isReadingOwnership
     }
     
-    /// As `offersVerify`; one blocked before keeps its way back.
+    /// Only someone else's agent; one blocked before keeps its way back. Unlike Verify, a failed read hides it too
+    /// (1.0.4, AD63): blocking reaches the person's own agents, so blocking their own assistant would cut it off.
     func offersBlock(isBlocked: Bool) -> Bool {
-        offersVerify || isBlocked
+        SpiralBlockRule.offersBlock(userID: userID, ownership: ownership, isBlocked: isBlocked)
     }
     
-    /// The person's own assistant stays with their account, so its chat has no Leave.
+    /// The person's own assistant stays with their account, so its chat has no Leave; nor has an assistant's whose
+    /// owner isn't known, a read on its way or failed (1.0.4, AD62): it may be theirs.
     var offersLeave: Bool {
-        if isReadingOwnership {
+        if case .unknown = ownership {
             return SpiralAppPostSession.agentIDKind(userID) != .assistant
         }
         return ownCard?.kind != "personal_assistant"

@@ -64,8 +64,8 @@ settings:
     ENABLE_BITCODE: false
     APP_NAME: Spiral
     KEYCHAIN_ACCESS_GROUP_IDENTIFIER: "$(DEVELOPMENT_TEAM).$(BASE_BUNDLE_IDENTIFIER)"
-    # AGENT-PLATFORM: Spiral marketing version (upstream calendar version was 26.10.8).
-    MARKETING_VERSION: 1.0.3
+    # AGENT-PLATFORM: Spiral marketing version (upstream calendar version was 26.11.3).
+    MARKETING_VERSION: 1.0.4
     CURRENT_PROJECT_VERSION: 1
     SUPPORTS_MACCATALYST: false
     ARCHS: arm64
@@ -97,8 +97,51 @@ packages:
     # fork; the SOURCE OF TRUTH for which SDK commit is the tag's
     # PROVENANCE.json. For cross-repo work, swap in the sibling path (a
     # locally built framework beside its Package.swift is used first).
+    # AGENT-PLATFORM (1.0.4, operator 2026-11-29): the sibling checkout on
+    # `release/26.11.17-spiral.32` with its locally built MatrixSDKFFI.xcframework
+    # (SDK 5cf93de3d: SAS verification no longer hangs when both sides start it at once, nor fails on a late
+    # error sending the losing start; spiral.30 was
+    # SDK c5a8bf86b: a request's members ordered and bounded in Rust (the requester first, then by MXID, at
+    # most 100, within the encrypted budget) and `spiral_post_change_wording_max_bytes()`, 64, the bound on
+    # every translation of «Change»'s seed wording; spiral.29 was SDK 39687be9c: a post's edit built in Rust (`Room.spiral_post_edit_content`, `SpiralPostEditRefusal`) for
+    # the app to send raw, so a security refusal reaches the person; `spiral_post_seed_check` asked before
+    # «Change» sends its root; every post, edit and seed bounded by `spiral_post_content_max_bytes()`, 46,031
+    # bytes, what fits an encrypted event; spiral.28 was SDK 62f8b6705: post moves without a refusal question — `SpiralPostRefusalAsks`, the asking ceiling,
+    # `SpiralWriteStage` and `SpiralPostTouches.recentTouch` gone, `settle_returned_write(write, pending)` — and
+    # `spiral_post_origin_check` by the person's agent DMs (`SpiralPostAgentDm`); spiral.27 was SDK e5d764268:
+    # `spiral_post_origin_check`, whether a published post's manifest `origin` is its generation
+    # thread, asked before «Change» sends the Editing marker; spiral.26 was SDK 91da2fa71: a write's send «not sent» (`Generic`) when no try could reach the server, `may_have_sent` on
+    # every resend of a write that may have been sent, a returned write settled by its transaction id
+    # (`settle_returned_write`, `SpiralWriteStage`, `Duplicate`), `SpiralPostRefusalAsks::expired`,
+    # `spiral_write_send_bound_s()`; spiral.25 was SDK c19f9b5e0: a post write's send bounded from the host's start (`SpiralWriteStart`) and answered
+    # `MaybeSent` when it may have reached the server, the late-refusal rule in Rust (`sent_at`, `Late`), `Wait`
+    # on a question being resolved with `carried_out` / `not_carried_out`, `spiral_post_asking_ceiling_s()`, the
+    # tools row's sender; spiral.24 was SDK 3f3f828bf: whether to ask the reader about a post's refused write, one
+    # `SpiralPostRefusalAsks` per room timeline, and the touch a write carries
+    # (`SpiralPostTouches.recentTouch`); spiral.23 was SDK 1f21be25e: a redacted membership's store error reported, the room list's tools line read
+    # with its event in one read (`Room.spiralLatestToolsRowWithEvent`), an agents read answered 403
+    # or 404 not retried on a timer, the FFI haptics bucket gone; spiral.22 was SDK 857c2919a: a post's bridge requests, replies, page and both CSPs (P5), its touches and
+    # whom a write pushes (P6); spiral.21 was SDK 4101114aa: a move line names its mover in every
+    # room, DMs too, and a draft's live post is read from the server (`Room.spiralPostLivePost`);
+    # spiral.20 was lane DD's, SDK c5b1bd8bd,
+    # the OAuth log target held at INFO, so the token refresh writes no token digests into the log
+    # files; spiral.19 was lane DA's, SDK c812e31ca: the ring bound,
+    # the resend and first-send transaction ids, the bounded artifact read, the catalogue (P4), drafts (P3b), a move as the room list's latest
+    # event (Q1), a lost write's redaction (Q4), three upstream crypto fixes; spiral.18 was
+    # lane CG's, SDK 4c7198d29: a redacted agent leave in the tools banner, a group ring naming
+    # its members, the Feed badge on a block, redacted post actions kept out of the timeline,
+    # the posts crate's container, mount verdict, content and marker (P1–P3); spiral.15–17 were
+    # never built for Swift; spiral.14 was lane CD's, SDK 6c03c6703, lane CB: the posts' token
+    # bucket over FFI, `absorb` reporting a cut, the re-read scheduler, a lost write's resend,
+    # and the room list's `com.spiral.tools` latest event; spiral.13 was lane BW's, SDK 0723043ad, the SDK queue: posts' pending
+    # writes, first-of-seq, the summary depth and the artifact limit, room tools' audience
+    # reader and call translation's read and write; spiral.11 was lane BQ's, SDK 86e0de5f9, the spiral-platform tools
+    # module; spiral.10 was lane BP's, SDK b8e6cddcd, spiral-platform's #19/#21 and the iOS store
+    # rules; spiral.9 lane BB's, SDK fa0a194e9, the DM rule trusts only known members;
+    # spiral.8 lane AZ's, SDK 29ec39712; spiral.7 lane AU's, SDK e2ff14672),
+    # as Android reads its local dist (AD67). The 1.0.4 review build takes the published release:
     url: https://github.com/spiral-group/matrix-rust-components-swift
-    exactVersion: 26.10.29-spiral.7
+    exactVersion: 26.11.17-spiral.32
     # path: ../matrix-rust-components-swift
   Compound:
     path: compound-ios
@@ -141,8 +184,9 @@ packages:
   # was evaluated and rejected). It touches no call code and captures no
   # media. See ADR-0007 § "Reconciliation with ADR-0079".
   SpiralAppShell:
+    # 1.2.0: runtime 1.3 (the kit's Picker) and the spiral.5 token colours in posts.
     url: https://github.com/spiral-group/spiral-app-shell
-    exactVersion: 1.1.0
+    exactVersion: 1.2.0
     # path: ../spiral-app-shell/ios
   # AGENT-PLATFORM (Brief 0063): native MatrixRTC media stack. Sibling fork
   # of livekit/client-sdk-swift on the exact 2.16.0 tag (the first release
@@ -178,14 +222,14 @@ packages:
     exactVersion: 1.2.1
   AsyncAlgorithms:
     url: https://github.com/apple/swift-async-algorithms
-    exactVersion: 1.1.6
+    exactVersion: 1.1.7
   # AGENT-PLATFORM (Brief 0067): test-only, for CallKitServiceTests (upstream dropped it with ElementCallService).
   Clocks:
     url: https://github.com/pointfreeco/swift-clocks
     exactVersion: 1.1.0 # 1.1.1 pulls swift-issue-reporting, which clashes with xctest-dynamic-overlay
   Collections:
     url: https://github.com/apple/swift-collections
-    exactVersion: 1.7.1
+    exactVersion: 1.7.5
   DeviceKit:
     url: https://github.com/devicekit/DeviceKit
     exactVersion: 5.9.0
@@ -203,7 +247,7 @@ packages:
     exactVersion: 4.2.2
   Kingfisher:
     url: https://github.com/onevcat/Kingfisher
-    exactVersion: 8.13.0
+    exactVersion: 8.14.0
   KZFileWatchers:
     url: https://github.com/krzysztofzablocki/KZFileWatchers
     exactVersion: 1.2.0
@@ -215,7 +259,7 @@ packages:
     exactVersion: 1.3.0
   Mantis:
     url: https://github.com/guoyingtao/Mantis
-    exactVersion: 3.1.0
+    exactVersion: 3.1.1
   MapLibre:
     url: https://github.com/maplibre/maplibre-gl-native-distribution
     exactVersion: 6.31.0
@@ -223,13 +267,13 @@ packages:
   # analytics or crash data (docs/project/DECISIONS.md, App Review pass).
   SnapshotTesting:
     url: https://github.com/pointfreeco/swift-snapshot-testing
-    exactVersion: 1.19.6
+    exactVersion: 1.19.7
   SwiftFlow:
     url: https://github.com/tevelee/SwiftUI-Flow.git
-    exactVersion: 3.5.1
+    exactVersion: 3.5.5
   SwiftSoup:
     url: https://github.com/scinfu/SwiftSoup.git
-    exactVersion: 2.13.9
+    exactVersion: 2.14.3
   SwiftState:
     url: https://github.com/ReactKit/SwiftState
     exactVersion: 6.0.1

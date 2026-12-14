@@ -138,7 +138,7 @@ struct MessageComposer<Trailing: View>: View { // AGENT-PLATFORM (Brief 0083): t
     }
 }
 
-private struct MessageComposerReplyHeader: View {
+struct MessageComposerReplyHeader: View {
     let replyDetails: TimelineItemReplyDetails
     let action: () -> Void
     

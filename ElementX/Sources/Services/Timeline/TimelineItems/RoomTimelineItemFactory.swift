@@ -61,9 +61,13 @@ nonisolated struct RoomTimelineItemFactory: RoomTimelineItemFactoryProtocol {
             return buildUnsupportedTimelineItem(eventItemProxy, eventType, error, isOutgoing)
         case .failedToParseState(let eventType, _, let error):
             return buildUnsupportedTimelineItem(eventItemProxy, eventType, error, isOutgoing)
-        case .state(_, let content):
+        case .state(let stateKey, let content): // AGENT-PLATFORM: stateKey
             if isDM, case .roomCreate = content {
                 return nil
+            }
+            // AGENT-PLATFORM (W6 § 8): the tools row, as Rust reads it.
+            if case .custom(let eventType) = content, eventType == SpiralToolsTimeline.stateEventType {
+                return buildSpiralToolsStateTimelineItem(for: eventItemProxy, stateKey: stateKey, isOutgoing: isOutgoing)
             }
             return buildStateTimelineItem(for: eventItemProxy, state: content, isOutgoing: isOutgoing)
         case .roomMembership(userId: let userID, let displayName, change: let change, let reason):
@@ -185,9 +189,10 @@ nonisolated struct RoomTimelineItemFactory: RoomTimelineItemFactoryProtocol {
             .text(.init(body: content.title))
         // AGENT-PLATFORM (Brief 0073): a notice quoted in a reply reads in
         // the reader's language, as it does in the timeline — and, as there,
-        // only an agent's; anyone else's is the plain body it carries.
+        // only this server's agent's (1.0.4, AD66); anyone else's is the plain
+        // body it carries.
         case .other(let msgtype, let body, let data):
-            .text(.init(body: (SpiralAgentID.isAgent(senderID) ? SpiralNotice(msgtype: msgtype, data: data) : nil)?.plainText ?? body))
+            .text(.init(body: (SpiralAgentRoomGrants.isLocalAgent(senderID, ownUserID: userID) ? SpiralNotice(msgtype: msgtype, data: data) : nil)?.plainText ?? body))
         case .none:
             .text(.init(body: L10n.commonUnsupportedEvent))
         }
@@ -246,9 +251,10 @@ nonisolated struct RoomTimelineItemFactory: RoomTimelineItemFactoryProtocol {
         // Only the platform's agents post notices (their MXIDs live in the
         // application service's exclusive namespace); from anyone else the
         // same msgtype is plain text — a person cannot forge a «sign-in
-        // phrase changed» or «joined through your invitation» card.
+        // phrase changed» or «joined through your invitation» card. Of THIS
+        // server (1.0.4, AD66): `@agent-…` elsewhere is anybody's name.
         case .other(let msgtype, let body, let data) where msgtype == SpiralNotice.msgtype:
-            let isFromAgent = SpiralAgentID.isAgent(eventItemProxy.sender.id)
+            let isFromAgent = SpiralAgentRoomGrants.isLocalAgent(eventItemProxy.sender.id, ownUserID: userID)
             // AGENT-PLATFORM (decision 371): the one kind that stays a message.
             if isFromAgent, let summary = SpiralCallSummary(msgtype: msgtype, data: data) {
                 return buildCallSummaryTimelineItem(eventItemProxy, messageLikeContent, messageContent, summary, body: body, isOutgoing)
@@ -256,7 +262,13 @@ nonisolated struct RoomTimelineItemFactory: RoomTimelineItemFactoryProtocol {
             let notice = isFromAgent ? SpiralNotice(msgtype: msgtype, data: data) : nil
             return buildNoticeTimelineItem(for: eventItemProxy, messageLikeContent, messageContent,
                                            notice: notice, fallbackBody: body, isOutgoing)
+        // AGENT-PLATFORM (1.0.4, AD66): the row has no name on it, so only
+        // this server's agents get one; anyone else's is the text it says.
         case .other(let msgtype, let body, _) where msgtype == InteractiveGeneratingRoomTimelineItem.msgtype:
+            guard SpiralAgentRoomGrants.isLocalAgent(eventItemProxy.sender.id, ownUserID: userID) else {
+                return buildNoticeTimelineItem(for: eventItemProxy, messageLikeContent, messageContent,
+                                               notice: nil, fallbackBody: body, isOutgoing)
+            }
             return InteractiveGeneratingRoomTimelineItem(id: eventItemProxy.id,
                                                          body: body,
                                                          timestamp: eventItemProxy.timestamp,
@@ -742,7 +754,7 @@ nonisolated struct RoomTimelineItemFactory: RoomTimelineItemFactoryProtocol {
         switch encryptedMessage {
         case .megolmV1AesSha2(let sessionID, let cause):
             switch cause {
-            case .unknown:
+            case .unknown, .malformed: // TBC: Should we treat .malformed differently?
                 encryptionType = .megolmV1AesSha2(sessionID: sessionID, cause: .unknown)
                 errorLabel = L10n.commonWaitingForDecryptionKey
             case .verificationViolation:
@@ -1077,18 +1089,8 @@ nonisolated struct RoomTimelineItemFactory: RoomTimelineItemFactoryProtocol {
                                         isOutgoing: Bool) -> RoomTimelineItemProtocol? {
         guard let text = stateEventStringBuilder.buildString(for: state,
                                                              sender: eventItemProxy.sender,
-                                                             isOutgoing: isOutgoing,
-                                                             rawEventJSON: eventItemProxy.debugInfo.originalJSON) else { return nil }
-        // AGENT-PLATFORM: a fold names a run of tool changes.
-        var isAgentToolChange = false
-        if case .custom(let eventType) = state {
-            isAgentToolChange = eventType == SpiralToolsStateReader.eventType
-        }
-        return buildStateTimelineItem(for: eventItemProxy,
-                                      text: text,
-                                      isOutgoing: isOutgoing,
-                                      isAgentToolChange: isAgentToolChange,
-                                      isAgentToolChangeByYou: isAgentToolChange && isAgentToolChangeByYou(eventItemProxy))
+                                                             isOutgoing: isOutgoing) else { return nil }
+        return buildStateTimelineItem(for: eventItemProxy, text: text, isOutgoing: isOutgoing)
     }
     
     private func buildStateMembershipChangeTimelineItem(for eventItemProxy: EventTimelineItemProxy,
@@ -1252,22 +1254,33 @@ nonisolated extension RoomTimelineItemFactory {
 
 // AGENT-PLATFORM: the agent-tools and Interactive Post rows, kept apart from upstream's body.
 private extension RoomTimelineItemFactory {
-    // AGENT-PLATFORM (Brief 0066 § 5.89)
-    func buildSpiralToolsFallbackTimelineItem(for eventItemProxy: EventTimelineItemProxy, isOutgoing: Bool) -> RoomTimelineItemProtocol? {
-        guard let rawEventJSON = eventItemProxy.debugInfo.originalJSON,
-              let text = stateEventStringBuilder.buildSpiralToolsFallbackString(rawEventJSON: rawEventJSON,
-                                                                                sender: eventItemProxy.sender) else {
+    // AGENT-PLATFORM (Brief 0043/0044; W6 § 8): a `com.spiral.tools` state event's row. A fold names a run of them.
+    func buildSpiralToolsStateTimelineItem(for eventItemProxy: EventTimelineItemProxy, stateKey: String, isOutgoing: Bool) -> RoomTimelineItemProtocol? {
+        guard let row = spiralToolsStateRow(rawJson: eventItemProxy.debugInfo.originalJSON,
+                                            sender: eventItemProxy.sender.id,
+                                            stateKey: stateKey,
+                                            ownUserId: userID) else {
             return nil
         }
         return buildStateTimelineItem(for: eventItemProxy,
-                                      text: text,
+                                      text: stateEventStringBuilder.buildSpiralToolsRowString(row, sender: eventItemProxy.sender),
                                       isOutgoing: isOutgoing,
-                                      isAgentToolChangeByYou: isAgentToolChangeByYou(eventItemProxy))
+                                      isAgentToolChange: true,
+                                      isAgentToolChangeByYou: row.isByYou)
     }
 
-    func isAgentToolChangeByYou(_ eventItemProxy: EventTimelineItemProxy) -> Bool {
-        guard let rawEventJSON = eventItemProxy.debugInfo.originalJSON else { return false }
-        return stateEventStringBuilder.isSpiralToolsEventByYou(rawEventJSON: rawEventJSON, sender: eventItemProxy.sender)
+    // AGENT-PLATFORM (Brief 0066 § 5.89): the fallback the platform sends when the room refused the state row reads as
+    // the row it stands in for; every other custom message-like event stays hidden, as upstream has it.
+    func buildSpiralToolsFallbackTimelineItem(for eventItemProxy: EventTimelineItemProxy, isOutgoing: Bool) -> RoomTimelineItemProtocol? {
+        guard let row = spiralToolsFallbackRow(rawJson: eventItemProxy.debugInfo.originalJSON,
+                                               sender: eventItemProxy.sender.id,
+                                               ownUserId: userID) else {
+            return nil
+        }
+        return buildStateTimelineItem(for: eventItemProxy,
+                                      text: stateEventStringBuilder.buildSpiralToolsRowString(row, sender: eventItemProxy.sender),
+                                      isOutgoing: isOutgoing,
+                                      isAgentToolChangeByYou: row.isByYou)
     }
     
     /// The row for an Interactive Post.

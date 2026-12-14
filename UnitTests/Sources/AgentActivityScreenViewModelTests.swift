@@ -55,7 +55,7 @@ struct AgentActivityScreenViewModelTests {
                                                                                       nextCursor: nil))
 
         let viewModel = AgentActivityScreenViewModel(agentID: "agent-1",
-                                                     store: AgentsStore(service: service),
+                                                     store: AgentsStore.standalone(service: service),
                                                      clientProxy: ClientProxyMock(.init()))
 
         let deferred = deferFulfillment(viewModel.context.observe(\.viewState.listState)) {
@@ -83,7 +83,7 @@ struct AgentActivityScreenViewModelTests {
         let service = AgentPlatformServiceMock()
         service.listAgentActivityAgentIDFilterCursorLimitReturnValue = .success(.init(items: [Self.executedEntry],
                                                                                       nextCursor: nil))
-        let store = AgentsStore(service: service)
+        let store = try await AgentsStore.streamed(service: service)
         let viewModel = AgentActivityScreenViewModel(agentID: "agent-1",
                                                      store: store,
                                                      clientProxy: ClientProxyMock(.init()))
@@ -94,7 +94,7 @@ struct AgentActivityScreenViewModelTests {
         service.listAgentActivityAgentIDFilterCursorLimitReturnValue = .success(.init(items: [Self.pendingEntry, Self.executedEntry],
                                                                                       nextCursor: nil))
         let updated = deferFulfillment(viewModel.context.observe(\.viewState.items)) { $0.count == 2 }
-        store.apply([.agentActivity(agentID: "agent-1")])
+        try await store.apply([.agentActivity(agentID: "agent-1")])
         try await updated.fulfill()
 
         #expect(service.listAgentActivityAgentIDFilterCursorLimitCallsCount == 2)
@@ -108,7 +108,7 @@ struct AgentActivityScreenViewModelTests {
                                                                                       nextCursor: nil))
 
         let viewModel = AgentActivityScreenViewModel(agentID: "agent-1",
-                                                     store: AgentsStore(service: service),
+                                                     store: AgentsStore.standalone(service: service),
                                                      clientProxy: ClientProxyMock(.init()))
         try await Task.sleep(for: .milliseconds(20))
         #expect(service.listAgentActivityAgentIDFilterCursorLimitCallsCount == 1)
@@ -124,7 +124,7 @@ struct AgentActivityScreenViewModelTests {
         service.listAgentActivityAgentIDFilterCursorLimitReturnValue = .failure(.serverError(status: 500))
 
         let viewModel = AgentActivityScreenViewModel(agentID: "agent-1",
-                                                     store: AgentsStore(service: service),
+                                                     store: AgentsStore.standalone(service: service),
                                                      clientProxy: ClientProxyMock(.init()))
 
         let deferred = deferFulfillment(viewModel.context.observe(\.viewState.listState)) {
@@ -143,7 +143,7 @@ struct AgentActivityScreenViewModelTests {
                                                                                       nextCursor: nil))
 
         let viewModel = AgentActivityScreenViewModel(agentID: "agent-1",
-                                                     store: AgentsStore(service: service),
+                                                     store: AgentsStore.standalone(service: service),
                                                      clientProxy: ClientProxyMock(.init()))
         try await Task.sleep(for: .milliseconds(20))
         #expect(service.listAgentActivityAgentIDFilterCursorLimitReceivedArguments?.filter == .all)
@@ -164,7 +164,7 @@ struct AgentActivityScreenViewModelTests {
                                                                                       nextCursor: nil))
 
         let viewModel = AgentActivityScreenViewModel(agentID: "agent-1",
-                                                     store: AgentsStore(service: service),
+                                                     store: AgentsStore.standalone(service: service),
                                                      clientProxy: ClientProxyMock(.init()))
         try await Task.sleep(for: .milliseconds(20))
         #expect(service.listAgentActivityAgentIDFilterCursorLimitCallsCount == 1)
@@ -194,7 +194,7 @@ struct AgentActivityScreenViewModelTests {
         }
 
         let viewModel = AgentActivityScreenViewModel(agentID: "agent-1",
-                                                     store: AgentsStore(service: service),
+                                                     store: AgentsStore.standalone(service: service),
                                                      clientProxy: ClientProxyMock(.init()))
         try await Task.sleep(for: .milliseconds(20))
         #expect(viewModel.context.viewState.items.count == 2)
@@ -237,7 +237,7 @@ struct AgentActivityScreenViewModelTests {
         }
 
         let viewModel = AgentActivityScreenViewModel(agentID: "agent-1",
-                                                     store: AgentsStore(service: service),
+                                                     store: AgentsStore.standalone(service: service),
                                                      clientProxy: ClientProxyMock(.init()))
         try await Task.sleep(for: .milliseconds(30))
 
@@ -264,7 +264,7 @@ struct AgentActivityScreenViewModelTests {
         }
 
         let viewModel = AgentActivityScreenViewModel(agentID: "agent-1",
-                                                     store: AgentsStore(service: service),
+                                                     store: AgentsStore.standalone(service: service),
                                                      clientProxy: ClientProxyMock(.init()))
         try await Task.sleep(for: .milliseconds(20))
         viewModel.context.send(viewAction: .loadMore)
@@ -364,7 +364,7 @@ struct AgentActivityScreenViewModelTests {
                       "voice.leave_call", "voice.switch_mode", "voice.summarize_so_far", "voice.list_recent_calls",
                       "voice.fetch_call_summary", "voice.fetch_call_transcript_window", "session.set_control",
                       "session.save_as_room_default", "tool.arm", "tool.disable", "tool.fire", "interactive.draft",
-                      "interactive.studio", "interactive.post"])
+                      "interactive.studio", "interactive.post", "voice.record_call"])
     func knownCapabilitiesHaveTheirOwnLabel(_ capability: String) {
         #expect(AgentActivityLabels.action(forCapability: capability) != UntranslatedL10n.screenAgentActivityActionOther)
     }
@@ -378,11 +378,47 @@ struct AgentActivityScreenViewModelTests {
                       "no_contact_relationship", "outside_conversation", "not_offered", "blocked_visitor", "strategy_no_op",
                       "group_room_not_woken", "notice_would_need_consent", "rate_limited", "already_asked_owner",
                       "booth_displacement_voice_master", "relationship_unavailable", "visitor_policy_reply",
-                      "message_passed_to_owner_notice"])
+                      "message_passed_to_owner_notice", "e2ee_state_unknown", "recording_covered", "owner_dm_unreachable",
+                      "agent_not_joined", "tool_member_unavailable"])
     func knownReasonsHaveALabel(_ code: String) {
         #expect(AgentActivityLabels.reason(forPolicyReason: code) != nil)
     }
+
+    /// 1.0.4 low #28 (DEBT § 404 L2): an assistant that stayed out of a call because another one records it
+    /// leaves only its action-log row (`voice.record_call`, `recording_covered`); the row says what happened.
+    @Test
+    func aRecordingAnotherAssistantCoversSaysSo() {
+        #expect(AgentActivityLabels.action(forCapability: "voice.record_call")
+            == UntranslatedL10n.screenAgentActivityActionRecordCall)
+        #expect(AgentActivityLabels.reason(forPolicyReason: "recording_covered", capabilityName: "voice.record_call")
+            == UntranslatedL10n.screenAgentActivityReasonRecordingCovered)
+    }
+
+    /// 1.0.4 low #28: an action refused because the chat's encryption couldn't be checked (the gate's
+    /// fail-closed step, `DenialReason::E2eeStateUnknown`) says why.
+    @Test
+    func anActionRefusedForAnUnknownEncryptionStateSaysWhy() {
+        #expect(AgentActivityLabels.reason(forPolicyReason: "e2ee_state_unknown")
+            == UntranslatedL10n.screenAgentActivityReasonE2eeStateUnknown)
+    }
     
+    /// 1.0.4: the agent couldn't reach its owner because they left their chat with it (`owner_dm_unreachable`), and
+    /// an event skipped in a room the agent hadn't joined yet (backend 980a367f, `agent_not_joined`), each say why.
+    @Test(arguments: [("owner_dm_unreachable", UntranslatedL10n.screenAgentActivityReasonOwnerDmUnreachable),
+                      ("agent_not_joined", UntranslatedL10n.screenAgentActivityReasonAgentNotJoined)])
+    func theOwnerLeftAndTheNotJoinedReasonsSayWhy(code: String, label: String) {
+        #expect(AgentActivityLabels.reason(forPolicyReason: code) == label)
+    }
+
+    /// 1.0.4 (backend 3dd9f62d): a GDPR erase turned a tool off because a person on its sender or speaker list is no
+    /// longer available. The platform did it, not the owner, so the row says why instead of «You asked».
+    @Test
+    func aToolTheEraseTurnedOffSaysWhyAndNotThatTheOwnerAsked() {
+        let label = AgentActivityLabels.reason(forPolicyReason: "tool_member_unavailable", capabilityName: "tool.disable")
+        #expect(label == "A person on its list is no longer available")
+        #expect(label != UntranslatedL10n.screenAgentActivityReasonOwnerBypass)
+    }
+
     /// The visitor choices' reasons are the owner's setting, not a request.
     @Test(arguments: ["visitor_policy_reply", "message_passed_to_owner_notice"])
     func visitorPolicyReasonsAreNotARequest(_ code: String) {
@@ -443,7 +479,7 @@ struct AgentActivityScreenViewModelTests {
         service.listAgentActivityAgentIDFilterCursorLimitReturnValue = .success(.init(items: [], nextCursor: nil))
 
         let viewModel = AgentActivityScreenViewModel(agentID: "agent-1",
-                                                     store: AgentsStore(service: service),
+                                                     store: AgentsStore.standalone(service: service),
                                                      clientProxy: ClientProxyMock(.init()))
 
         let deferred = deferFulfillment(viewModel.context.observe(\.viewState.listState)) {
@@ -533,7 +569,7 @@ struct AgentActivityScreenViewModelTests {
         service.listAgentActivityAgentIDFilterCursorLimitReturnValue = .success(.init(items: [withApproval, Self.executedEntry], nextCursor: nil))
         let clientProxy = ClientProxyMock(.init())
         clientProxy.roomSummaryForIdentifierClosure = { $0 == "!example:spiral.md" ? .mock(id: $0, name: "Book club") : nil }
-        let viewModel = AgentActivityScreenViewModel(agentID: "agent-1", store: AgentsStore(service: service), clientProxy: clientProxy)
+        let viewModel = AgentActivityScreenViewModel(agentID: "agent-1", store: AgentsStore.standalone(service: service), clientProxy: clientProxy)
         
         let loaded = deferFulfillment(viewModel.context.observe(\.viewState.listState)) { if case .loaded = $0 { true } else { false } }
         try await loaded.fulfill()

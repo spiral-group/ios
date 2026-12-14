@@ -250,7 +250,7 @@ private struct FeedActivityRow: View {
                     .font(.system(size: 9, weight: .bold))
                     .foregroundStyle(.compound.iconOnSolidPrimary)
                     .frame(width: 18, height: 18)
-                    .background(.compound.iconCriticalPrimary, in: .circle)
+                    .background(FeedActivityBadgeStyle.likeFill, in: .circle)
             case .comment, .reply:
                 CompoundIcon(\.chatSolid, size: .custom(11), relativeTo: .compound.bodyXS)
                     .foregroundStyle(.compound.iconOnSolidPrimary)
@@ -259,6 +259,15 @@ private struct FeedActivityRow: View {
             }
         }
         .overlay { Circle().stroke(.compound.bgCanvasDefault, lineWidth: 2) }
+    }
+}
+
+/// The colours of the badge on an activity's avatar.
+enum FeedActivityBadgeStyle {
+    /// The like badge's disc, under a white heart: 4.52:1 in both themes, where the critical icon red read 2.82:1 in
+    /// dark (DECISIONS 2026-11-29).
+    static var likeFill: Color {
+        .compound.bgCriticalPrimary
     }
 }
 
@@ -296,7 +305,7 @@ struct FeedActivityScreen_Previews: PreviewProvider, TestablePreview, SpiralGate
         let notices = unreadNotices > 0 ? Array(FeedPreviewData.notices.prefix(1)) : []
         service.noticesCursorLimitLanguageReturnValue = .success(FeedNoticePage(items: notices, nextCursor: nil, unread: unreadNotices))
         return FeedActivityScreenViewModel(feedService: service,
-                                           store: FeedStore(feedService: service, currentUserID: "@me:spiral.md"),
+                                           store: FeedStore.standalone(feedService: service, currentUserID: "@me:spiral.md"),
                                            mediaProvider: MediaProviderMock(.init()),
                                            userIndicatorController: UserIndicatorControllerMock())
     }

@@ -19,8 +19,8 @@ struct FeedActivityScreenViewModelTests {
     private let notices = PassthroughSubject<Int, Never>()
     private let store: FeedStore
 
-    init() {
-        store = FeedStore(feedService: service, currentUserID: "@me:spiral.md")
+    init() async throws {
+        store = try await FeedStore.streamed(feedService: service, currentUserID: "@me:spiral.md")
         service.noticesUnreadPublisher = notices.eraseToAnyPublisher()
         service.noticesCursorLimitLanguageReturnValue = .success(FeedNoticePage(items: [], nextCursor: nil, unread: 0))
         service.markActivitySeenUpToReturnValue = .success(0)
@@ -92,7 +92,7 @@ struct FeedActivityScreenViewModelTests {
         service.activityCursorLimitReturnValue = .success(FeedActivityPage(items: FeedPreviewData.activity, nextCursor: nil, unread: 0))
 
         let moved = deferFulfillment(viewModel.context.observe(\.viewState.items.count)) { $0 == FeedPreviewData.activity.count }
-        store.apply([.activity])
+        try await store.apply([.activity])
         try await moved.fulfill()
         #expect(service.activityCursorLimitReceivedArguments?.limit == FeedActivityScreenViewModel.pageSize)
     }
@@ -101,7 +101,7 @@ struct FeedActivityScreenViewModelTests {
     @Test
     func activityOffScreenReadsTheCountThenTheListWhenItShows() async throws {
         let viewModel = try await loadedViewModel(.success(FeedActivityPage(items: Array(FeedPreviewData.activity.prefix(1)), nextCursor: nil, unread: 0)))
-        store.apply([.activity])
+        try await store.apply([.activity])
         await store.settle()
         #expect(service.activityCursorLimitCallsCount == 2)
         #expect(service.activityCursorLimitReceivedArguments?.limit == 1)
@@ -120,7 +120,7 @@ struct FeedActivityScreenViewModelTests {
         viewModel.context.send(viewAction: .appeared)
         service.activityCursorLimitReturnValue = .failure(.transport)
 
-        store.apply([.activity])
+        try await store.apply([.activity])
         await store.settle()
 
         #expect(service.activityCursorLimitCallsCount == 2)
@@ -155,6 +155,100 @@ struct FeedActivityScreenViewModelTests {
 
         #expect(viewModel.context.viewState.items.map(\.id) == FeedPreviewData.activity.prefix(4).map(\.id))
         #expect(service.activityCursorLimitReceivedArguments?.cursor == "c2")
+    }
+
+    /// Defects 2026-11-25 § 11: the next page is on its way when `feed.activity` reads the list again, and
+    /// that read fails. The page's answer was dropped and the bottom row spun for good; now it reads on.
+    @Test
+    func aPageDroppedByAFailedReadAgainLeavesTheListAbleToLoadMore() async throws {
+        let activity = FeedPreviewData.activity
+        let pageTwo = FeedReadGate()
+        service.activityCursorLimitClosure = { [service] cursor, _ in
+            guard let cursor else {
+                let isFirstRead = service.activityCursorLimitReceivedInvocations.count(where: { $0.cursor == nil }) == 1
+                return isFirstRead ? .success(FeedActivityPage(items: Array(activity.prefix(2)), nextCursor: "a1", unread: 0)) : .failure(.transport)
+            }
+            await pageTwo.wait()
+            return .success(FeedActivityPage(items: [cursor == "a1" ? activity[2] : activity[3]], nextCursor: "a2", unread: 0))
+        }
+        let cursorReads = { [service] in service.activityCursorLimitReceivedInvocations.count(where: { $0.cursor != nil }) }
+        let viewModel = try await loadedViewModel(.failure(.transport)) // The closure answers.
+        viewModel.context.send(viewAction: .appeared)
+
+        let loading = deferFulfillment(viewModel.context.observe(\.viewState.sentinel)) { $0 == .loading }
+        viewModel.context.send(viewAction: .loadMore)
+        try await loading.fulfill()
+
+        try await store.apply([.activity])
+        await store.settle()
+        #expect(service.activityCursorLimitReceivedInvocations.count(where: { $0.cursor == nil }) == 2)
+        let reads = cursorReads()
+        pageTwo.open()
+
+        await feedEventually("A page dropped by a failed read again left Activity's bottom row spinning") {
+            viewModel.context.viewState.sentinel?.isReadyToLoadMore == true
+        }
+        viewModel.context.send(viewAction: .loadMore)
+        await feedEventually("Scrolling to the bottom after a dropped page read nothing more") { cursorReads() > reads }
+    }
+
+    /// An old cursor starts from the first page, and that read fails: the bottom row offers the read again
+    /// instead of spinning with nothing on its way (defects 2026-11-25 § 11).
+    @Test
+    func anInvalidCursorWhoseFirstPageFailsDoesNotLeaveTheSpinner() async throws {
+        let activity = FeedPreviewData.activity
+        service.activityCursorLimitClosure = { [service] cursor, _ in
+            guard cursor == nil else { return .failure(.invalidCursor) }
+            let isFirstRead = service.activityCursorLimitReceivedInvocations.count(where: { $0.cursor == nil }) == 1
+            return isFirstRead ? .success(FeedActivityPage(items: Array(activity.prefix(2)), nextCursor: "a1", unread: 0)) : .failure(.transport)
+        }
+        let viewModel = try await loadedViewModel(.failure(.transport)) // The closure answers.
+
+        viewModel.context.send(viewAction: .loadMore)
+        await feedEventually("A failed first page after an old cursor left Activity's bottom row spinning") {
+            viewModel.context.viewState.sentinel == .failed(cursor: "a1")
+        }
+        #expect(viewModel.context.viewState.items.map(\.id) == activity.prefix(2).map(\.id))
+        // Nobody pulled to refresh: the failed row says it, no "couldn't refresh".
+        #expect(!indicators.submitIndicatorDelayReceivedInvocations.contains { $0.indicator.title == UntranslatedL10n.screenFeedActivityRefreshFailed })
+    }
+
+    /// An old cursor starts from the first page, and `feed.activity` reads the list again meanwhile, which
+    /// fails: the first page's answer is dropped, nothing the person asked for failed, and the bottom row
+    /// reads on rather than spinning or saying "couldn't load".
+    @Test
+    func anInvalidCursorSupersededByAReadAgainDoesNotLeaveTheSpinner() async throws {
+        let activity = FeedPreviewData.activity
+        let firstPageAgain = FeedReadGate()
+        service.activityCursorLimitClosure = { [service] cursor, _ in
+            guard cursor == nil else { return .failure(.invalidCursor) }
+            switch service.activityCursorLimitReceivedInvocations.count(where: { $0.cursor == nil }) {
+            case 1:
+                return .success(FeedActivityPage(items: Array(activity.prefix(2)), nextCursor: "a1", unread: 0))
+            case 2:
+                await firstPageAgain.wait()
+                return .success(FeedActivityPage(items: Array(activity.prefix(2)), nextCursor: "a1", unread: 0))
+            default:
+                return .failure(.transport)
+            }
+        }
+        let viewModel = try await loadedViewModel(.failure(.transport)) // The closure answers.
+        viewModel.context.send(viewAction: .appeared)
+
+        viewModel.context.send(viewAction: .loadMore)
+        await feedEventually("The old cursor did not start from the first page") {
+            service.activityCursorLimitReceivedInvocations.count(where: { $0.cursor == nil }) == 2
+        }
+        try await store.apply([.activity])
+        await store.settle()
+        #expect(service.activityCursorLimitReceivedInvocations.count(where: { $0.cursor == nil }) == 3)
+        firstPageAgain.open()
+
+        await feedEventually("A first page dropped by a read again left Activity's bottom row spinning") {
+            viewModel.context.viewState.sentinel != .loading
+        }
+        #expect(viewModel.context.viewState.sentinel == .idle(cursor: "a1"))
+        #expect(viewModel.context.viewState.items.map(\.id) == activity.prefix(2).map(\.id))
     }
 
     @Test
@@ -239,7 +333,7 @@ struct FeedActivityScreenViewModelTests {
 @MainActor
 struct FeedActivityItemTests {
     @Test
-    func aLikeGroupNamesTheNewestAndCountsTheRest() throws {
+    func aLikeGroupNamesTheNewestAndCountsTheRest() async throws {
         let group = try #require(FeedPreviewData.activity.first)
         let item = FeedActivityItem(entry: group)
 
@@ -282,8 +376,8 @@ struct FeedLikersScreenViewModelTests {
     private let blocked = CurrentValueSubject<[String]?, Never>([])
     private let store: FeedStore
 
-    init() {
-        store = FeedStore(feedService: service, currentUserID: "@me:spiral.md")
+    init() async throws {
+        store = try await FeedStore.streamed(feedService: service, currentUserID: "@me:spiral.md")
     }
 
     private func loadedViewModel(_ result: Result<FeedLikersPage, FeedError>) async throws -> FeedLikersScreenViewModel {
@@ -328,17 +422,17 @@ struct FeedLikersScreenViewModelTests {
         service.likersPostIDCursorLimitReturnValue = .success(FeedLikersPage(items: FeedPreviewData.likers, nextCursor: nil))
 
         let more = deferFulfillment(viewModel.context.observe(\.viewState.likers.count)) { $0 == FeedPreviewData.likers.count }
-        store.apply([.counts(postID: FeedPreviewData.textPost.id, counts: FeedCounts(likes: 9, comments: 0, shares: 0))])
+        try await store.apply([.counts(postID: FeedPreviewData.textPost.id, counts: FeedCounts(likes: 9, comments: 0, shares: 0))])
         try await more.fulfill()
 
         service.likersPostIDCursorLimitReturnValue = .failure(.transport)
-        store.apply([.counts(postID: FeedPreviewData.textPost.id, counts: FeedCounts(likes: 10, comments: 0, shares: 0))])
+        try await store.apply([.counts(postID: FeedPreviewData.textPost.id, counts: FeedCounts(likes: 10, comments: 0, shares: 0))])
         await store.settle()
         #expect(service.likersPostIDCursorLimitCallsCount == 3)
         #expect(viewModel.context.viewState.likers.count == FeedPreviewData.likers.count)
 
         // The same count again is not a move: nothing more is read.
-        store.apply([.counts(postID: FeedPreviewData.textPost.id, counts: FeedCounts(likes: 10, comments: 1, shares: 0))])
+        try await store.apply([.counts(postID: FeedPreviewData.textPost.id, counts: FeedCounts(likes: 10, comments: 1, shares: 0))])
         await store.settle()
         #expect(service.likersPostIDCursorLimitCallsCount == 3)
     }
@@ -367,6 +461,100 @@ struct FeedLikersScreenViewModelTests {
         let all = deferFulfillment(viewModel.context.observe(\.viewState.likers.count)) { $0 == FeedPreviewData.likers.count }
         try await all.fulfill()
         #expect(viewModel.context.viewState.sentinel == nil)
+    }
+
+    /// Defects 2026-11-25 § 11: more people are on their way when the post's likes move and read who liked
+    /// again, and that read fails. The page's answer was dropped and the bottom row spun for good; now it reads on.
+    @Test
+    func aPageDroppedByAFailedReadAgainLeavesTheListAbleToLoadMore() async throws {
+        let likers = FeedPreviewData.likers
+        let pageTwo = FeedReadGate()
+        service.likersPostIDCursorLimitClosure = { [service] _, cursor, _ in
+            guard let cursor else {
+                let isFirstRead = service.likersPostIDCursorLimitReceivedInvocations.count(where: { $0.cursor == nil }) == 1
+                return isFirstRead ? .success(FeedLikersPage(items: Array(likers.prefix(2)), nextCursor: "l1")) : .failure(.transport)
+            }
+            await pageTwo.wait()
+            return .success(FeedLikersPage(items: [cursor == "l1" ? likers[2] : likers[3]], nextCursor: "l2"))
+        }
+        let cursorReads = { [service] in service.likersPostIDCursorLimitReceivedInvocations.count(where: { $0.cursor != nil }) }
+        let viewModel = try await loadedViewModel(.failure(.transport)) // The closure answers.
+        store.upsert([FeedPreviewData.textPost])
+        viewModel.context.send(viewAction: .appeared)
+
+        let loading = deferFulfillment(viewModel.context.observe(\.viewState.sentinel)) { $0 == .loading }
+        viewModel.context.send(viewAction: .loadMore)
+        try await loading.fulfill()
+
+        try await store.apply([.counts(postID: FeedPreviewData.textPost.id, counts: FeedCounts(likes: 9, comments: 0, shares: 0))])
+        await store.settle()
+        #expect(service.likersPostIDCursorLimitReceivedInvocations.count(where: { $0.cursor == nil }) == 2)
+        let reads = cursorReads()
+        pageTwo.open()
+
+        await feedEventually("A page dropped by a failed read again left who liked's bottom row spinning") {
+            viewModel.context.viewState.sentinel?.isReadyToLoadMore == true
+        }
+        viewModel.context.send(viewAction: .loadMore)
+        await feedEventually("Scrolling to the bottom after a dropped page read nothing more") { cursorReads() > reads }
+    }
+
+    /// An old cursor starts from the first page, and that read fails: the bottom row offers the read again
+    /// instead of spinning with nothing on its way (defects 2026-11-25 § 11).
+    @Test
+    func anInvalidCursorWhoseFirstPageFailsDoesNotLeaveTheSpinner() async throws {
+        let likers = FeedPreviewData.likers
+        service.likersPostIDCursorLimitClosure = { [service] _, cursor, _ in
+            guard cursor == nil else { return .failure(.invalidCursor) }
+            let isFirstRead = service.likersPostIDCursorLimitReceivedInvocations.count(where: { $0.cursor == nil }) == 1
+            return isFirstRead ? .success(FeedLikersPage(items: Array(likers.prefix(2)), nextCursor: "l1")) : .failure(.transport)
+        }
+        let viewModel = try await loadedViewModel(.failure(.transport)) // The closure answers.
+
+        viewModel.context.send(viewAction: .loadMore)
+        await feedEventually("A failed first page after an old cursor left who liked's bottom row spinning") {
+            viewModel.context.viewState.sentinel == .failed(cursor: "l1")
+        }
+        #expect(viewModel.context.viewState.likers == Array(likers.prefix(2)))
+    }
+
+    /// An old cursor starts from the first page, and the post's likes move and read who liked again
+    /// meanwhile, which fails: the first page's answer is dropped, nothing the person asked for failed, and
+    /// the bottom row reads on rather than spinning or saying "couldn't load".
+    @Test
+    func anInvalidCursorSupersededByAReadAgainDoesNotLeaveTheSpinner() async throws {
+        let likers = FeedPreviewData.likers
+        let firstPageAgain = FeedReadGate()
+        service.likersPostIDCursorLimitClosure = { [service] _, cursor, _ in
+            guard cursor == nil else { return .failure(.invalidCursor) }
+            switch service.likersPostIDCursorLimitReceivedInvocations.count(where: { $0.cursor == nil }) {
+            case 1:
+                return .success(FeedLikersPage(items: Array(likers.prefix(2)), nextCursor: "l1"))
+            case 2:
+                await firstPageAgain.wait()
+                return .success(FeedLikersPage(items: Array(likers.prefix(2)), nextCursor: "l1"))
+            default:
+                return .failure(.transport)
+            }
+        }
+        let viewModel = try await loadedViewModel(.failure(.transport)) // The closure answers.
+        store.upsert([FeedPreviewData.textPost])
+        viewModel.context.send(viewAction: .appeared)
+
+        viewModel.context.send(viewAction: .loadMore)
+        await feedEventually("The old cursor did not start from the first page") {
+            service.likersPostIDCursorLimitReceivedInvocations.count(where: { $0.cursor == nil }) == 2
+        }
+        try await store.apply([.counts(postID: FeedPreviewData.textPost.id, counts: FeedCounts(likes: 9, comments: 0, shares: 0))])
+        await store.settle()
+        #expect(service.likersPostIDCursorLimitReceivedInvocations.count(where: { $0.cursor == nil }) == 3)
+        firstPageAgain.open()
+
+        await feedEventually("A first page dropped by a read again left who liked's bottom row spinning") {
+            viewModel.context.viewState.sentinel != .loading
+        }
+        #expect(viewModel.context.viewState.sentinel == .idle(cursor: "l1"))
+        #expect(viewModel.context.viewState.likers == Array(likers.prefix(2)))
     }
 
     @Test

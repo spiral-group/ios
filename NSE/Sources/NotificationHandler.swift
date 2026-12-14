@@ -32,8 +32,9 @@ nonisolated class NotificationHandler {
         self.notificationContent = notificationContent
         self.tag = tag
         
-        let eventStringBuilder = RoomMessageEventStringBuilder(attributedStringBuilder: AttributedStringBuilder(mentionBuilder: PlainMentionBuilder()),
-                                                               style: .plain)
+        let eventStringBuilder = RoomMessageEventStringBuilder(attributedStringBuilder: AttributedStringBuilder(mentionBuilder: PlainMentionBuilder(), rendersEmoticonsAsImages: false),
+                                                               style: .plain,
+                                                               ownUserID: userSession.userID) // AGENT-PLATFORM (1.0.4)
         
         notificationContentBuilder = NotificationContentBuilder(messageEventStringBuilder: eventStringBuilder,
                                                                 userSession: userSession)
@@ -365,16 +366,18 @@ nonisolated class NotificationHandler {
         // entirely.
         let remainingRingSeconds = max(0,
                                        (Int(expirationTimestamp) - Int(timestamp)) / 1000)
-        var payload = [CallKitNotificationKey.isDM.rawValue: ringingRoom.isDM,
-                       CallKitNotificationKey.roomID.rawValue: roomID,
-                       CallKitNotificationKey.roomDisplayName.rawValue: roomDisplayName,
-                       CallKitNotificationKey.callerID.rawValue: callerID,
-                       CallKitNotificationKey.callerDisplayName.rawValue: callerDisplayName ?? roomDisplayName,
-                       CallKitNotificationKey.remainingRingSeconds.rawValue: remainingRingSeconds,
-                       CallKitNotificationKey.rtcNotifyEventID.rawValue: rtcNotifyEventID,
-                       CallKitNotificationKey.isVoiceCall.rawValue: callIntent == RtcCallIntent.audio] as [String: Any]
-        payload[CallKitNotificationKey.callerAvatarData.rawValue] = callerAvatarData
-        
+        // AGENT-PLATFORM (1.0.4, multi-account iOS-3): built by `CallKitVoIPPayload`, with the account the push matched.
+        let payload = CallKitVoIPPayload.make(roomID: roomID,
+                                              roomDisplayName: roomDisplayName,
+                                              isDM: ringingRoom.isDM,
+                                              callerID: callerID,
+                                              callerDisplayName: callerDisplayName,
+                                              callerAvatarData: callerAvatarData,
+                                              remainingRingSeconds: remainingRingSeconds,
+                                              rtcNotifyEventID: rtcNotifyEventID,
+                                              isVoiceCall: callIntent == RtcCallIntent.audio,
+                                              receiverID: userSession.userID)
+
         do {
             try await CXProvider.reportNewIncomingVoIPPushPayload(payload)
             MXLog.info("Call notification delegated to CallKit")

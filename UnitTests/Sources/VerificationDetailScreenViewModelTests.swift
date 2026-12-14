@@ -268,6 +268,148 @@ struct VerificationDetailScreenViewModelTests {
         #expect(service.confirmVerificationIdCallsCount == 0)
     }
 
+    // MARK: - Errors in the person's language (1.0.4 low #15)
+
+    /// A read that failed shows its subtitle in the person's language, not the wire's English
+    /// («transport: …», «unauthorized — token may have rotated»).
+    @Test(arguments: [AgentPlatformError.transport(underlying: URLError(.notConnectedToInternet)),
+                      .unauthorized,
+                      .serverError(status: 500)])
+    func aFailedReadSaysSomethingWentWrongNotTheWireError(_ error: AgentPlatformError) async throws {
+        let service = AgentPlatformServiceMock()
+        service.fetchVerificationIdReturnValue = .failure(error)
+        let viewModel = VerificationDetailScreenViewModel(verificationID: "verif-1",
+                                                          agentPlatformService: service)
+
+        let failed = deferFulfillment(viewModel.context.observe(\.viewState.detailState)) {
+            if case .failed = $0 { return true }
+            return false
+        }
+        viewModel.context.send(viewAction: .appeared)
+        try await failed.fulfill()
+
+        #expect(viewModel.context.viewState.detailState == .failed(reason: L10n.errorUnknown))
+    }
+
+    /// A confirm that failed (not a 409, which cancels) says so in the person's language.
+    @Test(arguments: [AgentPlatformError.transport(underlying: URLError(.timedOut)),
+                      .unauthorized,
+                      .serverError(status: 500)])
+    func aFailedConfirmSaysSomethingWentWrongNotTheWireError(_ error: AgentPlatformError) async throws {
+        let service = AgentPlatformServiceMock()
+        service.fetchVerificationIdReturnValue = .success(Self.detailWith(state: .pendingOwner, emojis: Self.sevenEmojis))
+        service.confirmVerificationIdReturnValue = .failure(error)
+        let viewModel = VerificationDetailScreenViewModel(verificationID: "verif-1",
+                                                          agentPlatformService: service)
+        try await loadReadyForReview(viewModel)
+
+        let alerted = deferFulfillment(viewModel.context.observe(\.viewState.bindings.alertInfo?.id)) { $0 != nil }
+        viewModel.context.send(viewAction: .confirm)
+        try await alerted.fulfill()
+
+        let alert = try #require(viewModel.context.viewState.bindings.alertInfo)
+        #expect(alert.id == .confirmFailed)
+        #expect(alert.message == L10n.errorUnknown)
+    }
+
+    /// A reject that failed says so in the person's language.
+    @Test(arguments: [AgentPlatformError.transport(underlying: URLError(.timedOut)),
+                      .unauthorized,
+                      .serverError(status: 500)])
+    func aFailedRejectSaysSomethingWentWrongNotTheWireError(_ error: AgentPlatformError) async throws {
+        let service = AgentPlatformServiceMock()
+        service.fetchVerificationIdReturnValue = .success(Self.detailWith(state: .pendingOwner, emojis: Self.sevenEmojis))
+        service.rejectVerificationIdReturnValue = .failure(error)
+        let viewModel = VerificationDetailScreenViewModel(verificationID: "verif-1",
+                                                          agentPlatformService: service)
+        try await loadReadyForReview(viewModel)
+
+        let alerted = deferFulfillment(viewModel.context.observe(\.viewState.bindings.alertInfo?.id)) { $0 != nil }
+        viewModel.context.send(viewAction: .reject)
+        try await alerted.fulfill()
+
+        let alert = try #require(viewModel.context.viewState.bindings.alertInfo)
+        #expect(alert.id == .rejectFailed)
+        #expect(alert.message == L10n.errorUnknown)
+    }
+
+    // MARK: - Pull to refresh (1.0.4 low #23)
+
+    /// The waiting screen tells the person to pull down to refresh; the pull sends `.refresh`, which reads the
+    /// request again and shows the emojis once the keys are exchanged. (Passes today: the contract the screen's
+    /// `.refreshable` calls into.)
+    @Test
+    func aRefreshWhileWaitingShowsTheEmojisOnceTheyAreReady() async throws {
+        let service = AgentPlatformServiceMock()
+        service.fetchVerificationIdReturnValue = .success(Self.detailWith(state: .pendingDhExchange, emojis: nil))
+        let viewModel = VerificationDetailScreenViewModel(verificationID: "verif-1",
+                                                          agentPlatformService: service)
+
+        let waiting = deferFulfillment(viewModel.context.observe(\.viewState.detailState)) { $0 == .waitingForEmojis }
+        viewModel.context.send(viewAction: .appeared)
+        try await waiting.fulfill()
+
+        service.fetchVerificationIdReturnValue = .success(Self.detailWith(state: .pendingOwner, emojis: Self.sevenEmojis))
+        let ready = deferFulfillment(viewModel.context.observe(\.viewState.detailState)) {
+            if case .readyForReview = $0 { return true }
+            return false
+        }
+        viewModel.context.send(viewAction: .refresh)
+        try await ready.fulfill()
+
+        #expect(service.fetchVerificationIdCallsCount == 2)
+    }
+
+    /// A refresh while the emojis are on screen reads nothing: the read would go through `.loading` and take the
+    /// emojis away while the person compares them.
+    @Test
+    func aRefreshWhileTheEmojisShowReadsNothing() async throws {
+        let service = AgentPlatformServiceMock()
+        service.fetchVerificationIdReturnValue = .success(Self.detailWith(state: .pendingOwner, emojis: Self.sevenEmojis))
+        let viewModel = VerificationDetailScreenViewModel(verificationID: "verif-1",
+                                                          agentPlatformService: service)
+        try await loadReadyForReview(viewModel)
+
+        let cleared = deferFailure(viewModel.context.observe(\.viewState.detailState), timeout: .milliseconds(300)) { $0.emojis == nil }
+        viewModel.context.send(viewAction: .refresh)
+        try await cleared.fulfill()
+
+        #expect(service.fetchVerificationIdCallsCount == 1)
+        #expect(viewModel.context.viewState.detailState == .readyForReview(emojis: Self.sevenEmojis))
+    }
+
+    /// The wait is read again quietly: the screen stays on the wait (no `.loading` flash under the pull's
+    /// spinner), and `isRefreshing`, which the pull waits on, goes back to false once the read answers.
+    @Test
+    func aRefreshWhileWaitingStaysOnTheWaitUntilItAnswers() async throws {
+        let service = AgentPlatformServiceMock()
+        service.fetchVerificationIdReturnValue = .success(Self.detailWith(state: .pendingDhExchange, emojis: nil))
+        let viewModel = VerificationDetailScreenViewModel(verificationID: "verif-1",
+                                                          agentPlatformService: service)
+        let waiting = deferFulfillment(viewModel.context.observe(\.viewState.detailState)) { $0 == .waitingForEmojis }
+        viewModel.context.send(viewAction: .appeared)
+        try await waiting.fulfill()
+
+        let noLoading = deferFailure(viewModel.context.observe(\.viewState.detailState), timeout: .milliseconds(300)) { $0 == .loading }
+        let answered = deferFulfillment(viewModel.context.observe(\.viewState.isRefreshing)) { !$0 }
+        viewModel.context.send(viewAction: .refresh)
+        #expect(viewModel.context.viewState.isRefreshing)
+        try await answered.fulfill()
+        try await noLoading.fulfill()
+
+        #expect(service.fetchVerificationIdCallsCount == 2)
+        #expect(viewModel.context.viewState.detailState == .waitingForEmojis)
+    }
+
+    private func loadReadyForReview(_ viewModel: VerificationDetailScreenViewModel) async throws {
+        let ready = deferFulfillment(viewModel.context.observe(\.viewState.detailState)) {
+            if case .readyForReview = $0 { return true }
+            return false
+        }
+        viewModel.context.send(viewAction: .appeared)
+        try await ready.fulfill()
+    }
+
     // MARK: - Fixtures
 
     static let sevenEmojis: [VerificationEmoji] = [
@@ -295,5 +437,39 @@ struct VerificationDetailScreenViewModelTests {
                            deadlineAt: Date(timeIntervalSince1970: 1_700_000_300),
                            decidedAt: nil,
                            decidedBy: nil)
+    }
+}
+
+// AGENT-PLATFORM (1.0.3): upstream 26.11 keys the SAS table by the emoji's index in the spec, while the platform sends
+// the emoji's English name; `VerificationEmoji` finds the index through the English table.
+@MainActor
+struct VerificationEmojiTests {
+    @Test("Every English name in the spec's SAS table resolves to its index")
+    func everyEnglishNameResolves() throws {
+        let path = try #require(Bundle.app.path(forResource: "SAS", ofType: "strings", inDirectory: nil, forLocalization: "en"))
+        let table = try #require(NSDictionary(contentsOfFile: path) as? [String: String])
+        #expect(table.count == 64)
+        
+        for (key, name) in table {
+            let index = try #require(Int(key))
+            #expect(VerificationEmoji.indexByEnglishDescription[name.lowercased()] == index, "\(name)")
+        }
+        #expect(Set(VerificationEmoji.indexByEnglishDescription.values) == Set(0..<64))
+    }
+    
+    @Test("The wire's English name shows in the user's language, whatever its case")
+    func localizedName() throws {
+        defer { Bundle.overrideLocalizations = nil }
+        Bundle.overrideLocalizations = ["uk"]
+        let ukrainianDog = try #require(SASL10n.localizedDescription(for: 0))
+        #expect(ukrainianDog != "Dog")
+        
+        #expect(VerificationEmoji(symbol: "🐶", description: "Dog").localizedDescription == ukrainianDog)
+        #expect(VerificationEmoji(symbol: "🐶", description: "dog").localizedDescription == ukrainianDog)
+    }
+    
+    @Test("A name that isn't in the table is shown as sent")
+    func unknownNamePassesThrough() {
+        #expect(VerificationEmoji(symbol: "🛸", description: "Flying saucer").localizedDescription == "Flying saucer")
     }
 }

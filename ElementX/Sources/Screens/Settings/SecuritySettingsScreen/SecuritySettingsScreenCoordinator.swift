@@ -21,7 +21,7 @@ struct SecuritySettingsScreenCoordinatorParameters {
 
 enum SecuritySettingsScreenCoordinatorAction {
     case newPhrase(addsFirstPhrase: Bool)
-    case addApple
+    case addProvider(SignInProvider) // AGENT-PLATFORM (1.0.4, G7): Apple or Google.
     case manageAccount(url: URL)
     case linkNewDevice
     case secureBackup
@@ -48,8 +48,8 @@ final class SecuritySettingsScreenCoordinator: CoordinatorProtocol {
                 switch action {
                 case .newPhrase(let addsFirstPhrase):
                     actionsSubject.send(.newPhrase(addsFirstPhrase: addsFirstPhrase))
-                case .addApple:
-                    actionsSubject.send(.addApple)
+                case .addProvider(let provider):
+                    actionsSubject.send(.addProvider(provider))
                 case .manageAccount(let url):
                     actionsSubject.send(.manageAccount(url: url))
                 case .linkNewDevice:
@@ -63,9 +63,11 @@ final class SecuritySettingsScreenCoordinator: CoordinatorProtocol {
             .store(in: &cancellables)
     }
     
-    /// A New phrase or Add Apple flow ended, whatever its outcome: the rows read the
+    // AGENT-PLATFORM (1.0.4, lane AN): returns that read, which confirms an Apple or Google link's «added».
+    /// A New phrase, Add Apple or Add Google flow ended, whatever its outcome: the rows read the
     /// account again and the rows take taps again.
-    func signInFlowFinished() {
+    @discardableResult
+    func signInFlowFinished() -> Task<SignInMethods?, Never>? {
         viewModel.signInFlowFinished()
     }
     

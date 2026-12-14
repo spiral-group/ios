@@ -1,0 +1,138 @@
+{
+  "about": "A ring that ended while showing here is spent: every end (declined here, timed out, the caller gone, answered or declined on another device, replaced, given up) and the end of the call it became here make its event spent, and a redelivered push of that event never rings or tells of a missed call again, within its ring time or after it. A ring this process never showed rings when its push comes, a redelivery included. Agreed by the iOS and Android sessions on 2026-12-09 (ANDROID-PLAN, night of 2026-12-09/10, wave 2); for Android's CallSlots and iOS's CallKitService alike. Rows are read like the slots of call-lifecycle-vectors.json: 'given' runs first, then 'events', whose effects are 'effects', in order. 'ringEnded … replaced' and 'ringEnded … givenUp' (R7, R14) are ends the core knows that Android's registry doesn't feed today (a replaced ring is R6, a given-up answer R8 and R15, through the events production feeds); they stay so that no end, whoever feeds it, lets a redelivery ring. An outgoing call is a 'register' of a call with no ring event. Event words: 'ring <call> [remainingMs]' (30000 when left out), 'ringEnded <call id> <why>', 'answer', 'answerGivenUp', 'register' (a call), 'stopping', 'ended' <call id>. A redelivered push is the same ring event under a new call id (each push is a ring of its own until its event is known). Effects: 'showRing <id> <remainingMs>', 'clearRing <id>', 'sendDecline <id>', 'missed <id>'.",
+  "calls": {
+    "r": {"id": "r", "sessionId": "@me", "roomId": "!A", "ringEventId": "$r"},
+    "rAgain": {"id": "r2", "sessionId": "@me", "roomId": "!A", "ringEventId": "$r"},
+    "next": {"id": "n", "sessionId": "@me", "roomId": "!A", "ringEventId": "$next"},
+    "other": {"id": "o", "sessionId": "@me", "roomId": "!B", "ringEventId": "$o"},
+    "otherAgain": {"id": "o2", "sessionId": "@me", "roomId": "!B", "ringEventId": "$o"},
+    "out": {"id": "out", "sessionId": "@me", "roomId": "!A", "ringEventId": null},
+    "rOtherAccount": {"id": "rb", "sessionId": "@b", "roomId": "!A", "ringEventId": "$r"}
+  },
+  "rows": [
+    {
+      "name": "R1 declined here, then its push again within its time: nothing",
+      "given": ["ring r", "ringEnded r declinedHere"],
+      "events": ["ring rAgain 20000"],
+      "effects": [],
+      "slots": {}
+    },
+    {
+      "name": "R2 timed out, then its push again: nothing, not a second missed call",
+      "given": ["ring r", "ringEnded r timeout"],
+      "events": ["ring rAgain 0"],
+      "effects": [],
+      "slots": {}
+    },
+    {
+      "name": "R3 the caller gone, then its push again within its time: nothing",
+      "given": ["ring r", "ringEnded r callerGone"],
+      "events": ["ring rAgain 20000"],
+      "effects": [],
+      "slots": {}
+    },
+    {
+      "name": "R4 answered on another device, then its push again within its time: nothing",
+      "given": ["ring r", "ringEnded r answeredElsewhere"],
+      "events": ["ring rAgain 20000"],
+      "effects": [],
+      "slots": {}
+    },
+    {
+      "name": "R5 declined on another device, then its push again within its time: nothing",
+      "given": ["ring r", "ringEnded r declinedElsewhere"],
+      "events": ["ring rAgain 20000"],
+      "effects": [],
+      "slots": {}
+    },
+    {
+      "name": "R6 replaced by another room's ring, then its push again within its time: nothing, the new ring stays",
+      "given": ["ring r", "ring other"],
+      "events": ["ring rAgain 20000"],
+      "effects": [],
+      "slots": {"ringing": "other"}
+    },
+    {
+      "name": "R7 ended as replaced (an end the core knows; Android's registry feeds R6's instead), then its push again within its time: nothing",
+      "given": ["ring r", "ringEnded r replaced"],
+      "events": ["ring rAgain 20000"],
+      "effects": [],
+      "slots": {}
+    },
+    {
+      "name": "R8 answered, the answer given up before its screen registered (the open timed out, the caller hung up), then its push again within its time: nothing",
+      "given": ["ring r", "answer r", "answerGivenUp r", "ended r"],
+      "events": ["ring rAgain 20000"],
+      "effects": [],
+      "slots": {}
+    },
+    {
+      "name": "R9 answered here and the call over, then its push again within its time: nothing",
+      "given": ["ring r", "answer r", "register r", "stopping r", "ended r"],
+      "events": ["ring rAgain 20000"],
+      "effects": [],
+      "slots": {}
+    },
+    {
+      "name": "R10 every end above, the push again after its time: nothing either",
+      "given": ["ring r", "ringEnded r declinedHere"],
+      "events": ["ring rAgain 0"],
+      "effects": [],
+      "slots": {}
+    },
+    {
+      "name": "R11 a ring never shown here rings when its push comes, a redelivery too",
+      "events": ["ring rAgain 20000"],
+      "effects": ["showRing r2 20000"],
+      "slots": {"ringing": "rAgain"}
+    },
+    {
+      "name": "R12 a new ring in the room of a declined one rings: only the ended ring's event is spent",
+      "given": ["ring r", "ringEnded r declinedHere"],
+      "events": ["ring next"],
+      "effects": ["showRing n 30000"],
+      "slots": {"ringing": "next"}
+    },
+    {
+      "name": "R13 the end itself, as before: declined here clears the ring and sends the decline once",
+      "events": ["ring r", "ringEnded r declinedHere", "ring rAgain 20000"],
+      "effects": ["showRing r 30000", "clearRing r", "sendDecline r"],
+      "slots": {}
+    },
+    {
+      "name": "R14 ended as given up (an end the core knows; Android's registry gives an answer up as R8 does), then its push again within its time: nothing",
+      "given": ["ring r", "ringEnded r givenUp"],
+      "events": ["ring rAgain 20000"],
+      "effects": [],
+      "slots": {}
+    },
+    {
+      "name": "R15 answered, then another room's ring answered before the first registered: the first is given up, and its push again rings nothing",
+      "given": ["ring r", "answer r", "ring other", "answer o", "answerGivenUp r", "ended r"],
+      "events": ["ring rAgain 20000"],
+      "effects": [],
+      "slots": {"accepted": "other"}
+    },
+    {
+      "name": "R16 an outgoing call over a ring in another room declines it, and that ring's push again rings nothing over the call",
+      "given": ["ring other", "register out"],
+      "events": ["ring otherAgain 20000"],
+      "effects": [],
+      "slots": {"active": "out"}
+    },
+    {
+      "name": "R17 an outgoing call in a ringing room takes that ring in, and its push again rings nothing over the call",
+      "given": ["ring r", "register out"],
+      "events": ["ring rAgain 20000"],
+      "effects": [],
+      "slots": {"active": "out"}
+    },
+    {
+      "name": "R18 two accounts on this phone, both in the room, one ring event, two pushes: after the first account's ring ended (any end, here declined), the second account's push for the same event rings nothing (one phone, one ring)",
+      "given": ["ring r", "ringEnded r declinedHere"],
+      "events": ["ring rOtherAccount 20000"],
+      "effects": [],
+      "slots": {}
+    }
+  ]
+}

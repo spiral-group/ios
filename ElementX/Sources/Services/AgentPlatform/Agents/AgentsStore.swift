@@ -1,18 +1,23 @@
 //
 // Copyright 2026 the Spiral authors. AGPL-3.0-or-later.
 //
-// AGENT-PLATFORM: the Agents tab (decision 289, contract § 5 "Agents", § 7).
-// The session's one copy of what the Agents tab reads: the spaces and their
-// agent cards, an agent's detail, activity, usage, blocks and queue, what
-// waits for the owner (the badge and the hub), public profiles, a room's
+// AGENT-PLATFORM: the Agents tab (decision 289, contract § 5 "Agents", § 7;
+// 1.0.4 R1). The session's one copy of what the Agents tab reads: the spaces
+// and their agent cards, an agent's detail, activity, usage, blocks and queue,
+// what waits for the owner (the badge and the hub), public profiles, a room's
 // tools, the AI consent and an agent's edit limits. Every Agents screen renders
-// from here and holds only ids and its own UI state, so a change shows on every
-// screen holding the item. A sync change marks what it names stale; a stale
-// thing on screen is read again once, coalesced, and one off screen when it
-// shows again. A failed read keeps what was shown. Nothing here is kept on disk.
+// from here and holds only ids and its own UI state, so a change shows on
+// every screen holding the item. Nothing here is kept on disk.
+//
+// The rules are spiral-platform's (`SpiralAgentsCore`, the SDK's platform
+// sync): what a sync change marks stale, what is read again and when, the
+// retries, and whether an answer may be written over what is held. This store
+// holds the values the core never sees, performs the reads it asks for with
+// the app's REST service, and writes each answer as the core's verdict says.
 //
 
 import Foundation
+import MatrixRustSDK
 import Observation
 
 /// What the Agents tab reads, named by what a sync change says to read again.
@@ -36,6 +41,8 @@ nonisolated enum AgentsResource: Hashable, CustomStringConvertible {
     case aiConsent
     /// What an agent's edit form may hold. No sync kind names it either: the limits belong to the agent's kind.
     case editSchema(agentID: String)
+    /// One approval, as its open card shows it: the card reads it (`showApproval`).
+    case approval(approvalID: String)
 
     var isAgent: Bool {
         if case .agent = self { true } else { false }
@@ -57,6 +64,7 @@ nonisolated enum AgentsResource: Hashable, CustomStringConvertible {
         case .toolsCatalog(let agentID, let roomID): "tools catalog \(agentID) \(roomID)"
         case .aiConsent: "AI consent"
         case .editSchema(let agentID): "edit schema \(agentID)"
+        case .approval(let approvalID): "approval \(approvalID)"
         }
     }
 
@@ -155,6 +163,8 @@ nonisolated enum AgentsValue: Equatable {
     case toolsCatalog(ToolsCatalogView)
     case aiConsent(AIConsent)
     case editSchema(AgentEditSchema)
+    /// An approval card read itself; its value is the card's.
+    case approval
 
     var spaces: AgentsSpaces? {
         if case .spaces(let value) = self { value } else { nil }
@@ -220,56 +230,44 @@ nonisolated enum AgentsReadState<Value> {
 
 @Observable
 final class AgentsStore {
-    /// A paged list read again reads what it held, up to the server's cap.
-    static let rereadLimit = 100
-
     @ObservationIgnored let service: AgentPlatformServiceProtocol
-    /// The waits before reading again a shown resource whose read failed; after
-    /// the last one it is read on the next `ready` or return to the foreground.
-    @ObservationIgnored private let retryDelays: [Duration]
+    @ObservationIgnored private let core: SpiralAgentsCoreProtocol
 
     private(set) var values: [AgentsResource: AgentsValue] = [:]
-    /// Why the last read of a resource failed; cleared by a read that succeeds.
-    private(set) var failures: [AgentsResource: AgentPlatformError] = [:]
-    /// Set by `PlatformSync`.
-    var connectionState: PlatformSyncConnectionState = .idle
-    /// Re-reads started by `ready.fresh` or `limited` that have not finished.
-    private(set) var catchUpCount = 0
+    /// Moves whenever the core's side of what screens render may have changed (a read starts or ends, a failure,
+    /// the line at the top): `observe` follows it with the values.
+    private var revision = 0
+    private(set) var syncStatus: PlatformSyncStatus?
 
-    @ObservationIgnored private var holders: [AgentsResource: Set<ObjectIdentifier>] = [:]
-    @ObservationIgnored private var stale: Set<AgentsResource> = []
-    @ObservationIgnored private var readsInFlight: Set<AgentsResource> = []
-    @ObservationIgnored private var readsAgain: Set<AgentsResource> = []
+    /// Why the last read of a resource failed, as the service said it; shown while the core holds a failure for it.
+    @ObservationIgnored private var errors: [AgentsResource: AgentPlatformError] = [:]
+    /// The waits before a retry, by the core's ticket.
+    @ObservationIgnored private var retries: [UInt64: Task<Void, Never>] = [:]
+    /// Open approval cards, which read their approval themselves.
+    @ObservationIgnored private var approvalReaders: [String: [ObjectIdentifier: @MainActor @Sendable () async -> Bool]] = [:]
+    @ObservationIgnored private var statusSubscription: TaskHandle?
+    /// Who shows what, for `isShown`; the core keeps its own count.
+    @ObservationIgnored private var shownBy: [AgentsResource: Set<ObjectIdentifier>] = [:]
     /// The reads running now, for tests to wait on.
     @ObservationIgnored private(set) var readTasks: [UUID: Task<Void, Never>] = [:]
-    /// The read of each resource on its way.
-    @ObservationIgnored private var currentReads: [AgentsResource: Task<Void, Never>] = [:]
-    /// Failed reads in a row of a shown resource, and the wait before the next one.
-    @ObservationIgnored private var failedReads: [AgentsResource: Int] = [:]
-    @ObservationIgnored private var retries: [AgentsResource: Task<Void, Never>] = [:]
-    /// Reads that answered with part of what was asked and kept the last of the rest.
-    @ObservationIgnored private var partlyFailedReads: Set<AgentsResource> = []
-    /// Moves whenever what waits may have changed (a read of it starts, or a change marks it):
-    /// a hub answer to a request made before that is older and does not write what waits.
-    @ObservationIgnored private var needsActionGeneration = 0
-    /// Moves with every write of the consent that answered: a read that left before it is older and does not write.
-    @ObservationIgnored private var aiConsentGeneration = 0
-    /// Moves with each of the person's own edits written into a resource (S5): a read that left before it is older and
-    /// does not write; the read after it, already asked for, does.
-    @ObservationIgnored private var ownWrites: [AgentsResource: Int] = [:]
+    /// The core's side of what screens render, for every resource anyone looks at or waits on: `revision` moves only
+    /// when it changes, so observers don't render again for nothing (review O3).
+    @ObservationIgnored private var renderedCoreSide: [AgentsResource: CoreSide] = [:]
+    /// Resources a `reread` or `readAgentDetail` waits on, counted.
+    @ObservationIgnored private var waitedOn: [AgentsResource: Int] = [:]
+    /// 1.0.4 (dev walk 2026-12-07): the reads of tools catalogues running now, every one of them, which the agent's join
+    /// in their room may wake.
+    @ObservationIgnored private var roomKindWaits: [AgentsResource: [ObjectIdentifier: RoomKindWait]] = [:]
+    /// Of those reads, the ones the platform said wait for the agent to join the room.
+    @ObservationIgnored private var waitingForTheAgent: [AgentsResource: Set<ObjectIdentifier>] = [:]
+    /// The agents joined to each room as the room last said, by Matrix ID; a room is here once the room has said.
+    @ObservationIgnored private var joinedAgentsByRoom: [String: Set<String>] = [:]
 
-    init(service: AgentPlatformServiceProtocol, retryDelays: [Duration] = [.seconds(2), .seconds(5), .seconds(15)]) {
+    init(service: AgentPlatformServiceProtocol, core: SpiralAgentsCoreProtocol) {
         self.service = service
-        self.retryDelays = retryDelays
-    }
-
-    isolated deinit {
-        retries.values.forEach { $0.cancel() }
-    }
-
-    /// The line at the top of the Agents tab's screens (the feed's capsule).
-    var syncStatus: PlatformSyncStatus? {
-        connectionState.status(isCatchingUp: catchUpCount > 0)
+        self.core = core
+        statusSubscription = try? core.subscribe(view: .status, listener: AgentsChangeListener { [weak self] in self?.coreChanged() })
+        syncStatus = core.status().map(PlatformSyncStatus.init)
     }
 
     /// Calls `onChange` after changes to what screens render, coalesced per
@@ -277,9 +275,8 @@ final class AgentsStore {
     func observe(_ onChange: @escaping @MainActor @Sendable () -> Bool) {
         withObservationTracking {
             _ = values
-            _ = failures
-            _ = connectionState
-            _ = catchUpCount
+            _ = revision
+            _ = syncStatus
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self, onChange() else { return }
@@ -294,16 +291,84 @@ final class AgentsStore {
         values[resource]
     }
 
+    /// Why the last read of each resource failed, for those whose last read failed.
+    var failures: [AgentsResource: AgentPlatformError] {
+        _ = revision
+        return errors.filter { core.failure(resource: $0.key.spiral) != nil }
+    }
+
     func readState<Value>(_ resource: AgentsResource, _ extract: (AgentsValue) -> Value?) -> AgentsReadState<Value> {
+        _ = revision
         if let value = values[resource].flatMap(extract) {
             return .loaded(value)
         }
-        if let error = failures[resource] {
-            return .failed(error)
+        if core.failure(resource: resource.spiral) != nil {
+            return .failed(errors[resource] ?? .serverError(status: 0))
         }
         return .loading
     }
 
+    /// 1.0.4 (dev walk 2026-12-07): a read of it waits for the agent to join the room ("the agent has not joined this
+    /// room yet"), so a screen says the agent is joining rather than loading.
+    func isWaitingForTheAgentToJoin(_ resource: AgentsResource) -> Bool {
+        _ = revision
+        return waitingForTheAgent[resource]?.isEmpty == false
+    }
+    
+    /// The agents joined to `roomID`, as the room says now (Matrix IDs). A read of an agent's catalogue for the room that
+    /// waits for it wakes when the room shows that agent joined: newly, or already there in the room's first word. Another
+    /// agent's join wakes nothing, nor does an agent the room showed joined before (a member list published twice). A read
+    /// that starts later asks what the room said last itself (`isJoined`).
+    func roomAgentsChanged(roomID: String, joined: Set<String>) {
+        let before = joinedAgentsByRoom.updateValue(joined, forKey: roomID)
+        let newcomers = before.map { joined.subtracting($0) } ?? []
+        for (resource, waits) in roomKindWaits {
+            guard case .toolsCatalog(let agentID, roomID) = resource else { continue }
+            let wakes = if let matrixUserID = matrixUserID(ofAgent: agentID, inRoom: roomID) {
+                newcomers.contains(matrixUserID) || (before == nil && joined.contains(matrixUserID))
+            } else {
+                // Reached only with neither a spaces card nor a `roomTools` entry for the agent: any agent's join wakes the
+                // read, but not an agent already in the room's first word (it may be another agent while this one still
+                // joins); otherwise the read's `Retry-After`, at most 5 s, is the bound.
+                !newcomers.isEmpty
+            }
+            if wakes {
+                waits.values.forEach { $0.agentJoined() }
+            }
+        }
+    }
+    
+    /// The room's tools flow ended: what the room said of its agents goes with it. Kept, it would be a list no one updates,
+    /// and a later read would take an agent it shows for one joined now and spend its one wake on a quick round; the next
+    /// flow's first word is again who is there.
+    func roomAgentsUnwatched(roomID: String) {
+        joinedAgentsByRoom[roomID] = nil
+    }
+    
+    /// This server's agents joined in a room's member list, or `nil` while the list isn't read yet (empty: a joined room
+    /// has at least the person), so a list read in two steps doesn't make the agents in it look newly joined. An agent of
+    /// another server is a stranger here (`SpiralAgentID.isLocalAgent`): its join wakes no read of our agents.
+    nonisolated static func joinedAgents(in members: [(userID: String, isJoined: Bool)], ownUserID: String) -> Set<String>? {
+        guard !members.isEmpty else { return nil }
+        return Set(members.filter { $0.isJoined && SpiralAgentID.isLocalAgent($0.userID, ownUserID: ownUserID) }.map(\.userID))
+    }
+    
+    /// The agent's Matrix ID: its card's, or the room's tools read's.
+    private func matrixUserID(ofAgent agentID: String, inRoom roomID: String) -> String? {
+        if let card = spaces?.cards[agentID] {
+            return card.matrixUserID
+        }
+        if case .roomTools(let view)? = values[.roomTools(roomID: roomID)] {
+            return view.agents.first { $0.agentID == agentID }?.matrixUserID
+        }
+        return nil
+    }
+    
+    private func isJoined(agentID: String, roomID: String) -> Bool {
+        guard let joined = joinedAgentsByRoom[roomID], let matrixUserID = matrixUserID(ofAgent: agentID, inRoom: roomID) else { return false }
+        return joined.contains(matrixUserID)
+    }
+    
     var spaces: AgentsSpaces? {
         if case .spaces(let spaces)? = values[.spaces] { spaces } else { nil }
     }
@@ -318,17 +383,116 @@ final class AgentsStore {
         spaces?.cards.values.first { $0.matrixUserID == matrixUserID }
     }
 
+    /// The id of the agent with this Matrix ID whose DM can't reach the person, as its screen last read it
+    /// (`owner_dm_reachable` false). `nil` once a read or a re-invite says it does, and for an agent with no detail held.
+    func agentIDWithUnreachableOwnerDM(matrixUserID: String) -> String? {
+        values.values.lazy
+            .compactMap(\.agent?.readModel)
+            .first { $0.matrixUserID == matrixUserID && !$0.ownerDMReachable }?
+            .agentID
+    }
+
+    /// The agent with this Matrix ID whose owner DM reaches the person and has a room, as its screen last read it
+    /// (`owner_dm_reachable` true, `owner_dm_room_id` set — only the person the agent acts for reads a room).
+    func heldOwnerDM(matrixUserID: String) -> (agentID: String, roomID: String)? {
+        values.values.lazy
+            .compactMap(\.agent?.readModel)
+            .compactMap { readModel in
+                guard readModel.matrixUserID == matrixUserID, readModel.ownerDMReachable, let roomID = readModel.ownerDMRoomID else { return nil }
+                return (readModel.agentID, roomID)
+            }
+            .first
+    }
+
+    /// The agent's page as a read made now answers it, waiting at most `timeout`: a read on its way answers for this one
+    /// too, unless the person's own write since makes that read drop its answer; then the read after it answers (the
+    /// core's `read_fresh`). What is held answers only when the read fails, runs out or is cancelled; `nil` with nothing
+    /// held then, or once the agent is gone. For «Message» on the person's own agent, which must not trust a held
+    /// `owner_dm_reachable`: the backend doesn't tell the app when the person leaves the owner DM (2026-11-30).
+    func readAgentDetail(agentID: String, waitingAtMost timeout: Duration) async -> AgentsAgentDetail? {
+        let resource = AgentsResource.agent(agentID: agentID)
+        waitedOn[resource, default: 0] += 1
+        defer { endWait(on: resource) }
+        core.readFresh(resource: resource.spiral)
+        coreChanged()
+        await wait(atMost: timeout) { [core] in !core.isReading(resource: resource.spiral) }
+        return values[resource]?.agent
+    }
+
     /// Whose the agent with this Matrix ID is. A card stands for what a read said, also after a later failure;
     /// no card is only an answer when nothing failed.
     func ownership(matrixUserID: String) -> AgentOwnership {
         if let card = card(matrixUserID: matrixUserID) {
             return .own(card)
         }
-        let isReading = readsInFlight.contains(.spaces)
+        let isReading = core.isReading(resource: AgentsResource.spaces.spiral)
+        let hasFailed = core.failure(resource: AgentsResource.spaces.spiral) != nil
         guard let spaces else {
-            return .unknown(isReading: isReading || failures[.spaces] == nil)
+            return .unknown(isReading: isReading || !hasFailed)
         }
-        return spaces.isComplete && failures[.spaces] == nil ? .someoneElses : .unknown(isReading: isReading)
+        return spaces.isComplete && !hasFailed ? .someoneElses : .unknown(isReading: isReading)
+    }
+
+    /// Whose the agent is once an answer on its way has come, waiting at most `timeout` (1.0.4 defect 5): a read of the
+    /// spaces, or the person's assistant being set up, which a sync change ends with a read. A failed read answers at
+    /// once, and a wait that runs out answers what is known then. With nothing read and nothing reading, it reads.
+    /// A cancelled wait (the session signed out) ends at once and answers what is known then.
+    func ownership(matrixUserID: String, waitingAtMost timeout: Duration) async -> AgentOwnership {
+        let spaces = AgentsResource.spaces.spiral
+        if values[.spaces] == nil, core.failure(resource: spaces) == nil, !core.isReading(resource: spaces) {
+            core.refresh(resource: spaces)
+            coreChanged()
+        }
+        await wait(atMost: timeout) { [weak self] in
+            self.map { !$0.isOwnershipOnItsWay(matrixUserID: matrixUserID) } ?? true
+        }
+        return ownership(matrixUserID: matrixUserID)
+    }
+
+    /// Whether an answer to whose the agent is is on its way, so `ownership(matrixUserID:waitingAtMost:)` would wait.
+    func isOwnershipOnItsWay(matrixUserID: String) -> Bool {
+        switch ownership(matrixUserID: matrixUserID) {
+        case .unknown(isReading: true):
+            true
+        case .unknown(isReading: false):
+            // Only an assistant being set up is on its way; a space that failed is a failed read.
+            core.failure(resource: AgentsResource.spaces.spiral) == nil
+                && spaces.map { $0.failedSpaceIDs.isEmpty && $0.directory.provisioningStatus == .inProgress } == true
+        case .own, .someoneElses:
+            false
+        }
+    }
+
+    /// Returns once `isDone` holds, after `timeout`, or at the wait's cancellation; `isDone` is asked again after
+    /// every change of what screens render.
+    private func wait(atMost timeout: Duration, until isDone: @escaping @MainActor () -> Bool) async {
+        let deadline = ContinuousClock.now.advanced(by: timeout)
+        while !Task.isCancelled, !isDone() {
+            let left = ContinuousClock.now.duration(to: deadline)
+            guard left > .zero else { return }
+            await nextChange(waitingAtMost: left)
+        }
+    }
+
+    /// Returns after the next change of what screens render, `timeout`, or the wait's cancellation.
+    private func nextChange(waitingAtMost timeout: Duration) async {
+        let waiter = ChangeWaiter()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                guard !Task.isCancelled else {
+                    continuation.resume()
+                    return
+                }
+                waiter.continuation = continuation
+                observe { waiter.resume(); return false }
+                waiter.timer = Task {
+                    try? await Task.sleep(for: timeout)
+                    waiter.resume()
+                }
+            }
+        } onCancel: {
+            Task { @MainActor in waiter.resume() }
+        }
     }
 
     /// The person's consent as last read or written; `nil` before either.
@@ -346,53 +510,88 @@ final class AgentsStore {
     }
 
     func isStale(_ resource: AgentsResource) -> Bool {
-        stale.contains(resource)
+        core.isStale(resource: resource.spiral)
     }
 
-    func isShown(_ resource: AgentsResource) -> Bool {
-        holders[resource]?.isEmpty == false
+    /// A read of it is on its way (asked for; its effect may not have reached the store yet).
+    func isReading(_ resource: AgentsResource) -> Bool {
+        core.isReading(resource: resource.spiral)
     }
 
     // MARK: - What is shown
 
     /// `owner` shows `resource`: it is read now when nothing was read, or it went stale meanwhile.
     func show(_ resource: AgentsResource, by owner: AnyObject) {
-        holders[resource, default: []].insert(ObjectIdentifier(owner))
-        // A read on its way already reads it for this screen too.
-        if (values[resource] == nil && !readsInFlight.contains(resource)) || stale.contains(resource) {
-            readAnew(resource)
-        }
+        shownBy[resource, default: []].insert(ObjectIdentifier(owner))
+        core.show(resource: resource.spiral, owner: Self.owner(owner))
+        coreChanged()
     }
 
     func stopShowing(_ resource: AgentsResource, by owner: AnyObject) {
-        holders[resource]?.remove(ObjectIdentifier(owner))
-        if holders[resource]?.isEmpty == true {
-            holders[resource] = nil
-            // Nobody shows it: no retry; it is read when it shows again.
-            retries.removeValue(forKey: resource)?.cancel()
-            failedReads[resource] = nil
+        shownBy[resource]?.remove(ObjectIdentifier(owner))
+        if shownBy[resource]?.isEmpty == true {
+            shownBy[resource] = nil
         }
+        core.stopShowing(resource: resource.spiral, owner: Self.owner(owner))
+    }
+
+    /// A screen shows it now.
+    func isShown(_ resource: AgentsResource) -> Bool {
+        shownBy[resource] != nil
+    }
+
+    /// A read the core asked for hasn't answered: one the store runs, or one of a shown resource (or of what waits)
+    /// whose effect is still on its way here — the core's effects come over the sync's task, then the main queue.
+    var hasReadsOnTheirWay: Bool {
+        !readTasks.isEmpty
+            || core.isReading(resource: AgentsResource.needsAction.spiral)
+            || shownBy.keys.contains { core.isReading(resource: $0.spiral) }
+    }
+
+    /// An open approval card: `reread` reads the card again (`true` once read) when the core says so — its own
+    /// `approval.changed`, a lost position, or a resumed stream after a read of it failed.
+    func showApproval(_ approvalID: String, by owner: AnyObject, reread: @escaping @MainActor @Sendable () async -> Bool) {
+        approvalReaders[approvalID, default: [:]][ObjectIdentifier(owner)] = reread
+        show(.approval(approvalID: approvalID), by: owner)
+    }
+
+    func stopShowingApproval(_ approvalID: String, by owner: AnyObject) {
+        approvalReaders[approvalID]?[ObjectIdentifier(owner)] = nil
+        if approvalReaders[approvalID]?.isEmpty == true {
+            approvalReaders[approvalID] = nil
+        }
+        stopShowing(.approval(approvalID: approvalID), by: owner)
     }
 
     /// Reads it now (Retry, or after the person's own write) and returns once
     /// it is read; a read on its way is followed by one more, which this waits for.
     func reread(_ resource: AgentsResource) async {
-        readAnew(resource)
-        while let task = currentReads[resource] {
-            await task.value
-            await Task.yield()
+        waitedOn[resource, default: 0] += 1
+        defer { endWait(on: resource) }
+        core.reread(resource: resource.spiral)
+        coreChanged()
+        await wait(atMost: .seconds(3600)) { [core] in !core.isReading(resource: resource.spiral) }
+    }
+
+    private func endWait(on resource: AgentsResource) {
+        waitedOn[resource, default: 1] -= 1
+        if waitedOn[resource] == 0 {
+            waitedOn[resource] = nil
         }
     }
 
     /// A screen came into view, or the person tapped Retry: what it shows is read unless a read is on its way, so
-    /// what the person looks at follows a change the stream didn't bring. A read on its way answers for it, which
-    /// the screen shows as a new start like any other.
+    /// what the person looks at follows a change the stream didn't bring.
     func refresh(_ resource: AgentsResource) {
-        guard !readsInFlight.contains(resource) else {
-            forgetFailureOfNothingShown(resource)
-            return
-        }
-        readAnew(resource)
+        core.refresh(resource: resource.spiral)
+        coreChanged()
+    }
+
+    /// Reads it by a request that leaves after this call, one more after a read on its way, without waiting: for a
+    /// screen that the read on its way doesn't answer (a second approval card opened while the first one's read runs).
+    func readOnceMore(_ resource: AgentsResource) {
+        core.reread(resource: resource.spiral)
+        coreChanged()
     }
 
     /// The next page of a paged list, after what is held. `false` when it could not be read.
@@ -428,8 +627,9 @@ final class AgentsStore {
                 guard case .blocks(let current)? = values[resource] else { return true }
                 // An unblock while the page was out may have removed a row; a person already held is never held twice.
                 let held = Set(current.blocks.map(\.contactMXID))
-                values[resource] = .blocks(AgentBlockedContactsPage(blocks: current.blocks + next.blocks.filter { !held.contains($0.contactMXID) },
-                                                                    nextCursor: next.nextCursor))
+                let blocks = current.blocks + next.blocks.filter { !held.contains($0.contactMXID) }
+                values[resource] = .blocks(AgentBlockedContactsPage(blocks: blocks, nextCursor: next.nextCursor))
+                core.setRows(resource: resource.spiral, rows: UInt32(blocks.count))
                 return true
             case .failure(let error):
                 MXLog.error("Could not read more of \(resource): \(error)")
@@ -444,7 +644,9 @@ final class AgentsStore {
     func removeBlock(of contactMXID: String, agentID: String) {
         let resource = AgentsResource.blocks(agentID: agentID)
         guard case .blocks(let page)? = values[resource] else { return }
-        values[resource] = .blocks(AgentBlockedContactsPage(blocks: page.blocks.filter { $0.contactMXID != contactMXID }, nextCursor: page.nextCursor))
+        let blocks = page.blocks.filter { $0.contactMXID != contactMXID }
+        values[resource] = .blocks(AgentBlockedContactsPage(blocks: blocks, nextCursor: page.nextCursor))
+        core.setRows(resource: resource.spiral, rows: UInt32(blocks.count))
     }
 
     /// Opening the hub is the "seen" gesture (decision 8); nothing shown counts unseen, so nothing changes here.
@@ -461,26 +663,47 @@ final class AgentsStore {
 
     /// The person's own edit of an agent (S5): the server's answer shows at once on every screen holding the agent,
     /// the Agents tab's row included, before the stream says so. Its rooms and verifications stay as read; the
-    /// agent and the spaces are read again, so what the answer doesn't carry follows.
+    /// agent and the spaces are read again (the core's `own_edit`), so what the answer doesn't carry follows, and a
+    /// read on its way that left before the edit doesn't put the older copy back.
     func agentEdited(_ readModel: AgentReadModel) {
         let agentResource = AgentsResource.agent(agentID: readModel.agentID)
-        if case .agent(let detail)? = values[agentResource] {
-            set(.agent(AgentsAgentDetail(readModel: readModel, rooms: detail.rooms, pendingVerifications: detail.pendingVerifications)),
-                for: agentResource)
-        }
-        if case .spaces(let spaces)? = values[.spaces], spaces.card(agentID: readModel.agentID) != nil {
-            let details = spaces.details.mapValues { detail in
-                AgentSpaceDetail(orgID: detail.orgID, name: detail.name, kind: detail.kind, avatarMXC: detail.avatarMXC,
-                                 industry: detail.industry, website: detail.website,
-                                 agents: detail.agents.map { $0.agentID == readModel.agentID ? $0.edited(readModel) : $0 })
+        let hasCard = spaces?.card(agentID: readModel.agentID) != nil
+        core.ownEdit(agent: readModel.agentID, hasCard: hasCard, writer: OwnEditWriter { [weak self] edit in
+            guard let self else { return }
+            if edit.writeAgent, case .agent(let detail)? = values[agentResource] {
+                values[agentResource] = .agent(AgentsAgentDetail(readModel: readModel, rooms: detail.rooms,
+                                                                 pendingVerifications: detail.pendingVerifications))
             }
-            set(.spaces(AgentsSpaces(directory: spaces.directory, details: details, failedSpaceIDs: spaces.failedSpaceIDs)), for: .spaces)
-        }
-        // A read on its way left before the edit: it doesn't put the older copy back.
-        ownWrites[agentResource, default: 0] += 1
-        ownWrites[.spaces, default: 0] += 1
-        markStale(agentResource)
-        markStale(.spaces)
+            if edit.writeCard, case .spaces(let spaces)? = values[.spaces] {
+                let details = spaces.details.mapValues { detail in
+                    AgentSpaceDetail(orgID: detail.orgID, name: detail.name, kind: detail.kind, avatarMXC: detail.avatarMXC,
+                                     industry: detail.industry, website: detail.website,
+                                     agents: detail.agents.map { $0.agentID == readModel.agentID ? $0.edited(readModel) : $0 })
+                }
+                values[.spaces] = .spaces(AgentsSpaces(directory: spaces.directory, details: details, failedSpaceIDs: spaces.failedSpaceIDs))
+            }
+        })
+        coreChanged()
+    }
+
+    /// AGENT-PLATFORM (1.0.4, the owner-left banner): the platform invited the person back into their DM with the
+    /// agent, which makes `owner_dm_reachable` `true` at once on the server. Every screen holding the agent reads it
+    /// reachable at once, before the stream's `agent.updated` re-read says so, and in `roomID` when the platform named
+    /// the room (a repair may move the owner DM to a new one); its rooms and verifications stay as read. An agent the
+    /// store holds no detail of gets none made up (the core's `own_write`).
+    func ownerDMInvited(agentID: String, roomID: String? = nil) {
+        let agentResource = AgentsResource.agent(agentID: agentID)
+        guard values[agentResource]?.agent != nil else { return }
+        _ = core.ownWrite(resource: agentResource.spiral, writer: OwnWriteWriter { [weak self] in
+            guard let self, case .agent(let detail)? = values[agentResource] else { return }
+            var readModel = detail.readModel
+            readModel.ownerDMReachable = true
+            if let roomID {
+                readModel.ownerDMRoomID = roomID
+            }
+            values[agentResource] = .agent(AgentsAgentDetail(readModel: readModel, rooms: detail.rooms, pendingVerifications: detail.pendingVerifications))
+        })
+        coreChanged()
     }
 
     /// Records the person's decision, and every reader follows what the server answers. A write
@@ -489,268 +712,187 @@ final class AgentsStore {
         let result = await service.setAIConsent(granted: granted)
         switch result {
         case .success(let consent):
-            aiConsentGeneration += 1
-            set(.aiConsent(consent), for: .aiConsent)
-            stale.remove(.aiConsent)
+            core.consentWritten(writer: ConsentWriter { [weak self] in
+                self?.values[.aiConsent] = .aiConsent(consent)
+            })
         case .failure:
-            markStale(.aiConsent)
+            core.consentWriteFailed()
         }
+        coreChanged()
         return result
     }
 
-    // MARK: - The sync stream
+    // MARK: - What the core asks for
 
-    /// A resumed `ready` or the return to the foreground: what is shown and
-    /// stale (a read that failed, retries spent or not) is read again now.
-    func rereadStaleShown() {
-        for resource in stale.intersection(holders.keys) {
-            retries.removeValue(forKey: resource)?.cancel()
-            failedReads[resource] = nil
-            read(resource)
-        }
-    }
-
-    /// `ready.fresh` or `limited`: anything may have changed. What is shown is read again now; the rest when it shows.
-    func markEverythingStale() {
-        stale.formUnion(values.keys)
-        stale.formUnion(holders.keys)
-        needsActionGeneration += 1
-        for resource in holders.keys {
-            read(resource, isCatchUp: true)
-        }
-    }
-
-    func apply(_ changes: [AgentsSyncChange]) {
-        for change in changes {
-            apply(change)
-        }
-    }
-
-    private func apply(_ change: AgentsSyncChange) {
-        switch change {
-        case .agentUpdated(let agentID, _), .agentConfig(let agentID):
-            markStale(.spaces)
-            markStale(.agent(agentID: agentID))
-        case .spaceUpdated:
-            markStale(.spaces)
-        case .agentRooms(let agentID, let roomID):
-            // A card counts the agent's rooms and tools.
-            markStale(.spaces)
-            markStale(.agent(agentID: agentID))
-            markStale(.roomTools(roomID: roomID))
-            markStale(.toolsCatalog(agentID: agentID, roomID: roomID))
-        case .agentTools(let agentID, let roomID):
-            markStale(.spaces)
-            markStale(.agent(agentID: agentID))
-            markStale(.roomTools(roomID: roomID))
-        case .agentActivity(let agentID):
-            markStale { resource in
-                if case .activity(let id, _) = resource { agentID == nil || id == agentID } else { resource == .hubActivity }
-            }
-        case .agentUsage(let agentID):
-            markStale { resource in
-                if case .usage(let id) = resource { agentID == nil || id == agentID } else { false }
-            }
-        case .agentBlocks(let agentID):
-            markStale(.blocks(agentID: agentID))
-        case .agentOutreach(let agentID):
-            markStale { resource in
-                if case .outreach(let id, _) = resource { id == agentID } else { false }
-            }
-        case .approvalChanged, .notificationVisitor, .notificationSeen:
-            markStale(.needsAction)
-        case .verificationChanged(_, let agentID):
-            markStale(.needsAction)
-            markStale { resource in
-                if case .agent(let id) = resource { agentID == nil || id == agentID } else { false }
-            }
-        case .profilePublic:
-            // The change names the agent, the screen a person: every open profile reads again.
-            markStale { resource in
-                if case .publicProfile = resource { true } else { false }
+    /// The core's effects, in order, on the main actor.
+    func perform(_ effects: [SpiralAgentsEffect]) {
+        for effect in effects {
+            switch effect {
+            case .read(let resource, let ticket, let limit):
+                guard let resource = AgentsResource(resource) else {
+                    // Newer than this build: nothing here reads it.
+                    core.finish(ticket: ticket, outcome: .failed(code: "unknown_resource"), hasNeedsAction: false, writer: AnswerWriter { _ in })
+                    continue
+                }
+                read(resource, ticket: ticket, limit: limit.map(Int.init))
+            case .retry(_, let ticket, let afterMs):
+                retries[ticket] = Task { [weak self] in
+                    try? await Task.sleep(for: .milliseconds(Int(clamping: afterMs)))
+                    guard !Task.isCancelled, let self else { return }
+                    retries[ticket] = nil
+                    core.retryDue(ticket: ticket)
+                    coreChanged()
+                }
+            case .cancelRetry(_, let ticket):
+                retries.removeValue(forKey: ticket)?.cancel()
             }
         }
+        coreChanged()
     }
 
-    private func markStale(_ resource: AgentsResource) {
-        markStale { $0 == resource }
-    }
-
-    /// A resource nobody read nor shows is not stale: it is read when it shows.
-    private func markStale(where matches: (AgentsResource) -> Bool) {
-        let known = Set(values.keys).union(holders.keys)
-        for resource in known where matches(resource) {
-            stale.insert(resource)
-            if resource == .needsAction {
-                needsActionGeneration += 1
-            }
-            if isShown(resource) {
-                read(resource)
-            }
-        }
-    }
-
-    // MARK: - Reading
-
-    /// A screen asks: with nothing shown it says it is loading again, not that it failed. The store's own
-    /// reads leave a failure up until an answer replaces it, so a failed page doesn't flicker at each retry.
-    private func readAnew(_ resource: AgentsResource) {
-        forgetFailureOfNothingShown(resource)
-        read(resource)
-    }
-
-    private func forgetFailureOfNothingShown(_ resource: AgentsResource) {
-        if values[resource] == nil, failures[resource] != nil {
-            failures[resource] = nil
-        }
-    }
-
-    private func read(_ resource: AgentsResource, isCatchUp: Bool = false) {
-        guard !readsInFlight.contains(resource) else {
-            readsAgain.insert(resource)
-            return
-        }
-        stale.remove(resource)
-        readsInFlight.insert(resource)
-        if resource == .needsAction {
-            needsActionGeneration += 1
-        }
-        if isCatchUp {
-            catchUpCount += 1
-        }
-        let ownWritesBefore = ownWrites[resource, default: 0]
-        currentReads[resource] = track { [weak self] in
+    private func read(_ resource: AgentsResource, ticket: UInt64, limit: Int?) {
+        let id = UUID()
+        readTasks[id] = Task { [weak self] in
+            defer { self?.readTasks[id] = nil }
             guard let self else { return }
-            let result = await fetch(resource)
-            readsInFlight.remove(resource)
-            if isCatchUp {
-                catchUpCount -= 1
-            }
-            switch result {
+            let answer = await fetchWaitingForTheAgent(resource, limit: limit)
+            let outcome: SpiralAgentsOutcome
+            switch answer.result {
             case .success(let value):
-                if ownWrites[resource, default: 0] == ownWritesBefore {
-                    set(value, for: resource)
-                }
-                if partlyFailedReads.remove(resource) != nil {
-                    // What was read shows; the rest is read again, as after any failed read.
-                    stale.insert(resource)
-                    scheduleRetry(resource)
-                } else {
-                    failedReads[resource] = nil
-                    retries.removeValue(forKey: resource)?.cancel()
-                }
+                outcome = answer.isPartial ? .partlyRead : .read(rows: UInt32(value.rows))
             case .failure(.notFound) where resource.isAgent:
                 // Deleted elsewhere: an answer, not a read to try again. What was shown of it goes.
                 MXLog.info("\(resource) is gone")
-                failedReads[resource] = nil
-                retries.removeValue(forKey: resource)?.cancel()
-                values[resource] = nil
-                failures[resource] = .notFound
+                errors[resource] = .notFound
+                outcome = .notFound
             case .failure(let error):
-                // What is shown stays; it is read again soon, on the next `ready` or foreground, or when it next shows.
+                // What is shown stays; the core says when it is read again.
                 MXLog.error("Could not read \(resource): \(error)")
-                stale.insert(resource)
-                failures[resource] = error
-                scheduleRetry(resource)
+                errors[resource] = error
+                // One retry layer: a 503 the service retried (`AgentPlatformService.isRoomKindUnread`) isn't retried again.
+                outcome = Self.wasRetriedByTheService(resource, error) ? .failedAfterRetries(code: error.spiralCode) : .failed(code: error.spiralCode)
             }
-            currentReads[resource] = nil
-            if readsAgain.remove(resource) != nil {
-                read(resource)
-            }
+            core.finish(ticket: ticket, outcome: outcome, hasNeedsAction: answer.needsAction != nil, writer: AnswerWriter { [weak self] verdict in
+                guard let self else { return }
+                if verdict.gone {
+                    values[resource] = nil
+                } else if verdict.write, case .success(let value) = answer.result, values[resource] != value {
+                    values[resource] = value
+                }
+                if verdict.writeNeedsAction, let needsAction = answer.needsAction, values[.needsAction] != needsAction {
+                    values[.needsAction] = needsAction
+                }
+            })
+            coreChanged()
         }
     }
 
-    private func set(_ value: AgentsValue, for resource: AgentsResource) {
-        if failures[resource] != nil {
-            failures[resource] = nil
+    /// A tools catalogue is read with a `RoomKindWait` around it, so its 503 waits for the agent's join and says so.
+    private func fetchWaitingForTheAgent(_ resource: AgentsResource, limit: Int?) async -> Answer {
+        guard case .toolsCatalog(let agentID, let roomID) = resource else {
+            return await fetch(resource, limit: limit)
         }
-        if values[resource] != value {
-            values[resource] = value
+        var id: ObjectIdentifier?
+        let wait = RoomKindWait { [weak self] in
+            guard let self, let id, waitingForTheAgent[resource, default: []].insert(id).inserted else { return }
+            revision &+= 1
+        } isAgentJoined: { [weak self] in
+            self?.isJoined(agentID: agentID, roomID: roomID) ?? false
+        }
+        id = ObjectIdentifier(wait)
+        let key = ObjectIdentifier(wait)
+        roomKindWaits[resource, default: [:]][key] = wait
+        let answer = await RoomKindWait.$current.withValue(wait) {
+            await fetch(resource, limit: limit)
+        }
+        roomKindWaits[resource]?[key] = nil
+        if roomKindWaits[resource]?.isEmpty == true {
+            roomKindWaits[resource] = nil
+        }
+        // The answer, a value or a failure, ends this read's joining state together with the core's own change; another
+        // read of the catalogue that still waits keeps it.
+        waitingForTheAgent[resource]?.remove(key)
+        if waitingForTheAgent[resource]?.isEmpty == true {
+            waitingForTheAgent[resource] = nil
+        }
+        return answer
+    }
+    
+    /// The service already tried it again: the tools catalog's 503 waited out `roomKindRetryDelays` (review M1, one
+    /// retry layer), so the screen shows the error and its Try again rather than more rounds of the core's waits.
+    /// It depends on `AgentPlatformService.isRoomKindUnread`, the service's own test of which failures it retried:
+    /// change them together (RoomToolsWireTests pins it with the real service).
+    /// An approval card isn't read again on a timer either: a failed re-read keeps the card, and the next read comes
+    /// from its `approval.changed`, a resumed stream, the foreground or the card showing again (as before 1.0.4 R1).
+    private static func wasRetriedByTheService(_ resource: AgentsResource, _ error: AgentPlatformError) -> Bool {
+        switch resource {
+        case .toolsCatalog: AgentPlatformService.isRoomKindUnread(error)
+        case .approval: true
+        default: false
         }
     }
 
-    /// A shown resource whose read failed is read again after the next wait, while it is still shown and stale.
-    private func scheduleRetry(_ resource: AgentsResource) {
-        let attempt = failedReads[resource, default: 0]
-        guard isShown(resource), attempt < retryDelays.count, retries[resource] == nil else { return }
-        failedReads[resource] = attempt + 1
-        let delay = retryDelays[attempt]
-        retries[resource] = Task { [weak self] in
-            try? await Task.sleep(for: delay)
-            guard !Task.isCancelled, let self else { return }
-            retries[resource] = nil
-            guard isShown(resource), stale.contains(resource) else { return }
-            read(resource)
-        }
+    /// A read's answer: the value, whether part of it failed, and the hub's part of what waits.
+    private struct Answer {
+        var result: Result<AgentsValue, AgentPlatformError>
+        var isPartial = false
+        var needsAction: AgentsValue?
     }
 
-    private func fetch(_ resource: AgentsResource) async -> Result<AgentsValue, AgentPlatformError> {
+    private func fetch(_ resource: AgentsResource, limit: Int?) async -> Answer {
+        let limit = limit ?? resource.pageSize ?? 100
         switch resource {
         case .spaces:
             return await fetchSpaces()
         case .agent(let agentID):
-            return await fetchAgent(agentID)
+            return await Answer(result: fetchAgent(agentID))
         case .activity(let agentID, let filter):
-            return await service.listAgentActivity(agentID: agentID, filter: filter, cursor: nil, limit: limit(for: resource)).map(AgentsValue.activity)
+            return await Answer(result: service.listAgentActivity(agentID: agentID, filter: filter, cursor: nil, limit: limit).map(AgentsValue.activity))
         case .usage(let agentID):
-            return await service.fetchAgentUsage(agentID: agentID).map(AgentsValue.usage)
+            return await Answer(result: service.fetchAgentUsage(agentID: agentID).map(AgentsValue.usage))
         case .blocks(let agentID):
-            return await service.listBlockedContacts(agentID: agentID, cursor: nil, limit: limit(for: resource)).map(AgentsValue.blocks)
+            return await Answer(result: service.listBlockedContacts(agentID: agentID, cursor: nil, limit: limit).map(AgentsValue.blocks))
         case .outreach(let agentID, let status):
-            return await service.listOutreachQueue(agentID: agentID, status: status, limit: Self.rereadLimit).map(AgentsValue.outreach)
+            return await Answer(result: service.listOutreachQueue(agentID: agentID, status: status, limit: limit).map(AgentsValue.outreach))
         case .needsAction:
             // The whole needs-action set and the visitors' entries come with any page.
-            return await service.fetchNotifications(activityCursor: nil, limit: 1).map { .needsAction($0.needsActionPart) }
+            return await Answer(result: service.fetchNotifications(activityCursor: nil, limit: 1).map { .needsAction($0.needsActionPart) })
         case .hubActivity:
-            let generation = needsActionGeneration
-            let result = await service.fetchNotifications(activityCursor: nil, limit: limit(for: resource))
-            // The same answer holds the whole needs-action set: one request serves the hub and the
-            // badge, unless what waits was read or changed since this request left.
-            if case .success(let snapshot) = result, generation == needsActionGeneration {
-                set(.needsAction(snapshot.needsActionPart), for: .needsAction)
-                if !readsInFlight.contains(.needsAction) {
-                    stale.remove(.needsAction)
-                    failedReads[.needsAction] = nil
-                    retries.removeValue(forKey: .needsAction)?.cancel()
-                }
-            }
-            return result.map { .hubActivity(AgentActivityPage(items: $0.activity, nextCursor: $0.nextActivityCursor)) }
+            // The same answer holds the whole needs-action set: the core says whether it may be written.
+            let result = await service.fetchNotifications(activityCursor: nil, limit: limit)
+            return Answer(result: result.map { .hubActivity(AgentActivityPage(items: $0.activity, nextCursor: $0.nextActivityCursor)) },
+                          needsAction: try? result.map { .needsAction($0.needsActionPart) }.get())
         case .publicProfile(let userID):
-            return await service.fetchUserProfile(mxid: userID).map(AgentsValue.publicProfile)
+            return await Answer(result: service.fetchUserProfile(mxid: userID).map(AgentsValue.publicProfile))
         case .roomTools(let roomID):
-            return await service.fetchRoomTools(roomID: roomID).map(AgentsValue.roomTools)
+            return await Answer(result: service.fetchRoomTools(roomID: roomID).map(AgentsValue.roomTools))
         case .toolsCatalog(let agentID, let roomID):
-            return await service.fetchToolsCatalog(agentID: agentID, roomID: roomID).map(AgentsValue.toolsCatalog)
+            return await Answer(result: service.fetchToolsCatalog(agentID: agentID, roomID: roomID).map(AgentsValue.toolsCatalog))
         case .aiConsent:
-            let generation = aiConsentGeneration
-            let result = await service.fetchAIConsent()
-            if generation != aiConsentGeneration, let written = values[.aiConsent] {
-                return .success(written)
-            }
-            return result.map(AgentsValue.aiConsent)
+            return await Answer(result: service.fetchAIConsent().map(AgentsValue.aiConsent))
         case .editSchema(let agentID):
-            return await service.fetchAgentEditSchema(agentID: agentID).map(AgentsValue.editSchema)
+            return await Answer(result: service.fetchAgentEditSchema(agentID: agentID).map(AgentsValue.editSchema))
+        case .approval(let approvalID):
+            // Every card open on it reads itself (two cards of one approval: back and open again while the first
+            // read runs, review O1); with no card left there is nothing to read, and the next show reads it.
+            guard let readers = approvalReaders[approvalID].map({ Array($0.values) }), !readers.isEmpty else {
+                return Answer(result: .failure(.serverError(status: 0)))
+            }
+            var isRead = true
+            for reread in readers where !(await reread()) {
+                isRead = false
+            }
+            return Answer(result: isRead ? .success(.approval) : .failure(.serverError(status: 0)))
         }
-    }
-
-    /// A paged list read again reads as many rows as it holds, so a list scrolled down stays.
-    private func limit(for resource: AgentsResource) -> Int {
-        let pageSize = resource.pageSize ?? Self.rereadLimit
-        let held = switch values[resource] {
-        case .activity(let page)?, .hubActivity(let page)?: page.items.count
-        case .blocks(let page)?: page.blocks.count
-        default: 0
-        }
-        return min(Self.rereadLimit, max(pageSize, held))
     }
 
     /// Each space's agents, in the directory's order. Sequential: a person
     /// has a handful of spaces, and the service existential is not Sendable.
-    private func fetchSpaces() async -> Result<AgentsValue, AgentPlatformError> {
+    private func fetchSpaces() async -> Answer {
         let directory: AgentSpacesDirectory
         switch await service.listMyAgentSpaces() {
         case .success(let read): directory = read.shown
-        case .failure(let error): return .failure(error)
+        case .failure(let error): return Answer(result: .failure(error))
         }
         var details: [String: AgentSpaceDetail] = [:]
         var failedSpaceIDs: Set<String> = []
@@ -762,10 +904,10 @@ final class AgentsStore {
                 MXLog.error("Could not read agent space \(space.orgID): \(error)")
                 details[space.orgID] = spaces?.details[space.orgID]
                 failedSpaceIDs.insert(space.orgID)
-                partlyFailedReads.insert(.spaces)
             }
         }
-        return .success(.spaces(AgentsSpaces(directory: directory, details: details, failedSpaceIDs: failedSpaceIDs)))
+        return Answer(result: .success(.spaces(AgentsSpaces(directory: directory, details: details, failedSpaceIDs: failedSpaceIDs))),
+                      isPartial: !failedSpaceIDs.isEmpty)
     }
 
     private func fetchAgent(_ agentID: String) async -> Result<AgentsValue, AgentPlatformError> {
@@ -788,19 +930,170 @@ final class AgentsStore {
                         extract: (AgentsValue) -> AgentActivityPage?) {
         guard let current = values[resource].flatMap(extract) else { return }
         let held = Set(current.items.map(\.id))
-        values[resource] = wrap(AgentActivityPage(items: current.items + next.items.filter { !held.contains($0.id) }, nextCursor: next.nextCursor))
+        let items = current.items + next.items.filter { !held.contains($0.id) }
+        values[resource] = wrap(AgentActivityPage(items: items, nextCursor: next.nextCursor))
+        core.setRows(resource: resource.spiral, rows: UInt32(items.count))
     }
 
-    /// Each read is kept until it ends, for tests to wait on.
-    @discardableResult
-    private func track(_ operation: @escaping @MainActor @Sendable () async -> Void) -> Task<Void, Never> {
-        let id = UUID()
-        let task = Task { [weak self] in
-            await operation()
-            self?.readTasks[id] = nil
+    /// Something of the core's that screens render may have changed.
+    private func coreChanged() {
+        let watched = Set(shownBy.keys).union(values.keys).union(errors.keys).union(waitedOn.keys)
+            .union(approvalReaders.keys.map { AgentsResource.approval(approvalID: $0) })
+            .union([.spaces, .needsAction])
+        var side: [AgentsResource: CoreSide] = [:]
+        for resource in watched {
+            let spiral = resource.spiral
+            side[resource] = CoreSide(isReading: core.isReading(resource: spiral),
+                                      isStale: core.isStale(resource: spiral),
+                                      failure: core.failure(resource: spiral),
+                                      error: errors[resource]?.description)
         }
-        readTasks[id] = task
-        return task
+        if side != renderedCoreSide {
+            renderedCoreSide = side
+            revision &+= 1
+        }
+        let status = core.status().map(PlatformSyncStatus.init)
+        if status != syncStatus {
+            syncStatus = status
+        }
+    }
+
+    /// The core's number for a screen.
+    private static func owner(_ owner: AnyObject) -> UInt64 {
+        UInt64(UInt(bitPattern: ObjectIdentifier(owner).hashValue))
+    }
+}
+
+// MARK: - The core's terms
+
+extension AgentsResource {
+    nonisolated var spiral: SpiralAgentsResource {
+        switch self {
+        case .spaces: .spaces
+        case .agent(let agentID): .agent(agent: agentID)
+        case .activity(let agentID, let filter): .activity(agent: agentID, filter: filter.rawValue)
+        case .usage(let agentID): .usage(agent: agentID)
+        case .blocks(let agentID): .blocks(agent: agentID)
+        case .outreach(let agentID, let status): .outreach(agent: agentID, status: status?.wireValue)
+        case .needsAction: .needsAction
+        case .hubActivity: .hubActivity
+        case .publicProfile(let userID): .publicProfile(user: userID)
+        case .roomTools(let roomID): .roomTools(room: roomID)
+        case .toolsCatalog(let agentID, let roomID): .toolsCatalog(agent: agentID, room: roomID)
+        case .aiConsent: .aiConsent
+        case .editSchema(let agentID): .editSchema(agent: agentID)
+        case .approval(let approvalID): .approval(approval: approvalID)
+        }
+    }
+
+    /// `nil` for a filter this build doesn't know.
+    nonisolated init?(_ resource: SpiralAgentsResource) {
+        switch resource {
+        case .spaces: self = .spaces
+        case .agent(let agent): self = .agent(agentID: agent)
+        case .activity(let agent, let filter):
+            guard let filter = ActionOutcomeFilter(rawValue: filter) else { return nil }
+            self = .activity(agentID: agent, filter: filter)
+        case .usage(let agent): self = .usage(agentID: agent)
+        case .blocks(let agent): self = .blocks(agentID: agent)
+        case .outreach(let agent, let status): self = .outreach(agentID: agent, status: status.map(OutreachTargetStatus.init(wire:)))
+        case .needsAction: self = .needsAction
+        case .hubActivity: self = .hubActivity
+        case .publicProfile(let user): self = .publicProfile(userID: user)
+        case .roomTools(let room): self = .roomTools(roomID: room)
+        case .toolsCatalog(let agent, let room): self = .toolsCatalog(agentID: agent, roomID: room)
+        case .aiConsent: self = .aiConsent
+        case .editSchema(let agent): self = .editSchema(agentID: agent)
+        case .approval(let approval): self = .approval(approvalID: approval)
+        }
+    }
+}
+
+private extension AgentsValue {
+    /// The rows of a page that grows, for the core's next read of it; 0 for anything else.
+    nonisolated var rows: Int {
+        switch self {
+        case .activity(let page), .hubActivity(let page): page.items.count
+        case .blocks(let page): page.blocks.count
+        default: 0
+        }
+    }
+}
+
+extension AgentPlatformError {
+    /// The core's name of a failure. `forbidden` (a 403) and `not_found` (a 404) are final for it: no timed retry
+    /// follows (SDK `2c9f7414c`); a Retry or the next show reads again.
+    nonisolated var spiralCode: String {
+        switch self {
+        case .forbidden: "forbidden"
+        case .notFound: "not_found"
+        // The service's error stays with the store; the core needs only that it failed.
+        default: "failed"
+        }
+    }
+}
+
+/// Called by the core under its lock, on the thread that called it: the store's own, the main actor.
+private nonisolated final class AnswerWriter: SpiralAgentsAnswerWriter {
+    private let body: @MainActor (SpiralVerdict) -> Void
+
+    init(_ body: @escaping @MainActor (SpiralVerdict) -> Void) {
+        self.body = body
+    }
+
+    func write(verdict: SpiralVerdict) {
+        MainActor.assumeIsolated { body(verdict) }
+    }
+}
+
+private nonisolated final class OwnEditWriter: SpiralOwnEditWriter {
+    private let body: @MainActor (SpiralOwnEdit) -> Void
+
+    init(_ body: @escaping @MainActor (SpiralOwnEdit) -> Void) {
+        self.body = body
+    }
+
+    func write(edit: SpiralOwnEdit) {
+        MainActor.assumeIsolated { body(edit) }
+    }
+}
+
+private nonisolated final class OwnWriteWriter: SpiralOwnWriteWriter {
+    private let body: @MainActor () -> Void
+
+    init(_ body: @escaping @MainActor () -> Void) {
+        self.body = body
+    }
+
+    func write() {
+        MainActor.assumeIsolated { body() }
+    }
+}
+
+private nonisolated final class ConsentWriter: SpiralConsentWriter {
+    private let body: @MainActor () -> Void
+
+    init(_ body: @escaping @MainActor () -> Void) {
+        self.body = body
+    }
+
+    func write() {
+        MainActor.assumeIsolated { body() }
+    }
+}
+
+/// Tells that the line at the top changed; the store reads it itself, on the main actor.
+private nonisolated final class AgentsChangeListener: SpiralAgentsListener {
+    private let onChange: @MainActor () -> Void
+
+    init(_ onChange: @escaping @MainActor () -> Void) {
+        self.onChange = onChange
+    }
+
+    func onUpdate(value: SpiralAgentsViewValue) {
+        DispatchQueue.main.async { [onChange] in
+            MainActor.assumeIsolated { onChange() }
+        }
     }
 }
 
@@ -820,4 +1113,26 @@ private extension NotificationsSnapshot {
         NotificationsSnapshot(needsAction: needsAction, activity: [], nextActivityCursor: nil, lastSeenAt: lastSeenAt, unseenCount: 0,
                               visitorMessages: visitorMessages)
     }
+}
+
+/// One wait of `AgentsStore.nextChange`: whichever of its wake-ups comes first resumes it, once.
+private final class ChangeWaiter {
+    var continuation: CheckedContinuation<Void, Never>?
+    var timer: Task<Void, Never>?
+
+    func resume() {
+        timer?.cancel()
+        timer = nil
+        continuation?.resume()
+        continuation = nil
+    }
+}
+
+/// Where the core stands on one resource, as screens render it.
+private struct CoreSide: Equatable {
+    let isReading: Bool
+    let isStale: Bool
+    let failure: String?
+    /// The service's words for the failure, which a screen shows.
+    let error: String?
 }

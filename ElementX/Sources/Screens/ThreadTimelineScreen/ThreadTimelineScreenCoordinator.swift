@@ -43,7 +43,9 @@ enum ThreadTimelineScreenCoordinatorAction {
     case presentMessageForwarding(forwardingPayload: MessageForwardingPayload)
     case presentResolveSendFailure(failure: TimelineItemSendFailure.VerifiedUser, resolver: VerifiedUserSendFailureResolver) // AGENT-PLATFORM: § 5.87
     // AGENT-PLATFORM (Brief 0066 step 6): the generation sheet closes on it.
-    case interactivePostPublished(roomID: String)
+    case interactivePostPublished(roomID: String, outcome: SpiralDraftPublishOutcome)
+    // AGENT-PLATFORM (1.0.4, SDK spiral.28): a post's move refused in the thread: the room's banner says so.
+    case spiralMovesPaused(SpiralMovesPaused)
 }
 
 final class ThreadTimelineScreenCoordinator: CoordinatorProtocol {
@@ -148,8 +150,10 @@ final class ThreadTimelineScreenCoordinator: CoordinatorProtocol {
                 case .hasScrolled, .displayRoom, .displayMediaDetails, .presentCallScreen, .editInteractivePost,
                      .displayAIConsentSettings: // AGENT-PLATFORM (decision 150): the notice is not in threads.
                     break
-                case .interactivePostPublished(let roomID):
-                    actionsSubject.send(.interactivePostPublished(roomID: roomID))
+                case .interactivePostPublished(let roomID, let outcome):
+                    actionsSubject.send(.interactivePostPublished(roomID: roomID, outcome: outcome))
+                case .spiralMovesPaused(let paused): // AGENT-PLATFORM (1.0.4, SDK spiral.28)
+                    actionsSubject.send(.spiralMovesPaused(paused))
                 case .composer(let action):
                     composerViewModel.process(timelineAction: action)
                 case .viewInRoomTimeline, .displayThread:
@@ -190,5 +194,10 @@ final class ThreadTimelineScreenCoordinator: CoordinatorProtocol {
     
     func clearMessageSelection() {
         timelineViewModel.clearMessageSelection()
+    }
+    
+    // AGENT-PLATFORM (1.0.4, SDK spiral.28): a post in the thread had a move refused, as its registry is told.
+    func spiralMovesPausedForTesting(_ paused: SpiralMovesPaused) {
+        timelineViewModel.context.viewState.spiralAppHosts?.onMovesPaused?(paused)
     }
 }

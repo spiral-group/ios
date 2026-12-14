@@ -204,13 +204,13 @@ extension SpiralAppHostRegistryTests {
             counts.paintFails = true
         }
 
-        /// Hold the artifact's download until `releaseArtifact`.
-        func holdArtifact() {
+        /// Hold the artifact's download until `releaseArtifact`; with `only`, just the downloads whose address contains it.
+        func holdArtifact(only marker: String? = nil) {
             let bytes = loader.loadMediaContentForSourceClosure
             let counts = counts
             counts.artifactGate = false
             loader.loadMediaContentForSourceClosure = { source in
-                while await !counts.artifactGate {
+                while await !counts.artifactGate, marker.map { source.url.absoluteString.contains($0) } ?? true {
                     try? await Task.sleep(for: .milliseconds(10))
                 }
                 return try await bytes?(source) ?? Data()
@@ -219,6 +219,23 @@ extension SpiralAppHostRegistryTests {
 
         func releaseArtifact() {
             counts.artifactGate = true
+        }
+
+        /// Hold every download whose address lacks `kept` until `releaseArtifact`, then fail it;
+        /// the rest come at once. After `editedPost`, the old version's fetch failing late.
+        func holdThenFailArtifact(except kept: String) {
+            let bytes = loader.loadMediaContentForSourceClosure
+            let counts = counts
+            counts.artifactGate = false
+            loader.loadMediaContentForSourceClosure = { source in
+                if source.url.absoluteString.contains(kept) {
+                    return try await bytes?(source) ?? Data()
+                }
+                while await !counts.artifactGate {
+                    try? await Task.sleep(for: .milliseconds(10))
+                }
+                throw SpiralAppTestError.broken
+            }
         }
 
         /// The next host's shell never comes.
@@ -230,6 +247,12 @@ extension SpiralAppHostRegistryTests {
         @MainActor
         var mountAttempts: Int {
             counts.mountAttempts
+        }
+
+        /// The digest of each artifact a mount was attempted with, oldest first.
+        @MainActor
+        var mountedDigests: [String] {
+            counts.mountedDigests
         }
 
         /// What the row for this post is showing, or nil for the card.
@@ -245,6 +268,12 @@ extension SpiralAppHostRegistryTests {
 
         var hostsMade: Int {
             counts.made
+        }
+
+        /// How many times a host was handed to an app: each is a page loaded for a post.
+        @MainActor
+        var hostsBound: Int {
+            counts.binds
         }
 
         var destroyed: Int {
@@ -280,7 +309,15 @@ extension SpiralAppHostRegistryTests {
             room.subscribeToSpiralEventsTypesListenerReturnValue = .failure(.sdkError(SpiralAppTestError.noSubscription))
 
             let counts = counts
-            registry = SpiralAppHostRegistry(artifacts: .init(mediaLoader: loader),
+            let loader = loader
+            registry = SpiralAppHostRegistry(artifacts: .init { source in
+                                                 do {
+                                                     return try await .success(loader.loadMediaContentForSource(.init(source: source,
+                                                                                                                      mimeType: "application/octet-stream")))
+                                                 } catch {
+                                                     return .failure(.Unavailable(msg: "\(error)"))
+                                                 }
+                                             },
                                              roomProxy: room,
                                              maxLiveHosts: maxLiveHosts,
                                              unmountDeadline: unmountDeadline) {
@@ -311,6 +348,31 @@ extension SpiralAppHostRegistryTests {
                                                         stateChannel: "default",
                                                         sha256: SpiralAppArtifact.digest(of: edited),
                                                         url: "mxc://spiral.md/edited",
+                                                        fileJson: nil))
+        }
+
+        /// The conformance app asking for `capabilities` instead of its own,
+        /// served at its own address, so its digest is its own.
+        func post(asking capabilities: [String]) throws -> SpiralAppPost {
+            let packed = try #require(SpiralAppTestArtifacts.conformance)
+            let container = try #require(SpiralAppContainer.unpack(packed.bytes))
+            let asked = try String(decoding: JSONSerialization.data(withJSONObject: capabilities), as: UTF8.self)
+            let manifestJSON = #"{"app_id":"conformance","runtime":"1","entry":"app.jsx","aspect":"4:3","state_channel":"default","capabilities":\#(asked),"limits":{"max_state_bytes":16384}}"#
+            let asking = SpiralAppContainer.pack(manifestJSON: manifestJSON,
+                                                 entry: container.manifest.entry,
+                                                 source: String(decoding: container.source, as: UTF8.self))
+            let original = packed.bytes
+            loader.loadMediaContentForSourceClosure = { source in
+                source.url.absoluteString.contains("asking") ? asking : original
+            }
+            return SpiralAppPost(InteractivePostContent(body: "Conformance",
+                                                        appId: "conformance",
+                                                        runtime: "1",
+                                                        title: "Conformance",
+                                                        aspect: "4:3",
+                                                        stateChannel: "default",
+                                                        sha256: SpiralAppArtifact.digest(of: asking),
+                                                        url: "mxc://spiral.md/asking",
                                                         fileJson: nil))
         }
 
@@ -381,6 +443,10 @@ extension SpiralAppHostRegistryTests {
         @MainActor var mountFailures: [Error] = []
         /// How many mounts were attempted, whatever they returned.
         @MainActor var mountAttempts = 0
+        /// The digest of each artifact a mount was attempted with, oldest first.
+        @MainActor var mountedDigests: [String] = []
+        /// How many times a host was bound to an app's session.
+        @MainActor var binds = 0
         /// The most recently built host, so a test can read what it was told.
         @MainActor var lastHost: AnyObject?
         /// When true, an unmount never returns — `while (true) {}` in a frame.
@@ -422,10 +488,37 @@ extension SpiralAppHostRegistryTests {
             .loading
         }
 
-        func apply(_ operation: SpiralAppOperation, summary: [String: Any]?, touched: Bool) async -> Result<Void, SpiralAppPostError> {
+        func apply(operationJSON: String, summaryJSON: String?, touched: Bool) async -> Result<Void, SpiralAppPostError> {
             .success(())
         }
 
+    }
+
+    /// A session whose snapshots the test sends, for what the instance
+    /// forwards to the app.
+    @MainActor
+    final class ScriptedSession: SpiralAppSessionProtocol {
+        let subject = PassthroughSubject<SpiralAppStateReader.Snapshot, Never>()
+
+        var snapshotPublisher: AnyPublisher<SpiralAppStateReader.Snapshot, Never> {
+            subject.eraseToAnyPublisher()
+        }
+
+        var context: [String: Any] {
+            [:]
+        }
+
+        func members() async -> [String: Any] {
+            [:]
+        }
+
+        var snapshot: SpiralAppStateReader.Snapshot {
+            .loading
+        }
+
+        func apply(operationJSON: String, summaryJSON: String?, touched: Bool) async -> Result<Void, SpiralAppPostError> {
+            .success(())
+        }
     }
 
     /// A picture of an app: two colours, or one when `isBlank`.
@@ -449,6 +542,8 @@ extension SpiralAppHostRegistryTests {
         /// never forwarded them and no test noticed.
         private(set) var pushes: [[String: Any]] = []
         var onContentProcessDied: (@MainActor () -> Void)?
+        /// What the web process would call on an activation it ran itself.
+        var onActivation: (@MainActor () -> Void)?
         /// What the bridge would call right now, or nil when unbound. A test
         /// reads this to check a parked host cannot reach a session.
         private(set) var boundHandler: SpiralAppMethodHandler?
@@ -472,11 +567,13 @@ extension SpiralAppHostRegistryTests {
         }
 
         func bind(_ handler: @escaping SpiralAppMethodHandler) {
+            counts.binds += 1
             boundHandler = handler
         }
 
         func mount(_ mount: SpiralAppMount) async throws {
             counts.mountAttempts += 1
+            counts.mountedDigests.append(mount.artifact.digest.lowercased())
             if !counts.mountFailures.isEmpty {
                 throw counts.mountFailures.removeFirst()
             }

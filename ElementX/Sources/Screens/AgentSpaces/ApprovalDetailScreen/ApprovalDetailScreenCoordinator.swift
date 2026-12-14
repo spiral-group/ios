@@ -17,6 +17,8 @@ struct ApprovalDetailScreenCoordinatorParameters {
     let agentPlatformService: any AgentPlatformServiceProtocol
     /// Names a block request's person and group, which it carries only by ID.
     let clientProxy: any ClientProxyProtocol
+    /// The session's Agents store: an open card is shown there and read again when its core says so (1.0.4 R1).
+    let agentsStore: AgentsStore?
 }
 
 enum ApprovalDetailScreenCoordinatorAction {
@@ -39,7 +41,8 @@ final class ApprovalDetailScreenCoordinator: CoordinatorProtocol {
     init(parameters: ApprovalDetailScreenCoordinatorParameters) {
         viewModel = ApprovalDetailScreenViewModel(approvalID: parameters.approvalID,
                                                   agentPlatformService: parameters.agentPlatformService,
-                                                  clientProxy: parameters.clientProxy)
+                                                  clientProxy: parameters.clientProxy,
+                                                  agentsStore: parameters.agentsStore)
     }
 
     func start() {

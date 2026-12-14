@@ -9,6 +9,7 @@
 
 import AgentPlatformClient
 import Foundation
+import MatrixRustSDK
 import OpenAPIRuntime
 
 nonisolated extension AgentPlatformService {
@@ -170,7 +171,7 @@ nonisolated extension AgentPlatformService {
                                                             toolKind: $0.toolKind,
                                                             targetLanguages: $0.targetLanguages,
                                                             firing: AgentToolFiring(rawValue: $0.triggerKind),
-                                                            audience: AudienceScope(tag: $0.audience, members: $0.audienceMembers))
+                                                            audience: spiralToolScope(tag: $0.audience, members: $0.audienceMembers))
                                    })
                 }
                 return .success(rooms)
@@ -241,6 +242,48 @@ nonisolated extension AgentPlatformService {
                 return .failure(.validation(detail: "unsupported media type"))
             case .internalServerError:
                 return .failure(.serverError(status: 500))
+            case .undocumented(statusCode: let code, _):
+                return .failure(Self.mapUndocumented(code))
+            }
+        }
+    }
+
+    func inviteOwnerToAgentDM(agentID: String) async -> Result<OwnerDMInvite, AgentPlatformError> {
+        await withUnauthorizedRetry { [client] in
+            let response = try await client.underlying.ownerDmInviteHandler(.init(path: .init(id: agentID)))
+            switch response {
+            case .ok(let ok):
+                let body = try ok.body.json
+                let membership: OwnerDMInvite.Membership = switch body.membership {
+                case .join: .join
+                case .invite: .invite
+                }
+                return .success(OwnerDMInvite(roomID: body.roomId, membership: membership))
+            case .badRequest(let bad):
+                let detail = (try? bad.body.applicationProblemJson.detail) ?? "bad request"
+                return .failure(.validation(detail: detail))
+            case .unauthorized:
+                return .failure(.unauthorized)
+            case .forbidden:
+                return .failure(.forbidden)
+            case .notFound:
+                return .failure(.notFound)
+            case .conflict(let conflict):
+                // Two 409s, told apart by `type`: the agent is paused (a retry can't help until it is resumed), or
+                // it is archived.
+                let problem = try? conflict.body.applicationProblemJson
+                if problem?._type == AgentPlatformError.agentPausedTypeURI {
+                    return .failure(.agentPaused)
+                }
+                return .failure(.conflict(detail: problem?.detail ?? "the agent is archived"))
+            case .tooManyRequests:
+                return .failure(.rateLimited)
+            case .internalServerError:
+                return .failure(.serverError(status: 500))
+            case .badGateway:
+                return .failure(.homeserverRefused)
+            case .serviceUnavailable:
+                return .failure(.serverError(status: 503))
             case .undocumented(statusCode: let code, _):
                 return .failure(Self.mapUndocumented(code))
             }

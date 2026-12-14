@@ -53,6 +53,8 @@ enum RoomScreenCoordinatorAction {
     case presentAgentTools
     case presentInteractivePostAgentPicker
     case presentInteractivePostEditor(eventID: String, post: SpiralAppPost, title: String)
+    // AGENT-PLATFORM (1.0.4, SDK spiral.28): «Review» on the banner for a post's refused move.
+    case presentSpiralMovesPausedReview(SpiralMovesPaused)
 }
 
 final class RoomScreenCoordinator: CoordinatorProtocol {
@@ -174,6 +176,7 @@ final class RoomScreenCoordinator: CoordinatorProtocol {
                     break
                 case .editInteractivePost(let eventID, let post, let title):
                     actionsSubject.send(.presentInteractivePostEditor(eventID: eventID, post: post, title: title))
+                case .spiralMovesPaused(let paused): roomViewModel.showSpiralMovesPaused(paused) // AGENT-PLATFORM (1.0.4, SDK spiral.28)
                 case .viewInRoomTimeline, .displayMediaDetails:
                     fatalError("The action: \(action) should not be sent to this coordinator")
                 }
@@ -195,6 +198,7 @@ final class RoomScreenCoordinator: CoordinatorProtocol {
                     actionsSubject.send(.presentPinnedEventsTimeline)
                 case .displayRoomDetails:
                     actionsSubject.send(.presentRoomDetails)
+                case .displaySpiralMovesPausedReview(let paused): actionsSubject.send(.presentSpiralMovesPausedReview(paused)) // AGENT-PLATFORM (spiral.28)
                 case .displayAgentTools:
                     actionsSubject.send(.presentAgentTools)
                 case .displayCall(let isVoiceCall):
@@ -241,10 +245,53 @@ final class RoomScreenCoordinator: CoordinatorProtocol {
         roomViewModel.refreshAgentToolsBanner()
     }
 
+    // AGENT-PLATFORM (1.0.4, SDK spiral.28): the banner for a post's refused move, from the room, a thread or the pins.
+    func showSpiralMovesPaused(_ paused: SpiralMovesPaused) {
+        roomViewModel.showSpiralMovesPaused(paused)
+    }
+    
+    func hideSpiralMovesPaused() {
+        roomViewModel.hideSpiralMovesPaused()
+    }
+    
+    /// AGENT-PLATFORM (1.0.4, SDK spiral.28): the banner up for a post's refused move, if any.
+    var spiralMovesPaused: SpiralMovesPaused? {
+        roomViewModel.context.viewState.shownFooterDetails.flatMap {
+            if case .spiralMovesPaused(let paused) = $0 { paused } else { nil }
+        }
+    }
+    
+    /// «Review» tapped on the banner.
+    func reviewSpiralMovesPausedForTesting() {
+        roomViewModel.context.send(viewAction: .footerViewAction(.reviewSpiralMovesPaused))
+    }
+    
+    /// AGENT-PLATFORM (1.0.4, SDK spiral.29): «Change» tapped on a post in this room.
+    func changeInteractivePostForTesting(eventID: String, post: SpiralAppPost, title: String) {
+        actionsSubject.send(.presentInteractivePostEditor(eventID: eventID, post: post, title: title))
+    }
+
+    /// AGENT-PLATFORM (1.0.4): «+» → Interactive post tapped in this room.
+    func presentInteractivePostAgentPickerForTesting() {
+        actionsSubject.send(.presentInteractivePostAgentPicker)
+    }
+
     // AGENT-PLATFORM (Brief 0066, § 5.80): the room's Interactive Posts stop
     // while one of our sheets covers the room.
     func setInteractivePostsCovered(_ covered: Bool) {
         timelineViewModel.context.viewState.spiralAppHosts?.setCovered(covered)
+    }
+
+    // AGENT-PLATFORM (1.0.4 low defect #30): a sheet, a pushed screen or a
+    // full-screen cover over the room means a row arriving isn't watched;
+    // so do another tab and the call screen (defect #30's remainder).
+    func setChatOnTop(_ isOnTop: Bool) {
+        timelineViewModel.setChatOnTop(isOnTop)
+    }
+    
+    /// AGENT-PLATFORM (1.0.4, defect #30's remainder): what the timeline last heard from the room's flow.
+    var isChatOnTop: Bool {
+        timelineViewModel.isChatOnTopInFlow
     }
 
     // AGENT-PLATFORM (Brief 0066, § 5.84): a post published into this room

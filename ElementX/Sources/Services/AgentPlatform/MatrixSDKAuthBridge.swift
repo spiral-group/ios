@@ -33,8 +33,10 @@
 //   * A token lives five minutes, and the platform can refuse an
 //     expired one before the SDK has refreshed it (the next sync's
 //     own 401 can be half a minute away). After a platform 401,
-//     `refreshedAccessToken(replacing:)` asks the SDK to refresh
-//     now, one refresh at a time (Brief 0082 E2E, FD5).
+//     `refreshedAccessToken(replacing:)` asks the SDK for a newer
+//     one (Brief 0082 E2E, FD5). Since 1.0.4 (R1) that is the SDK's
+//     `spiral_newer_access_token`, which shares one refresh per
+//     session with the platform sync's own stream.
 //   * Logout / session swap: `ClientProxy` is deallocated, the
 //     weak reference goes nil, and the bridge returns nil tokens
 //     → REST calls go out unauthenticated → 401 → host triggers
@@ -73,8 +75,6 @@ import MatrixRustSDK
 final class MatrixSDKAuthBridge: AuthTokenProviding {
     private let resolveClientProxy: () -> ClientProxyProtocol?
     private let resolveKeychain: () -> KeychainControllerProtocol?
-    /// The refresh in flight: the requests a token refused all wait on one.
-    private var refresh: Task<String?, Never>?
 
     init(clientProxy: ClientProxyProtocol, keychainController: any KeychainControllerProtocol) {
         // Box the weak references inside ref-types so they survive
@@ -91,29 +91,28 @@ final class MatrixSDKAuthBridge: AuthTokenProviding {
         keychainToken()
     }
     
+    /// The keychain's token when it already differs; else the SDK's newer one, which it refreshes one at a time
+    /// for every caller of the session (the requests refused together, and the platform sync's stream).
+    /// The SDK keeps its tokens in memory after the account's keychain entry is gone (a sign-out, an account removed),
+    /// so its token is asked for, and given, only while the entry stands, before and after the call (review A3).
+    /// No refresh once a sign-out has begun on this device (review N4): its token is about to be revoked.
     func refreshedAccessToken(replacing rejected: String) async -> String? {
-        if let token = keychainToken(), token != rejected {
-            return token
+        guard resolveClientProxy()?.isSigningOut != true else { return nil }
+        guard let stored = keychainToken() else { return nil }
+        if stored != rejected {
+            return stored
         }
-        let refresh = refresh ?? startRefresh()
-        let token = await refresh.value
-        guard let token, token != rejected else {
+        guard let proxy = resolveClientProxy() else { return nil }
+        guard let token = await proxy.spiralNewerAccessToken(rejected: rejected), token != rejected else {
             MXLog.info("AgentPlatform auth bridge: no newer access token after a 401")
             return nil
         }
-        return token
-    }
-    
-    private func startRefresh() -> Task<String?, Never> {
-        let task = Task { [weak self] () -> String? in
-            guard let self else { return nil }
-            defer { refresh = nil }
-            guard let proxy = resolveClientProxy() else { return nil }
-            await proxy.refreshAccessTokenIfExpired()
-            return keychainToken()
+        // A sign-out that began, or an entry that went, during the refresh: its token isn't given (review L4).
+        guard resolveClientProxy()?.isSigningOut != true, keychainToken() != nil else {
+            MXLog.info("AgentPlatform auth bridge: the session ended during the refresh")
+            return nil
         }
-        refresh = task
-        return task
+        return token
     }
     
     private func keychainToken() -> String? {

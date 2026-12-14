@@ -8,107 +8,16 @@ import Testing
 @testable import Spiral
 
 extension SpiralGatedPreviewTests {
-    /// The tests' names, which are those of upstream's tests of the same previews (`SpiralGlassRendering`).
-    static let suites: Set<String> = [
-        "aIConsentPromptScreen",
-        "addAgentPickerScreen",
-        "addToolScreen",
-        "agentActivityScreen",
-        "agentChatsScreen",
-        "agentDetailScreen",
-        "agentEditScreen",
-        "agentPickerScreen",
-        "agentRow",
-        "agentSettingsScreen",
-        "agentSheetScreen",
-        "agentSpacesScreen",
-        "agentUsageScreen",
-        "analyticsSettingsScreen",
-        "appLockSetupSettingsScreen",
-        "appearanceAndMediaSettingsScreen",
-        "approvalDetailScreen",
-        "armToolScreen",
-        "authenticationStartScreen",
-        "blockedUsersScreen",
-        "callSummaryRoomTimelineView",
-        "composerToolbar",
-        "deactivateAccountScreen",
-        "emojiPickerScreen",
-        "encryptionResetPasswordScreen",
-        "encryptionResetScreen",
-        "feedActivityScreen",
-        "feedAuthorScreen",
-        "feedComposerScreen",
-        "feedLikersScreen",
-        "feedNoticesScreen",
-        "feedPostCard",
-        "feedPostScreen",
-        "feedReportScreen",
-        "feedRulesSheet",
-        "feedScreen",
-        "homeScreenAssistantInviteCell",
-        "homeScreenRecoveryKeyConfirmationBanner",
-        "homeScreenRoomList",
-        "homeScreen",
-        "identityConfirmationScreen",
-        "interactivePostCatalogPostScreen",
-        "interactivePostCatalogScreen",
-        "interactivePostCatalogYoursScreen",
-        "interactivePostTimeline",
-        "invitePeopleScreen",
-        "inviteWelcomeScreen",
-        "joinRoomAssistantInviteView",
-        "legalInformationScreen",
-        "loginScreen",
-        "mediaUploadQualitySettingsScreen",
-        "moderationAndSafetySettingsScreen",
-        "nativeCallAgentBlock",
-        "nativeCallAgentCenterSheet",
-        "nativeCallBar",
-        "nativeCallIncomingScreen",
-        "nativeCallScreen",
-        "notificationPermissionsScreen",
-        "notificationSettingsEditScreen",
-        "notificationSettingsScreen",
-        "notificationsHubScreen",
-        "outreachQueueListScreen",
-        "publicProfileScreen",
-        "reactionsSummaryView",
-        "readReceiptsSummaryView",
-        "roomDetailsScreen",
-        "roomHeaderView",
-        "roomMemberDetailsScreen",
-        "roomScreenMinimizedCall",
-        "roomScreenTimeline",
-        "roomScreen",
-        "roomTopBlock",
-        "secureBackupRecoveryKeyScreen",
-        "secureBackupScreen",
-        "securitySettingsScreen",
-        "sessionVerificationRequestDetailsView",
-        "sessionVerification",
-        "settingsScreen",
-        "spiralAppPostFrame",
-        "spiralCard",
-        "spiralConversation",
-        "spiralDialogHeader",
-        "spiralEmptyState",
-        "spiralGatesFixture",
-        "spiralNoticeRoomTimelineView",
-        "spiralPreloader",
-        "spiralTabAvatar",
-        "spiralWelcomeNoticeView",
-        "timelineItemMenu",
-        "toolDetailScreen",
-        "toolExampleCard",
-        "userDetailsEditScreen",
-        "userProfileScreen",
-        "yourDataScreen",
-    ]
-
     @Test
     func aIConsentPromptScreen() async throws {
         for (index, preview) in AIConsentPromptScreen_Previews._allPreviews.enumerated() {
+            try await assertSnapshots(matching: preview, step: index)
+        }
+    }
+
+    @Test
+    func aIConsentToolPromptScreen() async throws {
+        for (index, preview) in AIConsentToolPromptScreen_Previews._allPreviews.enumerated() {
             try await assertSnapshots(matching: preview, step: index)
         }
     }
@@ -562,6 +471,13 @@ extension SpiralGatedPreviewTests {
     }
 
     @Test
+    func roomCallControlsToolbar() async throws {
+        for (index, preview) in RoomCallControlsToolbar_Previews._allPreviews.enumerated() {
+            try await assertSnapshots(matching: preview, step: index)
+        }
+    }
+
+    @Test
     func roomDetailsScreen() async throws {
         for (index, preview) in RoomDetailsScreen_Previews._allPreviews.enumerated() {
             try await assertSnapshots(matching: preview, step: index)
@@ -718,6 +634,13 @@ extension SpiralGatedPreviewTests {
     @Test
     func spiralWelcomeNoticeView() async throws {
         for (index, preview) in SpiralWelcomeNoticeView_Previews._allPreviews.enumerated() {
+            try await assertSnapshots(matching: preview, step: index)
+        }
+    }
+
+    @Test
+    func splashScreen() async throws {
+        for (index, preview) in SplashScreen_Previews._allPreviews.enumerated() {
             try await assertSnapshots(matching: preview, step: index)
         }
     }

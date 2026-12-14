@@ -1,11 +1,3 @@
-"soft_logout_clear_data_dialog_content" = "Να διαγραφούν όλα τα δεδομένα που είναι αποθηκευμένα σε αυτή τη συσκευή;\nΣυνδέσου ξανά για πρόσβαση στα δεδομένα και τα μηνύματα του λογαριασμού σου.";
-"soft_logout_clear_data_dialog_title" = "Διαγραφή δεδομένων";
-"soft_logout_clear_data_notice" = "Προειδοποίηση: Τα προσωπικά σου δεδομένα (συμπεριλαμβανομένων των κλειδιών κρυπτογράφησης) είναι ακόμη αποθηκευμένα σε αυτή τη συσκευή.\n\nΔιέγραψέ τα αν τελείωσες με αυτή τη συσκευή ή θέλεις να συνδεθείς σε άλλο λογαριασμό.";
-"soft_logout_clear_data_submit" = "Διαγραφή όλων των δεδομένων";
-"soft_logout_clear_data_title" = "Διαγραφή προσωπικών δεδομένων";
-"soft_logout_signin_e2e_warning_notice" = "Συνδέσου για να ανακτήσεις τα κλειδιά κρυπτογράφησης που είναι αποθηκευμένα αποκλειστικά σε αυτή τη συσκευή. Τα χρειάζεσαι για να διαβάσεις όλα τα ασφαλή μηνύματά σου σε οποιαδήποτε συσκευή.";
-"soft_logout_signin_notice" = "Ο διαχειριστής του homeserver σου (%1$s) σε αποσύνδεσε από τον λογαριασμό σου %2$s (%3$s).";
-"soft_logout_signin_title" = "Σύνδεση";
 "screen_home_tab_agents" = "Πράκτορες";
 "screen_agent_spaces_title" = "Πράκτορες";
 "screen_agent_spaces_kind_personal" = "Προσωπικός";
@@ -17,6 +9,7 @@
 "screen_agent_detail_error_title" = "Δεν ήταν δυνατή η φόρτωση αυτού του πράκτορα";
 /* AGENT-PLATFORM (1.0.2 critic polish): Spiral's “Couldn't load …” for each failed read, the recovery key's unknown state, the catalogue's setting-up and update actions, and a room's name in quotes. Localazy: change %1$@ -> %1$s */
 "screen_add_tool_load_failed" = "Δεν ήταν δυνατή η φόρτωση των εργαλείων";
+"screen_add_tool_agent_joining" = "Ο βοηθός συμμετέχει σε αυτή τη συνομιλία…";
 "screen_agent_sheet_load_failed" = "Δεν ήταν δυνατή η φόρτωση των πρακτόρων αυτής της συνομιλίας";
 "screen_agent_activity_load_failed" = "Δεν ήταν δυνατή η φόρτωση της δραστηριότητας";
 "screen_notifications_hub_load_failed" = "Δεν ήταν δυνατή η φόρτωση των ειδοποιήσεών σου";
@@ -30,7 +23,6 @@
 "screen_interactive_catalog_room_name_quoted" = "«%1$@»";
 "screen_agent_detail_no_rooms" = "Δεν είναι ακόμα σε καμία συνομιλία. Πάτησε «Προσθήκη σε συνομιλία» για να τον φέρεις σε μία.";
 "screen_agent_detail_no_tools" = "Χωρίς εργαλεία";
-"screen_agent_detail_verification_banner" = "%1$d αίτημα επαλήθευσης σε χρειάζεται";
 "screen_agent_in_room_section_title" = "Εργαλεία";
 "screen_agent_in_room_remove" = "Αφαίρεση πράκτορα από τη συνομιλία";
 "screen_agent_in_room_remove_alert_title" = "Αφαίρεση του πράκτορα;";
@@ -104,7 +96,17 @@
 "screen_approval_detail_action_edit" = "Επεξεργασία προχείρου";
 "screen_approval_detail_action_save" = "Αποθήκευση και αποστολή";
 "screen_approval_detail_send_failed_title" = "Δεν ήταν δυνατή η παράδοση του μηνύματος";
-"screen_approval_detail_send_failed_subtitle" = "Η απόφασή σου καταγράφηκε, αλλά το μήνυμα δεν έφτασε στην αίθουσα. Μπορείς να ξαναπροσπαθήσεις ή να το απορρίψεις και ο orchestrator θα ξαναπροσπαθήσει αυτόματα.";
+"screen_approval_detail_send_failed_message" = "Το μήνυμα δεν στάλθηκε. Μπορείς να το γράψεις ξανά στη συνομιλία.";
+"screen_approval_detail_send_failed_message_not_in_chat" = "Το μήνυμα δεν στάλθηκε.";
+"screen_approval_detail_closed_approved" = "Το ενέκρινες.";
+"screen_approval_detail_closed_edited" = "Το ενέκρινες με τις αλλαγές σου.";
+"screen_approval_detail_closed_rejected" = "Το απέρριψες.";
+"screen_approval_detail_closed_not_blocked" = "Επέλεξες να μην αποκλείσεις αυτό το άτομο.";
+"screen_approval_detail_closed_expired" = "Αυτό το αίτημα έκλεισε. Δεν στάλθηκε τίποτα.";
+"screen_approval_detail_closed_approved_not_sent" = "Το ενέκρινες, αλλά το μήνυμα δεν στάλθηκε.";
+"screen_approval_detail_closed_edited_not_sent" = "Το ενέκρινες με τις αλλαγές σου, αλλά το μήνυμα δεν στάλθηκε.";
+"screen_approval_detail_closed_expired_block" = "Αυτό το αίτημα έκλεισε. Δεν αποκλείστηκε κανείς.";
+"screen_approval_detail_sent_section_title" = "Το μήνυμα στάλθηκε";
 "action_approval_approve" = "Έγκριση";
 "action_approval_reject" = "Απόρριψη";
 "notification_approval_action_failed_title" = "Δεν ήταν δυνατή η παράδοση της απόφασης";
@@ -278,7 +280,7 @@
 "screen_identity_confirmation_cannot_confirm_spiral" = "Δεν έχεις συσκευή ή κλειδί ανάκτησης;";
 "screen_identity_confirmation_sign_out_spiral" = "Αποσύνδεση";
 "screen_identity_confirmation_sign_out_title_spiral" = "Αποσύνδεση;";
-"screen_identity_confirmation_sign_out_content_spiral" = "Αυτή η συσκευή θα αποσυνδεθεί από το Spiral. Μπορείς να συνδεθείς ξανά με τη φράση σύνδεσης.";
+"screen_identity_confirmation_sign_out_content_spiral" = "Αυτή η συσκευή θα αποσυνδεθεί από το Spiral. Θα χρειαστεί να συνδεθείς ξανά για να χρησιμοποιήσεις τον λογαριασμό σου εδώ.";
 "screen_identity_confirmation_sign_out_submit_spiral" = "Αποσύνδεση";
 "screen_recovery_key_confirm_title_spiral" = "Ξεκλείδωσε τα μηνύματά σου";
 "screen_recovery_key_confirm_description_spiral" = "Εισήγαγε το κλειδί ανάκτησης. Βεβαιώσου ότι κανείς δεν βλέπει την οθόνη σου.";
@@ -290,13 +292,10 @@
 "screen_recovery_key_confirm_success_spiral" = "Τα μηνύματα ξεκλειδώθηκαν";
 "screen_recovery_key_setup_title_spiral" = "Δημιούργησε το κλειδί ανάκτησης";
 "screen_recovery_key_setup_description_spiral" = "Ξεκλειδώνει το ιστορικό μηνυμάτων σου σε νέα συσκευή. Αν το χάσεις, μπορείς να δημιουργήσεις νέο στις Ρυθμίσεις.";
-"screen_recovery_key_setup_generate_key_spiral" = "Δημιουργία κλειδιού ανάκτησης";
 "screen_recovery_key_setup_generate_key_description_spiral" = "Μην το μοιραστείς με κανέναν.";
 "screen_recovery_key_change_title_spiral" = "Δημιουργία νέου κλειδιού ανάκτησης;";
 "screen_recovery_key_change_description_spiral" = "Κάνε το αν έχασες το τρέχον κλειδί. Μόλις δημιουργήσεις νέο, το παλιό κλειδί σταματά να λειτουργεί.";
-"screen_recovery_key_change_generate_key_spiral" = "Δημιουργία νέου κλειδιού";
 "screen_recovery_key_change_generate_key_description_spiral" = "Μην το μοιραστείς με κανέναν.";
-"screen_recovery_key_generating_key_spiral" = "Δημιουργία…";
 "screen_recovery_key_save_title_spiral" = "Φύλαξε το κλειδί κάπου ασφαλές";
 "screen_recovery_key_save_description_spiral" = "Αποθήκευσέ το σε έναν διαχειριστή κωδικών πρόσβασης ή σε μια κρυπτογραφημένη σημείωση, ή σημείωσέ το σε χαρτί και φύλαξέ το σε ασφαλές μέρος.";
 "screen_recovery_key_save_key_description_spiral" = "Αντίγραψέ το ή αποθήκευσέ το πριν συνεχίσεις.";
@@ -304,8 +303,6 @@
 "screen_recovery_key_copied_to_clipboard_spiral" = "Το κλειδί ανάκτησης αντιγράφηκε";
 "screen_recovery_key_setup_confirmation_title_spiral" = "Αποθήκευσες το κλειδί;";
 "screen_recovery_key_setup_confirmation_description_spiral" = "Μετά από αυτό το βήμα, δεν θα μπορείς να δεις ξανά αυτό το κλειδί.";
-"screen_recovery_key_setup_success_spiral" = "Το κλειδί ανάκτησης δημιουργήθηκε";
-"screen_recovery_key_change_success_spiral" = "Δημιουργήθηκε νέο κλειδί ανάκτησης";
 "screen_encryption_reset_title_spiral" = "Επαναφορά κρυπτογράφησης";
 "screen_encryption_reset_footer_spiral" = "Κάνε επαναφορά μόνο αν δεν μπορείς να επιβεβαιώσεις σε άλλη συσκευή και δεν έχεις το κλειδί ανάκτησης.";
 "screen_encryption_reset_bullet_1_spiral" = "Ο λογαριασμός, οι επαφές, οι ρυθμίσεις και η λίστα συνομιλιών σου παραμένουν.";
@@ -349,7 +346,7 @@
 "confirm_recovery_key_banner_secondary_button_title_spiral" = "Έχασες το κλειδί;";
 /* AGENT-PLATFORM (Brief 0083): Settings' sign-out alert, in the identity screen's words, and the profile, call and filter labels that fell back to English. */
 "screen_signout_confirmation_dialog_title_spiral" = "Αποσύνδεση;";
-"screen_signout_confirmation_dialog_content_spiral" = "Αυτή η συσκευή θα αποσυνδεθεί από το Spiral. Μπορείς να συνδεθείς ξανά με τη φράση σύνδεσης.";
+"screen_signout_confirmation_dialog_content_spiral" = "Αυτή η συσκευή θα αποσυνδεθεί από το Spiral. Θα χρειαστεί να συνδεθείς ξανά για να χρησιμοποιήσεις τον λογαριασμό σου εδώ.";
 "screen_signout_confirmation_dialog_submit_spiral" = "Αποσύνδεση";
 "screen_profile_action_call" = "Κάλεσε";
 "screen_profile_action_more" = "Περισσότερα";
@@ -418,6 +415,11 @@
 "spiral_app_open_full_screen" = "Άνοιγμα σε πλήρη οθόνη";
 "a11y_spiral_app_post" = "Διαδραστική, %1$@";
 "spiral_app_needs_update" = "Ενημέρωσε την εφαρμογή για να το ανοίξεις";
+/* AGENT-PLATFORM (1.0.4, lane AY; operator, 2026-12-05): a live post that fails. failed_to_start: its code didn't load or come up, with Retry; try_again_later: a temporary failure; tap_to_open: Android's waiting card only, unused on iOS. */
+"screen_post_failed_to_start" = "Δεν ήταν δυνατή η εκκίνηση αυτής της ανάρτησης";
+"screen_post_tap_to_open" = "Πάτα για να ανοίξει";
+"screen_post_try_again_later" = "Δεν ήταν δυνατό να ανοίξει η ανάρτηση αυτή τη στιγμή. Δοκίμασε ξανά";
+"screen_interactive_post_move_not_counted" = "Κάποιος έπαιξε πρώτος, οπότε η κίνησή σου δεν μέτρησε.";
 "screen_interactive_catalog_all_count" = "Όλες (%1$d)";
 "screen_interactive_catalog_error_title" = "Δεν ήταν δυνατή η φόρτωση του καταλόγου";
 "screen_interactive_catalog_error_hint" = "Έλεγξε τη σύνδεσή σου και δοκίμασε ξανά.";
@@ -608,6 +610,7 @@
 "screen_native_call_assistants_new_translation_others" = "Ο βοηθός σας μεταφράζει: %1$@. Οι υπόλοιποι μεταφράζονται ήδη, δωρεάν.";
 "screen_native_call_assistants_start_translation" = "Έναρξη μετάφρασης";
 "screen_native_call_assistants_start_translation_detail" = "Χρησιμοποιεί το όριό σας. Όποιος επιλέξει αυτή τη γλώσσα ακούει δωρεάν.";
+"screen_native_call_assistants_start_translation_alone" = "Μπορείτε να ξεκινήσετε τη μετάφραση όταν συμμετάσχει κάποιος.";
 "screen_native_call_assistants_listen_language" = "Ακρόαση στα %1$@";
 "screen_native_call_assistants_listen_free_by" = "Δωρεάν: ο βοηθός %1$@ ήδη μεταφράζει.";
 "screen_native_call_assistants_listen_free" = "Δωρεάν: ήδη μεταφράζει άλλος βοηθός.";
@@ -755,6 +758,9 @@
 "screen_feed_author_block_message" = "Δεν θα βλέπετε ο ένας τις αναρτήσεις του άλλου και δεν θα μπορεί να σου στέλνει μηνύματα. Αυτό τον αποκλείει παντού στο Spiral, όχι μόνο στη ροή. Μπορείς να άρεις τον αποκλεισμό στις Ρυθμίσεις.";
 "screen_feed_author_block_failed" = "Δεν ήταν δυνατός ο αποκλεισμός. Δοκίμασε ξανά.";
 "screen_feed_author_chat_failed" = "Δεν ήταν δυνατό το άνοιγμα της συνομιλίας. Δοκίμασε ξανά.";
+"screen_feed_author_chat_agent_paused" = "Ο πράκτοράς σας είναι σε παύση. Συνεχίστε τον για να συνομιλήσετε μαζί του.";
+"screen_feed_author_chat_rate_limited" = "Πάρα πολλές προσπάθειες. Περιμένετε ένα λεπτό και δοκιμάστε ξανά.";
+"screen_feed_author_chat_setup_failed" = "Δεν ήταν δυνατή η ρύθμιση της συνομιλίας με τον πράκτορά σας. Γράψτε στο support@spiral.md.";
 "screen_feed_author_no_posts" = "Δεν υπάρχουν αναρτήσεις ακόμη";
 "screen_feed_author_not_available" = "Οι αναρτήσεις αυτού του λογαριασμού δεν είναι διαθέσιμες.";
 "screen_feed_author_posts_load_failed" = "Δεν ήταν δυνατή η φόρτωση των αναρτήσεων";
@@ -1024,6 +1030,8 @@
 "screen_your_data_export_failed" = "Δεν ήταν δυνατή η εξαγωγή των δεδομένων σου. Δοκίμασε ξανά.";
 "screen_native_call_tile_incoming" = "Εισερχόμενη κλήση";
 "screen_room_interactive_post_publish_new" = "Δημοσίευση ως νέας";
+"screen_room_interactive_draft_checking" = "Έλεγχος…";
+"screen_room_interactive_draft_live_post_unknown" = "Αδυναμία ελέγχου";
 "screen_approval_detail_not_found_message" = "Έκλεισε και δεν στάλθηκε τίποτα.";
 "screen_room_interactive_draft_by_agent" = "Δημιουργήθηκε από τον πράκτορά σου";
 "screen_your_data_call_ongoing" = "Σε εξέλιξη";
@@ -1042,7 +1050,6 @@
 "notification_interactive_post_result" = "Τέλος παιχνιδιού";
 "screen_agent_tools_list_needs_update_title" = "Ενημέρωσε την εφαρμογή για να επεξεργαστείς αυτό το εργαλείο";
 "screen_agent_activity_action_summarised_chat" = "Συνόψισε μια συνομιλία";
-"notification_spiral_app_post" = "Διαδραστικό: %1$@";
 "notification_interactive_post_mention" = "Σε ανέφεραν";
 "screen_approval_detail_target_blocked_title" = "Δεν στάλθηκε — έχεις αποκλείσει αυτό το άτομο";
 "screen_agent_detail_add_to_chat_empty_title" = "Δεν υπάρχουν συνομιλίες για να τον προσθέσεις";
@@ -1068,6 +1075,8 @@
 "screen_room_interactive_post_pick_agent_title" = "Ποιος να το φτιάξει;";
 "screen_agent_settings_visitor_ask_first_description" = "Ένα νέο άτομο περιμένει μέχρι να συμφωνήσεις";
 "screen_ai_consent_prompt_failed" = "Δεν ήταν δυνατή η αποθήκευση της επιλογής σου. Έλεγξε τη σύνδεσή σου και δοκίμασε ξανά.";
+/* AGENT-PLATFORM (operator, 2026-12-03): the consent sheet over a room tool's arm, the line on top; %1$@ is the tool's name. English until translated. Localazy: change %1$@ -> %1$s */
+"screen_ai_consent_prompt_tool_context" = "Το εργαλείο «%1$@» λειτουργεί με ΤΝ. Για να το ενεργοποιήσεις, επίτρεψε την ΤΝ.";
 "screen_legal_information_source_request_spiral" = "Αίτηση πηγαίου κώδικα";
 "screen_notifications_hub_visitor_missed_call" = "Αναπάντητη κλήση";
 "screen_native_call_status_on_hold_detail" = "Μια τηλεφωνική κλήση διέκοψε αυτήν. Συνεχίζεται όταν κλείσεις.";
@@ -1096,6 +1105,7 @@
 "a11y_native_call_disable_speaker" = "Απενεργοποίηση ηχείου";
 "a11y_native_call_end" = "Τερματισμός κλήσης";
 "screen_agent_activity_action_published_post" = "Δημοσίευσε μια ανάρτηση";
+"screen_agent_activity_action_record_call" = "Ηχογράφηση κλήσης";
 "screen_arm_tool_turn_off_confirm_message" = "Ο πράκτορας σταματά να το κάνει σε αυτή τη συνομιλία για όλους. Μπορείς να το ενεργοποιήσεις ξανά οποιαδήποτε στιγμή.";
 "spiral_app_card_line_by" = "Από %1$@";
 "state_event_spiral_tool_language_changed_by_you" = "Άλλαξες τη «Μετάφραση»: %1$@ → %2$@";
@@ -1103,6 +1113,13 @@
 "screen_room_thread_list_load_failed" = "Δεν ήταν δυνατή η φόρτωση των νημάτων";
 "screen_agent_activity_action_unblocked_someone" = "Ήρε τον αποκλεισμό κάποιου";
 "screen_room_interactive_post_no_origin" = "Αυτή η ανάρτηση δημιουργήθηκε πριν γίνει δυνατή η αλλαγή της από το νήμα της.";
+"screen_room_interactive_post_change_too_large" = "Αυτή η ανάρτηση είναι πολύ μεγάλη για να σταλεί στον βοηθό σας.";
+"screen_room_interactive_post_update_too_large" = "Αυτή η ενημέρωση είναι πολύ μεγάλη για να σταλεί.";
+"screen_room_interactive_post_update_deleted" = "Αυτή η ανάρτηση διαγράφηκε, οπότε δεν μπορεί να ενημερωθεί.";
+"screen_room_interactive_post_update_not_possible" = "Αυτή η ανάρτηση δεν μπορεί να ενημερωθεί.";
+"screen_room_interactive_post_publish_too_large" = "Αυτή η ανάρτηση είναι πολύ μεγάλη για να δημοσιευτεί.";
+"screen_room_spiral_post_moves_paused" = "Οι κινήσεις σου σε αυτή τη συνομιλία έχουν παυθεί λόγω αλλαγής ασφαλείας.";
+"screen_room_spiral_post_moves_paused_review" = "Έλεγχος";
 "screen_native_call_tile_cancelled" = "Ακυρωμένη κλήση";
 "screen_agent_detail_add_to_chat_failure" = "Δεν ήταν δυνατή η προσθήκη του πράκτορα σε αυτή τη συνομιλία";
 "screen_agent_activity_reason_already_asked_owner" = "Σε ρώτησε ήδη";
@@ -1115,6 +1132,7 @@
 "notice_summary_moved_body" = "Δεν μπόρεσα να τη δημοσιεύσω στην αίθουσα της κλήσης, οπότε ορίστε.";
 "spiral_app_viewer_subtitle" = "Διαδραστική ανάρτηση";
 "screen_native_call_agent_center_error_gone" = "Αυτή η συνεδρία του πράκτορα έχει ήδη λήξει.";
+"screen_native_call_agent_center_error_agent_left" = "Ο βοηθός αποχώρησε από αυτή τη συνομιλία.";
 "a11y_native_call_agent_block_airing" = "%1$@, μεταφράζει σε %2$@";
 "state_event_spiral_tool_on_by_you" = "Ενεργοποίησες: %1$@";
 "screen_native_call_agent_block_recording" = "Εγγραφή";
@@ -1122,6 +1140,11 @@
 "screen_agent_detail_pause" = "Παύση";
 "screen_security_messages_section" = "Μηνύματα";
 "screen_agent_activity_reason_relationship_unavailable" = "Δεν ήταν δυνατός ο έλεγχος της επαφής";
+"screen_agent_activity_reason_recording_covered" = "Άλλος βοηθός ηχογραφεί ήδη την κλήση";
+"screen_agent_activity_reason_e2ee_state_unknown" = "Δεν ήταν δυνατός ο έλεγχος της κρυπτογράφησης της συνομιλίας";
+"screen_agent_activity_reason_owner_dm_unreachable" = "Δεν ήσουν στη συνομιλία με τον βοηθό σου";
+"screen_agent_activity_reason_agent_not_joined" = "Ο βοηθός σου δεν είχε μπει ακόμη στη συνομιλία";
+"screen_agent_activity_reason_tool_member_unavailable" = "Ένα άτομο από τη λίστα του δεν είναι πλέον διαθέσιμο";
 "screen_ai_consent_prompt_allow" = "Να επιτρέπεται";
 "screen_arm_tool_turn_off_confirm_title" = "Απενεργοποίηση αυτού του εργαλείου;";
 "screen_agent_activity_action_replied_in_chat" = "Απάντησε σε μια συνομιλία";
@@ -1146,6 +1169,7 @@
 "notice_referral_joined_hint" = "Ανοίγει το προφίλ του";
 "screen_agent_blocked_load_failure" = "Δεν ήταν δυνατή η φόρτωση των αποκλεισμένων";
 "screen_room_interactive_draft_published_into" = "Δημοσιεύτηκε σε %1$@";
+"screen_room_interactive_draft_updated_into" = "Ενημερώθηκε σε %1$@";
 "state_event_spiral_tool_off_by_system" = "%1$@: απενεργοποιήθηκε για %2$@";
 "a11y_native_call_swap_to_held_call" = "Μετάβαση στην κλήση με %@";
 "screen_native_call_audio_route_iphone" = "iPhone";
@@ -1220,6 +1244,8 @@
 "screen_agent_settings_visitor_off_description" = "Λέει μία φορά ότι σου μετέφερε το μήνυμα, και το βλέπεις στις Ειδοποιήσεις";
 "action_add_agent_to_chat" = "Προσθήκη σε συνομιλία";
 "screen_deactivate_account_spiral_failed" = "Δεν ήταν δυνατή η διαγραφή του λογαριασμού. Δοκίμασε ξανά σε ένα λεπτό.";
+"screen_deactivate_account_spiral_confirmation" = "Διαγραφή του λογαριασμού %1$@; Αυτό δεν αναιρείται.";
+"screen_deactivate_account_spiral_account_header" = "Θα διαγραφεί";
 "screen_agent_activity_action_changed_call_mode" = "Άλλαξε τον τρόπο που συμμετέχει σε μια κλήση";
 "a11y_native_call_unmute_microphone" = "Ενεργοποίηση μικροφώνου";
 "screen_media_viewer_position" = "%1$d από %2$d";
@@ -1232,6 +1258,9 @@
 "screen_approval_detail_block_explainer" = "Αν τον αποκλείσεις, ο πράκτοράς σου αγνοεί τα μηνύματά του παντού. Δεν ενημερώνεται γι' αυτό.";
 "screen_start_invited" = "Σε προσκάλεσαν στο Spiral";
 "screen_agent_tools_list_unavailable_message" = "Αυτό το εργαλείο δεν εκτελείται για αυτόν τον πράκτορα σε αυτή τη συνομιλία. Μπορείς να το απενεργοποιήσεις.";
+"screen_agent_tools_list_not_editable_subtitle" = "Δεν αλλάζει εδώ";
+"screen_agent_tools_list_not_editable_title" = "Αυτό το εργαλείο δεν μπορεί να αλλάξει εδώ";
+"screen_agent_tools_list_not_editable_message" = "Ρυθμίστηκε με τρόπο που αυτή η οθόνη δεν μπορεί να δείξει. Μπορείτε να το απενεργοποιήσετε.";
 "screen_agent_in_room_tool_unavailable_message" = "Οι ρυθμίσεις του διαβάζονται μόνο μέσα από τη συνομιλία. Άνοιξε τη συνομιλία από τις Συνομιλίες και άλλαξε το εργαλείο εκεί.";
 "screen_agent_settings_visitor_ask_first" = "Να με ρωτά";
 "screen_room_interactive_post_marker_published" = "Δημοσιεύτηκε στο «%1$@»";
@@ -1290,7 +1319,7 @@
 "screen_agent_activity_action_left_call" = "Αποχώρησε από μια κλήση";
 "screen_your_data_memory_description" = "Για να διαγράψεις όσα ξέρουν οι βοηθοί σου για κάποιον, άνοιξε το προφίλ του.";
 "screen_room_interactive_generating_failed" = "Δεν ήταν δυνατή η δημιουργία";
-"screen_settings_new_phrase_message" = "Χρησιμοποίησέ το αν έχασες τη φράση σύνδεσης. Θα επιλέξεις 12 νέες λέξεις και η παλιά φράση θα πάψει να λειτουργεί. Τα κλειδιά σύνδεσης (passkeys) θα ανακληθούν. Παραμένεις συνδεδεμένος σε αυτή τη συσκευή και τα μηνύματά σου δεν επηρεάζονται.";
+"screen_settings_new_phrase_message" = "Χρησιμοποίησέ το αν έχασες τη φράση σύνδεσης. Θα επιλέξεις 12 νέες λέξεις και η παλιά φράση θα πάψει να λειτουργεί. Τα κλειδιά σύνδεσης (passkeys) θα ανακληθούν και η Σύνδεση μέσω Google ή Apple θα αποσυνδεθεί — μπορείς να την προσθέσεις ξανά εδώ. Παραμένεις συνδεδεμένος σε αυτή τη συσκευή και τα μηνύματά σου δεν επηρεάζονται.";
 "screen_security_this_device_section" = "Αυτή η συσκευή";
 "screen_room_interactive_draft_version" = "Πρόχειρο v%1$d";
 "screen_agent_activity_action_remembered" = "Απομνημόνευσε κάτι για μια επαφή";
@@ -1325,9 +1354,10 @@
 "screen_agent_spaces_assistant_pending" = "Ο βοηθός σου ρυθμίζεται ακόμα";
 "screen_room_member_details_erase_assistant_memory_alert_title" = "Διαγραφή όσων ξέρουν οι βοηθοί σου για %1$@;";
 "screen_settings_new_phrase_failed" = "Δεν ήταν δυνατή η έναρξη αλλαγής της φράσης. Δοκίμασε ξανά.";
+"screen_settings_new_phrase_unconfirmed" = "Δεν ήταν δυνατή η επιβεβαίωση της αλλαγής. Αν αποθήκευσες νέα φράση, χρησιμοποίησέ τη για να συνδεθείς.";
 /* AGENT-PLATFORM (1.0.3): sign-in methods — the first phrase for an account made with Apple, Sign in with Apple for a phrase account. */
 "screen_settings_add_phrase_title" = "Προσθήκη φράσης σύνδεσης";
-"screen_settings_add_phrase_message" = "Θα επιλέξεις 12 λέξεις. Ανοίγουν τον λογαριασμό σου σε κάθε συσκευή, μαζί με τη Σύνδεση μέσω Apple. Παραμένεις συνδεδεμένος σε αυτή τη συσκευή και τα μηνύματά σου δεν επηρεάζονται.";
+"screen_settings_add_phrase_message" = "Θα επιλέξεις 12 λέξεις. Ανοίγουν τον λογαριασμό σου σε κάθε συσκευή, μαζί με τους άλλους τρόπους σύνδεσής σου. Παραμένεις συνδεδεμένος σε αυτή τη συσκευή και τα μηνύματά σου δεν επηρεάζονται.";
 "screen_settings_add_phrase_auth_reason" = "Επιβεβαίωσε ότι είσαι εσύ για να προσθέσεις φράση σύνδεσης";
 "screen_settings_add_phrase_done" = "Η φράση σύνδεσης προστέθηκε";
 "screen_settings_add_phrase_failed" = "Δεν ήταν δυνατή η έναρξη προσθήκης της φράσης. Δοκίμασε ξανά.";
@@ -1337,8 +1367,16 @@
 "screen_settings_apple_add_title" = "Προσθήκη Σύνδεσης μέσω Apple";
 "screen_settings_apple_auth_reason" = "Επιβεβαίωσε ότι είσαι εσύ για να προσθέσεις τη Σύνδεση μέσω Apple";
 "screen_settings_apple_linked" = "Η Σύνδεση μέσω Apple προστέθηκε";
-"screen_settings_apple_taken" = "Αυτό το Apple ID χρησιμοποιείται ήδη από άλλο λογαριασμό Spiral";
+"screen_settings_apple_taken" = "Αυτό το Apple ID είναι ήδη συνδεδεμένο με άλλον λογαριασμό Spiral.";
 "screen_settings_apple_failed" = "Δεν ήταν δυνατή η έναρξη προσθήκης της Σύνδεσης μέσω Apple. Δοκίμασε ξανά.";
+/* AGENT-PLATFORM (1.0.4, G7): Sign in with Google for an account, shaped like the Apple keys. */
+"screen_settings_google_title" = "Σύνδεση μέσω Google";
+"screen_settings_google_connected" = "Συνδέθηκε";
+"screen_settings_google_add_title" = "Προσθήκη Σύνδεσης μέσω Google";
+"screen_settings_google_auth_reason" = "Επιβεβαίωσε ότι είσαι εσύ για να προσθέσεις τη Σύνδεση μέσω Google";
+"screen_settings_google_linked" = "Η Σύνδεση μέσω Google προστέθηκε";
+"screen_settings_google_taken" = "Αυτός ο λογαριασμός Google είναι ήδη συνδεδεμένος με άλλον λογαριασμό Spiral.";
+"screen_settings_google_failed" = "Δεν ήταν δυνατή η έναρξη προσθήκης της Σύνδεσης μέσω Google. Δοκίμασε ξανά.";
 "screen_deactivate_account_spiral_description" = "Η διαγραφή του λογαριασμού σου είναι %1$@. Θα:";
 "screen_agent_activity_action_set_reminder" = "Όρισε υπενθύμιση";
 "screen_agent_activity_action_cancelled_reminder" = "Ακύρωσε μια υπενθύμιση";
@@ -1355,18 +1393,35 @@
 "screen_native_call_agent_block_not_delivered" = "Δεν παραδόθηκε";
 "screen_native_call_participant_reconnecting" = "Επανασύνδεση…";
 "notification_approval_action_agent_paused_body" = "Δεν στάλθηκε τίποτα. Απενεργοποίησε την παύση και έγκρινε ξανά.";
+"notification_approval_action_unconfirmed_title" = "Η απόφασή σου ίσως δεν έφτασε";
+"notification_approval_action_unconfirmed_body" = "Άνοιξε το αίτημα για να το ελέγξεις.";
+"notification_approval_action_send_failed_title" = "Εγκρίθηκε, αλλά το μήνυμα δεν στάλθηκε.";
+"notification_approval_action_not_sent_title" = "Η απόφασή σου δεν στάλθηκε";
+"notification_approval_action_not_sent_signed_out_body" = "Έχεις αποσυνδεθεί από τον λογαριασμό όπου ήρθε αυτό. Συνδέσου σε αυτόν και μετά άνοιξε το αίτημα.";
+"notification_approval_action_not_sent_no_account_body" = "Άνοιξε το αίτημα στο Spiral για να αποφασίσεις.";
+"screen_account_route_end_call_to_switch" = "Τερμάτισε την κλήση για να αλλάξεις λογαριασμό.";
+"screen_call_back_sign_in_to_account" = "Συνδέσου σε εκείνον τον λογαριασμό για να καλέσεις πίσω.";
+"screen_call_back_open_chat" = "Άνοιξε τη συνομιλία για να καλέσεις πίσω.";
+"screen_account_route_not_opened" = "Πήγαινε σε εκείνον τον λογαριασμό για να το δεις.";
+"screen_account_route_still_loading" = "Εκείνος ο λογαριασμός φορτώνει ακόμα. Δοκίμασε ξανά σε λίγο.";
+"screen_account_switcher_title" = "Λογαριασμοί";
+"screen_add_account_already_signed_in" = "Έχετε ήδη συνδεθεί ως %1$@. Επιλέξτε άλλον λογαριασμό για προσθήκη.";
 "screen_invite_people_share_message" = "Έλα στο Spiral — %1$@";
+"screen_invite_people_share_message_with_clip" = "Έλα στο Spiral — %1$@\nΣε iPhone: %2$@";
 "screen_native_call_status_everyone_left" = "Όλοι αποχώρησαν";
 "screen_approval_detail_block_action_block" = "Αποκλεισμός";
 "screen_agent_activity_action_answered_call" = "Απάντησε σε μια κλήση";
 "screen_agent_activity_action_said_reply_not_sent" = "Είπε ότι μια απάντηση δεν στάλθηκε";
 "notice_ai_consent_needed_title" = "Οι απαντήσεις χρειάζονται ΤΝ";
+"notice_ai_consent_needed_allowed_title" = "Η ΤΝ είναι ενεργή";
 "screen_advanced_settings_ai_consent_title" = "ΤΝ τρίτων";
 "screen_native_call_camera_denied_settings" = "Άνοιγμα Ρυθμίσεων";
 "notification_approval_action_agent_paused_title" = "Ο πράκτορας είναι σε παύση";
 "screen_room_thread_list_empty_title" = "Δεν υπάρχουν ακόμα νήματα";
 "screen_agent_edit_persona_empty" = "Υποχρεωτικό. Συμπλήρωσέ το για να αποθηκευτεί.";
 "screen_native_call_failure_join" = "Δεν ήταν δυνατή η συμμετοχή στην κλήση.";
+"screen_native_call_failure_join_connection" = "Δεν ήταν δυνατή η έναρξη της κλήσης — ελέγξτε τη σύνδεσή σας.";
+"screen_native_call_failure_joining_connection" = "Δεν ήταν δυνατή η συμμετοχή στην κλήση — ελέγξτε τη σύνδεσή σας.";
 "screen_native_call_control_sound" = "Ήχος";
 "screen_native_call_status_reconnecting" = "Επανασύνδεση…";
 "notice_phrase_changed_body" = "Η παλιά φράση δεν συνδέει πλέον.";
@@ -1375,6 +1430,7 @@
 "screen_settings_new_phrase_passcode_required" = "Όρισε πρώτα κωδικό συσκευής — προστατεύει την αλλαγή της φράσης";
 "screen_deactivate_account_spiral_handle_prompt" = "Αυτό το τηλέφωνο δεν έχει κωδικό, οπότε πληκτρολόγησε το όνομα χρήστη σου, %1$@, για να διαγράψεις τον λογαριασμό σου.";
 "screen_security_sign_in_footer" = "Η φράση σύνδεσης ανοίγει τον λογαριασμό σου σε νέα συσκευή. Οι «Συσκευές και συνεδρίες» ανοίγουν τη σελίδα του λογαριασμού σου στο πρόγραμμα περιήγησης.";
+"screen_security_sign_in_footer_no_phrase" = "Οι τρόποι σύνδεσής σου ανοίγουν τον λογαριασμό σου σε νέα συσκευή. Οι «Συσκευές και συνεδρίες» ανοίγουν τη σελίδα του λογαριασμού σου στο πρόγραμμα περιήγησης.";
 "screen_agent_settings_visitor_reply" = "Άμεση απάντηση";
 "screen_agent_activity_action_formatted_reply" = "Έστειλε μορφοποιημένη απάντηση";
 "common_terms_of_use_spiral" = "Όροι χρήσης";
@@ -1442,9 +1498,12 @@
 "screen_arm_tool_error_agent_does_not_join_calls" = "Αυτός ο πράκτορας δεν μπαίνει σε κλήσεις, οπότε τα εργαλεία κλήσεων δεν είναι διαθέσιμα γι' αυτόν.";
 "screen_room_interactive_generating_hint" = "Συνήθως κάτω από ένα λεπτό";
 "notice_phrase_changed_on_device" = "Άλλαξε στη συσκευή «%1$@».";
-/* AGENT-PLATFORM (1.0.3): the owner-DM card when Sign in with Apple is added. It names no device (security review); a new phrase disconnects Apple. */
+/* AGENT-PLATFORM (1.0.3): the owner-DM card when Sign in with Apple is added. It names no device (security review); changing the phrase disconnects Apple, adding a first one doesn't (1.0.4). */
 "notice_apple_linked_title" = "Η Σύνδεση μέσω Apple προστέθηκε";
-"notice_apple_linked_body" = "Αν δεν ήσουν εσύ, άλλαξε τη φράση σύνδεσης: έτσι αποσυνδέεται η Apple.";
+"notice_apple_linked_body" = "Αν δεν ήσουν εσύ, άνοιξε την Ασφάλεια και όρισε νέα φράση σύνδεσης (αν δεν έχεις, πρόσθεσε μία και μετά άλλαξέ τη): έτσι αποσυνδέεται η Apple.";
+/* AGENT-PLATFORM (1.0.4, G7): the owner-DM card when Sign in with Google is added. It names no device; changing the phrase disconnects Google, adding a first one doesn't. */
+"notice_google_linked_title" = "Η Σύνδεση μέσω Google προστέθηκε";
+"notice_google_linked_body" = "Αν δεν ήσουν εσύ, άνοιξε την Ασφάλεια και όρισε νέα φράση σύνδεσης (αν δεν έχεις, πρόσθεσε μία και μετά άλλαξέ τη): έτσι αποσυνδέεται η Google.";
 "screen_ai_consent_prompt_openai" = "OpenAI: μηνύματα που διαβάζουν οι βοηθοί, η φωνή σου στις κλήσεις μαζί τους και εγγραφές που απομαγνητοφωνούν.";
 "screen_agent_activity_action_used_tool" = "Χρησιμοποίησε ένα εργαλείο σε ένα μήνυμα";
 "screen_approval_detail_escalation_first_contact" = "Κάποιος έγραψε στον πράκτορά σου για πρώτη φορά, οπότε σε ρωτά πριν απαντήσει.";
@@ -1458,6 +1517,8 @@
 "screen_agent_room_tool_audience_anyone" = "για όλους";
 "screen_native_call_video_paused" = "Το βίντεο είναι σε παύση";
 "screen_room_interactive_post_updated" = "Η ανάρτηση ενημερώθηκε";
+"screen_room_interactive_post_too_large" = "Αυτή η ανάρτηση είναι μεγαλύτερη από 2 MB, οπότε κανείς δεν θα μπορούσε να την ανοίξει. Δεν δημοσιεύτηκε.";
+"screen_room_interactive_post_too_large_to_send" = "Αυτή η ανάρτηση είναι μεγαλύτερη από 2 MB, οπότε δεν μπορεί να σταλεί.";
 "screen_native_call_camera_failed_message" = "Η κάμερα δεν μπόρεσε να ξεκινήσει, οπότε η κλήση συνεχίζεται με ήχο. Δοκίμασε ξανά το κουμπί της κάμερας σε λίγο.";
 "screen_media_viewer_open" = "Άνοιγμα";
 "screen_agent_room_tool_audience_except_named" = "για όλους εκτός από %1$@";
@@ -1485,6 +1546,7 @@
 "screen_room_details_agents" = "Πράκτορες";
 "state_event_spiral_tool_off_by_you" = "Απενεργοποίησες: %1$@";
 "screen_agent_detail_control_section" = "Έλεγχος";
+"screen_agent_detail_owner_dm_unreachable" = "Αποχώρησες από τη συνομιλία με %1$@, οπότε δεν μπορεί να επικοινωνήσει μαζί σου. Πάτησε «Στείλε» για να επιστρέψεις στη συνομιλία.";
 "screen_agent_activity_reason_escalation_rule_match" = "Ένας κανόνας λέει να σε ρωτήσει πρώτα";
 "screen_room_member_details_erase_assistant_memory_alert_message" = "Οι βοηθοί σου διαγράφουν οριστικά όσα κρατούν για %1$@ — σημειώσεις, προσέγγιση, εγκρίσεις και τις γραμμές του στις απομαγνητοφωνήσεις των κλήσεών σου — και τον αφαιρούν από τα εργαλεία των αιθουσών σου. Οι συνομιλίες σου μαζί του παραμένουν. Αυτό δεν μπορεί να αναιρεθεί.";
 "screen_notifications_hub_visitors_section" = "Από άτομα";
@@ -1548,3 +1610,9 @@
 "screen_invites_assistant_decline_warning_spiral" = "Αν αυτός είναι ο δικός σας βοηθός, η συνομιλία του δεν μπορεί να επανέλθει αφού την απορρίψετε.";
 "a11y_roomlist_remove_filter" = "Αφαίρεση φίλτρου: %1$@";
 "a11y_settings_share_profile" = "Κοινοποίηση του προφίλ μου";
+"screen_room_agents_cancel_invite_message" = "Ακυρώνει την πρόσκληση προς τον βοηθό %1$@. Ο ιδιοκτήτης του μπορεί να τον προσκαλέσει ξανά.";
+"screen_room_agents_remove_from_chat_message" = "Αφαιρεί τον βοηθό %1$@ από αυτή τη συνομιλία. Τα εργαλεία του σε αυτή τη συνομιλία σταματούν. Ο ιδιοκτήτης του μπορεί να τον προσθέσει ξανά.";
+"screen_room_timeline_not_translated" = "Δεν μεταφράστηκε";
+"crypto_identity_change_pin_violation_got_it_spiral" = "Κατάλαβα";
+"screen_room_interactive_post_accept_invite_first" = "Αποδεχτείτε την πρόσκληση του βοηθού σας και, στη συνέχεια, δημιουργήστε ξανά την ανάρτηση.";
+"screen_room_header_connecting" = "Σύνδεση…";

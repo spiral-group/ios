@@ -16,6 +16,8 @@ struct VoiceMessagePreviewComposer<Trailing: View>: View { // AGENT-PLATFORM (Br
     @ObservedObject var playerState: AudioPlayerState
     let waveform: WaveformSource
     let trailing: Trailing // AGENT-PLATFORM (Brief 0083): send, inside the field's trailing end
+    /// AGENT-PLATFORM (Brief 0083): upstream's reply header for a voice message reply, inside Spiral's field.
+    var replyHeader: MessageComposerReplyHeader?
     @ScaledMetric private var waveformLineWidth = 2.0
     @ScaledMetric private var waveformLinePadding = 2.0
     @GestureState var isDragging = false
@@ -56,7 +58,7 @@ struct VoiceMessagePreviewComposer<Trailing: View>: View { // AGENT-PLATFORM (Br
         }
         // AGENT-PLATFORM (Brief 0083): in the composer's field, with send inside its trailing end. It was a grey box
         // beside a separate send button.
-        .messageComposerStyle(trailing: trailing, insetsContent: false)
+        .messageComposerStyle(header: replyHeader, trailing: trailing, insetsContent: false)
     }
     
     @ViewBuilder
@@ -70,7 +72,8 @@ struct VoiceMessagePreviewComposer<Trailing: View>: View { // AGENT-PLATFORM (Br
                 .progressMask(progress: playerState.progress)
         case .data(let array):
             WaveformLiveCanvas(samples: array,
-                               configuration: configuration)
+                               configuration: configuration,
+                               shouldDrawSilencePadding: true)
                 .progressMask(progress: playerState.progress)
         }
     }

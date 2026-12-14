@@ -34,6 +34,8 @@ struct RoomScreenTimeline_Previews: PreviewProvider, TestablePreview, SpiralGate
         room(groupNoticeViewModels)
             .previewDisplayName("Group with a notice")
         room(groupTypingViewModels)
+            // The first variants used to snap before the typing reached the header, so they showed the member count.
+            .snapshotPreferences(expect: groupTypingViewModels.timeline.context.$viewState.map { !$0.typingMembers.isEmpty })
             .previewDisplayName("Group, someone typing")
         room(reactionsViewModels)
             .previewDisplayName("Reactions and a thread")
@@ -66,7 +68,8 @@ struct RoomScreenTimeline_Previews: PreviewProvider, TestablePreview, SpiralGate
     static func makeViewModels(name: String,
                                items: [RoomTimelineItemProtocol],
                                typingMembers: [String] = [],
-                               contentScannerService: ContentScannerServiceProtocol? = nil) -> RoomScreen_Previews.ViewModels {
+                               contentScannerService: ContentScannerServiceProtocol? = nil,
+                               notTranslatedEventIDs: Set<String> = []) -> RoomScreen_Previews.ViewModels { // AGENT-PLATFORM (1.0.4, lane AU)
         let roomProxy = JoinedRoomProxyMock(.init(id: "!\(name.lowercased().replacingOccurrences(of: " ", with: "-")):spiral.md",
                                                   name: name,
                                                   hasOngoingCall: false,
@@ -79,7 +82,8 @@ struct RoomScreenTimeline_Previews: PreviewProvider, TestablePreview, SpiralGate
         
         let roomViewModel = RoomScreenViewModel.mock(roomProxyMock: roomProxy, userSession: userSession)
         let timelineViewModel = TimelineViewModel(roomProxy: roomProxy,
-                                                  timelineController: TimelineControllerMock(.init(timelineItems: items)),
+                                                  timelineController: TimelineControllerMock(.init(timelineItems: items,
+                                                                                                   notTranslatedEventIDs: notTranslatedEventIDs)),
                                                   userSession: userSession,
                                                   mediaPlayerProvider: MediaPlayerProviderMock(),
                                                   userIndicatorController: UserIndicatorControllerMock(),

@@ -27,6 +27,7 @@
 import AgentPlatformClient
 import Combine
 import Foundation
+import MatrixRustSDK
 import OpenAPIRuntime
 
 /// Concrete `AgentPlatformServiceProtocol` implementation.
@@ -66,10 +67,27 @@ final class AgentPlatformService: AgentPlatformServiceProtocol {
     /// human-perceptible time.
     nonisolated static let unauthorizedRetryDelay: Duration = .milliseconds(700)
 
-    /// ADR-0094 A.2: an enabling translation write answered 503 is retried once after the contract's `Retry-After: 5`.
-    /// The backend's OpenAPI export declares no header, so the generated client can't read it; the value is the
-    /// contract's. A test passes a shorter one.
+    /// The wait a call-controls 503 carries back to a caller that retries it itself (the attach, the controls read):
+    /// the contract's `Retry-After: 5`. A test passes a shorter one.
     let serviceUnavailableRetryDelay: Duration
+    
+    /// How many times, and how long by default, a `/tools` arm or catalog read, or a session-control write, answered
+    /// 503 is tried again: the room has no kind for the agent yet (the app invited it a moment ago and it hasn't
+    /// joined), or its member count, or the call's participants, couldn't be read (backend `980a367f` and
+    /// `classify_room`, `docs/API.md` § "No kind, no arm"). The 503's `Retry-After` replaces a wait, up to 5 s; these
+    /// apply when it sends none. The screen shows its loading or saving state meanwhile; after the last one the 503 is
+    /// the answer. A test passes shorter ones.
+    let roomKindRetryDelays: [Duration]
+    
+    /// 10 s in all when the 503 says nothing: an agent joins on the homeserver's next delivery.
+    nonisolated static let defaultRoomKindRetryDelays: [Duration] = [.seconds(2), .seconds(3), .seconds(5)]
+    
+    /// The longest `Retry-After` a `/tools` retry follows: the contract's own value.
+    nonisolated static let maximumRoomKindRetryAfter: Duration = .seconds(5)
+    
+    /// How the service waits before a `roomKindRetryDelays` retry: a sleep a cancellation ends early. A test holds or
+    /// records it.
+    let roomKindWait: @Sendable (Duration) async -> Void
     
     /// AGENT-PLATFORM (1.0.3): the host the one-time identity pages (New phrase, Add Sign in with Apple) must be
     /// on; `nil` when the platform URL belongs to no known environment, which leaves only the `https` check.
@@ -87,21 +105,22 @@ final class AgentPlatformService: AgentPlatformServiceProtocol {
     // AGENT-PLATFORM: feed (Brief 0082)
     let feed: FeedServiceProtocol
 
-    // AGENT-PLATFORM: platform sync (decision 289)
-    let sync: PlatformSyncServiceProtocol
-
     /// - Parameter feedCacheDirectory: where the feed keeps its first page for
     ///   the offline state; the session's cache directory, `nil` for none.
     init(client: AgentPlatformClient,
          feedCacheDirectory: URL? = nil,
+         feedAccountSettings: AccountSettings? = nil,
          serviceUnavailableRetryDelay: Duration = .seconds(5),
+         roomKindRetryDelays: [Duration] = AgentPlatformService.defaultRoomKindRetryDelays,
+         roomKindWait: @escaping @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) },
          identityHost: String? = SpiralEnvironment.current.identityHost) {
         self.client = client
         self.serviceUnavailableRetryDelay = serviceUnavailableRetryDelay
+        self.roomKindRetryDelays = roomKindRetryDelays
+        self.roomKindWait = roomKindWait
         self.identityHost = identityHost
         personalAssistantSightings = PersonalAssistantSightings()
-        feed = FeedService(client: client, cacheDirectory: feedCacheDirectory)
-        sync = PlatformSyncService(client: client)
+        feed = FeedService(client: client, cacheDirectory: feedCacheDirectory, accountSettings: feedAccountSettings)
     }
 
     /// The rows the owner's blocks live in were dropped or created.
@@ -214,30 +233,6 @@ final class AgentPlatformService: AgentPlatformServiceProtocol {
         }
     }
 
-    func registerPushDevice(pushkey: String, appID: String) async -> Result<Void, AgentPlatformError> {
-        await withUnauthorizedRetry { [client] in
-            let response = try await client.underlying.registerPushDevice(.init(body: .json(.init(appId: appID,
-                                                                                                  pushkey: pushkey))))
-            switch response {
-            case .noContent:
-                return .success(())
-            case .badRequest(let bad):
-                let detail = (try? bad.body.applicationProblemJson.detail) ?? "bad request"
-                return .failure(.validation(detail: detail))
-            case .unauthorized:
-                return .failure(.unauthorized)
-            case .unprocessableContent:
-                return .failure(.validation(detail: "unprocessable"))
-            case .unsupportedMediaType:
-                return .failure(.validation(detail: "unsupported media type"))
-            case .internalServerError:
-                return .failure(.serverError(status: 500))
-            case .undocumented(statusCode: let code, _):
-                return .failure(Self.mapUndocumented(code))
-            }
-        }
-    }
-
     func markNotificationsSeen() async -> Result<Date, AgentPlatformError> {
         await withUnauthorizedRetry { [client] in
             // Omit `last_seen_at` — the server clock is the marker
@@ -330,11 +325,11 @@ final class AgentPlatformService: AgentPlatformServiceProtocol {
             let requestBody: Components.Schemas.DecideRequest
             switch decision {
             case .approve:
-                requestBody = .case1(.init(action: .approve))
+                requestBody = .approve(.init(action: .approve))
             case .reject:
-                requestBody = .case2(.init(action: .reject))
+                requestBody = .reject(.init(action: .reject))
             case .edit(let newBody):
-                requestBody = .case3(.init(action: .edit, newBody: newBody))
+                requestBody = .edit(.init(action: .edit, newBody: newBody))
             }
             let response = try await client.underlying.decideHandler(.init(path: .init(id: id),
                                                                            body: .json(requestBody)))
@@ -637,17 +632,17 @@ final class AgentPlatformService: AgentPlatformServiceProtocol {
     /// Map wire `EnqueueResponseItem` (allOf of a per-MXID
     /// envelope + the discriminated `EnqueueItemOutcome` enum)
     /// into our display DTO. The generated type's `value2`
-    /// holds the per-item `target_mxid`; the discriminator
-    /// lives on `value1.value1 / value2 / value3`.
+    /// holds the per-item `target_mxid`; the outcome is `value1`, discriminated
+    /// by its `status`.
     private nonisolated static func mapEnqueueResponseItem(_ wire: Components.Schemas.EnqueueResponseItem) -> EnqueueOutreachItem {
         let mxid = wire.value2.targetMxid
         let outcome: EnqueueOutreachOutcome
         switch wire.value1 {
-        case .case1(let queued):
+        case .queued(let queued):
             outcome = .queued(id: queued.id)
-        case .case2:
+        case .duplicate:
             outcome = .duplicate
-        case .case3(let invalid):
+        case .invalid(let invalid):
             outcome = .invalid(reason: invalid.reason)
         }
         return EnqueueOutreachItem(targetMXID: mxid, outcome: outcome)
@@ -683,7 +678,7 @@ final class AgentPlatformService: AgentPlatformServiceProtocol {
             let response = try await client.underlying.getMyInvite()
             switch response {
             case .ok(let ok):
-                return Self.mapMyInvite(try ok.body.json)
+                return try Self.mapMyInvite(ok.body.json)
             case .unauthorized:
                 return .failure(.unauthorized)
             case .notFound:
@@ -696,12 +691,13 @@ final class AgentPlatformService: AgentPlatformServiceProtocol {
         }
     }
     
-    func createPhraseReset() async -> Result<URL, AgentPlatformError> {
+    func createPhraseReset() async -> Result<IdentityPageLink, AgentPlatformError> {
         await withUnauthorizedRetry { [client, identityHost] in
             let response = try await client.underlying.createPhraseReset()
             switch response {
             case .ok(let ok):
-                return try Self.identityPageURL(ok.body.json.url, identityHost: identityHost)
+                let body = try ok.body.json
+                return Self.identityPageLink(body.url, returnNonce: body.returnNonce, identityHost: identityHost)
             case .unauthorized:
                 return .failure(.unauthorized)
             case .notFound:
@@ -721,8 +717,6 @@ final class AgentPlatformService: AgentPlatformServiceProtocol {
                 return .success(())
             case .unauthorized:
                 return .failure(.unauthorized)
-            case .notFound:
-                return .failure(.notFound)
             case .internalServerError:
                 return .failure(.serverError(status: 500))
             case .serviceUnavailable:
@@ -737,7 +731,7 @@ final class AgentPlatformService: AgentPlatformServiceProtocol {
         await withUnauthorizedRetry { [client] in
             switch try await client.underlying.getAiConsent() {
             case .ok(let ok):
-                return .success(Self.mapAIConsent(try ok.body.json))
+                return try .success(Self.mapAIConsent(ok.body.json))
             case .unauthorized:
                 return .failure(.unauthorized)
             case .internalServerError:
@@ -752,7 +746,7 @@ final class AgentPlatformService: AgentPlatformServiceProtocol {
         await withUnauthorizedRetry { [client] in
             switch try await client.underlying.putAiConsent(.init(body: .json(.init(granted: granted)))) {
             case .ok(let ok):
-                return .success(Self.mapAIConsent(try ok.body.json))
+                return try .success(Self.mapAIConsent(ok.body.json))
             case .unauthorized:
                 return .failure(.unauthorized)
             case .badRequest:
@@ -872,23 +866,17 @@ final class AgentPlatformService: AgentPlatformServiceProtocol {
                        expiresAt: body.expiresAt,
                        decidedAt: body.decidedAt,
                        decidedBy: body.decidedBy,
-                       escalationReason: body.escalationReason)
+                       escalationReason: body.escalationReason,
+                       messageDelivery: body.delivery.map(ApprovalMessageDelivery.init(wire:)))
     }
 
     private nonisolated static func mapState(_ state: Components.Schemas.ApprovalStateResponse) -> ApprovalState {
         switch state {
-        case .case1(let pending) where pending.status == .pending: return .pending
-        case .case2(let approved) where approved.status == .approved: return .approved
-        case .case3(let rejected) where rejected.status == .rejected: return .rejected
-        case .case4(let edited) where edited.status == .edited: return .edited(newBody: edited.newBody)
-        case .case5(let expired) where expired.status == .expired: return .expired
-        default:
-            // Defensive: if oneOf discrimination misses, treat as
-            // pending so the UI can at least render. Real
-            // regression would surface as "decide button visible
-            // on an already-decided approval", which a manual
-            // tester would catch.
-            return .pending
+        case .pending: return .pending
+        case .approved: return .approved
+        case .rejected: return .rejected
+        case .edited(let edited): return .edited(newBody: edited.newBody)
+        case .expired: return .expired
         }
     }
 
@@ -958,7 +946,9 @@ final class AgentPlatformService: AgentPlatformServiceProtocol {
                        // A value this build doesn't know reads as not set (decision 96).
                        voiceLanguage: body.voiceLanguage.flatMap(AgentVoiceLanguage.init(rawValue:)),
                        visitorPolicy: body.persona.flatMap { AgentVisitorPolicy(rawValue: $0.visitorPolicy) },
-                       paused: body.paused)
+                       paused: body.paused,
+                       ownerDMReachable: body.ownerDmReachable,
+                       ownerDMRoomID: body.ownerDmRoomId)
     }
 
     /// `nil` when the agent kind carries no editable persona (company roles).
@@ -1035,15 +1025,14 @@ final class AgentPlatformService: AgentPlatformServiceProtocol {
         }
     }
 
-    /// The `oneOf` has no discriminator: the generated decoder tries each member in
-    /// spec order, so a member the spec lacks fails the whole decide response.
+    /// Discriminated by `kind`: a kind the spec lacks fails the whole decide response.
     private nonisolated static func mapDelivery(_ delivery: Components.Schemas.DeliveryResponse) -> ApprovalDeliveryOutcome {
         switch delivery {
-        case .case1: return .notSent
-        case .case2(let sent): return .sent(eventID: sent.eventId)
-        case .case3(let failed): return .sendFailed(reason: failed.reason)
-        case .case4(let deferred): return .deferred(deferredKind: deferred.deferredKind)
-        case .case5: return .applied
+        case .notSent: return .notSent
+        case .sent(let sent): return .sent(eventID: sent.eventId)
+        case .sendFailed(let failed): return .sendFailed(reason: failed.reason)
+        case .deferred(let deferred): return .deferred(deferredKind: deferred.deferredKind)
+        case .applied: return .applied
         }
     }
 
@@ -1054,8 +1043,11 @@ final class AgentPlatformService: AgentPlatformServiceProtocol {
             let response = try await client.underlying.getRoomTools(.init(path: .init(roomId: roomID)))
             switch response {
             case .ok(let ok):
-                let body = try ok.body.json
-                return .success(Self.mapRoomTools(body))
+                // Rust reads the body (A1); the generated client only carries it.
+                guard let tools = try spiralRoomToolsParse(body: Self.wireJSON(ok.body.json)) else {
+                    return .failure(.validation(detail: "room tools body unreadable"))
+                }
+                return .success(RoomToolsView(tools))
             case .unauthorized:
                 return .failure(.unauthorized)
             case .badRequest:
@@ -1072,12 +1064,22 @@ final class AgentPlatformService: AgentPlatformServiceProtocol {
 
     func fetchToolsCatalog(agentID: String,
                            roomID: String) async -> Result<ToolsCatalogView, AgentPlatformError> {
+        await retryingUntilTheRoomHasAKind("Tools catalog", isUnread: Self.isRoomKindUnread) {
+            await fetchToolsCatalogOnce(agentID: agentID, roomID: roomID)
+        }
+    }
+
+    private func fetchToolsCatalogOnce(agentID: String,
+                                       roomID: String) async -> Result<ToolsCatalogView, AgentPlatformError> {
         await withUnauthorizedRetry { [client] in
             let response = try await client.underlying.getToolsCatalog(.init(path: .init(id: agentID, roomId: roomID)))
             switch response {
             case .ok(let ok):
-                let body = try ok.body.json
-                return .success(Self.mapToolsCatalog(body))
+                // Rust reads the body (A2).
+                guard let catalog = try spiralToolsCatalogParse(body: Self.wireJSON(ok.body.json)) else {
+                    return .failure(.validation(detail: "tools catalog body unreadable"))
+                }
+                return .success(ToolsCatalogView(catalog))
             case .unauthorized:
                 return .failure(.unauthorized)
             case .forbidden:
@@ -1088,6 +1090,9 @@ final class AgentPlatformService: AgentPlatformServiceProtocol {
                 return .failure(.notFound)
             case .internalServerError:
                 return .failure(.serverError(status: 500))
+            // The room's kind isn't known yet (the agent joins a moment after the invite): worth a retry.
+            case .serviceUnavailable:
+                return .failure(.serverError(status: 503))
             case .undocumented(statusCode: let code, _):
                 return .failure(Self.mapUndocumented(code))
             }
@@ -1098,37 +1103,116 @@ final class AgentPlatformService: AgentPlatformServiceProtocol {
                  roomID: String,
                  params: ToolParams,
                  trigger: TriggerKind,
-                 replacesToolID: String?) async -> Result<ControlSetResultView, RoomToolArmError> {
-        let input = Operations.PostTool.Input(path: .init(id: agentID, roomId: roomID),
-                                              body: .json(.init(params: params.wireObject,
-                                                                replacesToolId: replacesToolID,
-                                                                trigger: trigger.wireObject)))
-        // The same one-retry-on-401 as `withUnauthorizedRetry`, which is
-        // typed to `AgentPlatformError`.
-        let first = await armToolOnce(input)
-        guard case .failure(.failed(.unauthorized)) = first else { return first }
-        try? await Task.sleep(for: Self.unauthorizedRetryDelay)
-        return await armToolOnce(input)
-    }
-
-    private func armToolOnce(_ input: Operations.PostTool.Input) async -> Result<ControlSetResultView, RoomToolArmError> {
-        do {
-            return try await Self.mapArmTool(client.underlying.postTool(input))
-        } catch {
-            return .failure(.failed(.transport(underlying: error)))
+                 replacesToolID: String?) async -> Result<Void, SpiralToolWriteError> {
+        // Rust writes the body (A3); the generated client sends it.
+        let body = spiralToolArmBody(params: params, trigger: trigger, replacesToolId: replacesToolID)
+        guard let request = try? JSONDecoder().decode(Components.Schemas.ArmToolRequest.self, from: Data(body.utf8)) else {
+            MXLog.error("Tool arm: the arm body doesn't decode as the request")
+            return .failure(.unknown)
         }
+        let input = Operations.PostTool.Input(path: .init(id: agentID, roomId: roomID), body: .json(request))
+        let answer = await retryingUntilTheRoomHasAKind("Tool arm", isUnread: Self.isRoomKindUnread) {
+            await toolWriteWithUnauthorizedRetry { [client] in
+                try await Self.toolWriteAnswer(client.underlying.postTool(input))
+            }
+        }
+        return Self.toolWriteResult(answer.answer, kind: spiralToolKindFromWire(wire: params.kind))
     }
 
     func disableTool(agentID: String,
                      roomID: String,
-                     toolID: String) async -> Result<ControlSetResultView, AgentPlatformError> {
-        await withUnauthorizedRetry { [client] in
-            let response = try await client.underlying.deleteTool(.init(path: .init(id: agentID, roomId: roomID, toolId: toolID)))
-            return Self.mapControlSet(response)
+                     toolID: String) async -> Result<Void, SpiralToolWriteError> {
+        await Self.toolWriteResult(disableToolAnswer(agentID: agentID, roomID: roomID, toolID: toolID), kind: nil)
+    }
+
+    /// `withUnauthorizedRetry` for a tool write, whose answer Rust reads: one more send after a `401`, none after
+    /// another answer. An answer the generated client couldn't read goes to Rust as it came; no answer at all is
+    /// status `0`.
+    private func toolWriteWithUnauthorizedRetry(_ operation: () async throws -> ToolWriteAnswer) async -> Result<ToolWriteAnswer, ToolWriteAnswer> {
+        func send() async -> Result<ToolWriteAnswer, ToolWriteAnswer> {
+            let answer: ToolWriteAnswer
+            do {
+                answer = try await operation()
+            } catch {
+                guard let unread = await Self.toolWriteAnswer(unreadIn: error) else {
+                    MXLog.error("Tool write: no answer: \(error)")
+                    return .failure(ToolWriteAnswer(status: 0, body: ""))
+                }
+                MXLog.warning("Tool write: HTTP \(unread.status) the client couldn't read: \(error)")
+                answer = unread
+            }
+            return answer.isSuccess ? .success(answer) : .failure(answer)
         }
+
+        let first = await send()
+        guard case .failure(let answer) = first, answer.status == 401 else { return first }
+        try? await Task.sleep(for: Self.unauthorizedRetryDelay)
+        return await send()
     }
 
     // MARK: - Helpers
+
+    /// Runs `operation` again, once per `roomKindRetryDelays`, while it fails with the platform's own 503
+    /// (`/errors/service-unavailable`, which `isUnread` matches in the result), which changed nothing; a proxy's bare
+    /// 503, any other answer, the last 503, or the 503 held when the task is cancelled is returned as it is. Each wait
+    /// is the 503's `Retry-After` up to 5 s, else the delay's own: 15 s at most in all with the contract's
+    /// `Retry-After: 5`, 10 s without. The one retry of that 503 for `/tools` and the session controls; `label` names
+    /// the call in the log.
+    nonisolated func retryingUntilTheRoomHasAKind<Value, Failure: Error>(_ label: String,
+                                                                         isUnread: (Failure) -> Bool,
+                                                                         _ operation: () async -> Result<Value, Failure>) async -> Result<Value, Failure> {
+        let recorder = RetryAfterRecorder()
+        var result = await RetryAfterRecorder.$current.withValue(recorder) { await operation() }
+        for fallback in roomKindRetryDelays {
+            guard case .failure(let error) = result, isUnread(error), recorder.isServiceUnavailableProblem, !Task.isCancelled else { break }
+            let delay = Self.roomKindRetryDelay(retryAfterSeconds: recorder.seconds.map { Int(clamping: $0) }, fallback: fallback)
+            MXLog.info("\(label): the platform can't act for the agent in the room yet, retrying in \(delay)")
+            await waitForTheRoomKind(delay)
+            guard !Task.isCancelled else { break }
+            result = await RetryAfterRecorder.$current.withValue(recorder) { await operation() }
+        }
+        return result
+    }
+
+    /// 1.0.4 (dev walk 2026-12-07): with a `RoomKindWait` around the call, the screen is told the agent is joining, and
+    /// the agent's join ends the wait early, after `roomKindJoinGrace` for the platform to hear of it too. Without one,
+    /// `delay` as before.
+    private nonisolated func waitForTheRoomKind(_ delay: Duration) async {
+        guard let joinWait = RoomKindWait.current else {
+            await roomKindWait(delay)
+            return
+        }
+        await joinWait.startWaiting()
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask { [roomKindWait] in await roomKindWait(delay) }
+            group.addTask { [roomKindWait] in
+                await joinWait.untilTheAgentJoins()
+                guard !Task.isCancelled else { return }
+                await roomKindWait(min(delay, Self.roomKindJoinGrace))
+            }
+            await group.next()
+            group.cancelAll()
+        }
+    }
+    
+    /// How long after the agent's join a retry goes: the platform hears of it from the homeserver as the app does.
+    nonisolated static let roomKindJoinGrace: Duration = .milliseconds(500)
+    
+    /// The 503's `Retry-After`, up to `maximumRoomKindRetryAfter`; `fallback` when it sent none, or `0`, which would
+    /// spend a retry at once.
+    nonisolated static func roomKindRetryDelay(retryAfterSeconds: Int?, fallback: Duration) -> Duration {
+        guard let retryAfterSeconds, retryAfterSeconds > 0 else { return fallback }
+        return min(.seconds(retryAfterSeconds), maximumRoomKindRetryAfter)
+    }
+
+    /// `/tools`' 503: the room has no kind for the agent yet, and nothing changed.
+    nonisolated static func isRoomKindUnread(_ error: AgentPlatformError) -> Bool {
+        if case .serverError(status: 503) = error { true } else { false }
+    }
+
+    private nonisolated static func isRoomKindUnread(_ answer: ToolWriteAnswer) -> Bool {
+        answer.status == 503
+    }
 
     /// Runs `operation` once; if it yields `.unauthorized`, waits
     /// `unauthorizedRetryDelay` (giving matrix-rust-sdk's refresh
@@ -1176,95 +1260,101 @@ final class AgentPlatformService: AgentPlatformServiceProtocol {
         default: return .serverError(status: status)
         }
     }
+}
 
-    // MARK: - Tool mappers (Brief 0036)
+// MARK: - The tools' wire (out of the class body, which is at its length limit)
 
-    /// Map any tool SET operation's generated `Output` to a domain result
-    /// via the `ControlSetOutputConvertible` witness.
-    private nonisolated static func mapControlSet<O: ControlSetOutputConvertible>(_ output: O) -> Result<ControlSetResultView, AgentPlatformError> {
-        output.asControlSetResult()
+/// A tool write's answer as it came: the HTTP status (`0` when none came) and the body Rust reads.
+nonisolated struct ToolWriteAnswer: Error {
+    let status: UInt16
+    let body: String
+
+    var isSuccess: Bool {
+        status == 200 || status == 202
+    }
+}
+
+extension Result where Success == ToolWriteAnswer, Failure == ToolWriteAnswer {
+    /// The answer as it came, whether the write went through or not.
+    nonisolated var answer: ToolWriteAnswer {
+        switch self {
+        case .success(let answer), .failure(let answer): answer
+        }
+    }
+}
+
+extension AgentPlatformService {
+    /// A generated body back in its wire JSON, for Rust to read.
+    nonisolated static func wireJSON(_ value: some Encodable) throws -> String {
+        try String(bytes: JSONEncoder().encode(value), encoding: .utf8) ?? ""
     }
 
-    private nonisolated static func mapArmTool(_ output: Operations.PostTool.Output) -> Result<ControlSetResultView, RoomToolArmError> {
+    func disableToolAnswer(agentID: String, roomID: String, toolID: String) async -> ToolWriteAnswer {
+        await toolWriteWithUnauthorizedRetry { [client] in
+            try await Self.toolWriteAnswer(client.underlying.deleteTool(.init(path: .init(id: agentID, roomId: roomID, toolId: toolID))))
+        }.answer
+    }
+
+    /// What Rust reads of an answer, after the app's retries (A3, A4).
+    nonisolated static func toolWriteResult(_ answer: ToolWriteAnswer, kind: SpiralToolKind?) -> Result<Void, SpiralToolWriteError> {
+        switch spiralToolWriteResult(status: answer.status, body: answer.body, kind: kind) {
+        // A 202 awaiting the owner's consent is a success here: the owner's approval card settles it, and the list's
+        // re-read shows the real state.
+        case .applied, .awaitingConsent, .other:
+            return .success(())
+        case .failed(let error):
+            MXLog.info("Tool write refused: \(error) (HTTP \(answer.status))")
+            return .failure(error)
+        }
+    }
+
+    /// The arm's answer. Only a success's body and a refusal's problem are read by Rust; the other answers are their
+    /// status.
+    nonisolated static func toolWriteAnswer(_ output: Operations.PostTool.Output) throws -> ToolWriteAnswer {
         switch output {
-        case .ok(let ok):
-            return (try? .success(.init(ok.body.json))) ?? .failure(.failed(.validation(detail: "tool set body unparseable")))
-        case .accepted(let accepted):
-            return (try? .success(.init(accepted.body.json))) ?? .failure(.failed(.validation(detail: "tool set body unparseable")))
-        case .unauthorized:
-            return .failure(.failed(.unauthorized))
-        case .forbidden:
-            return .failure(.failed(.forbidden))
-        case .notFound:
-            return .failure(.failed(.notFound))
-        case .conflict(let conflict):
-            return .failure(armRefusal(problem: try? conflict.body.applicationProblemJson, status: 409))
-        case .unprocessableContent(let rejection):
-            return .failure(armRefusal(problem: try? rejection.body.applicationProblemJson, status: 422))
-        case .badRequest:
-            return .failure(.failed(.validation(detail: "bad request")))
-        case .unsupportedMediaType:
-            return .failure(.failed(.validation(detail: "unsupported media type")))
-        case .internalServerError:
-            return .failure(.failed(.serverError(status: 500)))
-        case .undocumented(let status, _):
-            return .failure(.failed(mapUndocumented(status)))
+        case .ok(let ok): try ToolWriteAnswer(status: 200, body: wireJSON(ok.body.json))
+        case .accepted(let accepted): try ToolWriteAnswer(status: 202, body: wireJSON(accepted.body.json))
+        case .conflict(let conflict): ToolWriteAnswer(status: 409, body: (try? wireJSON(conflict.body.applicationProblemJson)) ?? "")
+        case .unprocessableContent(let rejection): ToolWriteAnswer(status: 422, body: (try? wireJSON(rejection.body.applicationProblemJson)) ?? "")
+        case .badRequest: ToolWriteAnswer(status: 400, body: "")
+        case .unauthorized: ToolWriteAnswer(status: 401, body: "")
+        case .forbidden: ToolWriteAnswer(status: 403, body: "")
+        case .notFound: ToolWriteAnswer(status: 404, body: "")
+        case .unsupportedMediaType: ToolWriteAnswer(status: 415, body: "")
+        case .internalServerError: ToolWriteAnswer(status: 500, body: "")
+        // The room's kind isn't known yet (the agent joins a moment after the invite): nothing armed, worth a retry.
+        case .serviceUnavailable: ToolWriteAnswer(status: 503, body: "")
+        case .undocumented(let status, _): ToolWriteAnswer(status: UInt16(clamping: status), body: "")
         }
     }
 
-    private nonisolated static func armRefusal(problem: Components.Schemas.ProblemDetails?, status: Int) -> RoomToolArmError {
-        if problem?._type == RoomToolArmError.replacedGoneTypeURI {
-            return .replacedGone
-        }
-        if let problem, let refusal = RoomToolRefusal(problemType: problem._type, detail: problem.detail) {
-            return .refused(refusal)
-        }
-        let detail = problem?.detail ?? "HTTP \(status)"
-        return .failed(status == 409 ? .conflict(detail: detail) : .validation(detail: detail))
+    /// A body as it came, at most 64 KiB; empty when none came or it can't be read.
+    nonisolated static func text(of body: HTTPBody?) async -> String {
+        guard let body else { return "" }
+        return await (try? String(collecting: body, upTo: 64 * 1024)) ?? ""
     }
 
-    /// Map the `GET /rooms/:room_id/tools` room-wide read into the view
-    /// type. Own agents carry full typed params/trigger; the safe slice
-    /// leaves them `nil` (Brief 0035 visibility model).
-    private nonisolated static func mapRoomTools(_ body: Components.Schemas.RoomToolsResponse) -> RoomToolsView {
-        let agents = body.agents.enumerated().map { agentIndex, entry in
-            let tools = entry.tools.enumerated().map { toolIndex, tool -> RoomToolView in
-                // `params` / `trigger` are elided (JSON `null`) for agents
-                // the caller doesn't own — the Brief 0035 safe slice. Treat
-                // absent-or-empty identically as "no detail".
-                let paramsWire = tool.params?.value ?? [:]
-                let triggerWire = tool.trigger?.value ?? [:]
-                let params = paramsWire.isEmpty ? nil : ToolParams(wire: paramsWire)
-                let trigger = triggerWire.isEmpty ? nil : TriggerKind(wire: triggerWire)
-                return RoomToolView(toolID: tool.id,
-                                    toolKind: tool.toolKind,
-                                    triggerKind: tool.triggerKind,
-                                    targetLanguage: tool.targetLanguage,
-                                    params: params,
-                                    trigger: trigger,
-                                    safeSliceSalt: "\(agentIndex).\(toolIndex)",
-                                    appliesToViewer: ToolAppliesToViewer(wire: tool.appliesToViewer))
-            }
-            return RoomToolAgentEntry(agentID: entry.agentId,
-                                      matrixUserID: entry.matrixUserId,
-                                      displayName: entry.displayName,
-                                      ownerUserID: entry.ownerUserId,
-                                      isMine: entry.isMine,
-                                      tools: tools)
-        }
-        return RoomToolsView(roomID: body.roomId, agents: agents)
+    /// The HTTP answer the generated client failed to read, such as a `200` whose body isn't the backend's: status and
+    /// body as they came (`RereadableBodyMiddleware` keeps the body readable after the decoder). Nil when no answer
+    /// came.
+    nonisolated static func toolWriteAnswer(unreadIn error: any Error) async -> ToolWriteAnswer? {
+        guard let error = error as? OpenAPIRuntime.ClientError, let response = error.response else { return nil }
+        return await ToolWriteAnswer(status: UInt16(clamping: response.status.code), body: text(of: error.responseBody))
     }
 
-    /// Map the `GET /tools/catalog` typed schemas into the view type. The
-    /// schemas are raw JSON dictionaries a form renderer walks.
-    private nonisolated static func mapToolsCatalog(_ body: Components.Schemas.ToolsCatalogResponse) -> ToolsCatalogView {
-        ToolsCatalogView(agentID: body.agentId,
-                         roomID: body.roomId,
-                         paramsSchema: body.paramsSchema.value.mapValues(AnyHashableJSON.init),
-                         triggerSchema: body.triggerSchema.value.mapValues(AnyHashableJSON.init),
-                         textTranslationLanguages: body.textTranslationLanguages.map(AgentLanguage.init(catalog:)),
-                         voiceTranslationLanguages: body.voiceTranslationLanguages.map(AgentLanguage.init(catalog:)),
-                         availableToolKinds: body.availableToolKinds)
+    /// The turn-off's answer. One the contract doesn't name (a proxy's 502) keeps its body.
+    nonisolated static func toolWriteAnswer(_ output: Operations.DeleteTool.Output) async throws -> ToolWriteAnswer {
+        switch output {
+        case .ok(let ok): try ToolWriteAnswer(status: 200, body: wireJSON(ok.body.json))
+        case .badRequest: ToolWriteAnswer(status: 400, body: "")
+        case .unauthorized: ToolWriteAnswer(status: 401, body: "")
+        case .forbidden: ToolWriteAnswer(status: 403, body: "")
+        case .notFound: ToolWriteAnswer(status: 404, body: "")
+        case .unprocessableContent: ToolWriteAnswer(status: 422, body: "")
+        case .internalServerError: ToolWriteAnswer(status: 500, body: "")
+        case .undocumented(let status, let payload):
+            await ToolWriteAnswer(status: UInt16(clamping: status), body: text(of: payload.body))
+        }
     }
 }
 
@@ -1301,6 +1391,138 @@ extension AgentPlatformService {
             case .undocumented(statusCode: let code, _):
                 return .failure(Self.mapUndocumented(code))
             }
+        }
+    }
+}
+
+// MARK: - Spiral push registry
+
+// AGENT-PLATFORM (1.0.4): out of the class body, which SwiftLint caps at 1000 lines.
+extension AgentPlatformService {
+    func registerPushDevice(pushkey: String, appID: String, clientSecret: String, takerClientSecret: String?) async -> Result<Void, AgentPlatformError> {
+        await withUnauthorizedRetry { [client] in
+            // An append always carries the taker's secret: the one can't be sent without the other.
+            let response = try await client.underlying.registerPushDevice(.init(body: .json(.init(appId: appID,
+                                                                                                  append: takerClientSecret != nil,
+                                                                                                  clientSecret: clientSecret,
+                                                                                                  pushkey: pushkey,
+                                                                                                  takerClientSecret: takerClientSecret))))
+            switch response {
+            case .noContent:
+                return .success(())
+            case .badRequest(let bad):
+                let detail = (try? bad.body.applicationProblemJson.detail) ?? "bad request"
+                return .failure(.validation(detail: detail))
+            case .unauthorized:
+                return .failure(.unauthorized)
+            // AGENT-PLATFORM (1.0.4): an `append` refused, nothing changed; every 409 is answered by a new round.
+            case .conflict(let conflict):
+                let problem = try? conflict.body.applicationProblemJson
+                return .failure(.pushKeyConflict(type: problem?._type ?? "HTTP 409"))
+            case .unprocessableContent:
+                return .failure(.validation(detail: "unprocessable"))
+            case .unsupportedMediaType:
+                return .failure(.validation(detail: "unsupported media type"))
+            case .internalServerError:
+                return .failure(.serverError(status: 500))
+            case .undocumented(statusCode: let code, _):
+                return .failure(Self.mapUndocumented(code))
+            }
+        }
+    }
+
+    func removePushDevice(pushkey: String) async -> Result<Void, AgentPlatformError> {
+        await withUnauthorizedRetry { [client] in
+            let response = try await client.underlying.removePushDevice(.init(body: .json(.init(pushkey: pushkey))))
+            switch response {
+            case .noContent:
+                return .success(())
+            case .badRequest(let bad):
+                let detail = (try? bad.body.applicationProblemJson.detail) ?? "bad request"
+                return .failure(.validation(detail: detail))
+            case .unauthorized:
+                return .failure(.unauthorized)
+            case .unprocessableContent:
+                return .failure(.validation(detail: "unprocessable"))
+            case .unsupportedMediaType:
+                return .failure(.validation(detail: "unsupported media type"))
+            case .internalServerError:
+                return .failure(.serverError(status: 500))
+            case .undocumented(statusCode: let code, _):
+                return .failure(Self.mapUndocumented(code))
+            }
+        }
+    }
+}
+
+/// AGENT-PLATFORM (1.0.4, dev walk 2026-12-07): a read that waits for an agent to join the room. Bound around the read
+/// (`$current`), it tells the screen the agent is joining when the platform answers so, and the agent's join, which the
+/// room sees, ends the wait instead of the 503's `Retry-After` alone.
+@MainActor
+final class RoomKindWait {
+    @TaskLocal nonisolated static var current: RoomKindWait?
+    
+    private let onWaiting: @MainActor () -> Void
+    private let isAgentJoined: @MainActor () -> Bool
+    /// A join came since the last wait began: the next wait ends at once.
+    private var hasJoinedSinceLastWait = false
+    /// A join ends one wait of a read. The waits after it are the server's own: the platform heard of a join the room saw
+    /// and still says no, and quick rounds would only spend the retries before it catches up.
+    private var hasEndedAWait = false
+    private var sleepers: [UUID: CheckedContinuation<Void, Never>] = [:]
+    
+    /// - Parameters:
+    ///   - onWaiting: called each time the read waits for the agent's join.
+    ///   - isAgentJoined: whether the room already has the agent joined, asked when a wait begins: a join the room
+    ///     saw before the read began ends the wait too, not only one that comes during it.
+    init(onWaiting: @escaping @MainActor () -> Void, isAgentJoined: @escaping @MainActor () -> Bool = { false }) {
+        self.onWaiting = onWaiting
+        self.isAgentJoined = isAgentJoined
+    }
+    
+    /// The agent joined the room: a wait on its way ends, or else the next one.
+    func agentJoined() {
+        guard !hasEndedAWait else { return }
+        guard sleepers.isEmpty else {
+            hasEndedAWait = true
+            let waiting = sleepers.values
+            sleepers = [:]
+            waiting.forEach { $0.resume() }
+            return
+        }
+        hasJoinedSinceLastWait = true
+    }
+    
+    /// Tells the screen the agent is joining, unless the room already shows it joined: then the 503 is the platform
+    /// catching up, or the room's kind it couldn't read, and «joining» would be untrue for an agent there for weeks.
+    func startWaiting() {
+        guard !isAgentJoined() else {
+            if !hasEndedAWait {
+                hasJoinedSinceLastWait = true
+            }
+            return
+        }
+        onWaiting()
+    }
+    
+    /// Returns when the agent joins, at once when it joined since the last wait, or when the task is cancelled.
+    func untilTheAgentJoins() async {
+        if hasJoinedSinceLastWait {
+            hasJoinedSinceLastWait = false
+            hasEndedAWait = true
+            return
+        }
+        let id = UUID()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                if Task.isCancelled {
+                    continuation.resume()
+                } else {
+                    sleepers[id] = continuation
+                }
+            }
+        } onCancel: {
+            Task { @MainActor in self.sleepers.removeValue(forKey: id)?.resume() }
         }
     }
 }

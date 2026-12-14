@@ -55,26 +55,26 @@ struct InviteWelcomeScreenViewModelTests {
         let opened = deferFulfillment(viewModel.actionsPublisher) { $0 == .openDirectChat(roomID: "!dm:spiral.md") }
         viewModel.context.send(viewAction: .message)
         try await opened.fulfill()
-        #expect(!clientProxy.createDirectRoomWithExpectedRoomNameCalled)
+        #expect(!clientProxy.createRoomCalled)
     }
     
     @Test
     func messageCreatesTheDirectChatWithoutAskingAgain() async throws {
         let (viewModel, clientProxy) = makeViewModel()
         clientProxy.directRoomOrPendingInviteForUserIDReturnValue = .success(nil)
-        clientProxy.createDirectRoomWithExpectedRoomNameReturnValue = .success("!new:spiral.md")
+        clientProxy.createRoomReturnValue = .success("!new:spiral.md")
         
         let opened = deferFulfillment(viewModel.actionsPublisher) { $0 == .openDirectChat(roomID: "!new:spiral.md") }
         viewModel.context.send(viewAction: .message)
         try await opened.fulfill()
-        #expect(clientProxy.createDirectRoomWithExpectedRoomNameReceivedArguments?.userID == inviter)
+        #expect(clientProxy.createRoomReceivedParameters?.userIDs.first == inviter)
     }
     
     @Test
     func aFailedChatShowsAnAlertAndStays() async throws {
         let (viewModel, clientProxy) = makeViewModel()
         clientProxy.directRoomOrPendingInviteForUserIDReturnValue = .success(nil)
-        clientProxy.createDirectRoomWithExpectedRoomNameReturnValue = .failure(.sdkError(ClientProxyMockError.generic))
+        clientProxy.createRoomReturnValue = .failure(.sdkError(ClientProxyMockError.generic))
         
         let alert = deferFulfillment(viewModel.context.observe(\.viewState.bindings.alertInfo)) { $0 != nil }
         viewModel.context.send(viewAction: .message)

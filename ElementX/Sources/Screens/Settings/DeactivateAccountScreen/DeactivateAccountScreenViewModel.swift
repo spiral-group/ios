@@ -14,6 +14,13 @@ typealias DeactivateAccountScreenViewModelType = StateStoreViewModelV2<Deactivat
 // AGENT-PLATFORM (Brief 0078): what deleting a Spiral account needs.
 struct SpiralAccountDeletion {
     let agentPlatformService: AgentPlatformServiceProtocol
+    /// 1.0.4 R1: the session's platform sync, stopped before the request (the SDK keeps the tokens after it) and
+    /// started again when the deletion fails, if the session still stands. Weak: it goes with the session.
+    weak var platformSync: PlatformSync?
+    /// 1.0.4 R1 (reviews L2, round 5): a deletion the server took signs this account out, by its ID, through the session
+    /// manager: the one logout of a deletion. It outlives this screen's flow and the session object; the flow's teardown
+    /// closes the screen.
+    let accountDeleted: @MainActor () -> Void
     var authenticator: DeviceOwnerAuthenticatorProtocol = DeviceOwnerAuthenticator()
 }
 
@@ -28,13 +35,22 @@ class DeactivateAccountScreenViewModel: DeactivateAccountScreenViewModelType, De
     }
     
     init(clientProxy: ClientProxyProtocol,
+         mediaProvider: MediaProviderProtocol? = nil, // AGENT-PLATFORM (1.0.4): the account's avatar
          userIndicatorController: UserIndicatorControllerProtocol,
          spiralDeletion: SpiralAccountDeletion? = nil) { // AGENT-PLATFORM (Brief 0078)
         self.clientProxy = clientProxy
         self.userIndicatorController = userIndicatorController
         self.spiralDeletion = spiralDeletion
         
-        super.init(initialViewState: DeactivateAccountScreenViewState(isSpiralAccount: spiralDeletion != nil))
+        super.init(initialViewState: DeactivateAccountScreenViewState(account: clientProxy.userProfilePublisher.value, // AGENT-PLATFORM (1.0.4)
+                                                                      isSpiralAccount: spiralDeletion != nil),
+                   mediaProvider: mediaProvider)
+        
+        // AGENT-PLATFORM (1.0.4): the account's own profile, its name and avatar as they load or change.
+        clientProxy.userProfilePublisher
+            .receive(on: DispatchQueue.main)
+            .weakAssign(to: \.state.account, on: self)
+            .store(in: &cancellables)
     }
     
     override func process(viewAction: DeactivateAccountScreenViewAction) {
@@ -53,7 +69,8 @@ class DeactivateAccountScreenViewModel: DeactivateAccountScreenViewModelType, De
     func showDeactivationConfirmation() {
         state.bindings.alertInfo = .init(id: .confirmation,
                                          title: L10n.screenDeactivateAccountTitle,
-                                         message: L10n.screenDeactivateAccountConfirmationDialogContent,
+                                         // AGENT-PLATFORM (1.0.4): with two accounts on the phone, it names the one it deletes.
+                                         message: UntranslatedL10n.screenDeactivateAccountSpiralConfirmation(accountName),
                                          primaryButton: .init(title: L10n.actionDelete) {
                                              Task {
                                                  // AGENT-PLATFORM (Brief 0078): the platform deletes a Spiral account.
@@ -106,6 +123,21 @@ class DeactivateAccountScreenViewModel: DeactivateAccountScreenViewModelType, De
                                                             autoCorrectionDisabled: true)])
     }
     
+    /// AGENT-PLATFORM (1.0.4): the account as the account switcher names it, the one the screen draws.
+    private var accountName: String {
+        Self.accountName(displayName: state.account.displayName, userID: clientProxy.userID)
+    }
+    
+    /// «Alice (@alice:spiral.md)», or the ID alone when the account has no display name or only spaces: the row's
+    /// name (`DeactivateAccountScreenViewState.accountDisplayName`). The name is a bidi isolate, so a right-to-left
+    /// override in it can't reorder the ID after it.
+    static func accountName(displayName: String?, userID: String) -> String {
+        guard let displayName = DeactivateAccountScreenViewState.normalisedName(displayName) else {
+            return userID
+        }
+        return "\u{2068}\(displayName)\u{2069} (\(userID))"
+    }
+    
     /// The handle as the person knows it: `@alice` for `@alice:spiral.md`.
     static func handle(of userID: String) -> String {
         "@" + localpart(of: userID)
@@ -127,20 +159,25 @@ class DeactivateAccountScreenViewModel: DeactivateAccountScreenViewModelType, De
         return withoutSigil.split(separator: ":", maxSplits: 1).first.map(String.init) ?? withoutSigil
     }
     
-    /// A 404 means the account is already gone, which is the outcome asked for.
+    /// AGENT-PLATFORM (1.0.4): only a 200 is a deletion. `DELETE /me` answers 200 even with nothing left to erase,
+    /// so a 404 comes from a proxy or a wrong route, and the person would be signed out with their data still there.
     private func deleteSpiralAccountConfirmed(_ deletion: SpiralAccountDeletion) async {
         userIndicatorController.submitIndicator(UserIndicator(id: deactivatingIndicatorID,
                                                               type: .modal(progress: .indeterminate, interactiveDismissDisabled: true, allowsInteraction: false),
                                                               title: L10n.commonPleaseWait,
                                                               persistent: true))
         MXLog.warning("Deleting the Spiral account.")
+        deletion.platformSync?.stopForASignOutRequest()
         
         switch await deletion.agentPlatformService.deleteAccount() {
-        case .success, .failure(.notFound):
+        case .success:
             MXLog.info("Spiral account deleted.")
-            actionsSubject.send(.accountDeactivated)
+            // 1.0.4 R1 (review round 5): no `.accountDeactivated`. The root logs out whichever account is shown on it,
+            // so a flow replaced while the request was out would have signed out the account on screen.
+            deletion.accountDeleted()
         case .failure(let error):
             MXLog.error("Spiral account deletion failed: \(error)")
+            deletion.platformSync?.startAgainAfterAFailedSignOutRequest()
             userIndicatorController.retractIndicatorWithId(deactivatingIndicatorID)
             state.bindings.alertInfo = .init(id: .deactivationFailed,
                                              title: L10n.errorUnknown,

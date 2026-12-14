@@ -129,8 +129,8 @@ struct UpstreamMigrationBaselineTests {
         let launch = UpstreamMigrationBaseline(marker: nil, accountFallback: nil, previousAppVersion: Version(1, 0, 2), appVersion: Version(1, 0, 3))
         let account = UpstreamMigrationBaseline.Account(marker: nil, fallback: launch.accountFallbackAfterLaunch)
 
-        #expect(launch.markerAfterLaunch == "26.10.8")
-        #expect(account.markerAfterMigrations == "26.10.8")
+        #expect(launch.markerAfterLaunch == "26.11.3")
+        #expect(account.markerAfterMigrations == "26.11.3")
         #expect((appThresholds + accountThresholds).allSatisfy { $0 <= UpstreamMigrationBaseline.syncedRelease })
     }
 }

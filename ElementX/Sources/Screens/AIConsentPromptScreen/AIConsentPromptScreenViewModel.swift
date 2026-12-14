@@ -22,9 +22,11 @@ class AIConsentPromptScreenViewModel: AIConsentPromptScreenViewModelType, AICons
         actionsSubject.eraseToAnyPublisher()
     }
     
-    init(store: AgentsStore, privacyURL: URL) {
+    /// AGENT-PLATFORM (operator, 2026-12-03): `toolName` asks for one tool's arm, with a line naming it on top. There
+    /// «Not now» only leaves the tool off: it records nothing, so it never answers the onboarding's question.
+    init(store: AgentsStore, privacyURL: URL, toolName: String? = nil) {
         self.store = store
-        super.init(initialViewState: .init(privacyURL: privacyURL))
+        super.init(initialViewState: .init(privacyURL: privacyURL, toolName: toolName))
     }
     
     override func process(viewAction: AIConsentPromptScreenViewAction) {
@@ -34,6 +36,8 @@ class AIConsentPromptScreenViewModel: AIConsentPromptScreenViewModelType, AICons
         switch viewAction {
         case .allow:
             Task { await record(granted: true) }
+        case .notNow where state.toolContext != nil: // AGENT-PLATFORM (operator, 2026-12-03)
+            actionsSubject.send(.done(isAllowed: false))
         case .notNow:
             Task { await record(granted: false) }
         }
@@ -45,7 +49,7 @@ class AIConsentPromptScreenViewModel: AIConsentPromptScreenViewModelType, AICons
         switch await store.setAIConsent(granted: granted) {
         case .success:
             MXLog.info("Recorded the AI consent decision (granted: \(granted)).")
-            actionsSubject.send(.done)
+            actionsSubject.send(.done(isAllowed: granted))
         case .failure(let error):
             MXLog.error("Recording the AI consent decision failed: \(error)")
             if granted {
@@ -56,7 +60,7 @@ class AIConsentPromptScreenViewModel: AIConsentPromptScreenViewModelType, AICons
             } else {
                 // Nothing reaches AI without a grant, so an unsaved «Not now»
                 // only means the prompt comes back next time.
-                actionsSubject.send(.done)
+                actionsSubject.send(.done(isAllowed: false))
             }
         }
     }

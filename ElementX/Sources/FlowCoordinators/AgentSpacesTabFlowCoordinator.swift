@@ -262,7 +262,8 @@ class AgentSpacesTabFlowCoordinator: FlowCoordinatorProtocol {
         
         let coordinator = ApprovalDetailScreenCoordinator(parameters: .init(approvalID: approvalID,
                                                                             agentPlatformService: agentPlatformService,
-                                                                            clientProxy: flowParameters.userSession.clientProxy))
+                                                                            clientProxy: flowParameters.userSession.clientProxy,
+                                                                            agentsStore: flowParameters.userSession.agentsStore))
         popOnDismiss(coordinator)
         sidebarNavigationStackCoordinator.push(coordinator)
     }

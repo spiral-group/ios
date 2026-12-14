@@ -45,6 +45,13 @@ class FeedAuthorScreenViewModel: FeedAuthorScreenViewModelType, FeedAuthorScreen
     private var content: Content = .loading
     private var itemCache: [String: FeedItem] = [:]
     private var loadGeneration: UInt64 = 0
+    /// Moves only when a first page replaces the list: a next page on its way is
+    /// dropped then, never by a read again that keeps older posts or fails
+    /// (defects 2026-11-25 § 11: its spinner stayed for good).
+    private var listGeneration: UInt64 = 0
+    /// The old cursor whose "Load more" waits after two first pages were taken
+    /// over: its tap starts over from the first page, never reads on from it.
+    private var startOverCursor: String?
 
     private let actionsSubject: PassthroughSubject<FeedAuthorScreenViewModelAction, Never> = .init()
     var actionsPublisher: AnyPublisher<FeedAuthorScreenViewModelAction, Never> {
@@ -107,6 +114,14 @@ class FeedAuthorScreenViewModel: FeedAuthorScreenViewModelType, FeedAuthorScreen
         case .loadMore:
             guard case .loaded(let loadMore) = content else { return }
             switch loadMore {
+            case .idle(let cursor) where state.isReadOnPaused && cursor == startOverCursor:
+                // Straight to the first page: the old cursor can only answer `invalidCursor`.
+                // Shown as loading at once, so the spinner's own `onAppear` does not ask again.
+                startOverCursor = nil
+                setContent(.loaded(.loading))
+                state.isReadOnPaused = false
+                let generation = listGeneration
+                Task { await startOver(after: cursor, generation: generation) }
             case .idle where state.isReadOnPaused:
                 state.isReadOnPaused = false
                 Task { await readOnIfNothingNew(shownBefore: shownCount) }
@@ -190,6 +205,7 @@ class FeedAuthorScreenViewModel: FeedAuthorScreenViewModelType, FeedAuthorScreen
 
         switch result {
         case .success(let page):
+            listGeneration += 1
             store.upsert(page.items)
             store.setList(listID, FeedStoreList(ids: FeedScreenViewModel.ids(of: page.items, excluding: nil), nextCursor: page.nextCursor))
             state.isReadOnPaused = false
@@ -202,9 +218,10 @@ class FeedAuthorScreenViewModel: FeedAuthorScreenViewModelType, FeedAuthorScreen
             setContent(.unavailable)
         case .failure(let error):
             MXLog.error("Failed to read an author's feed posts: \(error)")
-            // Only the feed's own answers above change what is shown; a failed read again leaves the posts.
+            // Only the feed's own answers above change what is shown; a failed read again leaves the
+            // posts as they are now, a page that landed meanwhile included (defects § 11).
             if case .loaded = previous {
-                setContent(previous)
+                // What is shown stays.
             } else {
                 setContent(.failed)
             }
@@ -235,6 +252,7 @@ class FeedAuthorScreenViewModel: FeedAuthorScreenViewModelType, FeedAuthorScreen
             }
             store.setList(listID, FeedStoreList(ids: pageIDs + older, nextCursor: older.isEmpty ? page.nextCursor : current.nextCursor))
             if older.isEmpty {
+                listGeneration += 1
                 setContent(.loaded(FeedScreenViewModel.loadMore(after: page)))
             } else {
                 rebuild()
@@ -247,12 +265,12 @@ class FeedAuthorScreenViewModel: FeedAuthorScreenViewModelType, FeedAuthorScreen
     }
 
     private func loadNextPage(cursor: String, isManual: Bool) async {
-        let generation = loadGeneration
+        let generation = listGeneration
         state.isReadOnPaused = false
         setContent(.loaded(.loading))
 
         let result = isManual ? await page(cursor: cursor) : await FeedReadWindow.retryingOnce { await page(cursor: cursor) }
-        guard generation == loadGeneration else { return }
+        guard generation == listGeneration, case .loaded = content else { return }
 
         switch result {
         case .success(let page):
@@ -261,13 +279,35 @@ class FeedAuthorScreenViewModel: FeedAuthorScreenViewModelType, FeedAuthorScreen
             setContent(.loaded(FeedScreenViewModel.loadMore(after: page)))
             await readOnIfNothingNew(shownBefore: shownBefore)
         case .failure(.invalidCursor):
-            await loadFirstPage()
+            await startOver(after: cursor, generation: generation)
         case .failure(let error):
             MXLog.error("Failed to read more of an author's feed posts: \(error)")
             setContent(.loaded(.failed(cursor: cursor)))
             if isManual, error.isRateLimited {
                 FeedReadWindow.showSlowDown(userIndicatorController)
             }
+        }
+    }
+
+    /// An old or malformed cursor: the spec says to start from the first page.
+    /// This page's spinner must not stay with nothing on its way (defects § 11),
+    /// and `.idle` draws the same spinner, whose `onAppear` does not ask again
+    /// while it stays on screen. So: a first page that failed leaves the failed
+    /// row; one a read again took the place of (keeping the list, the cursor
+    /// still old) is asked for once more, and after that the row waits for a
+    /// tap ("Load more"), so this never loops.
+    private func startOver(after cursor: String, generation: UInt64, retriesLeft: Int = 1) async {
+        let firstPage = loadGeneration + 1
+        let replaced = await loadFirstPage()
+        guard !replaced, generation == listGeneration, content == .loaded(.loading) else { return }
+        if loadGeneration == firstPage {
+            setContent(.loaded(.failed(cursor: cursor)))
+        } else if retriesLeft > 0 {
+            await startOver(after: cursor, generation: generation, retriesLeft: retriesLeft - 1)
+        } else {
+            startOverCursor = cursor
+            state.isReadOnPaused = true
+            setContent(.loaded(.idle(cursor: cursor)))
         }
     }
 
@@ -292,7 +332,7 @@ class FeedAuthorScreenViewModel: FeedAuthorScreenViewModelType, FeedAuthorScreen
     /// An empty page with a cursor is not "No posts yet": read on as Latest does.
     private func readOnIfNothingNew(shownBefore: Int) async {
         guard case .loaded(.idle(let cursor)) = content, shownCount <= shownBefore else { return }
-        let generation = loadGeneration
+        let generation = listGeneration
         setContent(.loaded(.loading))
 
         let readOn = await FeedScreenViewModel.readOn(from: cursor) { _ in
@@ -300,7 +340,7 @@ class FeedAuthorScreenViewModel: FeedAuthorScreenViewModelType, FeedAuthorScreen
         } read: { cursor in
             await FeedReadWindow.retryingOnce { await self.page(cursor: cursor) }
         } isCurrent: { [weak self] in
-            self?.loadGeneration == generation
+            self?.listGeneration == generation
         }
         guard let readOn, case .loaded = content else { return }
         append(readOn.posts, nextCursor: readOn.loadMore.cursor)
@@ -373,7 +413,7 @@ class FeedAuthorScreenViewModel: FeedAuthorScreenViewModelType, FeedAuthorScreen
     }
 
     private func createDirectChat() async {
-        switch await clientProxy.createDirectRoom(with: state.author.userID, expectedRoomName: state.author.name) {
+        switch await clientProxy.createRoom(.directRoom(userID: state.author.userID)) {
         case .success(let roomID):
             actionsSubject.send(.openRoom(roomID: roomID))
         case .failure(let error):

@@ -1,11 +1,3 @@
-"soft_logout_clear_data_dialog_content" = "Bu cihazda şu anda depolanan tüm veriler temizlensin mi?\nHesap verilerinize ve mesajlarınıza erişmek için tekrar oturum açın.";
-"soft_logout_clear_data_dialog_title" = "Verileri temizle";
-"soft_logout_clear_data_notice" = "Uyarı: Kişisel verileriniz (şifreleme anahtarları dahil) hâlâ bu cihazda depolanıyor.\n\nBu cihazı kullanmayı bitirdiyseniz veya başka bir hesaba oturum açmak istiyorsanız verileri temizleyin.";
-"soft_logout_clear_data_submit" = "Tüm verileri temizle";
-"soft_logout_clear_data_title" = "Kişisel verileri temizle";
-"soft_logout_signin_e2e_warning_notice" = "Yalnızca bu cihazda depolanan şifreleme anahtarlarını kurtarmak için oturum açın. Güvenli mesajlarınızın tümünü herhangi bir cihazda okumak için bunlara ihtiyacınız var.";
-"soft_logout_signin_notice" = "Ana sunucunuzun (%1$s) yöneticisi sizi %2$s (%3$s) hesabınızdan çıkardı.";
-"soft_logout_signin_title" = "Oturum aç";
 "screen_home_tab_agents" = "Ajanlar";
 "screen_agent_spaces_title" = "Ajanlar";
 "screen_agent_spaces_kind_personal" = "Kişisel";
@@ -17,6 +9,7 @@
 "screen_agent_detail_error_title" = "Bu ajan yüklenemedi";
 /* AGENT-PLATFORM (1.0.2 critic polish): Spiral's “Couldn't load …” for each failed read, the recovery key's unknown state, the catalogue's setting-up and update actions, and a room's name in quotes. Localazy: change %1$@ -> %1$s */
 "screen_add_tool_load_failed" = "Araçlar yüklenemedi";
+"screen_add_tool_agent_joining" = "Asistan bu sohbete katılıyor…";
 "screen_agent_sheet_load_failed" = "Bu sohbetin ajanları yüklenemedi";
 "screen_agent_activity_load_failed" = "Etkinlik yüklenemedi";
 "screen_notifications_hub_load_failed" = "Bildirimleriniz yüklenemedi";
@@ -30,7 +23,6 @@
 "screen_interactive_catalog_room_name_quoted" = "“%1$@”";
 "screen_agent_detail_no_rooms" = "Henüz hiçbir sohbette değil. Bir sohbete eklemek için “Sohbete ekle”ye dokunun.";
 "screen_agent_detail_no_tools" = "Araç yok";
-"screen_agent_detail_verification_banner" = "%1$d doğrulama isteği sizi bekliyor";
 "screen_agent_in_room_section_title" = "Araçlar";
 "screen_agent_in_room_remove" = "Ajanı sohbetten kaldır";
 "screen_agent_in_room_remove_alert_title" = "Ajan kaldırılsın mı?";
@@ -104,7 +96,17 @@
 "screen_approval_detail_action_edit" = "Taslağı düzenle";
 "screen_approval_detail_action_save" = "Kaydet ve gönder";
 "screen_approval_detail_send_failed_title" = "Mesaj iletilemedi";
-"screen_approval_detail_send_failed_subtitle" = "Kararınız kaydedildi ancak mesaj odaya ulaşmadı. Yeniden deneyebilirsiniz veya kapatabilirsiniz; orkestratör otomatik olarak yeniden deneyecektir.";
+"screen_approval_detail_send_failed_message" = "Mesaj gönderilmedi. Sohbette yeniden yazabilirsiniz.";
+"screen_approval_detail_send_failed_message_not_in_chat" = "Mesaj gönderilmedi.";
+"screen_approval_detail_closed_approved" = "Bunu onayladınız.";
+"screen_approval_detail_closed_edited" = "Kendi düzenlemelerinizle onayladınız.";
+"screen_approval_detail_closed_rejected" = "Bunu reddettiniz.";
+"screen_approval_detail_closed_not_blocked" = "Bu kişiyi engellememeyi seçtiniz.";
+"screen_approval_detail_closed_expired" = "Bu istek kapandı. Hiçbir şey gönderilmedi.";
+"screen_approval_detail_closed_approved_not_sent" = "Bunu onayladınız, ancak mesaj gönderilmedi.";
+"screen_approval_detail_closed_edited_not_sent" = "Kendi düzenlemelerinizle onayladınız, ancak mesaj gönderilmedi.";
+"screen_approval_detail_closed_expired_block" = "Bu istek kapandı. Kimse engellenmedi.";
+"screen_approval_detail_sent_section_title" = "Mesaj gönderildi";
 "action_approval_approve" = "Onayla";
 "action_approval_reject" = "Reddet";
 "notification_approval_action_failed_title" = "Karar iletilemedi";
@@ -278,7 +280,7 @@
 "screen_identity_confirmation_cannot_confirm_spiral" = "Cihaz veya kurtarma anahtarı yok mu?";
 "screen_identity_confirmation_sign_out_spiral" = "Çıkış yap";
 "screen_identity_confirmation_sign_out_title_spiral" = "Çıkış yapılsın mı?";
-"screen_identity_confirmation_sign_out_content_spiral" = "Bu cihazda Spiral oturumunuz kapatılacak. Giriş ifadenizle yeniden giriş yapabilirsiniz.";
+"screen_identity_confirmation_sign_out_content_spiral" = "Bu cihazda Spiral oturumunuz kapatılacak. Hesabınızı burada kullanmak için yeniden giriş yapmanız gerekecek.";
 "screen_identity_confirmation_sign_out_submit_spiral" = "Çıkış yap";
 "screen_recovery_key_confirm_title_spiral" = "Mesajlarınızın kilidini açın";
 "screen_recovery_key_confirm_description_spiral" = "Kurtarma anahtarınızı girin. Ekranınızı kimsenin görmediğinden emin olun.";
@@ -290,13 +292,10 @@
 "screen_recovery_key_confirm_success_spiral" = "Mesajların kilidi açıldı";
 "screen_recovery_key_setup_title_spiral" = "Kurtarma anahtarınızı oluşturun";
 "screen_recovery_key_setup_description_spiral" = "Yeni bir cihazda mesaj geçmişinizin kilidini açar. Kaybederseniz Ayarlar’dan yenisini oluşturabilirsiniz.";
-"screen_recovery_key_setup_generate_key_spiral" = "Kurtarma anahtarı oluştur";
 "screen_recovery_key_setup_generate_key_description_spiral" = "Kimseyle paylaşmayın.";
 "screen_recovery_key_change_title_spiral" = "Yeni kurtarma anahtarı oluşturulsun mu?";
 "screen_recovery_key_change_description_spiral" = "Mevcut anahtarınızı kaybettiyseniz bunu yapın. Yenisini oluşturduğunuzda eski anahtar artık çalışmaz.";
-"screen_recovery_key_change_generate_key_spiral" = "Yeni anahtar oluştur";
 "screen_recovery_key_change_generate_key_description_spiral" = "Kimseyle paylaşmayın.";
-"screen_recovery_key_generating_key_spiral" = "Oluşturuluyor…";
 "screen_recovery_key_save_title_spiral" = "Anahtarınızı güvenli bir yerde saklayın";
 "screen_recovery_key_save_description_spiral" = "Bir şifre yöneticisine veya şifreli bir nota kaydedin ya da bir yere yazıp güvenli bir yerde saklayın.";
 "screen_recovery_key_save_key_description_spiral" = "Devam etmeden önce kopyalayın veya kaydedin.";
@@ -304,8 +303,6 @@
 "screen_recovery_key_copied_to_clipboard_spiral" = "Kurtarma anahtarı kopyalandı";
 "screen_recovery_key_setup_confirmation_title_spiral" = "Anahtarı kaydettiniz mi?";
 "screen_recovery_key_setup_confirmation_description_spiral" = "Bu adımdan sonra bu anahtarı bir daha göremezsiniz.";
-"screen_recovery_key_setup_success_spiral" = "Kurtarma anahtarı oluşturuldu";
-"screen_recovery_key_change_success_spiral" = "Yeni kurtarma anahtarı oluşturuldu";
 "screen_encryption_reset_title_spiral" = "Şifrelemeyi sıfırla";
 "screen_encryption_reset_footer_spiral" = "Yalnızca başka bir cihazda onaylayamıyorsanız ve kurtarma anahtarınız yoksa sıfırlayın.";
 "screen_encryption_reset_bullet_1_spiral" = "Hesabınız, kişileriniz, ayarlarınız ve sohbet listeniz korunur.";
@@ -349,7 +346,7 @@
 "confirm_recovery_key_banner_secondary_button_title_spiral" = "Anahtarı mı kaybettiniz?";
 /* AGENT-PLATFORM (Brief 0083): Settings' sign-out alert, in the identity screen's words, and the profile, call and filter labels that fell back to English. */
 "screen_signout_confirmation_dialog_title_spiral" = "Çıkış yapılsın mı?";
-"screen_signout_confirmation_dialog_content_spiral" = "Bu cihazda Spiral oturumunuz kapatılacak. Giriş ifadenizle yeniden giriş yapabilirsiniz.";
+"screen_signout_confirmation_dialog_content_spiral" = "Bu cihazda Spiral oturumunuz kapatılacak. Hesabınızı burada kullanmak için yeniden giriş yapmanız gerekecek.";
 "screen_signout_confirmation_dialog_submit_spiral" = "Çıkış yap";
 "screen_profile_action_call" = "Çağrı";
 "screen_profile_action_more" = "Daha fazla";
@@ -418,6 +415,11 @@
 "spiral_app_open_full_screen" = "Tam ekranda aç";
 "a11y_spiral_app_post" = "Etkileşimli, %1$@";
 "spiral_app_needs_update" = "Açmak için uygulamayı güncelleyin";
+/* AGENT-PLATFORM (1.0.4, lane AY; operator, 2026-12-05): a live post that fails. failed_to_start: its code didn't load or come up, with Retry; try_again_later: a temporary failure; tap_to_open: Android's waiting card only, unused on iOS. */
+"screen_post_failed_to_start" = "Bu gönderi başlatılamadı";
+"screen_post_tap_to_open" = "Açmak için dokunun";
+"screen_post_try_again_later" = "Gönderi şu anda açılamadı. Yeniden deneyin";
+"screen_interactive_post_move_not_counted" = "Biri sizden önce hamle yaptı, bu yüzden hamleniz sayılmadı.";
 "screen_interactive_catalog_all_count" = "Tümü (%1$d)";
 "screen_interactive_catalog_error_title" = "Katalog yüklenemedi";
 "screen_interactive_catalog_error_hint" = "Bağlantınızı kontrol edip tekrar deneyin.";
@@ -608,6 +610,7 @@
 "screen_native_call_assistants_new_translation_others" = "Asistanınız şunları çeviriyor: %1$@. Diğerleri zaten ücretsiz çevriliyor.";
 "screen_native_call_assistants_start_translation" = "Çeviriyi başlat";
 "screen_native_call_assistants_start_translation_detail" = "Limitinizi kullanır. Bu dili seçen herkes ücretsiz dinler.";
+"screen_native_call_assistants_start_translation_alone" = "Biri katıldığında çeviriyi başlatabilirsiniz.";
 "screen_native_call_assistants_listen_language" = "Dinle: %1$@";
 "screen_native_call_assistants_listen_free_by" = "Ücretsiz: %1$@ kullanıcısının asistanı zaten çeviriyor.";
 "screen_native_call_assistants_listen_free" = "Ücretsiz: başka bir asistan zaten çeviriyor.";
@@ -755,6 +758,9 @@
 "screen_feed_author_block_message" = "Birbirinizin gönderilerini görmezsiniz ve bu kişi size mesaj gönderemez. Bu işlem kişiyi yalnızca akışta değil, Spiral'ın her yerinde engeller. Engellemeyi Ayarlar'dan kaldırabilirsiniz.";
 "screen_feed_author_block_failed" = "Engellenemedi. Tekrar deneyin.";
 "screen_feed_author_chat_failed" = "Sohbet açılamadı. Tekrar deneyin.";
+"screen_feed_author_chat_agent_paused" = "Ajanınız duraklatıldı. Onunla sohbet etmek için devam ettirin.";
+"screen_feed_author_chat_rate_limited" = "Çok fazla deneme. Bir dakika bekleyip tekrar deneyin.";
+"screen_feed_author_chat_setup_failed" = "Ajanınızla sohbet ayarlanamadı. support@spiral.md adresine yazın.";
 "screen_feed_author_no_posts" = "Henüz gönderi yok";
 "screen_feed_author_not_available" = "Bu hesabın gönderileri kullanılamıyor.";
 "screen_feed_author_posts_load_failed" = "Gönderiler yüklenemedi";
@@ -1024,6 +1030,8 @@
 "screen_your_data_export_failed" = "Verileriniz dışa aktarılamadı. Tekrar deneyin.";
 "screen_native_call_tile_incoming" = "Gelen arama";
 "screen_room_interactive_post_publish_new" = "Yeni olarak yayınla";
+"screen_room_interactive_draft_checking" = "Denetleniyor…";
+"screen_room_interactive_draft_live_post_unknown" = "Denetlenemedi";
 "screen_approval_detail_not_found_message" = "Kapatıldı ve hiçbir şey gönderilmedi.";
 "screen_room_interactive_draft_by_agent" = "Ajanınız tarafından oluşturuldu";
 "screen_your_data_call_ongoing" = "Devam ediyor";
@@ -1042,7 +1050,6 @@
 "notification_interactive_post_result" = "Oyun bitti";
 "screen_agent_tools_list_needs_update_title" = "Bu aracı düzenlemek için uygulamayı güncelleyin";
 "screen_agent_activity_action_summarised_chat" = "Bir sohbeti özetledi";
-"notification_spiral_app_post" = "Etkileşimli: %1$@";
 "notification_interactive_post_mention" = "Sizden bahsedildi";
 "screen_approval_detail_target_blocked_title" = "Gönderilmedi — bu kişiyi engellediniz";
 "screen_agent_detail_add_to_chat_empty_title" = "Eklenecek sohbet yok";
@@ -1068,6 +1075,8 @@
 "screen_room_interactive_post_pick_agent_title" = "Kim oluştursun?";
 "screen_agent_settings_visitor_ask_first_description" = "Yeni bir kişi siz kabul edene kadar bekler";
 "screen_ai_consent_prompt_failed" = "Seçiminiz kaydedilemedi. Bağlantınızı kontrol edip tekrar deneyin.";
+/* AGENT-PLATFORM (operator, 2026-12-03): the consent sheet over a room tool's arm, the line on top; %1$@ is the tool's name. English until translated. Localazy: change %1$@ -> %1$s */
+"screen_ai_consent_prompt_tool_context" = "“%1$@” aracı yapay zekâ ile çalışır. Açmak için yapay zekâya izin verin.";
 "screen_legal_information_source_request_spiral" = "Kaynak kodunu iste";
 "screen_notifications_hub_visitor_missed_call" = "Cevapsız arama";
 "screen_native_call_status_on_hold_detail" = "Bir telefon araması bu görüşmeyi böldü. Telefonu kapattığınızda devam eder.";
@@ -1096,6 +1105,7 @@
 "a11y_native_call_disable_speaker" = "Hoparlörü kapat";
 "a11y_native_call_end" = "Aramayı bitir";
 "screen_agent_activity_action_published_post" = "Bir gönderi yayınladı";
+"screen_agent_activity_action_record_call" = "Arama kaydı";
 "screen_arm_tool_turn_off_confirm_message" = "Ajan bunu bu sohbette herkes için yapmayı bırakır. İstediğiniz zaman yeniden açabilirsiniz.";
 "spiral_app_card_line_by" = "%1$@ tarafından";
 "state_event_spiral_tool_language_changed_by_you" = "Çevir aracını değiştirdiniz: %1$@ → %2$@";
@@ -1103,6 +1113,13 @@
 "screen_room_thread_list_load_failed" = "Konular yüklenemedi";
 "screen_agent_activity_action_unblocked_someone" = "Birinin engelini kaldırdı";
 "screen_room_interactive_post_no_origin" = "Bu gönderi, konusundan değiştirilebilir hâle gelmeden önce oluşturuldu.";
+"screen_room_interactive_post_change_too_large" = "Bu gönderi asistanınıza gönderilemeyecek kadar büyük.";
+"screen_room_interactive_post_update_too_large" = "Bu güncelleme gönderilemeyecek kadar büyük.";
+"screen_room_interactive_post_update_deleted" = "Bu gönderi silindi, bu yüzden güncellenemez.";
+"screen_room_interactive_post_update_not_possible" = "Bu gönderi güncellenemez.";
+"screen_room_interactive_post_publish_too_large" = "Bu gönderi yayınlanamayacak kadar büyük.";
+"screen_room_spiral_post_moves_paused" = "Bu sohbetteki hamlelerin bir güvenlik değişikliği nedeniyle duraklatıldı.";
+"screen_room_spiral_post_moves_paused_review" = "İncele";
 "screen_native_call_tile_cancelled" = "İptal edilen arama";
 "screen_agent_detail_add_to_chat_failure" = "Ajan bu sohbete eklenemedi";
 "screen_agent_activity_reason_already_asked_owner" = "Size zaten sordu";
@@ -1115,6 +1132,7 @@
 "notice_summary_moved_body" = "Aramanın odasında paylaşamadım, bu yüzden burada.";
 "spiral_app_viewer_subtitle" = "Etkileşimli gönderi";
 "screen_native_call_agent_center_error_gone" = "Bu ajan oturumu zaten sona erdi.";
+"screen_native_call_agent_center_error_agent_left" = "Asistan bu sohbetten ayrıldı.";
 "a11y_native_call_agent_block_airing" = "%1$@, %2$@ diline çeviriyor";
 "state_event_spiral_tool_on_by_you" = "%1$@ aracını açtınız";
 "screen_native_call_agent_block_recording" = "Kaydediyor";
@@ -1122,6 +1140,11 @@
 "screen_agent_detail_pause" = "Duraklat";
 "screen_security_messages_section" = "Mesajlar";
 "screen_agent_activity_reason_relationship_unavailable" = "Kişi denetlenemedi";
+"screen_agent_activity_reason_recording_covered" = "Aramayı başka bir asistan zaten kaydediyor";
+"screen_agent_activity_reason_e2ee_state_unknown" = "Sohbetin şifrelemesi kontrol edilemedi";
+"screen_agent_activity_reason_owner_dm_unreachable" = "Asistanınızla olan sohbette değildiniz";
+"screen_agent_activity_reason_agent_not_joined" = "Asistanınız henüz sohbete katılmamıştı";
+"screen_agent_activity_reason_tool_member_unavailable" = "Listesindeki bir kişiye artık ulaşılamıyor";
 "screen_ai_consent_prompt_allow" = "İzin ver";
 "screen_arm_tool_turn_off_confirm_title" = "Bu araç kapatılsın mı?";
 "screen_agent_activity_action_replied_in_chat" = "Bir sohbette yanıt verdi";
@@ -1146,6 +1169,7 @@
 "notice_referral_joined_hint" = "Profilini açar";
 "screen_agent_blocked_load_failure" = "Engellenenler yüklenemedi";
 "screen_room_interactive_draft_published_into" = "Yayınlandı: %1$@";
+"screen_room_interactive_draft_updated_into" = "Güncellendi: %1$@";
 "state_event_spiral_tool_off_by_system" = "%2$@ için %1$@ kapatıldı";
 "a11y_native_call_swap_to_held_call" = "%@ ile olan aramaya geç";
 "screen_native_call_audio_route_iphone" = "iPhone";
@@ -1220,6 +1244,8 @@
 "screen_agent_settings_visitor_off_description" = "Mesajı size ilettiğini bir kez söyler, siz de Bildirimler'de görürsünüz";
 "action_add_agent_to_chat" = "Sohbete ekle";
 "screen_deactivate_account_spiral_failed" = "Hesap silinemedi. Bir dakika sonra tekrar deneyin.";
+"screen_deactivate_account_spiral_confirmation" = "%1$@ hesabı silinsin mi? Bu işlem geri alınamaz.";
+"screen_deactivate_account_spiral_account_header" = "Silinecek";
 "screen_agent_activity_action_changed_call_mode" = "Aramaya nasıl katıldığını değiştirdi";
 "a11y_native_call_unmute_microphone" = "Mikrofonun sesini aç";
 "screen_media_viewer_position" = "%1$d / %2$d";
@@ -1232,6 +1258,9 @@
 "screen_approval_detail_block_explainer" = "Engellerseniz ajanınız mesajlarını her yerde yok sayar. Onlara haber verilmez.";
 "screen_start_invited" = "Spiral'a davet edildiniz";
 "screen_agent_tools_list_unavailable_message" = "Bu araç bu sohbette bu ajan için çalışmıyor. Kapatabilirsiniz.";
+"screen_agent_tools_list_not_editable_subtitle" = "Burada değiştirilemez";
+"screen_agent_tools_list_not_editable_title" = "Bu araç burada değiştirilemez";
+"screen_agent_tools_list_not_editable_message" = "Bu ekranın gösteremeyeceği bir şekilde ayarlanmış. Kapatabilirsiniz.";
 "screen_agent_in_room_tool_unavailable_message" = "Ayarları yalnızca sohbetin içinden okunabilir. Sohbeti Sohbetler'den açın ve aracı orada değiştirin.";
 "screen_agent_settings_visitor_ask_first" = "Bana sor";
 "screen_room_interactive_post_marker_published" = "“%1$@” içinde yayınlandı";
@@ -1290,7 +1319,7 @@
 "screen_agent_activity_action_left_call" = "Bir aramadan ayrıldı";
 "screen_your_data_memory_description" = "Asistanlarınızın biri hakkında bildiklerini silmek için o kişinin profilini açın.";
 "screen_room_interactive_generating_failed" = "Oluşturulamadı";
-"screen_settings_new_phrase_message" = "Giriş ifadenizi kaybettiyseniz bunu kullanın. 12 yeni kelime seçeceksiniz ve eski ifade artık çalışmayacak. Giriş anahtarları (geçiş anahtarları) iptal edilecek. Bu cihazda oturumunuz açık kalır ve mesajlarınız etkilenmez.";
+"screen_settings_new_phrase_message" = "Giriş ifadenizi kaybettiyseniz bunu kullanın. 12 yeni kelime seçeceksiniz ve eski ifade artık çalışmayacak. Giriş anahtarları (geçiş anahtarları) iptal edilecek ve Google veya Apple ile giriş bağlantısı kaldırılacak; bunu burada yeniden ekleyebilirsiniz. Bu cihazda oturumunuz açık kalır ve mesajlarınız etkilenmez.";
 "screen_security_this_device_section" = "Bu cihaz";
 "screen_room_interactive_draft_version" = "Taslak v%1$d";
 "screen_agent_activity_action_remembered" = "Bir kişi hakkında bir şey hatırladı";
@@ -1325,9 +1354,10 @@
 "screen_agent_spaces_assistant_pending" = "Asistanınız hâlâ kuruluyor";
 "screen_room_member_details_erase_assistant_memory_alert_title" = "Asistanlarınızın %1$@ hakkında bildikleri silinsin mi?";
 "screen_settings_new_phrase_failed" = "İfade değişikliği başlatılamadı. Tekrar deneyin.";
+"screen_settings_new_phrase_unconfirmed" = "Değişiklik onaylanamadı. Yeni bir ifade kaydettiyseniz giriş yapmak için onu kullanın.";
 /* AGENT-PLATFORM (1.0.3): sign-in methods — the first phrase for an account made with Apple, Sign in with Apple for a phrase account. */
 "screen_settings_add_phrase_title" = "Giriş ifadesi ekle";
-"screen_settings_add_phrase_message" = "12 kelime seçeceksiniz. Apple ile Giriş Yap'ın yanında, hesabınızı her cihazda açarlar. Bu cihazda oturumunuz açık kalır ve mesajlarınız etkilenmez.";
+"screen_settings_add_phrase_message" = "12 kelime seçeceksiniz. Diğer giriş yöntemlerinizin yanında, hesabınızı her cihazda açarlar. Bu cihazda oturumunuz açık kalır ve mesajlarınız etkilenmez.";
 "screen_settings_add_phrase_auth_reason" = "Giriş ifadesi eklemek için siz olduğunuzu onaylayın";
 "screen_settings_add_phrase_done" = "Giriş ifadesi eklendi";
 "screen_settings_add_phrase_failed" = "İfade eklenmeye başlanamadı. Tekrar deneyin.";
@@ -1337,8 +1367,16 @@
 "screen_settings_apple_add_title" = "Apple ile Giriş Yap'ı ekle";
 "screen_settings_apple_auth_reason" = "Apple ile Giriş Yap'ı eklemek için siz olduğunuzu onaylayın";
 "screen_settings_apple_linked" = "Apple ile Giriş Yap eklendi";
-"screen_settings_apple_taken" = "Bu Apple Kimliği zaten başka bir Spiral hesabında kullanılıyor";
+"screen_settings_apple_taken" = "Bu Apple Kimliği zaten başka bir Spiral hesabına bağlı.";
 "screen_settings_apple_failed" = "Apple ile Giriş Yap eklenmeye başlanamadı. Tekrar deneyin.";
+/* AGENT-PLATFORM (1.0.4, G7): Sign in with Google for an account, shaped like the Apple keys. */
+"screen_settings_google_title" = "Google ile Giriş Yap";
+"screen_settings_google_connected" = "Bağlı";
+"screen_settings_google_add_title" = "Google ile Giriş Yap'ı ekle";
+"screen_settings_google_auth_reason" = "Google ile Giriş Yap'ı eklemek için siz olduğunuzu onaylayın";
+"screen_settings_google_linked" = "Google ile Giriş Yap eklendi";
+"screen_settings_google_taken" = "Bu Google hesabı zaten başka bir Spiral hesabına bağlı.";
+"screen_settings_google_failed" = "Google ile Giriş Yap eklenmeye başlanamadı. Tekrar deneyin.";
 "screen_deactivate_account_spiral_description" = "Hesabınızı silmek %1$@. Şunları yapar:";
 "screen_agent_activity_action_set_reminder" = "Bir hatırlatıcı kurdu";
 "screen_agent_activity_action_cancelled_reminder" = "Bir hatırlatıcıyı iptal etti";
@@ -1355,18 +1393,35 @@
 "screen_native_call_agent_block_not_delivered" = "Teslim edilmedi";
 "screen_native_call_participant_reconnecting" = "Yeniden bağlanıyor…";
 "notification_approval_action_agent_paused_body" = "Hiçbir şey gönderilmedi. Duraklatmayı kapatın, ardından tekrar onaylayın.";
+"notification_approval_action_unconfirmed_title" = "Kararın iletilmemiş olabilir";
+"notification_approval_action_unconfirmed_body" = "Kontrol etmek için isteği aç.";
+"notification_approval_action_send_failed_title" = "Onaylandı, ancak mesaj gönderilmedi.";
+"notification_approval_action_not_sent_title" = "Kararın gönderilmedi";
+"notification_approval_action_not_sent_signed_out_body" = "Bunun geldiği hesaptan çıkış yaptın. O hesaba giriş yap, ardından isteği aç.";
+"notification_approval_action_not_sent_no_account_body" = "Karar vermek için isteği Spiral'da aç.";
+"screen_account_route_end_call_to_switch" = "Hesap değiştirmek için aramayı bitir.";
+"screen_call_back_sign_in_to_account" = "Geri aramak için o hesapta oturum aç.";
+"screen_call_back_open_chat" = "Geri aramak için sohbeti aç.";
+"screen_account_route_not_opened" = "Görmek için o hesaba geç.";
+"screen_account_route_still_loading" = "O hesap hâlâ yükleniyor. Biraz sonra tekrar dene.";
+"screen_account_switcher_title" = "Hesaplar";
+"screen_add_account_already_signed_in" = "Zaten %1$@ olarak giriş yaptın. Eklemek için başka bir hesap seç.";
 "screen_invite_people_share_message" = "Spiral'da bana katıl — %1$@";
+"screen_invite_people_share_message_with_clip" = "Spiral'da bana katıl — %1$@\niPhone'da: %2$@";
 "screen_native_call_status_everyone_left" = "Herkes ayrıldı";
 "screen_approval_detail_block_action_block" = "Engelle";
 "screen_agent_activity_action_answered_call" = "Bir aramayı yanıtladı";
 "screen_agent_activity_action_said_reply_not_sent" = "Bir yanıtın gönderilmediğini söyledi";
 "notice_ai_consent_needed_title" = "Yanıtlar için yapay zekâ gerekiyor";
+"notice_ai_consent_needed_allowed_title" = "Yapay zekâ açık";
 "screen_advanced_settings_ai_consent_title" = "Üçüncü taraf yapay zekâ";
 "screen_native_call_camera_denied_settings" = "Ayarlar'ı aç";
 "notification_approval_action_agent_paused_title" = "Ajan duraklatıldı";
 "screen_room_thread_list_empty_title" = "Henüz konu yok";
 "screen_agent_edit_persona_empty" = "Zorunlu. Kaydetmek için doldurun.";
 "screen_native_call_failure_join" = "Aramaya katılınamadı.";
+"screen_native_call_failure_join_connection" = "Arama başlatılamadı — bağlantınızı kontrol edin.";
+"screen_native_call_failure_joining_connection" = "Aramaya katılınamadı — bağlantınızı kontrol edin.";
 "screen_native_call_control_sound" = "Ses";
 "screen_native_call_status_reconnecting" = "Yeniden bağlanıyor…";
 "notice_phrase_changed_body" = "Eski ifadeyle artık giriş yapılamaz.";
@@ -1375,6 +1430,7 @@
 "screen_settings_new_phrase_passcode_required" = "Önce bir cihaz parolası belirleyin — ifade değişikliğini o korur";
 "screen_deactivate_account_spiral_handle_prompt" = "Bu telefonda parola yok, bu yüzden hesabınızı silmek için kullanıcı adınızı (%1$@) yazın.";
 "screen_security_sign_in_footer" = "Giriş ifadeniz hesabınızı yeni bir cihazda açar. Cihazlar ve oturumlar, hesap sayfanızı tarayıcıda açar.";
+"screen_security_sign_in_footer_no_phrase" = "Giriş yöntemleriniz hesabınızı yeni bir cihazda açar. Cihazlar ve oturumlar, hesap sayfanızı tarayıcıda açar.";
 "screen_agent_settings_visitor_reply" = "Hemen yanıtla";
 "screen_agent_activity_action_formatted_reply" = "Biçimlendirilmiş bir yanıt gönderdi";
 "common_terms_of_use_spiral" = "Kullanım Koşulları";
@@ -1442,9 +1498,12 @@
 "screen_arm_tool_error_agent_does_not_join_calls" = "Bu ajan aramalara katılmaz, bu yüzden arama araçları onun için kullanılamaz.";
 "screen_room_interactive_generating_hint" = "Genellikle bir dakikadan kısa sürer";
 "notice_phrase_changed_on_device" = "“%1$@” cihazında değiştirildi.";
-/* AGENT-PLATFORM (1.0.3): the owner-DM card when Sign in with Apple is added. It names no device (security review); a new phrase disconnects Apple. */
+/* AGENT-PLATFORM (1.0.3): the owner-DM card when Sign in with Apple is added. It names no device (security review); changing the phrase disconnects Apple, adding a first one doesn't (1.0.4). */
 "notice_apple_linked_title" = "Apple ile Giriş Yap eklendi";
-"notice_apple_linked_body" = "Siz değilseniz giriş ifadenizi değiştirin: bu, Apple bağlantısını kaldırır.";
+"notice_apple_linked_body" = "Siz değilseniz Güvenlik'i açın ve yeni bir giriş ifadesi belirleyin (hiç ifadeniz yoksa önce bir tane ekleyin, sonra değiştirin): bu, Apple bağlantısını kaldırır.";
+/* AGENT-PLATFORM (1.0.4, G7): the owner-DM card when Sign in with Google is added. It names no device; changing the phrase disconnects Google, adding a first one doesn't. */
+"notice_google_linked_title" = "Google ile Giriş Yap eklendi";
+"notice_google_linked_body" = "Siz değilseniz Güvenlik'i açın ve yeni bir giriş ifadesi belirleyin (hiç ifadeniz yoksa önce bir tane ekleyin, sonra değiştirin): bu, Google bağlantısını kaldırır.";
 "screen_ai_consent_prompt_openai" = "OpenAI: asistanların okuduğu mesajlar, onlarla aramalarda sesiniz ve yazıya döktükleri kayıtlar.";
 "screen_agent_activity_action_used_tool" = "Bir mesajda araç kullandı";
 "screen_approval_detail_escalation_first_contact" = "Biri ajanınıza ilk kez yazdı, bu yüzden yanıt vermeden önce size soruyor.";
@@ -1458,6 +1517,8 @@
 "screen_agent_room_tool_audience_anyone" = "herkes için";
 "screen_native_call_video_paused" = "Video duraklatıldı";
 "screen_room_interactive_post_updated" = "Gönderi güncellendi";
+"screen_room_interactive_post_too_large" = "Bu gönderi 2 MB boyutundan büyük, bu yüzden kimse açamaz. Yayınlanmadı.";
+"screen_room_interactive_post_too_large_to_send" = "Bu gönderi 2 MB boyutundan büyük, bu yüzden gönderilemez.";
 "screen_native_call_camera_failed_message" = "Kamera başlatılamadı, bu yüzden arama sesli devam ediyor. Biraz sonra kamera düğmesini tekrar deneyin.";
 "screen_media_viewer_open" = "Aç";
 "screen_agent_room_tool_audience_except_named" = "%1$@ dışında herkes için";
@@ -1485,6 +1546,7 @@
 "screen_room_details_agents" = "Ajanlar";
 "state_event_spiral_tool_off_by_you" = "%1$@ aracını kapattınız";
 "screen_agent_detail_control_section" = "Kontrol";
+"screen_agent_detail_owner_dm_unreachable" = "%1$@ ile sohbetinizden ayrıldınız, bu yüzden size ulaşamıyor. Sohbete geri dönmek için “Mesaj” düğmesine dokunun.";
 "screen_agent_activity_reason_escalation_rule_match" = "Bir kural önce size sorulmasını söylüyor";
 "screen_room_member_details_erase_assistant_memory_alert_message" = "Asistanlarınız %1$@ hakkında tuttuklarını — notları, erişimi, onayları ve arama dökümlerinizdeki satırlarını — kalıcı olarak siler ve onu oda araçlarınızdan çıkarır. Onunla sohbetleriniz kalır. Bu işlem geri alınamaz.";
 "screen_notifications_hub_visitors_section" = "Kişilerden";
@@ -1548,3 +1610,9 @@
 "screen_invites_assistant_decline_warning_spiral" = "Bu sizin kendi asistanınızsa, reddettikten sonra sohbeti geri getirilemez.";
 "a11y_roomlist_remove_filter" = "Filtreyi kaldır: %1$@";
 "a11y_settings_share_profile" = "Profilimi paylaş";
+"screen_room_agents_cancel_invite_message" = "%1$@ için gönderilen daveti iptal eder. Sahibi onu yeniden davet edebilir.";
+"screen_room_agents_remove_from_chat_message" = "%1$@ asistanını bu sohbetten çıkarır. Bu sohbetteki araçları durur. Sahibi onu yeniden ekleyebilir.";
+"screen_room_timeline_not_translated" = "Çevrilmedi";
+"crypto_identity_change_pin_violation_got_it_spiral" = "Anladım";
+"screen_room_interactive_post_accept_invite_first" = "Asistanınızın davetini kabul edin, ardından gönderiyi yeniden oluşturun.";
+"screen_room_header_connecting" = "Bağlanıyor…";

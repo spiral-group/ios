@@ -30,14 +30,14 @@ struct PresenceServiceTests {
         }
     }
     
-    private func makeService(initialApplicationState: UIApplication.State) -> PresenceService {
-        PresenceService(clientProxy: clientProxy,
+    private func makeService(initialApplicationState: UIApplication.State, presenceLane: PresenceLane? = nil) -> PresenceService {
+        PresenceService(presenceLane: presenceLane ?? PresenceLane(clientProxy: clientProxy), // AGENT-PLATFORM (1.0.4)
                         userSettings: userSettings,
                         notificationCenter: notificationCenter,
                         initialApplicationState: initialApplicationState)
     }
     
-    @Test
+    @Test("Started on screen while sharing, it reports online")
     func serviceSeededActiveWhileSharingReportsOnline() async throws {
         userSettings.account.sharePresence = true
         
@@ -51,7 +51,7 @@ struct PresenceServiceTests {
         _ = service
     }
     
-    @Test
+    @Test("Started in the background while sharing, it reports unavailable")
     func serviceSeededBackgroundedWhileSharingReportsUnavailable() async throws {
         userSettings.account.sharePresence = true
         
@@ -64,7 +64,7 @@ struct PresenceServiceTests {
         _ = service
     }
     
-    @Test
+    @Test("Started on screen while not sharing, it reports offline")
     func serviceSeededActiveWhileNotSharingReportsOffline() async throws {
         userSettings.account.sharePresence = false
         
@@ -77,7 +77,7 @@ struct PresenceServiceTests {
         _ = service
     }
     
-    @Test
+    @Test("Becoming active while sharing reports online at once")
     func becomingActiveNotificationWhileSharingReportsOnlineImmediately() async throws {
         userSettings.account.sharePresence = true
         let service = makeService(initialApplicationState: .background)
@@ -91,7 +91,7 @@ struct PresenceServiceTests {
         _ = service
     }
     
-    @Test
+    @Test("A stopped service sends nothing when the app becomes active")
     func aStoppedServiceSendsNothingWhenTheAppBecomesActive() async throws {
         userSettings.account.sharePresence = true
         // The seed send while backgrounded.
@@ -108,7 +108,7 @@ struct PresenceServiceTests {
         try await nothing.fulfill()
     }
     
-    @Test
+    @Test("Entering the background while sharing reports unavailable at once")
     func enteringBackgroundWhileSharingReportsUnavailableImmediately() async throws {
         userSettings.account.sharePresence = true
         let initialDeferred = deferFulfillment(sendsSubject) { $0.presence == .online }
@@ -124,7 +124,7 @@ struct PresenceServiceTests {
         _ = service
     }
     
-    @Test
+    @Test("Toggling sharing on screen reports online and offline")
     func togglingSharingWhileActiveDrivesOnlineAndOffline() async throws {
         userSettings.account.sharePresence = false
         let initialDeferred = deferFulfillment(sendsSubject) { $0.presence == .offline }
@@ -146,7 +146,7 @@ struct PresenceServiceTests {
         _ = service
     }
     
-    @Test
+    @Test("A brief inactivity, like Notification Centre, sends nothing")
     func briefInactivityLikeNotificationCentreSendsNothing() async throws {
         userSettings.account.sharePresence = true
         
@@ -167,7 +167,7 @@ struct PresenceServiceTests {
         _ = service
     }
     
-    @Test
+    @Test("Launching inactive while sharing reports online")
     func launchingInactiveWhileSharingReportsOnline() async throws {
         userSettings.account.sharePresence = true
         
@@ -181,7 +181,7 @@ struct PresenceServiceTests {
         _ = service
     }
     
-    @Test
+    @Test("Repeating the same state sends it only once")
     func repeatingTheSameStateSendsOnlyOnce() async throws {
         userSettings.account.sharePresence = true
         
@@ -198,7 +198,7 @@ struct PresenceServiceTests {
         _ = service
     }
     
-    @Test
+    @Test("A failed send isn't retried until the desired presence changes")
     func failedImmediateSendIsNotRetriedUntilTheDesiredPresenceChanges() async throws {
         userSettings.account.sharePresence = true
         clientProxy.configurePresenceSendImmediatelyClosure = { [sendsSubject] presence, sendImmediately in
@@ -223,7 +223,7 @@ struct PresenceServiceTests {
         _ = service
     }
     
-    @Test
+    @Test("A newer state goes out after the send on its way")
     func newerTransitionWinsWhenAnEarlierSendIsInFlight() async throws {
         userSettings.account.sharePresence = true
         
@@ -287,7 +287,7 @@ struct PresenceServiceTests {
     
     // A request equal to the one in flight is queued, then dropped when that send finishes (`finishSending`):
     // Synapse rate-limits presence, so a second identical PUT must never go out (1.0.3 B12).
-    @Test
+    @Test("Becoming active while online is on its way sends no duplicate")
     func becomingActiveWhileOnlineIsInFlightSendsNoDuplicate() async throws {
         userSettings.account.sharePresence = true
         let blocked = blockFirstSend()
@@ -308,7 +308,7 @@ struct PresenceServiceTests {
         _ = service
     }
     
-    @Test
+    @Test("Returning to the presence on its way drops the queued one")
     func returningToTheInFlightPresenceDropsTheQueuedOne() async throws {
         userSettings.account.sharePresence = true
         let blocked = blockFirstSend()
@@ -330,16 +330,19 @@ struct PresenceServiceTests {
         _ = service
     }
     
-    @Test
+    @Test("Releasing the service drops its queued send")
     func deinitCancelsPendingSend() async throws {
         userSettings.account.sharePresence = true
         
         let (onlineStartedStream, onlineStartedContinuation) = AsyncStream.makeStream(of: Void.self)
         let (onlineFinishedStream, onlineFinishedContinuation) = AsyncStream.makeStream(of: Void.self)
+        let onlineReleased = PresenceGate()
         clientProxy.configurePresenceSendImmediatelyClosure = { presence, _ in
             if presence == .online {
                 onlineStartedContinuation.yield()
-                try? await Task.sleep(for: .seconds(3600)) // Interrupted by the service's deinit cancelling the send task.
+                // AGENT-PLATFORM (1.0.4): the account's lane lets a PUT on its way finish (the next flow's online
+                // waits for it); what the released service had only queued is dropped.
+                await onlineReleased.wait()
                 onlineFinishedContinuation.yield()
             }
             
@@ -356,9 +359,107 @@ struct PresenceServiceTests {
         
         let onlineFinishedDeferred = deferFulfillment(onlineFinishedStream) { _ in true }
         service = nil
+        onlineReleased.open()
         try await onlineFinishedDeferred.fulfill()
+        let unavailable = deferFailure(sendsSubject, timeout: .milliseconds(300)) { $0.presence == .unavailable }
+        try await unavailable.fulfill()
         
         let applied = clientProxy.configurePresenceSendImmediatelyReceivedInvocations.map(\.presence)
         #expect(applied == [.online], "Expected deinit to cancel the queued unavailable send, got \(applied)")
+    }
+    
+    // MARK: - Leaving the account (AGENT-PLATFORM, 1.0.4)
+    
+    @Test("Leaving the account reports away after the slow send on its way, never before it")
+    func leavingReportsAwayAfterASlowSend() async throws {
+        userSettings.account.sharePresence = true
+        let puts = PresencePUTs()
+        puts.attach(to: clientProxy)
+        puts.hold(call: 0)
+        let lane = PresenceLane(clientProxy: clientProxy)
+        let service = makeService(initialApplicationState: .active, presenceLane: lane)
+        try await puts.waitForCalls(1)
+        
+        service.stopReportingAway()
+        puts.release()
+        await lane.waitForQueuedSends()
+        
+        #expect(puts.presences == [.online, .unavailable])
+    }
+    
+    @Test("With sharing off, leaving the account reports offline, never unavailable")
+    func leavingWhileNotSharingReportsOffline() async throws {
+        userSettings.account.sharePresence = true
+        let puts = PresencePUTs()
+        puts.attach(to: clientProxy)
+        let lane = PresenceLane(clientProxy: clientProxy)
+        let service = makeService(initialApplicationState: .active, presenceLane: lane)
+        try await puts.waitForCalls(1)
+        await lane.waitForQueuedSends()
+        
+        // Turned off on the way out: the away it leaves is offline.
+        userSettings.account.sharePresence = false
+        service.stopReportingAway()
+        await lane.waitForQueuedSends()
+        
+        #expect(puts.presences == [.online, .offline])
+    }
+    
+    @Test("Leaving the account sends nothing when away is already the last state")
+    func leavingWhenAlreadyAwaySendsNothing() async throws {
+        userSettings.account.sharePresence = true
+        let puts = PresencePUTs()
+        puts.attach(to: clientProxy)
+        let lane = PresenceLane(clientProxy: clientProxy)
+        let service = makeService(initialApplicationState: .background, presenceLane: lane)
+        try await puts.waitForCalls(1)
+        await lane.waitForQueuedSends()
+        
+        service.stopReportingAway()
+        await lane.waitForQueuedSends()
+        
+        #expect(puts.presences == [.unavailable])
+    }
+    
+    @Test("After leaving the account the service sends nothing again")
+    func nothingAfterLeaving() async throws {
+        userSettings.account.sharePresence = true
+        let puts = PresencePUTs()
+        puts.attach(to: clientProxy)
+        let lane = PresenceLane(clientProxy: clientProxy)
+        let service = makeService(initialApplicationState: .active, presenceLane: lane)
+        try await puts.waitForCalls(1)
+        await lane.waitForQueuedSends()
+        service.stopReportingAway()
+        await lane.waitForQueuedSends()
+        
+        notificationCenter.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+        notificationCenter.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
+        userSettings.account.sharePresence = false
+        service.stopReportingAway()
+        // A send would be queued from a task the service starts; give it the time to.
+        try await Task.sleep(for: .milliseconds(100))
+        await lane.waitForQueuedSends()
+        
+        #expect(puts.presences == [.online, .unavailable])
+    }
+    
+    // AGENT-PLATFORM (1.0.4, review round 2): the SDK retries a 429 itself; nothing of the app's holds the next state.
+    @Test("A refused online followed by the background sends unavailable at once, with no stale retry before it")
+    func aRefusedOnlineIsFollowedByTheNextState() async throws {
+        userSettings.account.sharePresence = true
+        let puts = PresencePUTs()
+        puts.attach(to: clientProxy)
+        puts.rateLimit(call: 0, retryAfterMs: 5000)
+        let lane = PresenceLane(clientProxy: clientProxy)
+        let service = makeService(initialApplicationState: .active, presenceLane: lane)
+        try await puts.waitForCalls(1)
+        await lane.waitForQueuedSends()
+        
+        notificationCenter.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
+        try await puts.waitForCalls(2)
+        
+        #expect(puts.presences == [.online, .unavailable])
+        _ = service
     }
 }

@@ -72,7 +72,7 @@ public struct ListRowTrailingSection<Icon: View>: View {
                     .foregroundStyle(.compound.textOnSolidPrimary)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 2)
-                    // AGENT-PLATFORM (Brief 0083, decision 307): white needs the green fill, #2D8659 in both
+                    // AGENT-PLATFORM (Brief 0083, decision 307): white needs the green fill, #2A7D53 in both
                     // themes; iconSuccessPrimary is #4DB87E in dark, 2.48:1.
                     .background { Capsule().fill(isEnabled ? .spiral.successFill : .compound.iconDisabled) }
             }

@@ -17,8 +17,8 @@ struct FeedAuthorScreenViewModelTests {
 
     private let engagement: FeedEngagementController
 
-    init() {
-        engagement = .make(service)
+    init() async throws {
+        engagement = try await .streamed(service)
         clientProxy.ignoredUsersPublisher = CurrentValueSubject<[String]?, Never>([]).asCurrentValuePublisher()
         service.authorPostsUserIDCursorLimitReturnValue = .success(FeedPage(items: [FeedPreviewData.textPost], nextCursor: nil, pinned: nil))
         service.ownPostsCursorLimitReturnValue = .success(FeedPage(items: [], nextCursor: nil, pinned: nil))
@@ -52,13 +52,13 @@ struct FeedAuthorScreenViewModelTests {
         viewModel.context.send(viewAction: .appeared)
         let shown = FeedPreviewData.textPost
 
-        engagement.store.apply([.hidden(postID: shown.id)])
+        try await engagement.store.apply([.hidden(postID: shown.id)])
         #expect(engagement.store.list(.author(userID: shown.author.userID))?.ids == [])
 
         let back = deferFulfillment(viewModel.context.observe(\.viewState.postsState)) { state in
             if case .loaded(let items, _) = state { items.map(\.id) == [shown.id] } else { false }
         }
-        engagement.store.apply([.unhidden(postID: shown.id)])
+        try await engagement.store.apply([.unhidden(postID: shown.id)])
         try await back.fulfill()
         #expect(service.authorPostsUserIDCursorLimitCallsCount == 2)
     }
@@ -97,6 +97,202 @@ struct FeedAuthorScreenViewModelTests {
 
         #expect(viewModel.context.viewState.isEmpty == false)
         #expect(service.authorPostsUserIDCursorLimitCallsCount == 3)
+    }
+
+    /// Defects 2026-11-25 § 11: the next page is on its way when the sheet is read again (a new post of
+    /// theirs) and answers first; a newer post pushed the oldest shown one off the first page, so it stays
+    /// below. The next page's answer was dropped and the bottom row spun for good. Now the sheet reads on.
+    @Test
+    func aPageDroppedByAReadAgainLeavesTheSheetAbleToLoadMore() async throws {
+        let posts = FeedPreviewData.posts(6)
+        let pageTwo = FeedReadGate()
+        service.authorPostsUserIDCursorLimitClosure = { [service] _, cursor, _ in
+            guard let cursor else {
+                let isFirstRead = service.authorPostsUserIDCursorLimitReceivedInvocations.count(where: { $0.cursor == nil }) == 1
+                return .success(FeedPage(items: isFirstRead ? Array(posts[1...3]) : Array(posts[0...2]), nextCursor: "c1", pinned: nil))
+            }
+            await pageTwo.wait()
+            return .success(FeedPage(items: cursor == "c1" ? [posts[4]] : [posts[5]], nextCursor: "c2", pinned: nil))
+        }
+        let cursorReads = { [service] in service.authorPostsUserIDCursorLimitReceivedInvocations.count(where: { $0.cursor != nil }) }
+        let viewModel = try await loadedViewModel()
+        viewModel.context.send(viewAction: .appeared)
+
+        let loading = deferFulfillment(viewModel.context.observe(\.viewState.sentinel)) { $0 == .loading }
+        viewModel.context.send(viewAction: .loadMore)
+        try await loading.fulfill()
+
+        try await engagement.store.apply([.postPublished(postID: posts[0].id, authorID: FeedPreviewData.ann.userID)])
+        await engagement.store.settle()
+        #expect(service.authorPostsUserIDCursorLimitReceivedInvocations.count(where: { $0.cursor == nil }) == 2)
+        let reads = cursorReads()
+        pageTwo.open()
+
+        await feedEventually("A page dropped by a read again left the author sheet's bottom row spinning") {
+            viewModel.context.viewState.sentinel?.isReadyToLoadMore == true
+        }
+        // The read again kept the older post, so the page lands under it: once each, in order.
+        #expect(shownIDs(viewModel) == posts[0...4].map(\.id))
+        viewModel.context.send(viewAction: .loadMore)
+        await feedEventually("Scrolling to the bottom after a dropped page read nothing more") { cursorReads() > reads }
+    }
+
+    private func shownIDs(_ viewModel: FeedAuthorScreenViewModel) -> [String] {
+        guard case .loaded(let items, _) = viewModel.context.viewState.postsState else { return [] }
+        return items.map(\.post.id)
+    }
+
+    /// The other order: the read again holds every post shown (`older` is empty), so it replaces the list
+    /// while the next page is on its way. The page's answer is dropped, and the sheet reads on from the new cursor.
+    @Test
+    func aPageOnItsWayIsDroppedWhenAReadAgainReplacesTheSheet() async throws {
+        let posts = FeedPreviewData.posts(6)
+        let pageTwo = FeedReadGate()
+        service.authorPostsUserIDCursorLimitClosure = { [service] _, cursor, _ in
+            guard let cursor else {
+                let isFirstRead = service.authorPostsUserIDCursorLimitReceivedInvocations.count(where: { $0.cursor == nil }) == 1
+                return .success(FeedPage(items: isFirstRead ? Array(posts[1...3]) : Array(posts[0...3]), nextCursor: isFirstRead ? "c1" : "r1", pinned: nil))
+            }
+            await pageTwo.wait()
+            return .success(FeedPage(items: cursor == "c1" ? [posts[4]] : [posts[5]], nextCursor: "c2", pinned: nil))
+        }
+        let viewModel = try await loadedViewModel()
+        viewModel.context.send(viewAction: .appeared)
+
+        let loading = deferFulfillment(viewModel.context.observe(\.viewState.sentinel)) { $0 == .loading }
+        viewModel.context.send(viewAction: .loadMore)
+        try await loading.fulfill()
+
+        try await engagement.store.apply([.postPublished(postID: posts[0].id, authorID: FeedPreviewData.ann.userID)])
+        await engagement.store.settle()
+        #expect(viewModel.context.viewState.sentinel == .idle(cursor: "r1"))
+        pageTwo.open()
+        await feedEventually("The next page never answered") { pageTwo.passedCount == 1 }
+
+        #expect(viewModel.context.viewState.sentinel == .idle(cursor: "r1"))
+        viewModel.context.send(viewAction: .loadMore)
+        await feedEventually("The replaced sheet did not read on from its own cursor") {
+            service.authorPostsUserIDCursorLimitReceivedInvocations.contains { $0.cursor == "r1" } && viewModel.context.viewState.sentinel == .idle(cursor: "c2")
+        }
+        // The old list's next page never landed: the new list, then its own next page.
+        #expect(shownIDs(viewModel) == (posts[0...3] + [posts[5]]).map(\.id))
+    }
+
+    /// An old cursor starts from the first page, and that read fails: the bottom row offers the read again
+    /// instead of spinning with nothing on its way.
+    @Test
+    func anInvalidCursorWhoseFirstPageFailsDoesNotLeaveTheSpinner() async throws {
+        let posts = FeedPreviewData.posts(4)
+        service.authorPostsUserIDCursorLimitClosure = { [service] _, cursor, _ in
+            guard cursor == nil else { return .failure(.invalidCursor) }
+            let isFirstRead = service.authorPostsUserIDCursorLimitReceivedInvocations.count(where: { $0.cursor == nil }) == 1
+            return isFirstRead ? .success(FeedPage(items: Array(posts[0...2]), nextCursor: "c1", pinned: nil)) : .failure(.transport)
+        }
+        let viewModel = try await loadedViewModel()
+
+        viewModel.context.send(viewAction: .loadMore)
+        await feedEventually("A failed first page after an old cursor left the author sheet's bottom row spinning") {
+            viewModel.context.viewState.sentinel == .failed(cursor: "c1")
+        }
+        #expect(shownIDs(viewModel) == posts[0...2].map(\.id))
+    }
+
+    /// An old cursor starts from the first page, and a new post of theirs reads the sheet again meanwhile,
+    /// keeping the older post: the first page's answer is dropped, and the bottom row must not spin for good.
+    @Test
+    func anInvalidCursorSupersededByAReadAgainDoesNotLeaveTheSpinner() async throws {
+        let posts = FeedPreviewData.posts(4)
+        let firstPageAgain = FeedReadGate()
+        service.authorPostsUserIDCursorLimitClosure = { [service] _, cursor, _ in
+            guard cursor == nil else { return .failure(.invalidCursor) }
+            switch service.authorPostsUserIDCursorLimitReceivedInvocations.count(where: { $0.cursor == nil }) {
+            case 1:
+                return .success(FeedPage(items: Array(posts[1...3]), nextCursor: "c1", pinned: nil))
+            case 2:
+                await firstPageAgain.wait()
+                return .failure(.transport)
+            default:
+                return .success(FeedPage(items: Array(posts[0...2]), nextCursor: "c1", pinned: nil))
+            }
+        }
+        let viewModel = try await loadedViewModel()
+        viewModel.context.send(viewAction: .appeared)
+
+        viewModel.context.send(viewAction: .loadMore)
+        await feedEventually("The old cursor did not start from the first page") {
+            service.authorPostsUserIDCursorLimitReceivedInvocations.count(where: { $0.cursor == nil }) == 2
+        }
+        try await engagement.store.apply([.postPublished(postID: posts[0].id, authorID: FeedPreviewData.ann.userID)])
+        await engagement.store.settle()
+        #expect(service.authorPostsUserIDCursorLimitReceivedInvocations.count(where: { $0.cursor == nil }) == 3)
+        firstPageAgain.open()
+
+        // Nothing failed, and `.idle` draws the same spinner, which does not ask again while on screen: the
+        // first page is asked for once more, and it replaces the sheet.
+        await feedEventually("A first page dropped by a read again was not asked for again: the spinner stayed") {
+            service.authorPostsUserIDCursorLimitReceivedInvocations.count(where: { $0.cursor == nil }) == 4
+                && viewModel.context.viewState.sentinel != .loading
+        }
+        #expect(viewModel.context.viewState.sentinel == .idle(cursor: "c1"))
+        #expect(viewModel.context.viewState.isReadOnPaused == false)
+        #expect(shownIDs(viewModel) == posts[0...2].map(\.id))
+    }
+
+    /// The first page asked for once more is taken over by a read again too: it is not asked for a third
+    /// time (nothing loops); the bottom row becomes "Load more", a tap, rather than a spinner that waits.
+    @Test
+    func anInvalidCursorSupersededTwiceWaitsForATap() async throws {
+        let posts = FeedPreviewData.posts(4)
+        let firstPageAgain = FeedReadGate()
+        let secondTry = FeedReadGate()
+        service.authorPostsUserIDCursorLimitClosure = { [service] _, cursor, _ in
+            guard cursor == nil else { return .failure(.invalidCursor) }
+            switch service.authorPostsUserIDCursorLimitReceivedInvocations.count(where: { $0.cursor == nil }) {
+            case 1:
+                return .success(FeedPage(items: Array(posts[1...3]), nextCursor: "c1", pinned: nil))
+            case 2:
+                await firstPageAgain.wait()
+            case 4:
+                await secondTry.wait()
+            default:
+                break
+            }
+            return .success(FeedPage(items: Array(posts[0...2]), nextCursor: "c1", pinned: nil))
+        }
+        let firstReads = { [service] in service.authorPostsUserIDCursorLimitReceivedInvocations.count(where: { $0.cursor == nil }) }
+        let viewModel = try await loadedViewModel()
+        viewModel.context.send(viewAction: .appeared)
+
+        viewModel.context.send(viewAction: .loadMore)
+        await feedEventually("The old cursor did not start from the first page") { firstReads() == 2 }
+        try await engagement.store.apply([.postPublished(postID: posts[0].id, authorID: FeedPreviewData.ann.userID)])
+        await engagement.store.settle()
+        firstPageAgain.open()
+        await feedEventually("The first page was not asked for once more") { firstReads() == 4 }
+        try await engagement.store.apply([.postPublished(postID: posts[0].id, authorID: FeedPreviewData.ann.userID)])
+        await engagement.store.settle()
+        #expect(firstReads() == 5)
+        secondTry.open()
+
+        await feedEventually("Twice taken over, the bottom row did not become a tap") {
+            viewModel.context.viewState.isReadOnPaused && viewModel.context.viewState.sentinel == .idle(cursor: "c1")
+        }
+        #expect(firstReads() == 5)
+
+        // The tap starts over from the first page; reading on from the old cursor would only fail. It shows
+        // as loading at once, so the spinner's own onAppear cannot ask a second time.
+        let oldCursorReads = service.authorPostsUserIDCursorLimitReceivedInvocations.count(where: { $0.cursor == "c1" })
+        viewModel.context.send(viewAction: .loadMore)
+        #expect(viewModel.context.viewState.sentinel == .loading)
+        viewModel.context.send(viewAction: .loadMore) // The spinner appearing.
+        await feedEventually("Load more after an old cursor did not start over from the first page") {
+            firstReads() == 6 && viewModel.context.viewState.sentinel != .loading
+        }
+        #expect(viewModel.context.viewState.sentinel == .idle(cursor: "c1"))
+        #expect(viewModel.context.viewState.isReadOnPaused == false)
+        // One first page, and nothing asked of the old cursor.
+        #expect(firstReads() == 6)
+        #expect(service.authorPostsUserIDCursorLimitReceivedInvocations.count(where: { $0.cursor == "c1" }) == oldCursorReads)
     }
 
     @Test
@@ -213,13 +409,13 @@ struct FeedAuthorScreenViewModelTests {
         let opened = deferFulfillment(viewModel.actionsPublisher) { if case .openRoom("!dm:spiral.md") = $0 { true } else { false } }
         viewModel.context.send(viewAction: .message)
         try await opened.fulfill()
-        #expect(clientProxy.createDirectRoomWithExpectedRoomNameCalled == false)
+        #expect(clientProxy.createRoomCalled == false)
     }
 
     @Test
     func messageAsksBeforeStartingANewChat() async throws {
         clientProxy.directRoomOrPendingInviteForUserIDClosure = { _ in .success(nil) }
-        clientProxy.createDirectRoomWithExpectedRoomNameReturnValue = .success("!new:spiral.md")
+        clientProxy.createRoomReturnValue = .success("!new:spiral.md")
         let viewModel = try await loadedViewModel()
 
         viewModel.context.send(viewAction: .message)
@@ -243,7 +439,7 @@ struct FeedAuthorScreenViewModelTests {
         await Task.yield()
 
         #expect(!clientProxy.directRoomOrPendingInviteForUserIDCalled)
-        #expect(!clientProxy.createDirectRoomWithExpectedRoomNameCalled)
+        #expect(!clientProxy.createRoomCalled)
         #expect(viewModel.context.alertInfo == nil)
         #expect(actions.isEmpty)
         #expect(!viewModel.context.viewState.canMessage)
@@ -274,7 +470,7 @@ struct FeedAuthorScreenViewModelTests {
         await Task.yield()
 
         #expect(!clientProxy.directRoomOrPendingInviteForUserIDCalled)
-        #expect(!clientProxy.createDirectRoomWithExpectedRoomNameCalled)
+        #expect(!clientProxy.createRoomCalled)
         #expect(!clientProxy.ignoreUserCalled)
         #expect(viewModel.context.alertInfo == nil)
         #expect(actions.isEmpty)
@@ -325,7 +521,7 @@ struct FeedAuthorScreenViewModelTests {
         let viewModel = try await loadedViewModel()
 
         let gone = deferFulfillment(viewModel.context.observe(\.viewState.postsState)) { $0 == .loaded([], loadMore: .exhausted) }
-        engagement.store.apply([.postState(postID: FeedPreviewData.textPost.id, state: .other("gone"))])
+        try await engagement.store.apply([.postState(postID: FeedPreviewData.textPost.id, state: .other("gone"))])
         try await gone.fulfill()
     }
 

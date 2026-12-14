@@ -16,6 +16,9 @@ class DeclineAndBlockScreenViewModel: DeclineAndBlockScreenViewModelType, Declin
     let roomID: String
     let clientProxy: ClientProxyProtocol
     let userIndicatorController: UserIndicatorControllerProtocol
+    // AGENT-PLATFORM (1.0.4, AD63): whose agent the inviter is, when an agent invited.
+    private let agentsStore: AgentsStore?
+    private var inviterCardObservation: AgentCardObservation?
     
     private let actionsSubject: PassthroughSubject<DeclineAndBlockScreenViewModelAction, Never> = .init()
     var actionsPublisher: AnyPublisher<DeclineAndBlockScreenViewModelAction, Never> {
@@ -25,12 +28,24 @@ class DeclineAndBlockScreenViewModel: DeclineAndBlockScreenViewModelType, Declin
     init(userID: String,
          roomID: String,
          clientProxy: ClientProxyProtocol,
-         userIndicatorController: UserIndicatorControllerProtocol) {
+         userIndicatorController: UserIndicatorControllerProtocol,
+         agentsStore: AgentsStore? = nil) {
         self.userID = userID
         self.roomID = roomID
         self.clientProxy = clientProxy
         self.userIndicatorController = userIndicatorController
+        self.agentsStore = agentsStore
         super.init(initialViewState: DeclineAndBlockScreenViewState())
+        
+        // AGENT-PLATFORM (1.0.4, AD63): an agent whose owner isn't known may be the person's own: decline and report only.
+        inviterCardObservation = AgentCardObservation(userID: userID, store: agentsStore) { [weak self] ownership in
+            guard let self else { return }
+            let offersBlock = SpiralBlockRule.offersBlock(userID: userID, ownership: ownership, isBlocked: false)
+            state.offersBlock = offersBlock
+            if !offersBlock {
+                state.bindings.shouldBlockUser = false
+            }
+        }
     }
     
     // MARK: - Public
@@ -64,7 +79,8 @@ class DeclineAndBlockScreenViewModel: DeclineAndBlockScreenViewModelType, Declin
             
             // AGENT-PLATFORM (re-walk review): a failed report must not be
             // overwritten by a successful block and end in the success toast.
-            if state.bindings.shouldBlockUser, await clientProxy.ignoreUser(userID).isFailure {
+            if state.bindings.shouldBlockUser, agentsStore?.offersBlock(userID: userID, isBlocked: false) ?? true, // AGENT-PLATFORM (1.0.4)
+               await clientProxy.ignoreUser(userID).isFailure {
                 shouldShowFailure = true
             }
             

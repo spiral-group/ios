@@ -79,6 +79,31 @@ nonisolated struct SpiralAppDraft: Equatable {
         return SpiralAppArtifact.verified(packed: packed, claimedDigest: sha256)
     }
 
+    /// Whether every reader would open the post this draft packs to (the
+    /// posts crate's limit, 2 MiB). Counted, not packed: the card asks on
+    /// every redraw. A draft that doesn't parse says yes here; `artifact`
+    /// refuses it.
+    var opensForReaders: Bool {
+        guard let manifest = SpiralAppManifest(json: Data(manifestJSON.utf8)) else { return true }
+        let count = SpiralAppContainer.packedByteCount(manifestJSON: manifestJSON, entry: manifest.entry, source: source)
+        return spiralPostArtifactOpens(byteCount: UInt64(count))
+    }
+
+    /// Why Send is off, said under the card in place of the version; nil
+    /// when it can go. A digest this client can't reproduce comes first; then
+    /// a post past what readers open, refused here rather than after the tap.
+    /// Not cheap: the digest check packs the draft and hashes it, so a caller
+    /// reads it once per draw. Only the size part is counted rather than packed.
+    var publishRefusal: String? {
+        if artifact == nil {
+            return UntranslatedL10n.screenRoomInteractiveDraftBadDigest
+        }
+        if !opensForReaders {
+            return SpiralAppPublisher.tooLargeToSendMessage
+        }
+        return nil
+    }
+
     /// The packed bytes, for upload.
     var packed: Data? {
         guard let manifest = SpiralAppManifest(json: Data(manifestJSON.utf8)) else { return nil }

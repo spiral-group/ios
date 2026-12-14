@@ -10,7 +10,7 @@ import Combine
 import Foundation
 
 enum UserSessionCallback {
-    case didReceiveAuthError(isSoftLogout: Bool)
+    case didReceiveAuthError
 }
 
 struct SessionSecurityState: Equatable {
@@ -64,4 +64,7 @@ protocol UserSessionProtocol: Sendable {
     // header and the room list. Session-scoped so two screens share one
     // cache and one poll. Optional for the mocks and the UI-tests session.
     var presenceObserverService: PresenceObserverServiceProtocol? { get }
+    
+    // AGENT-PLATFORM (1.0.4, multi-account): the account's own presence PUTs in order, across the flows that show it.
+    var presenceLane: PresenceLane { get }
 }

@@ -1,11 +1,3 @@
-"soft_logout_clear_data_dialog_content" = "Hapus semua data yang saat ini tersimpan di perangkat ini?\nMasuk lagi untuk mengakses data akun dan pesan Anda.";
-"soft_logout_clear_data_dialog_title" = "Hapus data";
-"soft_logout_clear_data_notice" = "Peringatan: Data pribadi Anda (termasuk kunci enkripsi) masih tersimpan di perangkat ini.\n\nHapus jika Anda sudah selesai menggunakan perangkat ini, atau ingin masuk ke akun lain.";
-"soft_logout_clear_data_submit" = "Hapus semua data";
-"soft_logout_clear_data_title" = "Hapus data pribadi";
-"soft_logout_signin_e2e_warning_notice" = "Masuk untuk memulihkan kunci enkripsi yang tersimpan secara eksklusif di perangkat ini. Anda memerlukannya untuk membaca semua pesan aman Anda di perangkat apa pun.";
-"soft_logout_signin_notice" = "Admin homeserver Anda (%1$s) telah mengeluarkan Anda dari akun Anda %2$s (%3$s).";
-"soft_logout_signin_title" = "Masuk";
 "screen_home_tab_agents" = "Agen";
 "screen_agent_spaces_title" = "Agen";
 "screen_agent_spaces_kind_personal" = "Pribadi";
@@ -17,6 +9,7 @@
 "screen_agent_detail_error_title" = "Tidak dapat memuat agen ini";
 /* AGENT-PLATFORM (1.0.2 critic polish): Spiral's “Couldn't load …” for each failed read, the recovery key's unknown state, the catalogue's setting-up and update actions, and a room's name in quotes. Localazy: change %1$@ -> %1$s */
 "screen_add_tool_load_failed" = "Tidak dapat memuat alat";
+"screen_add_tool_agent_joining" = "Asisten sedang bergabung ke obrolan ini…";
 "screen_agent_sheet_load_failed" = "Tidak dapat memuat agen obrolan ini";
 "screen_agent_activity_load_failed" = "Tidak dapat memuat aktivitas";
 "screen_notifications_hub_load_failed" = "Tidak dapat memuat notifikasi Anda";
@@ -30,7 +23,6 @@
 "screen_interactive_catalog_room_name_quoted" = "“%1$@”";
 "screen_agent_detail_no_rooms" = "Belum ada di obrolan mana pun. Ketuk “Tambahkan ke obrolan” untuk memasukkannya ke salah satunya.";
 "screen_agent_detail_no_tools" = "Tidak ada alat";
-"screen_agent_detail_verification_banner" = "%1$d permintaan verifikasi membutuhkan Anda";
 "screen_agent_in_room_section_title" = "Alat";
 "screen_agent_in_room_remove" = "Hapus agen dari obrolan";
 "screen_agent_in_room_remove_alert_title" = "Hapus agen?";
@@ -104,7 +96,17 @@
 "screen_approval_detail_action_edit" = "Edit draf";
 "screen_approval_detail_action_save" = "Simpan dan kirim";
 "screen_approval_detail_send_failed_title" = "Tidak dapat mengirimkan pesan";
-"screen_approval_detail_send_failed_subtitle" = "Keputusan Anda tercatat, tetapi pesan tidak sampai ke ruangan. Anda dapat mencoba lagi, atau tutup dan orkestrator akan mencoba lagi secara otomatis.";
+"screen_approval_detail_send_failed_message" = "Pesan tidak terkirim. Anda dapat menulisnya lagi di obrolan.";
+"screen_approval_detail_send_failed_message_not_in_chat" = "Pesan tidak terkirim.";
+"screen_approval_detail_closed_approved" = "Anda telah menyetujui ini.";
+"screen_approval_detail_closed_edited" = "Anda menyetujuinya dengan suntingan Anda.";
+"screen_approval_detail_closed_rejected" = "Anda telah menolak ini.";
+"screen_approval_detail_closed_not_blocked" = "Anda memilih untuk tidak memblokir orang ini.";
+"screen_approval_detail_closed_expired" = "Permintaan ini sudah ditutup. Tidak ada yang dikirim.";
+"screen_approval_detail_closed_approved_not_sent" = "Anda telah menyetujui ini, tetapi pesannya tidak terkirim.";
+"screen_approval_detail_closed_edited_not_sent" = "Anda menyetujuinya dengan suntingan Anda, tetapi pesannya tidak terkirim.";
+"screen_approval_detail_closed_expired_block" = "Permintaan ini sudah ditutup. Tidak ada yang diblokir.";
+"screen_approval_detail_sent_section_title" = "Pesan terkirim";
 "action_approval_approve" = "Setujui";
 "action_approval_reject" = "Tolak";
 "notification_approval_action_failed_title" = "Tidak dapat mengirimkan keputusan";
@@ -278,7 +280,7 @@
 "screen_identity_confirmation_cannot_confirm_spiral" = "Tidak punya perangkat atau kunci pemulihan?";
 "screen_identity_confirmation_sign_out_spiral" = "Keluar";
 "screen_identity_confirmation_sign_out_title_spiral" = "Keluar?";
-"screen_identity_confirmation_sign_out_content_spiral" = "Perangkat ini akan keluar dari Spiral. Anda dapat masuk lagi dengan frasa masuk Anda.";
+"screen_identity_confirmation_sign_out_content_spiral" = "Perangkat ini akan keluar dari Spiral. Anda perlu masuk lagi untuk menggunakan akun Anda di sini.";
 "screen_identity_confirmation_sign_out_submit_spiral" = "Keluar";
 "screen_recovery_key_confirm_title_spiral" = "Buka kunci pesan Anda";
 "screen_recovery_key_confirm_description_spiral" = "Masukkan kunci pemulihan Anda. Pastikan tidak ada yang bisa melihat layar Anda.";
@@ -290,13 +292,10 @@
 "screen_recovery_key_confirm_success_spiral" = "Pesan berhasil dibuka";
 "screen_recovery_key_setup_title_spiral" = "Buat kunci pemulihan Anda";
 "screen_recovery_key_setup_description_spiral" = "Kunci ini membuka riwayat pesan Anda di perangkat baru. Jika hilang, Anda dapat membuat yang baru di Pengaturan.";
-"screen_recovery_key_setup_generate_key_spiral" = "Buat kunci pemulihan";
 "screen_recovery_key_setup_generate_key_description_spiral" = "Jangan bagikan kepada siapa pun.";
 "screen_recovery_key_change_title_spiral" = "Buat kunci pemulihan baru?";
 "screen_recovery_key_change_description_spiral" = "Lakukan ini jika kunci Anda saat ini hilang. Setelah Anda membuat yang baru, kunci lama tidak berlaku lagi.";
-"screen_recovery_key_change_generate_key_spiral" = "Buat kunci baru";
 "screen_recovery_key_change_generate_key_description_spiral" = "Jangan bagikan kepada siapa pun.";
-"screen_recovery_key_generating_key_spiral" = "Membuat…";
 "screen_recovery_key_save_title_spiral" = "Simpan kunci Anda di tempat aman";
 "screen_recovery_key_save_description_spiral" = "Simpan di pengelola kata sandi atau catatan terenkripsi, atau tuliskan dan simpan di tempat yang aman.";
 "screen_recovery_key_save_key_description_spiral" = "Salin atau simpan sebelum melanjutkan.";
@@ -304,8 +303,6 @@
 "screen_recovery_key_copied_to_clipboard_spiral" = "Kunci pemulihan disalin";
 "screen_recovery_key_setup_confirmation_title_spiral" = "Sudah menyimpan kunci?";
 "screen_recovery_key_setup_confirmation_description_spiral" = "Setelah langkah ini, Anda tidak dapat melihat kunci ini lagi.";
-"screen_recovery_key_setup_success_spiral" = "Kunci pemulihan dibuat";
-"screen_recovery_key_change_success_spiral" = "Kunci pemulihan baru dibuat";
 "screen_encryption_reset_title_spiral" = "Atur ulang enkripsi";
 "screen_encryption_reset_footer_spiral" = "Atur ulang hanya jika Anda tidak dapat mengonfirmasi di perangkat lain dan tidak memiliki kunci pemulihan.";
 "screen_encryption_reset_bullet_1_spiral" = "Akun, kontak, pengaturan, dan daftar obrolan Anda tetap ada.";
@@ -349,7 +346,7 @@
 "confirm_recovery_key_banner_secondary_button_title_spiral" = "Kunci Anda hilang?";
 /* AGENT-PLATFORM (Brief 0083): Settings' sign-out alert, in the identity screen's words, and the profile, call and filter labels that fell back to English. */
 "screen_signout_confirmation_dialog_title_spiral" = "Keluar?";
-"screen_signout_confirmation_dialog_content_spiral" = "Perangkat ini akan keluar dari Spiral. Anda dapat masuk lagi dengan frasa masuk Anda.";
+"screen_signout_confirmation_dialog_content_spiral" = "Perangkat ini akan keluar dari Spiral. Anda perlu masuk lagi untuk menggunakan akun Anda di sini.";
 "screen_signout_confirmation_dialog_submit_spiral" = "Keluar";
 "screen_profile_action_call" = "Panggil";
 "screen_profile_action_more" = "Lainnya";
@@ -418,6 +415,11 @@
 "spiral_app_open_full_screen" = "Buka layar penuh";
 "a11y_spiral_app_post" = "Interaktif, %1$@";
 "spiral_app_needs_update" = "Perbarui aplikasi untuk membukanya";
+/* AGENT-PLATFORM (1.0.4, lane AY; operator, 2026-12-05): a live post that fails. failed_to_start: its code didn't load or come up, with Retry; try_again_later: a temporary failure; tap_to_open: Android's waiting card only, unused on iOS. */
+"screen_post_failed_to_start" = "Tidak dapat memulai postingan ini";
+"screen_post_tap_to_open" = "Ketuk untuk membuka";
+"screen_post_try_again_later" = "Tidak dapat membuka postingan ini sekarang. Coba lagi";
+"screen_interactive_post_move_not_counted" = "Seseorang bergerak lebih dulu, jadi langkah Anda tidak dihitung.";
 "screen_interactive_catalog_all_count" = "Semua %1$d";
 "screen_interactive_catalog_error_title" = "Tidak dapat memuat katalog";
 "screen_interactive_catalog_error_hint" = "Periksa koneksi Anda dan coba lagi.";
@@ -608,6 +610,7 @@
 "screen_native_call_assistants_new_translation_others" = "Asisten Anda menerjemahkan %1$@. Yang lain sudah diterjemahkan, gratis.";
 "screen_native_call_assistants_start_translation" = "Mulai terjemahan";
 "screen_native_call_assistants_start_translation_detail" = "Memakai batas Anda. Siapa pun yang memilih bahasa ini mendengarkan gratis.";
+"screen_native_call_assistants_start_translation_alone" = "Anda dapat memulai terjemahan saat seseorang bergabung.";
 "screen_native_call_assistants_listen_language" = "Dengarkan dalam bahasa %1$@";
 "screen_native_call_assistants_listen_free_by" = "Gratis: asisten %1$@ sudah menerjemahkan.";
 "screen_native_call_assistants_listen_free" = "Gratis: asisten lain sudah menerjemahkan.";
@@ -755,6 +758,9 @@
 "screen_feed_author_block_message" = "Anda dan mereka tidak akan saling melihat postingan, dan mereka tidak dapat mengirimi Anda pesan. Ini memblokir mereka di seluruh Spiral, bukan hanya di linimasa. Anda dapat membuka blokir mereka di Pengaturan.";
 "screen_feed_author_block_failed" = "Tidak dapat memblokir. Coba lagi.";
 "screen_feed_author_chat_failed" = "Tidak dapat membuka obrolan. Coba lagi.";
+"screen_feed_author_chat_agent_paused" = "Agen Anda dijeda. Lanjutkan agar bisa mengobrol dengannya.";
+"screen_feed_author_chat_rate_limited" = "Terlalu banyak percobaan. Tunggu satu menit lalu coba lagi.";
+"screen_feed_author_chat_setup_failed" = "Tidak dapat menyiapkan obrolan dengan agen Anda. Tulis ke support@spiral.md.";
 "screen_feed_author_no_posts" = "Belum ada postingan";
 "screen_feed_author_not_available" = "Postingan akun ini tidak tersedia.";
 "screen_feed_author_posts_load_failed" = "Tidak dapat memuat postingan";
@@ -1024,6 +1030,8 @@
 "screen_your_data_export_failed" = "Tidak dapat mengekspor data Anda. Coba lagi.";
 "screen_native_call_tile_incoming" = "Panggilan masuk";
 "screen_room_interactive_post_publish_new" = "Terbitkan sebagai baru";
+"screen_room_interactive_draft_checking" = "Memeriksa…";
+"screen_room_interactive_draft_live_post_unknown" = "Tidak dapat memeriksa";
 "screen_approval_detail_not_found_message" = "Permintaan ini sudah ditutup, dan tidak ada yang dikirim.";
 "screen_room_interactive_draft_by_agent" = "Dibuat oleh agen Anda";
 "screen_your_data_call_ongoing" = "Sedang berlangsung";
@@ -1042,7 +1050,6 @@
 "notification_interactive_post_result" = "Permainan selesai";
 "screen_agent_tools_list_needs_update_title" = "Perbarui aplikasi untuk mengedit alat ini";
 "screen_agent_activity_action_summarised_chat" = "Meringkas obrolan";
-"notification_spiral_app_post" = "Interaktif: %1$@";
 "notification_interactive_post_mention" = "Anda disebut";
 "screen_approval_detail_target_blocked_title" = "Tidak terkirim — Anda memblokir orang ini";
 "screen_agent_detail_add_to_chat_empty_title" = "Tidak ada obrolan untuk menambahkannya";
@@ -1068,6 +1075,8 @@
 "screen_room_interactive_post_pick_agent_title" = "Siapa yang akan membuatnya?";
 "screen_agent_settings_visitor_ask_first_description" = "Orang baru menunggu sampai Anda setuju";
 "screen_ai_consent_prompt_failed" = "Tidak dapat menyimpan pilihan Anda. Periksa koneksi Anda dan coba lagi.";
+/* AGENT-PLATFORM (operator, 2026-12-03): the consent sheet over a room tool's arm, the line on top; %1$@ is the tool's name. English until translated. Localazy: change %1$@ -> %1$s */
+"screen_ai_consent_prompt_tool_context" = "Alat “%1$@” bekerja dengan AI. Untuk mengaktifkannya, izinkan AI.";
 "screen_legal_information_source_request_spiral" = "Minta kode sumber";
 "screen_notifications_hub_visitor_missed_call" = "Panggilan tak terjawab";
 "screen_native_call_status_on_hold_detail" = "Panggilan telepon menyela panggilan ini. Panggilan akan dilanjutkan saat Anda menutup telepon.";
@@ -1096,6 +1105,7 @@
 "a11y_native_call_disable_speaker" = "Matikan speaker";
 "a11y_native_call_end" = "Akhiri panggilan";
 "screen_agent_activity_action_published_post" = "Menerbitkan postingan";
+"screen_agent_activity_action_record_call" = "Perekaman panggilan";
 "screen_arm_tool_turn_off_confirm_message" = "Agen berhenti melakukan ini di obrolan ini untuk semua orang. Anda dapat mengaktifkannya lagi kapan saja.";
 "spiral_app_card_line_by" = "Dari %1$@";
 "state_event_spiral_tool_language_changed_by_you" = "Anda mengubah Terjemahkan: %1$@ → %2$@";
@@ -1103,6 +1113,13 @@
 "screen_room_thread_list_load_failed" = "Tidak dapat memuat utas";
 "screen_agent_activity_action_unblocked_someone" = "Membuka blokir seseorang";
 "screen_room_interactive_post_no_origin" = "Postingan ini dibuat sebelum dapat diubah dari utasnya.";
+"screen_room_interactive_post_change_too_large" = "Postingan ini terlalu besar untuk dikirim ke asisten Anda.";
+"screen_room_interactive_post_update_too_large" = "Pembaruan ini terlalu besar untuk dikirim.";
+"screen_room_interactive_post_update_deleted" = "Postingan ini sudah dihapus, jadi tidak dapat diperbarui.";
+"screen_room_interactive_post_update_not_possible" = "Postingan ini tidak dapat diperbarui.";
+"screen_room_interactive_post_publish_too_large" = "Postingan ini terlalu besar untuk diterbitkan.";
+"screen_room_spiral_post_moves_paused" = "Langkahmu di obrolan ini dijeda karena perubahan keamanan.";
+"screen_room_spiral_post_moves_paused_review" = "Tinjau";
 "screen_native_call_tile_cancelled" = "Panggilan dibatalkan";
 "screen_agent_detail_add_to_chat_failure" = "Tidak dapat menambahkan agen ke obrolan ini";
 "screen_agent_activity_reason_already_asked_owner" = "Sudah bertanya kepada Anda";
@@ -1115,6 +1132,7 @@
 "notice_summary_moved_body" = "Saya tidak dapat mempostingnya di ruangan panggilan, jadi saya kirim di sini.";
 "spiral_app_viewer_subtitle" = "Postingan interaktif";
 "screen_native_call_agent_center_error_gone" = "Sesi agen itu sudah berakhir.";
+"screen_native_call_agent_center_error_agent_left" = "Asisten telah keluar dari obrolan ini.";
 "a11y_native_call_agent_block_airing" = "%1$@, menerjemahkan ke %2$@";
 "state_event_spiral_tool_on_by_you" = "Anda mengaktifkan %1$@";
 "screen_native_call_agent_block_recording" = "Merekam";
@@ -1122,6 +1140,11 @@
 "screen_agent_detail_pause" = "Jeda";
 "screen_security_messages_section" = "Pesan";
 "screen_agent_activity_reason_relationship_unavailable" = "Tidak dapat memeriksa kontak";
+"screen_agent_activity_reason_recording_covered" = "Asisten lain sudah merekam panggilan";
+"screen_agent_activity_reason_e2ee_state_unknown" = "Tidak dapat memeriksa enkripsi obrolan";
+"screen_agent_activity_reason_owner_dm_unreachable" = "Anda tidak berada di obrolan dengan asisten Anda";
+"screen_agent_activity_reason_agent_not_joined" = "Asisten Anda belum bergabung ke obrolan";
+"screen_agent_activity_reason_tool_member_unavailable" = "Seseorang dalam daftarnya tidak lagi tersedia";
 "screen_ai_consent_prompt_allow" = "Izinkan";
 "screen_arm_tool_turn_off_confirm_title" = "Nonaktifkan alat ini?";
 "screen_agent_activity_action_replied_in_chat" = "Membalas di obrolan";
@@ -1146,6 +1169,7 @@
 "notice_referral_joined_hint" = "Membuka profil mereka";
 "screen_agent_blocked_load_failure" = "Tidak dapat memuat siapa yang diblokir";
 "screen_room_interactive_draft_published_into" = "Diterbitkan di %1$@";
+"screen_room_interactive_draft_updated_into" = "Diperbarui di %1$@";
 "state_event_spiral_tool_off_by_system" = "%1$@ dinonaktifkan untuk %2$@";
 "a11y_native_call_swap_to_held_call" = "Beralih ke panggilan dengan %@";
 "screen_native_call_audio_route_iphone" = "iPhone";
@@ -1220,6 +1244,8 @@
 "screen_agent_settings_visitor_off_description" = "Memberi tahu sekali bahwa pesannya sudah diteruskan kepada Anda, dan Anda melihatnya di Notifikasi";
 "action_add_agent_to_chat" = "Tambahkan ke obrolan";
 "screen_deactivate_account_spiral_failed" = "Tidak dapat menghapus akun. Coba lagi dalam satu menit.";
+"screen_deactivate_account_spiral_confirmation" = "Hapus akun %1$@? Tindakan ini tidak dapat diurungkan.";
+"screen_deactivate_account_spiral_account_header" = "Yang akan dihapus";
 "screen_agent_activity_action_changed_call_mode" = "Mengubah cara ia ikut dalam panggilan";
 "a11y_native_call_unmute_microphone" = "Nyalakan mikrofon";
 "screen_media_viewer_position" = "%1$d dari %2$d";
@@ -1232,6 +1258,9 @@
 "screen_approval_detail_block_explainer" = "Jika Anda memblokirnya, agen Anda mengabaikan pesannya di mana pun. Mereka tidak diberi tahu.";
 "screen_start_invited" = "Anda diundang ke Spiral";
 "screen_agent_tools_list_unavailable_message" = "Alat ini tidak berjalan untuk agen ini di obrolan ini. Anda dapat menonaktifkannya.";
+"screen_agent_tools_list_not_editable_subtitle" = "Tidak dapat diubah di sini";
+"screen_agent_tools_list_not_editable_title" = "Alat ini tidak dapat diubah di sini";
+"screen_agent_tools_list_not_editable_message" = "Alat ini diatur dengan cara yang tidak dapat ditampilkan layar ini. Anda dapat menonaktifkannya.";
 "screen_agent_in_room_tool_unavailable_message" = "Pengaturannya hanya dapat dibaca dari dalam obrolan. Buka obrolan dari tab Obrolan dan ubah alatnya di sana.";
 "screen_agent_settings_visitor_ask_first" = "Tanya saya";
 "screen_room_interactive_post_marker_published" = "Diterbitkan di “%1$@”";
@@ -1290,7 +1319,7 @@
 "screen_agent_activity_action_left_call" = "Meninggalkan panggilan";
 "screen_your_data_memory_description" = "Untuk menghapus apa yang diketahui asisten Anda tentang seseorang, buka profilnya.";
 "screen_room_interactive_generating_failed" = "Tidak dapat membuatnya";
-"screen_settings_new_phrase_message" = "Gunakan ini jika Anda kehilangan frasa masuk. Anda akan memilih 12 kata baru dan frasa lama akan berhenti berfungsi. Kunci masuk (passkey) akan dicabut. Anda tetap masuk di perangkat ini, dan pesan Anda tidak terpengaruh.";
+"screen_settings_new_phrase_message" = "Gunakan ini jika Anda kehilangan frasa masuk. Anda akan memilih 12 kata baru dan frasa lama akan berhenti berfungsi. Kunci masuk (passkey) akan dicabut, dan Masuk dengan Google atau Apple akan diputuskan — Anda dapat menambahkannya lagi di sini. Anda tetap masuk di perangkat ini, dan pesan Anda tidak terpengaruh.";
 "screen_security_this_device_section" = "Perangkat ini";
 "screen_room_interactive_draft_version" = "Draf v%1$d";
 "screen_agent_activity_action_remembered" = "Mengingat sesuatu tentang kontak";
@@ -1325,9 +1354,10 @@
 "screen_agent_spaces_assistant_pending" = "Asisten Anda masih disiapkan";
 "screen_room_member_details_erase_assistant_memory_alert_title" = "Hapus apa yang diketahui asisten Anda tentang %1$@?";
 "screen_settings_new_phrase_failed" = "Tidak dapat mulai mengubah frasa. Coba lagi.";
+"screen_settings_new_phrase_unconfirmed" = "Tidak dapat mengonfirmasi perubahan. Jika Anda menyimpan frasa baru, gunakan untuk masuk.";
 /* AGENT-PLATFORM (1.0.3): sign-in methods — the first phrase for an account made with Apple, Sign in with Apple for a phrase account. */
 "screen_settings_add_phrase_title" = "Tambahkan frasa masuk";
-"screen_settings_add_phrase_message" = "Anda akan memilih 12 kata. Kata-kata itu membuka akun Anda di perangkat mana pun, selain Masuk dengan Apple. Anda tetap masuk di perangkat ini, dan pesan Anda tidak terpengaruh.";
+"screen_settings_add_phrase_message" = "Anda akan memilih 12 kata. Kata-kata itu membuka akun Anda di perangkat mana pun, selain cara masuk Anda yang lain. Anda tetap masuk di perangkat ini, dan pesan Anda tidak terpengaruh.";
 "screen_settings_add_phrase_auth_reason" = "Konfirmasi bahwa ini Anda untuk menambahkan frasa masuk";
 "screen_settings_add_phrase_done" = "Frasa masuk ditambahkan";
 "screen_settings_add_phrase_failed" = "Tidak dapat mulai menambahkan frasa. Coba lagi.";
@@ -1337,8 +1367,16 @@
 "screen_settings_apple_add_title" = "Tambahkan Masuk dengan Apple";
 "screen_settings_apple_auth_reason" = "Konfirmasi bahwa ini Anda untuk menambahkan Masuk dengan Apple";
 "screen_settings_apple_linked" = "Masuk dengan Apple ditambahkan";
-"screen_settings_apple_taken" = "Apple ID ini sudah digunakan oleh akun Spiral lain";
+"screen_settings_apple_taken" = "Apple ID ini sudah ditautkan ke akun Spiral lain.";
 "screen_settings_apple_failed" = "Tidak dapat mulai menambahkan Masuk dengan Apple. Coba lagi.";
+/* AGENT-PLATFORM (1.0.4, G7): Sign in with Google for an account, shaped like the Apple keys. */
+"screen_settings_google_title" = "Masuk dengan Google";
+"screen_settings_google_connected" = "Terhubung";
+"screen_settings_google_add_title" = "Tambahkan Masuk dengan Google";
+"screen_settings_google_auth_reason" = "Konfirmasi bahwa ini Anda untuk menambahkan Masuk dengan Google";
+"screen_settings_google_linked" = "Masuk dengan Google ditambahkan";
+"screen_settings_google_taken" = "Akun Google ini sudah ditautkan ke akun Spiral lain.";
+"screen_settings_google_failed" = "Tidak dapat mulai menambahkan Masuk dengan Google. Coba lagi.";
 "screen_deactivate_account_spiral_description" = "Penghapusan akun Anda %1$@. Ini akan:";
 "screen_agent_activity_action_set_reminder" = "Membuat pengingat";
 "screen_agent_activity_action_cancelled_reminder" = "Membatalkan pengingat";
@@ -1355,18 +1393,35 @@
 "screen_native_call_agent_block_not_delivered" = "Tidak terkirim";
 "screen_native_call_participant_reconnecting" = "Menghubungkan ulang…";
 "notification_approval_action_agent_paused_body" = "Tidak ada yang dikirim. Matikan jedanya, lalu setujui lagi.";
+"notification_approval_action_unconfirmed_title" = "Keputusan Anda mungkin belum terkirim";
+"notification_approval_action_unconfirmed_body" = "Buka permintaan untuk memeriksanya.";
+"notification_approval_action_send_failed_title" = "Disetujui, tetapi pesannya tidak terkirim.";
+"notification_approval_action_not_sent_title" = "Keputusan Anda tidak terkirim";
+"notification_approval_action_not_sent_signed_out_body" = "Anda telah keluar dari akun yang menerima ini. Masuk ke akun itu, lalu buka permintaannya.";
+"notification_approval_action_not_sent_no_account_body" = "Buka permintaan di Spiral untuk memutuskan.";
+"screen_account_route_end_call_to_switch" = "Akhiri panggilan untuk beralih akun.";
+"screen_call_back_sign_in_to_account" = "Masuk ke akun itu untuk menelepon balik.";
+"screen_call_back_open_chat" = "Buka obrolan untuk menelepon balik.";
+"screen_account_route_not_opened" = "Beralih ke akun itu untuk melihatnya.";
+"screen_account_route_still_loading" = "Akun itu masih dimuat. Coba lagi sebentar lagi.";
+"screen_account_switcher_title" = "Akun";
+"screen_add_account_already_signed_in" = "Anda sudah masuk sebagai %1$@. Pilih akun lain untuk ditambahkan.";
 "screen_invite_people_share_message" = "Bergabunglah dengan saya di Spiral — %1$@";
+"screen_invite_people_share_message_with_clip" = "Bergabunglah dengan saya di Spiral — %1$@\nDi iPhone: %2$@";
 "screen_native_call_status_everyone_left" = "Semua orang sudah keluar";
 "screen_approval_detail_block_action_block" = "Blokir";
 "screen_agent_activity_action_answered_call" = "Menjawab panggilan";
 "screen_agent_activity_action_said_reply_not_sent" = "Mengatakan balasan tidak terkirim";
 "notice_ai_consent_needed_title" = "Balasan perlu AI";
+"notice_ai_consent_needed_allowed_title" = "AI aktif";
 "screen_advanced_settings_ai_consent_title" = "AI pihak ketiga";
 "screen_native_call_camera_denied_settings" = "Buka Pengaturan";
 "notification_approval_action_agent_paused_title" = "Agen sedang dijeda";
 "screen_room_thread_list_empty_title" = "Belum ada utas";
 "screen_agent_edit_persona_empty" = "Wajib. Isi untuk menyimpan.";
 "screen_native_call_failure_join" = "Tidak dapat bergabung ke panggilan.";
+"screen_native_call_failure_join_connection" = "Tidak dapat memulai panggilan — periksa koneksi Anda.";
+"screen_native_call_failure_joining_connection" = "Tidak dapat bergabung ke panggilan — periksa koneksi Anda.";
 "screen_native_call_control_sound" = "Suara";
 "screen_native_call_status_reconnecting" = "Menghubungkan ulang…";
 "notice_phrase_changed_body" = "Frasa lama tidak bisa lagi digunakan untuk masuk.";
@@ -1375,6 +1430,7 @@
 "screen_settings_new_phrase_passcode_required" = "Atur kode sandi perangkat dulu — kode itu melindungi perubahan frasa";
 "screen_deactivate_account_spiral_handle_prompt" = "Ponsel ini tidak memiliki kode sandi, jadi ketik ID Anda, %1$@, untuk menghapus akun Anda.";
 "screen_security_sign_in_footer" = "Frasa masuk membuka akun Anda di perangkat baru. Perangkat & sesi membuka halaman akun Anda di browser.";
+"screen_security_sign_in_footer_no_phrase" = "Cara masuk Anda membuka akun Anda di perangkat baru. Perangkat & sesi membuka halaman akun Anda di browser.";
 "screen_agent_settings_visitor_reply" = "Langsung balas";
 "screen_agent_activity_action_formatted_reply" = "Mengirim balasan berformat";
 "common_terms_of_use_spiral" = "Ketentuan Penggunaan";
@@ -1442,9 +1498,12 @@
 "screen_arm_tool_error_agent_does_not_join_calls" = "Agen ini tidak bergabung ke panggilan, jadi alat panggilan tidak tersedia untuknya.";
 "screen_room_interactive_generating_hint" = "Biasanya kurang dari satu menit";
 "notice_phrase_changed_on_device" = "Diubah di “%1$@”.";
-/* AGENT-PLATFORM (1.0.3): the owner-DM card when Sign in with Apple is added. It names no device (security review); a new phrase disconnects Apple. */
+/* AGENT-PLATFORM (1.0.3): the owner-DM card when Sign in with Apple is added. It names no device (security review); changing the phrase disconnects Apple, adding a first one doesn't (1.0.4). */
 "notice_apple_linked_title" = "Masuk dengan Apple ditambahkan";
-"notice_apple_linked_body" = "Jika itu bukan Anda, ubah frasa masuk Anda: itu akan memutuskan Apple.";
+"notice_apple_linked_body" = "Jika itu bukan Anda, buka Keamanan dan tetapkan frasa masuk baru (jika belum punya, tambahkan satu, lalu ubah): itu akan memutuskan Apple.";
+/* AGENT-PLATFORM (1.0.4, G7): the owner-DM card when Sign in with Google is added. It names no device; changing the phrase disconnects Google, adding a first one doesn't. */
+"notice_google_linked_title" = "Masuk dengan Google ditambahkan";
+"notice_google_linked_body" = "Jika itu bukan Anda, buka Keamanan dan tetapkan frasa masuk baru (jika belum punya, tambahkan satu, lalu ubah): itu akan memutuskan Google.";
 "screen_ai_consent_prompt_openai" = "OpenAI: pesan yang dibaca asisten, suara Anda dalam panggilan dengan mereka, dan rekaman yang mereka transkripsikan.";
 "screen_agent_activity_action_used_tool" = "Menggunakan alat pada pesan";
 "screen_approval_detail_escalation_first_contact" = "Seseorang menulis ke agen Anda untuk pertama kalinya, jadi ia bertanya kepada Anda sebelum membalas.";
@@ -1458,6 +1517,8 @@
 "screen_agent_room_tool_audience_anyone" = "untuk semua orang";
 "screen_native_call_video_paused" = "Video dijeda";
 "screen_room_interactive_post_updated" = "Postingan diperbarui";
+"screen_room_interactive_post_too_large" = "Postingan ini lebih besar dari 2 MB, jadi tidak ada yang bisa membukanya. Postingan tidak diterbitkan.";
+"screen_room_interactive_post_too_large_to_send" = "Postingan ini lebih besar dari 2 MB, jadi tidak bisa dikirim.";
 "screen_native_call_camera_failed_message" = "Kamera tidak dapat dimulai, jadi panggilan berlanjut dengan audio. Coba tombol kamera lagi sebentar lagi.";
 "screen_media_viewer_open" = "Buka";
 "screen_agent_room_tool_audience_except_named" = "untuk semua orang kecuali %1$@";
@@ -1485,6 +1546,7 @@
 "screen_room_details_agents" = "Agen";
 "state_event_spiral_tool_off_by_you" = "Anda menonaktifkan %1$@";
 "screen_agent_detail_control_section" = "Kontrol";
+"screen_agent_detail_owner_dm_unreachable" = "Anda keluar dari obrolan dengan %1$@, jadi asisten tidak dapat menghubungi Anda. Ketuk “Kirim pesan” untuk kembali ke obrolan.";
 "screen_agent_activity_reason_escalation_rule_match" = "Ada aturan untuk bertanya kepada Anda dulu";
 "screen_room_member_details_erase_assistant_memory_alert_message" = "Asisten Anda menghapus secara permanen apa yang mereka simpan tentang %1$@ — catatan, penjangkauan, persetujuan, dan ucapannya dalam transkrip panggilan Anda — dan mengeluarkannya dari alat ruangan Anda. Obrolan Anda dengannya tetap ada. Ini tidak dapat diurungkan.";
 "screen_notifications_hub_visitors_section" = "Dari orang lain";
@@ -1548,3 +1610,9 @@
 "screen_invites_assistant_decline_warning_spiral" = "Jika ini asisten Anda sendiri, obrolannya tidak dapat dipulihkan setelah Anda menolak.";
 "a11y_roomlist_remove_filter" = "Hapus filter: %1$@";
 "a11y_settings_share_profile" = "Bagikan profil saya";
+"screen_room_agents_cancel_invite_message" = "Membatalkan undangan untuk %1$@. Pemiliknya dapat mengundangnya lagi.";
+"screen_room_agents_remove_from_chat_message" = "Mengeluarkan %1$@ dari obrolan ini. Alatnya di obrolan ini berhenti. Pemiliknya dapat menambahkannya lagi.";
+"screen_room_timeline_not_translated" = "Tidak diterjemahkan";
+"crypto_identity_change_pin_violation_got_it_spiral" = "Mengerti";
+"screen_room_interactive_post_accept_invite_first" = "Terima undangan asisten Anda, lalu buat postingan lagi.";
+"screen_room_header_connecting" = "Menghubungkan…";

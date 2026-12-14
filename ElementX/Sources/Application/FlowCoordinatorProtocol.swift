@@ -39,6 +39,10 @@ struct CommonFlowParameters {
     let analytics: AnalyticsServiceProtocol
     let userIndicatorController: UserIndicatorControllerProtocol
     let stateMachineFactory: StateMachineFactoryProtocol
+    /// AGENT-PLATFORM (1.0.4 R1, review round 5): signs out the account whose Spiral account the server deleted, by its
+    /// ID, through the session manager. Held by the root, so it outlives the flow that asked (replaced by an account
+    /// switch) and the session object (rebuilt by clearing the caches) while `DELETE /me` is out.
+    let signOutDeletedAccount: @MainActor (_ userID: String) -> Void
     
     var windowManager: WindowManagerProtocol {
         appMediator.windowManager

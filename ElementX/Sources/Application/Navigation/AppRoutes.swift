@@ -12,6 +12,8 @@ import MatrixRustSDK
 // MARK: - Routes
 
 enum AppRoute: Hashable {
+    /// The root of the authentication flow.
+    case authentication
     // AGENT-PLATFORM (Brief 0083 L1b): no accountProvisioningLink, Element's mobile.element.io links.
     /// An external callback used to complete login with OAuth. This is only used when authentication
     /// requires an external app so cannot be handled directly by the web authentication session.
@@ -42,7 +44,7 @@ enum AppRoute: Hashable {
     /// The profile of a matrix user (outside of a room).
     case userProfile(userID: String)
     /// An Element Call running in a particular room
-    case call(roomID: String, isVoiceCall: Bool)
+    case call(roomID: String, isVoiceCall: Bool) // AGENT-PLATFORM (Brief 0067): no `answeredFromCallKit`, CallKitService owns the call (ADR-0079)
     /// The settings screen.
     case settings
     /// The setting screen for key backup.
@@ -111,8 +113,9 @@ enum AppRoute: Hashable {
     case aiConsentSettings
 
     // AGENT-PLATFORM: feed (Brief 0082): one feed post, `spiral.md/feed/<id>`,
-    // opened on the Feed tab.
-    case feedPost(postID: String)
+    // opened on the Feed tab. 1.0.4 (defects 2026-11-25 # 18): a comment or
+    // reply push opens it at its comment (`commentID`); a link at none.
+    case feedPost(postID: String, commentID: String? = nil)
     // AGENT-PLATFORM: feed (Brief 0082): the person's feed notices, opened by a
     // `feed_notice` push. No URL parses into it.
     case feedNotices
@@ -132,7 +135,8 @@ enum AppRoute: Hashable {
 struct AppRouteURLParser {
     let urlParsers: [URLParser]
     
-    init(appSettings: AppSettings) {
+    // AGENT-PLATFORM (1.0.4): the environment decides whether Apple's default App Clip link is an invitation.
+    init(appSettings: AppSettings, environment: SpiralEnvironment = .current) {
         urlParsers = [
             AppGroupURLParser(),
             // AGENT-PLATFORM (Brief 0060 / ADR-0072): one parser for
@@ -142,7 +146,7 @@ struct AppRouteURLParser {
             // `ElementWebURLParser` is gone — there is no Spiral web
             // client and we never link to app.element.io.
             MatrixLinkParser(),
-            InviteLinkParser(),
+            InviteLinkParser(environment: environment),
             CatalogLinkParser(), // AGENT-PLATFORM (decision 111)
             FeedLinkParser(), // AGENT-PLATFORM: feed (Brief 0082)
             // AGENT-PLATFORM (Brief 0083 L1b): no AccountProvisioningURLParser.
@@ -225,11 +229,14 @@ private struct MatrixLinkParser: URLParser {
     }
 }
 
-/// AGENT-PLATFORM (Brief 0073 / ADR-0008): `spiral.md/join/{token}` and
-/// `spiral://join/{token}` — an invitation to register.
+/// AGENT-PLATFORM (Brief 0073 / ADR-0008): `spiral.md/join/{token}`,
+/// `spiral://join/{token}` and, in a prod build (1.0.4), Apple's default App Clip
+/// link `appclip.apple.com/id?p=<clip>&invite={token}` — an invitation to register.
 private struct InviteLinkParser: URLParser {
+    let environment: SpiralEnvironment
+    
     func route(from url: URL) -> AppRoute? {
-        SpiralInviteLink.parse(url).map { .inviteLink($0) }
+        SpiralInviteLink.parse(url, environment: environment).map { .inviteLink($0) }
     }
 }
 

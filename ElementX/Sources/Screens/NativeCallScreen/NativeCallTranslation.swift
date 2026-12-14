@@ -356,6 +356,14 @@ struct NativeCallTranslationState: Equatable {
         }
     }
 
+    /// Nobody else is in the call yet, so there is nobody to translate: «Start translation» waits, disabled, and says it
+    /// can start once someone joins (operator, 2026-12-07). `speakers` holds people only — assistants aren't people
+    /// (G1, `humanParticipants`) — so your own or anyone's assistant in the call doesn't count. A translation already
+    /// running is left as it is when the others leave; only the start waits.
+    var isAlone: Bool {
+        speakers.isEmpty
+    }
+
     /// What your own assistant is asked for (ADR-0094 D3): "produce for my language". The server picks the speakers it
     /// can still claim, so "Translate the others" is the same write; the speakers above are for display only.
     var productionParams: VoiceTranslationParams? {
