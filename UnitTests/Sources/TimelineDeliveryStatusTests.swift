@@ -215,7 +215,7 @@ struct TimelineDeliveryStatusTests {
                               isEditable: false,
                               canBeRepliedTo: true,
                               sender: .init(id: RoomMemberProxyMock.mockMe.userID),
-                              content: .init(filename: "jetty.jpg", caption: caption, imageInfo: .mockImage, thumbnailInfo: nil),
+                              content: .init(filename: "jetty.jpg", caption: caption, source: .mockImage, imageInfo: .mockImage(withThumbnail: false)),
                               properties: properties)
     }
     
@@ -226,7 +226,7 @@ struct TimelineDeliveryStatusTests {
                               isEditable: false,
                               canBeRepliedTo: true,
                               sender: .init(id: RoomMemberProxyMock.mockMe.userID),
-                              content: .init(filename: "jetty.mp4", videoInfo: .mockVideo, thumbnailInfo: .mockVideoThumbnail),
+                              content: .init(filename: "jetty.mp4", videoInfo: .mockVideo, thumbnailSource: .mockVideoThumbnail, thumbnailInfo: .mockVideoThumbnail),
                               properties: properties)
     }
     
@@ -301,7 +301,7 @@ struct TimelineDeliveryStatusTests {
                                  appMediator: AppMediatorMock(.init()),
                                  analyticsService: AnalyticsServiceMock(.init()),
                                  emojiProvider: EmojiProvider(userSettings: userSettings),
-                                 linkMetadataProvider: LinkMetadataProvider(),
+                                 linkMetadataProvider: LinkMetadataProvider(userSession: UserSessionMock(.init())),
                                  timelineControllerFactory: TimelineControllerFactoryMock(.init()))
     }
 }

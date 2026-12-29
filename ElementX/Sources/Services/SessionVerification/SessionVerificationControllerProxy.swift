@@ -92,7 +92,7 @@ class SessionVerificationControllerProxy: SessionVerificationControllerProxyProt
             try await sessionVerificationController.acknowledgeVerificationRequest(senderId: details.senderProfile.id, flowId: details.flowID)
             return .success(())
         } catch {
-            MXLog.error("Failed requesting session verification with error: \(error)")
+            MXLog.error("Failed requesting session verification: \(Self.kind(of: error))") // AGENT-PLATFORM (1.0.5)
             return .failure(.failedAcknowledgingVerificationRequest)
         }
     }
@@ -107,8 +107,10 @@ class SessionVerificationControllerProxy: SessionVerificationControllerProxyProt
             actions.send(.acceptedVerificationRequest)
             
             return .success(())
+        } catch SpiralVerificationError.OwnDevicesUnconfirmed {
+            return stoppedByOwnDevice() // AGENT-PLATFORM (1.0.5)
         } catch {
-            MXLog.error("Failed requesting session verification with error: \(error)")
+            MXLog.error("Failed requesting session verification: \(Self.kind(of: error))") // AGENT-PLATFORM (1.0.5)
             return .failure(.failedAcceptingVerificationRequest)
         }
     }
@@ -120,7 +122,7 @@ class SessionVerificationControllerProxy: SessionVerificationControllerProxyProt
             try await sessionVerificationController.requestDeviceVerification()
             return .success(())
         } catch {
-            MXLog.error("Failed requesting device verification with error: \(error)")
+            MXLog.error("Failed requesting device verification: \(Self.kind(of: error))") // AGENT-PLATFORM (1.0.5)
             return .failure(.failedRequestingVerification)
         }
     }
@@ -131,8 +133,10 @@ class SessionVerificationControllerProxy: SessionVerificationControllerProxyProt
         do {
             try await sessionVerificationController.requestUserVerification(userId: userID)
             return .success(())
+        } catch SpiralVerificationError.OwnDevicesUnconfirmed {
+            return stoppedByOwnDevice() // AGENT-PLATFORM (1.0.5)
         } catch {
-            MXLog.error("Failed requesting verification for user \(userID) with error: \(error)")
+            MXLog.error("Failed requesting verification: \(Self.kind(of: error))") // AGENT-PLATFORM (1.0.5)
             return .failure(.failedRequestingVerification)
         }
     }
@@ -143,8 +147,10 @@ class SessionVerificationControllerProxy: SessionVerificationControllerProxyProt
         do {
             try await sessionVerificationController.startSasVerification()
             return .success(())
+        } catch SpiralVerificationError.OwnDevicesUnconfirmed {
+            return stoppedByOwnDevice() // AGENT-PLATFORM (1.0.5)
         } catch {
-            MXLog.error("Failed starting SAS verification with error: \(error)")
+            MXLog.error("Failed starting SAS verification: \(Self.kind(of: error))") // AGENT-PLATFORM (1.0.5)
             return .failure(.failedStartingSasVerification)
         }
     }
@@ -155,8 +161,10 @@ class SessionVerificationControllerProxy: SessionVerificationControllerProxyProt
         do {
             try await sessionVerificationController.approveVerification()
             return .success(())
+        } catch SpiralVerificationError.OwnDevicesUnconfirmed {
+            return stoppedByOwnDevice() // AGENT-PLATFORM (1.0.5)
         } catch {
-            MXLog.error("Failed approving verification with error: \(error)")
+            MXLog.error("Failed approving verification: \(Self.kind(of: error))") // AGENT-PLATFORM (1.0.5)
             return .failure(.failedApprovingVerification)
         }
     }
@@ -168,7 +176,7 @@ class SessionVerificationControllerProxy: SessionVerificationControllerProxyProt
             try await sessionVerificationController.declineVerification()
             return .success(())
         } catch {
-            MXLog.error("Failed declining verification with error: \(error)")
+            MXLog.error("Failed declining verification: \(Self.kind(of: error))") // AGENT-PLATFORM (1.0.5)
             return .failure(.failedDecliningVerification)
         }
     }
@@ -180,15 +188,32 @@ class SessionVerificationControllerProxy: SessionVerificationControllerProxyProt
             try await sessionVerificationController.cancelVerification()
             return .success(())
         } catch {
-            MXLog.error("Failed cancelling verification with error: \(error)")
+            MXLog.error("Failed cancelling verification: \(Self.kind(of: error))") // AGENT-PLATFORM (1.0.5)
             return .failure(.failedCancellingVerification)
         }
     }
     
     // MARK: - Private
     
+    /// AGENT-PLATFORM (1.0.5): what a log says of a step that failed. In a chat the whole error names the other person and
+    /// the devices that stopped it.
+    static func kind(of error: Error) -> String {
+        switch error {
+        case ClientError.MatrixApi(_, let code, _, _): "server, \(code)"
+        case is ClientError: "client"
+        default: "\(type(of: error))"
+        }
+    }
+    
+    /// AGENT-PLATFORM (1.0.5): encryption refuses to send while a device of the person's own isn't confirmed. The SDK's error
+    /// names the devices, so it isn't logged.
+    private func stoppedByOwnDevice() -> Result<Void, SessionVerificationControllerProxyError> {
+        MXLog.warning("The verification was stopped by a device of one's own that isn't confirmed")
+        return .failure(.ownDevicesUnconfirmed)
+    }
+    
     fileprivate func didReceiveVerificationRequest(details: MatrixRustSDK.SessionVerificationRequestDetails) {
-        MXLog.info("Received verification request \(details)")
+        MXLog.info("Received verification request") // AGENT-PLATFORM (1.0.5): not who asks, nor their device.
         
         let details = SessionVerificationRequestDetails(senderProfile: UserProfile(rustUserProfile: details.senderProfile),
                                                         flowID: details.flowId,

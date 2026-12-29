@@ -1,13 +1,12 @@
 {
-  "originHash" : "586e5b54939c6e3c3ce3fc532c0ac3a8064d7197349d0fa1a5e039b0061f648e",
   "pins" : [
     {
       "identity" : "client-sdk-swift",
       "kind" : "remoteSourceControl",
-      "location" : "https://github.com/spiral-group/client-sdk-swift",
+      "location" : "https://github.com/livekit/client-sdk-swift",
       "state" : {
-        "revision" : "d339ddaefbc0cd87ad9a41cece4121e3023e86cc",
-        "version" : "2.16.0-spiral.1"
+        "revision" : "d7fa66c27009e15b04ccec7807fbd928a2e473ff",
+        "version" : "2.21.0"
       }
     },
     {
@@ -24,8 +23,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/devicekit/DeviceKit",
       "state" : {
-        "revision" : "19528aa07e1426626ea9fb2c4a161edf43c4f9e8",
-        "version" : "5.9.0"
+        "revision" : "fab82bd988405367c915143e293479f481e93ba0",
+        "version" : "5.10.0"
       }
     },
     {
@@ -95,8 +94,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/onevcat/Kingfisher",
       "state" : {
-        "revision" : "3feb743b5c92c2b443614d10a00e605212a2b4b1",
-        "version" : "8.14.0"
+        "revision" : "46e639b1ad2e1ae04ed546aded9193994bc33eae",
+        "version" : "8.17.1"
       }
     },
     {
@@ -109,12 +108,12 @@
       }
     },
     {
-      "identity" : "livekit-uniffi-xcframework",
+      "identity" : "livekit-ffi-xcframework",
       "kind" : "remoteSourceControl",
-      "location" : "https://github.com/livekit/livekit-uniffi-xcframework.git",
+      "location" : "https://github.com/livekit/livekit-ffi-xcframework.git",
       "state" : {
-        "revision" : "7c161254ce7cd55debc48023f69a917076b12a26",
-        "version" : "0.0.6"
+        "revision" : "e26f5ea129b7dd6f63e6887e845494a24cb1cd32",
+        "version" : "0.13.4"
       }
     },
     {
@@ -149,8 +148,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/maplibre/maplibre-gl-native-distribution",
       "state" : {
-        "revision" : "13e41ab3d77ff5113e7e5d4ee87803b1f81f5683",
-        "version" : "6.31.0"
+        "revision" : "51a47dd173ffa4218826e1631b560bb1143f528a",
+        "version" : "7.1.0"
       }
     },
     {
@@ -158,8 +157,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/matrix-org/matrix-analytics-events",
       "state" : {
-        "revision" : "7d668b3e4be493843805b8a1ff4e13b261a19965",
-        "version" : "0.38.0"
+        "revision" : "dee54df7808930407cd65bcdc0ec3b4258d5bb04",
+        "version" : "0.39.0"
       }
     },
     {
@@ -176,8 +175,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/spiral-group/matrix-rust-components-swift",
       "state" : {
-        "revision" : "3a56c832deea31becf379d3e0eb458529e8c50c7",
-        "version" : "26.11.17-spiral.32"
+        "revision" : "e737be2bbd8f64489c3c6320d261a1f4f712c5e0",
+        "version" : "26.12.17-spiral.19"
       }
     },
     {
@@ -205,6 +204,15 @@
       "state" : {
         "revision" : "11f1887767cbc87c4b64b789ee830b779cc744cb",
         "version" : "0.8.4"
+      }
+    },
+    {
+      "identity" : "phonenumberkit",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/PhoneNumberKit/PhoneNumberKit",
+      "state" : {
+        "revision" : "485c9e190406e61f5a34124ba21975e1b4386107",
+        "version" : "5.1.1"
       }
     },
     {
@@ -266,8 +274,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/apple/swift-collections",
       "state" : {
-        "revision" : "f96b909e1a9e469620bc5037c1e24e00153f376f",
-        "version" : "1.7.5"
+        "revision" : "1fafba0208bc3daf47ecd707fc41d2f40c4337e7",
+        "version" : "1.7.7"
       }
     },
     {
@@ -343,15 +351,6 @@
       }
     },
     {
-      "identity" : "swift-protobuf",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/apple/swift-protobuf.git",
-      "state" : {
-        "revision" : "3d537cb81aef272a03cb3be815439e9bf0eb3bd3",
-        "version" : "1.39.0"
-      }
-    },
-    {
       "identity" : "swift-snapshot-testing",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/pointfreeco/swift-snapshot-testing",
@@ -374,8 +373,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/scinfu/SwiftSoup.git",
       "state" : {
-        "revision" : "e7f85f4d3dd91ca9a1e94d3328aa1ed5120a8c0f",
-        "version" : "2.14.3"
+        "revision" : "73399b41161da90a1b1644b04cdd84d2ad2b7679",
+        "version" : "2.14.8"
       }
     },
     {
@@ -401,8 +400,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/siteline/SwiftUI-Introspect",
       "state" : {
-        "revision" : "7f76fe19415a60ce28493c5ec67b8da629f27a44",
-        "version" : "27.1.0"
+        "revision" : "a2b5e92c15dbfe009b48df15cb830e868c723ed4",
+        "version" : "27.2.0"
       }
     },
     {
@@ -419,8 +418,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/livekit/webrtc-xcframework.git",
       "state" : {
-        "revision" : "46f2af86f06b9a8a9158d37cadda5cb5a214e4c4",
-        "version" : "144.7559.11"
+        "revision" : "0aeab84526aa1ab982ecf67378a3b4ef967b8fbe",
+        "version" : "150.7871.10"
       }
     },
     {
@@ -442,5 +441,5 @@
       }
     }
   ],
-  "version" : 3
+  "version" : 2
 }

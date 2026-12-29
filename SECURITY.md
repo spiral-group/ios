@@ -1,5 +1,5 @@
-# Reporting a Vulnerability
+# Reporting a security problem
 
-**If you've found a security vulnerability in Element software, please report it to security@element.io.**
+If you have found a security problem in Spiral, please write to [support@spiral.md](mailto:support@spiral.md) with «Security» in the subject, and give us time to fix it before you tell others. Please don't open a public issue about it.
 
-For more information on our security disclosure policy, visit https://element.io/security/security-disclosure-policy.
+Spiral is made from Element X. If the problem is in Element's own app too, please also tell Element: security@element.io, [their disclosure policy](https://element.io/security/security-disclosure-policy).

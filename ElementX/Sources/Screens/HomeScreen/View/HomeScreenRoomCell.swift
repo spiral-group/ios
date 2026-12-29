@@ -8,6 +8,7 @@
 
 import Combine
 import Compound
+import MatrixRustSDK // AGENT-PLATFORM (1.0.5): the call rows' previews start from Rust's answer.
 import MatrixRustSDKMocks
 import SpiralComponents // AGENT-PLATFORM (1.0.4)
 import SwiftUI
@@ -17,6 +18,8 @@ struct HomeScreenRoomCell: View {
     @Environment(\.redactionReasons) private var redactionReasons
     // AGENT-PLATFORM (Brief 0083): the name's cap height, to centre the unread marker on its first line.
     @ScaledMetric(relativeTo: .body) private var nameCapHeight = 12.0
+    // AGENT-PLATFORM (1.0.5): one width for every call symbol, so the words start at the same place on every call row.
+    @ScaledMetric(relativeTo: .subheadline) private var callSymbolWidth = 20.0
     
     let room: HomeScreenRoom
     let isSelected: Bool
@@ -233,10 +236,38 @@ struct HomeScreenRoomCell: View {
     
     @ViewBuilder
     private var lastMessage: some View {
-        if let displayedLastMessage = room.displayedLastMessage {
+        if let lastCall = room.displayedLastCall {
+            callLine(lastCall)
+        } else if let displayedLastMessage = room.displayedLastMessage {
             Text(displayedLastMessage)
                 .font(.compound.bodyMD)
                 .lastMessageFormatting(hasFailed: room.lastMessageState == .failed)
+        }
+    }
+}
+
+// AGENT-PLATFORM (1.0.5, the room list design's concept A): a call reads how it went, its symbol leading the line in
+// the words' colour: a missed call critical, a ringing or live one green, the rest secondary. VoiceOver reads the words.
+private extension HomeScreenRoomCell {
+    func callLine(_ line: RoomListCallLine) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: CompoundDesignTokens.space1X) {
+            Image(systemName: line.symbol)
+                .frame(width: callSymbolWidth)
+                .accessibilityHidden(true)
+            Text(line.words)
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+                .accessibilityLabel(line.spokenWords ?? line.words)
+        }
+        .font(.compound.bodyMD)
+        .foregroundStyle(Self.color(for: line.tone))
+    }
+
+    static func color(for tone: RoomListCallLine.Tone) -> Color {
+        switch tone {
+        case .secondary: .compound.textSecondary
+        case .critical: .compound.textCriticalPrimary
+        case .success: .compound.textSuccessPrimary
         }
     }
 }
@@ -464,5 +495,78 @@ struct HomeScreenRoomCell_Previews: PreviewProvider, TestablePreview {
                                   isTombstoned: false)
         
         return .init(summary: summary)
+    }
+}
+
+// AGENT-PLATFORM (1.0.5, the room list design's concept A): every way a call can end, as its row reads it,
+// worded from Rust's answer by the row's own mapping.
+struct HomeScreenRoomCellCalls_Previews: PreviewProvider, TestablePreview {
+    static let rooms: [HomeScreenRoom] = [
+        callRoom("Olena Kovalenko", .init(outcome: .running(startedTsMillis: 1000, isGroup: false, callerAlone: false, ownInCall: false, canJoin: true), kind: .video, direction: .incoming, isMissed: false, ringsUntilTsMillis: nil)),
+        callRoom("Taras Melnyk", .init(outcome: .running(startedTsMillis: nil, isGroup: false, callerAlone: true, ownInCall: false, canJoin: true), kind: .voice, direction: .incoming, isMissed: false, ringsUntilTsMillis: nil)),
+        callRoom("Yuliia Koval", .init(outcome: .running(startedTsMillis: nil, isGroup: false, callerAlone: true, ownInCall: true, canJoin: false), kind: .voice, direction: .outgoing, isMissed: false, ringsUntilTsMillis: nil)),
+        callRoom("Iryna Bondar", .init(outcome: .missed, kind: .voice, direction: .incoming, isMissed: true, ringsUntilTsMillis: nil), isUnread: true),
+        callRoom("Sofia Hrytsenko", .init(outcome: .missed, kind: .video, direction: .incoming, isMissed: true, ringsUntilTsMillis: nil), isUnread: true),
+        callRoom("Nazar Petrenko", .init(outcome: .ringing, kind: .voice, direction: .incoming, isMissed: false, ringsUntilTsMillis: 1)),
+        callRoom("Andrii Shevchenko", .init(outcome: .answered(lengthSecs: 89), kind: .voice, direction: .incoming, isMissed: false, ringsUntilTsMillis: nil)),
+        callRoom("Mariia Lysenko", .init(outcome: .answered(lengthSecs: 1458), kind: .video, direction: .outgoing, isMissed: false, ringsUntilTsMillis: nil)),
+        callRoom("Kateryna Moroz", .init(outcome: .declined(byMe: false), kind: .voice, direction: .outgoing, isMissed: false, ringsUntilTsMillis: nil)),
+        callRoom("Dmytro Savchuk", .init(outcome: .declined(byMe: true), kind: .video, direction: .incoming, isMissed: false, ringsUntilTsMillis: nil)),
+        callRoom("Oksana Tkachenko", .init(outcome: .cancelled, kind: .voice, direction: .outgoing, isMissed: false, ringsUntilTsMillis: nil)),
+        callRoom("Design team", .init(outcome: .group(lengthSecs: 725, ownJoined: true), kind: .voice, direction: .incoming, isMissed: false, ringsUntilTsMillis: nil), isDirect: false),
+        callRoom("Family", .init(outcome: .ended, kind: .video, direction: .incoming, isMissed: false, ringsUntilTsMillis: nil), isDirect: false),
+        callRoom("Book club", .init(outcome: .group(lengthSecs: 340, ownJoined: false), kind: .voice, direction: .incoming, isMissed: true, ringsUntilTsMillis: nil), isUnread: true, isDirect: false),
+        callRoom("Neighbours", .init(outcome: .ended, kind: .video, direction: .incoming, isMissed: true, ringsUntilTsMillis: nil), isUnread: true, isDirect: false)
+    ]
+
+    static var previews: some View {
+        calls
+            .previewLayout(.sizeThatFits)
+            .previewDisplayName("Calls")
+
+        calls
+            .environment(\.colorScheme, .dark)
+            .previewLayout(.sizeThatFits)
+            .previewDisplayName("Calls, dark")
+    }
+
+    private static var calls: some View {
+        VStack(spacing: 0) {
+            ForEach(rooms) { room in
+                HomeScreenRoomCell(room: room, isSelected: false, mediaProvider: MediaProviderMock(.init())) { _ in }
+            }
+        }
+    }
+
+    private static func callRoom(_ name: String, _ call: SpiralCall, isUnread: Bool = false, isDirect: Bool = true) -> HomeScreenRoom {
+        let heroes = isDirect ? [UserProfile(userID: "@\(name.lowercased().filter(\.isLetter)):spiral.md", displayName: name)] : []
+        // A call still running also shows the row's call badge, as the room info says.
+        let isRunning = if case .running = call.outcome { true } else { false }
+        let summary = RoomSummary(room: RoomSDKMock(),
+                                  id: name,
+                                  joinRequestType: nil,
+                                  isJoined: true,
+                                  name: name,
+                                  isDirect: isDirect,
+                                  isSpace: false,
+                                  avatarURL: nil,
+                                  heroes: heroes,
+                                  activeMembersCount: 0,
+                                  lastMessage: AttributedString(L10n.commonCallStarted),
+                                  lastMessageDate: .mock,
+                                  lastMessageState: nil,
+                                  lastCall: RoomListCallLine(call: call, senderName: name),
+                                  unreadMessagesCount: isUnread ? 1 : 0,
+                                  unreadMentionsCount: 0,
+                                  unreadNotificationsCount: isUnread ? 1 : 0,
+                                  notificationMode: nil,
+                                  canonicalAlias: nil,
+                                  alternativeAliases: [],
+                                  hasOngoingCall: isRunning,
+                                  activeCallIntent: call.kind == .voice ? .audio : .video,
+                                  isMarkedUnread: false,
+                                  isFavourite: false,
+                                  isTombstoned: false)
+        return HomeScreenRoom(summary: summary)
     }
 }

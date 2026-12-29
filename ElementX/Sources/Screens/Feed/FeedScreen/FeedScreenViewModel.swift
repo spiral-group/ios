@@ -18,6 +18,8 @@ typealias FeedScreenViewModelType = StateStoreViewModelV2<FeedScreenViewState, F
 protocol FeedScreenViewModelProtocol {
     var actionsPublisher: AnyPublisher<FeedScreenViewModelAction, Never> { get }
     var context: FeedScreenViewModelType.Context { get }
+
+    func setOpenPost(id: String?)
 }
 
 class FeedScreenViewModel: FeedScreenViewModelType, FeedScreenViewModelProtocol {
@@ -62,6 +64,10 @@ class FeedScreenViewModel: FeedScreenViewModelType, FeedScreenViewModelProtocol 
     private let actionsSubject: PassthroughSubject<FeedScreenViewModelAction, Never> = .init()
     var actionsPublisher: AnyPublisher<FeedScreenViewModelAction, Never> {
         actionsSubject.eraseToAnyPublisher()
+    }
+
+    func setOpenPost(id: String?) {
+        state.openPostID = id
     }
 
     init(feedService: FeedServiceProtocol,

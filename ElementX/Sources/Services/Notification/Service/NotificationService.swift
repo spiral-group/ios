@@ -34,6 +34,9 @@ final class NotificationService: NotificationServiceProtocol {
     private var isSigningOut = false
     /// AGENT-PLATFORM (1.0.4): how long sign-out waits for the pushes to come off before it goes on without them.
     private let teardownTimeout: Duration
+    private let isOnHold: () -> Bool // AGENT-PLATFORM (1.0.5)
+    /// The account's joined rooms as last saved to its settings, so they're only read back once.
+    private var joinedRoomIDs: Set<String>
     private var cancellables = Set<AnyCancellable>()
     
     private let actionsSubject = PassthroughSubject<NotificationServiceAction, Never>()
@@ -51,7 +54,7 @@ final class NotificationService: NotificationServiceProtocol {
     }
     
     var isEnabled: Bool {
-        userSettings.account.enableNotifications
+        userSettings.account.enableNotifications && !isOnHold() // AGENT-PLATFORM (1.0.5)
     }
     
     // AGENT-PLATFORM (1.0.4): the platform the account's `AgentPlatformService` talks to (`UserSessionStore`).
@@ -63,15 +66,18 @@ final class NotificationService: NotificationServiceProtocol {
          userSettings: UserSettings,
          agentPlatformService: AgentPlatformServiceProtocol? = nil,
          spiralPushSecret: @escaping () -> String? = { nil }, // AGENT-PLATFORM (1.0.4)
-         teardownTimeout: Duration = .seconds(10)) { // AGENT-PLATFORM (1.0.4)
+         teardownTimeout: Duration = .seconds(10), // AGENT-PLATFORM (1.0.4)
+         isOnHold: @escaping () -> Bool = { false }) { // AGENT-PLATFORM (1.0.5)
         self.clientProxy = clientProxy
         self.userSettings = userSettings
         self.agentPlatformService = agentPlatformService
         self.spiralPushSecret = spiralPushSecret
         self.teardownTimeout = teardownTimeout
+        self.isOnHold = isOnHold
         // AGENT-PLATFORM: the badge counts the room list's own truth, see `attentionCount(in:)`.
         badgeCountSubject = .init(Self.attentionCount(in: clientProxy.staticRoomSummaryProvider.roomListPublisher.value,
                                                       accountSettings: userSettings.account))
+        joinedRoomIDs = userSettings.account.nseJoinedRoomIDsSnapshot
         
         setupSubscriptions()
     }
@@ -84,15 +90,12 @@ final class NotificationService: NotificationServiceProtocol {
     }
     
     func registerSpiralPushDevice(takerClientSecret: String?) async -> SpiralPushRegistrationOutcome {
-        guard !isTornDown else { return .skipped }
-        // Behind the account's own updates, so a switch turned off before it still wins.
-        let previousTask = pusherUpdateTask
-        let registration = Task { [weak self] () -> SpiralPushRegistrationOutcome in
-            await previousTask?.value
-            return await self?.runSpiralPushRegistration(takerClientSecret: takerClientSecret) ?? .skipped
-        }
-        pusherUpdateTask = Task { _ = await registration.value }
-        return await registration.value
+        await enqueueSpiralPushRegistration(takerClientSecret.map { .append(takerClientSecret: $0) } ?? .take)
+    }
+    
+    // AGENT-PLATFORM (1.0.5)
+    func registerSpiralPushDeviceAsTaker() async -> SpiralPushRegistrationOutcome {
+        await enqueueSpiralPushRegistration(.refreshAsTaker)
     }
     
     func requestAuthorization() {
@@ -137,6 +140,19 @@ final class NotificationService: NotificationServiceProtocol {
     
     // MARK: - Private
     
+    /// AGENT-PLATFORM (1.0.4): the registration, behind the account's own updates, so a switch turned off before it
+    /// still wins.
+    private func enqueueSpiralPushRegistration(_ keyUse: SpiralPushKeyUse) async -> SpiralPushRegistrationOutcome {
+        guard !isTornDown else { return .skipped }
+        let previousTask = pusherUpdateTask
+        let registration = Task { [weak self] () -> SpiralPushRegistrationOutcome in
+            await previousTask?.value
+            return await self?.runSpiralPushRegistration(keyUse) ?? .skipped
+        }
+        pusherUpdateTask = Task { _ = await registration.value }
+        return await registration.value
+    }
+    
     private func setupSubscriptions() {
         let roomListPublisher = clientProxy.staticRoomSummaryProvider.roomListPublisher
         
@@ -144,10 +160,16 @@ final class NotificationService: NotificationServiceProtocol {
             for await roomSummaries in roomListPublisher.values {
                 guard let self else { return }
                 
+                // The summaries are published after the list reports that it has loaded, so an empty list is only real for an account without rooms.
+                if roomSummaries.isEmpty, clientProxy.staticRoomSummaryProvider.statePublisher.value.totalNumberOfRooms != 0 {
+                    continue
+                }
+                
                 // Sent even when unchanged as the extension may have moved the app badge since.
                 // AGENT-PLATFORM: from the room list, not `totalUnreadNotifications` (see `attentionCount(in:)`).
                 badgeCountSubject.send(Self.attentionCount(in: roomSummaries, accountSettings: userSettings.account))
                 removeDeliveredNotificationsForFullyReadRooms(roomSummaries)
+                updateJoinedRoomIDs(with: roomSummaries)
             }
         }
         .store(in: &cancellables)
@@ -162,6 +184,17 @@ final class NotificationService: NotificationServiceProtocol {
             }
             .store(in: &cancellables)
         
+        // AGENT-PLATFORM (1.0.5, Q11): only a profile read says the name, or that there is none; the placeholder before
+        // the read keeps the one saved.
+        clientProxy.userProfilePublisher
+            .filter { [weak self] _ in self?.clientProxy.hasLoadedUserProfile == true }
+            .map(\.displayName)
+            .removeDuplicates()
+            .sink { [weak self] displayName in
+                self?.updateDisplayName(displayName)
+            }
+            .store(in: &cancellables)
+        
         // The settings screen turns notifications on and off through `AccountSettings.enableNotifications`.
         userSettings.account.enableNotificationsPublisher
             .dropFirst()
@@ -169,6 +202,25 @@ final class NotificationService: NotificationServiceProtocol {
                 self?.enableNotificationsChanged(to: isEnabled)
             }
             .store(in: &cancellables)
+    }
+    
+    /// Saves the rooms the account has joined for the notification extension, which only loads the room a notification is for.
+    private func updateJoinedRoomIDs(with roomSummaries: [RoomSummary]) {
+        // AGENT-PLATFORM (Element X 26.12.3 sync): a list that emits after sign-out doesn't write the signed-out
+        // account's rooms back into the shared defaults its reset cleared.
+        guard !isTornDown, !userSettings.account.isReset else { return }
+        let updatedRoomIDs = Set(roomSummaries.filter(\.isJoined).map(\.id))
+        guard updatedRoomIDs != joinedRoomIDs else { return }
+        
+        joinedRoomIDs = updatedRoomIDs
+        userSettings.account.nseJoinedRoomIDsSnapshot = updatedRoomIDs
+    }
+    
+    /// AGENT-PLATFORM (1.0.5, Q11): saves the account's display name for the extension, which names the account by it
+    /// when another account shares the notification's room; nil once the name is removed.
+    private func updateDisplayName(_ displayName: String?) {
+        guard !isTornDown, !userSettings.account.isReset, userSettings.account.nseDisplayNameSnapshot != displayName else { return }
+        userSettings.account.nseDisplayNameSnapshot = displayName
     }
     
     private func enableNotificationsChanged(to isEnabled: Bool) {
@@ -241,7 +293,7 @@ final class NotificationService: NotificationServiceProtocol {
     
     /// AGENT-PLATFORM (1.0.4): the Spiral registration for the token, the switch and the teardown as they are now,
     /// with the secret read from the keychain now.
-    private func runSpiralPushRegistration(takerClientSecret: String?) async -> SpiralPushRegistrationOutcome {
+    private func runSpiralPushRegistration(_ keyUse: SpiralPushKeyUse) async -> SpiralPushRegistrationOutcome {
         guard !isTornDown, isEnabled, let deviceToken, let agentPlatformService else { return .skipped }
         guard let secret = spiralPushSecret() else {
             MXLog.error("Not registering \(userID) for Spiral pushes: its push secret couldn't be read.")
@@ -250,7 +302,7 @@ final class NotificationService: NotificationServiceProtocol {
         return await SpiralPushRegistration(pushkey: deviceToken.base64EncodedString(),
                                             appID: userSettings.app.pusherAppID,
                                             clientSecret: secret,
-                                            takerClientSecret: takerClientSecret,
+                                            keyUse: keyUse,
                                             accountSettings: userSettings.account,
                                             agentPlatformService: agentPlatformService,
                                             service: self).run()
@@ -353,6 +405,17 @@ final class NotificationService: NotificationServiceProtocol {
         }
     }
     
+    /// AGENT-PLATFORM (1.0.4, 1.0.5): how a Spiral registration treats the push key's other owners.
+    private enum SpiralPushKeyUse {
+        /// Without `append`: the key is taken from every other owner, and the account becomes its taker.
+        case take
+        /// With `append` and the account's own secret as the taker's: the key's taker refreshes its row, and the other
+        /// owners keep theirs. The backend refuses it (409) when the account is no longer the taker.
+        case refreshAsTaker
+        /// With `append` and the round's taker's `client_secret`: beside the key's other owners.
+        case append(takerClientSecret: String)
+    }
+    
     /// AGENT-PLATFORM (Brief 0043, ADR-0057; 1.0.4): mirror the device into the Spiral push registry so the
     /// orchestrator can notify this device directly (no Matrix carrier event), with the account's secret, which its
     /// pushes carry back as `cs`. Best-effort — the hub/SSE reconciles when a push is lost. Like `PusherUpdate` it
@@ -361,9 +424,7 @@ final class NotificationService: NotificationServiceProtocol {
         let pushkey: String
         let appID: String
         let clientSecret: String
-        /// The round's taker's `client_secret`, with which the account appends and the key's other owners keep it:
-        /// every account of the round but its first. Nil takes the key.
-        let takerClientSecret: String?
+        let keyUse: SpiralPushKeyUse
         let accountSettings: AccountSettings
         weak var agentPlatformService: AgentPlatformServiceProtocol?
         weak var service: NotificationService?
@@ -385,9 +446,19 @@ final class NotificationService: NotificationServiceProtocol {
             }
             // Stored before the call, so a registration whose answer is lost is still removed.
             accountSettings.spiralRegisteredPushkey = pushkey
+            // The taker's secret makes it an `append`, which keeps the key's other owners.
+            let takerClientSecret: String? = switch keyUse {
+            case .take: nil
+            case .refreshAsTaker: clientSecret
+            case .append(let takerClientSecret): takerClientSecret
+            }
             switch await agentPlatformService.registerPushDevice(pushkey: pushkey, appID: appID, clientSecret: clientSecret, takerClientSecret: takerClientSecret) {
             case .success:
-                MXLog.info("Spiral push device registered\(takerClientSecret != nil ? " beside the other accounts" : "")")
+                switch keyUse {
+                case .take: MXLog.info("Spiral push device registered, taking the key")
+                case .refreshAsTaker: MXLog.info("Spiral push device registered as the key's taker, beside the other accounts")
+                case .append: MXLog.info("Spiral push device registered beside the other accounts")
+                }
                 return .registered(clientSecret: clientSecret)
             case .failure(.pushKeyConflict(let type)):
                 MXLog.error("Spiral push device registration refused: \(type)")

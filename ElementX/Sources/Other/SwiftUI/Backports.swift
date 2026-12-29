@@ -9,9 +9,9 @@
 import Compound
 import SwiftUI
 
+// MARK: iOS 26
+
 extension View {
-    // MARK: iOS 26
-    
     @ViewBuilder func backportTabBarMinimizeBehaviorOnScrollDown() -> some View {
         if #available(iOS 26.0, *) {
             tabBarMinimizeBehavior(.onScrollDown)
@@ -24,11 +24,20 @@ extension View {
     func backportSafeAreaBar(edge: VerticalEdge,
                              alignment: HorizontalAlignment = .center,
                              spacing: CGFloat? = nil,
+                             fallbackBackground: Color = .compound.bgCanvasDefault,
                              content: () -> some View) -> some View {
         if #available(iOS 26.0, *) {
             safeAreaBar(edge: edge, alignment: alignment, spacing: spacing, content: content)
         } else {
-            safeAreaInset(edge: edge, alignment: alignment, spacing: spacing) { content().background(Color.compound.bgCanvasDefault.ignoresSafeArea()) }
+            safeAreaInset(edge: edge, alignment: alignment, spacing: spacing) { content().background(fallbackBackground.ignoresSafeArea()) }
+        }
+    }
+    
+    @ViewBuilder func backportContainerCornerOffset(_ edges: Edge.Set, sizeToFit: Bool = false) -> some View {
+        if #available(iOS 26, *) {
+            containerCornerOffset(edges, sizeToFit: sizeToFit)
+        } else {
+            self
         }
     }
     
@@ -97,6 +106,31 @@ extension ToolbarContent {
             sharedBackgroundVisibility(visibility)
         } else {
             self
+        }
+    }
+}
+
+// MARK: iOS 27
+
+extension View {
+    /// iOS 27 only detaches the search tab and docks its field at the bottom when selecting the tab activates search.
+    @ViewBuilder func backportTabViewSearchActivationOnSearchTabSelection() -> some View {
+        if #available(iOS 27.0, *) {
+            tabViewSearchActivation(.searchTabSelection)
+        } else {
+            self
+        }
+    }
+}
+
+// MARK: iOS 27.1
+
+extension EnvironmentValues {
+    var backportToolbarVerticalEdge: HorizontalEdge? {
+        if #available(iOS 27.1, *) {
+            toolbarVerticalEdge
+        } else {
+            nil
         }
     }
 }

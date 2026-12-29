@@ -10,6 +10,7 @@
 // Pushed pages keep it, and `.large` stays for the pull. At accessibility sizes it is never taller than `.medium`.
 
 import Compound
+import MatrixRustSDK
 import SpiralTokens
 import SwiftUI
 import Synchronization
@@ -88,7 +89,7 @@ struct NativeCallAssistantsDetentMeasurer: View {
     /// The four buttons, Translation's question (its cost line under the title, the language beside it) and Start.
     @ViewBuilder
     private var rows: some View {
-        NativeCallAssistantDockView(state: NativeCallAssistantDockState(.init()), isInteractive: false) { _ in }
+        NativeCallAssistantDockView(buttons: SpiralDockFacts.idle.buttons, isInteractive: false) { _ in }
         NativeCallSheetRow(icon: "translate",
                            title: UntranslatedL10n.screenNativeCallAssistantsTranslateQuestionTitle,
                            detail: UntranslatedL10n.screenNativeCallAssistantsStartTranslationDetail,

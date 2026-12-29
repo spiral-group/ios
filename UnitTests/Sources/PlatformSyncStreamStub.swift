@@ -42,10 +42,11 @@ nonisolated enum TestSyncChange {
     case agentBlocks(agentID: String)
     case agentOutreach(agentID: String)
     case approvalChanged(approvalID: String)
-    case verificationChanged(verificationID: String, agentID: String?)
     case notificationVisitor(messageID: String?)
     case notificationSeen
     case profilePublic(agentID: String)
+    /// One the app has no name for: a newer platform's, or one that is gone.
+    case unlisted(kind: String, fields: [String: String])
 
     private static func wire(_ state: FeedPostState) -> String {
         switch state {
@@ -89,10 +90,10 @@ nonisolated enum TestSyncChange {
         case .agentBlocks(let agent): change("agent.blocks", ["agent": agent])
         case .agentOutreach(let agent): change("agent.outreach", ["agent": agent])
         case .approvalChanged(let approval): change("approval.changed", ["approval": approval])
-        case .verificationChanged(let verification, let agent): change("verification.changed", ["verification": verification, "agent": agent])
         case .notificationVisitor(let message): change("notification.visitor", ["message": message])
         case .notificationSeen: change("notification.seen")
         case .profilePublic(let agent): change("profile.public", ["agent": agent])
+        case .unlisted(let kind, let fields): change(kind, fields)
         }
     }
 }
@@ -123,12 +124,22 @@ nonisolated final class PlatformSyncStreamStub: @unchecked Sendable {
     private var endedAt: [ContinuousClock.Instant] = []
     /// The status of the next opens, `200` once they are used up.
     private var refusals: [Int] = []
+    /// Who waits for a stream to open (`untilAStreamIsOpen`), each with the hang guard that ends its wait.
+    private var openWaiters: [UUID: (continuation: CheckedContinuation<Bool, Never>, hangGuard: Task<Void, Never>)] = [:]
+    /// Waits ended (cancelled, or their guard ran out) before they were in `openWaiters`.
+    private var endedOpenWaits: Set<UUID> = []
 
     /// The session-less clients and syncs made over this stub, kept for its life.
     private var clients: [Client] = []
 
+    /// Listens on `127.0.0.1` only, not on every address. A socket bound to `127.0.0.1` itself takes the connections
+    /// to its port from a wildcard listener on the same port, and the Mac's Gradle daemons bind `127.0.0.1` on ports
+    /// of that range, as do other tools' local servers: in load runs (2026-12-19) six setups timed out with no request
+    /// reaching the stub, each on a port one of them held, which reset or refused every request of the test. Bound to `127.0.0.1`, the port is the stub's alone.
     init() async throws {
-        listener = try NWListener(using: .tcp, on: .any)
+        let parameters = NWParameters.tcp
+        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+        listener = try NWListener(using: parameters)
         port = try await listen(on: listener)
         baseURL = "http://127.0.0.1:\(port)"
     }
@@ -233,17 +244,74 @@ nonisolated final class PlatformSyncStreamStub: @unchecked Sendable {
             })
         sync.start()
         guard !inBackground else { return sync }
-        // Setup, not the behaviour under test: with ~70 suites in parallel a stream has taken over 5 s to go live.
+        // Setup, not the behaviour under test: it waits for the stub to answer the stream, not for a time; the guards only
+        // end a hung setup. In load runs (2026-12-19, 2 × 2 × 717 tests at load 7–57) no setup took 2 s once the stub
+        // was bound to 127.0.0.1, and 600 in a row took at most 54 ms. 15 s and 5 s are far past that, and two setups
+        // in one test (`AgentsStoreTests`) still fail inside the minute a test is given, naming what was missing.
         let began = ContinuousClock.now
-        try await syncEventually("the first stream opens", seconds: 15) { self.openStreams > 0 }
-        try await syncEventually("the sync is live", seconds: 15) { sync.state == .live }
+        guard await untilAStreamIsOpen(hangGuard: .seconds(15)) else {
+            let what = "the first stream opens (\(diagnosis(sync)))"
+            MXLog.error("PlatformSyncStreamStub: timed out: \(what)")
+            Issue.record("Timed out: \(what)")
+            throw CancellationError()
+        }
+        try await syncEventually("the sync is live (\(diagnosis(sync)))", seconds: 5) { sync.state == .live }
         let took = ContinuousClock.now - began
         if took > .seconds(2) {
-            // Once, so the cause shows next time (review O-d).
-            let accepts = queue.sync { acceptedAt.map { $0 - createdAt } }
-            MXLog.warning("PlatformSyncStreamStub: the sync took \(took) to go live; state \(sync.state), status \(String(describing: sync.feedStore.syncStatus)), accepts after \(accepts), requests \(requests.count)")
+            // In the run's log, so the cause shows next time (review O-d).
+            MXLog.warning("PlatformSyncStreamStub: the sync took \(took) to go live: \(diagnosis(sync))")
         }
         return sync
+    }
+
+    /// What a slow setup says: where the sync stands, and when the stub accepted connections and read requests (since
+    /// the stub was made), to tell a request the core never sent from one the stub never read.
+    @MainActor
+    private func diagnosis(_ sync: PlatformSync) -> String {
+        let (accepts, reads) = queue.sync { (acceptedAt.map { $0 - createdAt }, requestLog.map { "\($0.path) at \($0.at - createdAt)" }) }
+        return "state \(sync.state), status \(String(describing: sync.feedStore.syncStatus)), connections at \(accepts), requests \(reads)"
+    }
+
+    /// `true` once a stream is open: at once if one is, else when the next one opens. `false` when none opened within
+    /// `hangGuard`, which ends a hung setup rather than timing the open, or when the waiting task is cancelled, so a
+    /// stopped test lets its stub go at once.
+    func untilAStreamIsOpen(hangGuard: Duration) async -> Bool {
+        let id = UUID()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+                let hangGuardTask = Task { [weak self] in
+                    try? await Task.sleep(for: hangGuard)
+                    guard !Task.isCancelled else { return }
+                    self?.endOpenWait(id)
+                }
+                // On `queue`, as `endOpenWait`: an end either finds the waiter or left its mark here.
+                let answer: Bool? = queue.sync {
+                    if !streams.isEmpty { return true }
+                    if endedOpenWaits.remove(id) != nil { return false }
+                    openWaiters[id] = (continuation, hangGuardTask)
+                    return nil
+                }
+                if let answer {
+                    hangGuardTask.cancel()
+                    continuation.resume(returning: answer)
+                }
+            }
+        } onCancel: {
+            endOpenWait(id)
+        }
+    }
+
+    /// The wait `id` ends without a stream (its hang guard ran out, or its task was cancelled), unless one opened first.
+    private func endOpenWait(_ id: UUID) {
+        let waiter = queue.sync { () -> (continuation: CheckedContinuation<Bool, Never>, hangGuard: Task<Void, Never>)? in
+            guard let waiter = openWaiters.removeValue(forKey: id) else {
+                endedOpenWaits.insert(id)
+                return nil
+            }
+            return waiter
+        }
+        waiter?.hangGuard.cancel()
+        waiter?.continuation.resume(returning: false)
     }
 
     private func makeClient(userID: String) async throws -> Client {
@@ -378,6 +446,12 @@ nonisolated final class PlatformSyncStreamStub: @unchecked Sendable {
         let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n"
         let ready = "id: p\(positions)\nevent: ready\ndata: {\"position\":\"p\(positions)\",\"fresh\":false}\n\n"
         streams.append(connection)
+        let waiters = openWaiters.values
+        openWaiters = [:]
+        for waiter in waiters {
+            waiter.hangGuard.cancel()
+            waiter.continuation.resume(returning: true)
+        }
         connection.send(content: Data((head + ready).utf8), completion: .contentProcessed { _ in })
         connection.stateUpdateHandler = { [weak self, weak connection] state in
             guard let self, let connection else { return }
@@ -412,14 +486,14 @@ nonisolated final class PlatformSyncStreamStub: @unchecked Sendable {
 
 /// Waits up to `seconds` for `condition`, then fails the test.
 @MainActor
-func syncEventually(_ what: Comment,
+func syncEventually(_ what: @autoclosure () -> Comment,
                seconds: Double = 5,
                sourceLocation: SourceLocation = #_sourceLocation,
                _ condition: () -> Bool) async throws {
     let deadline = ContinuousClock.now + .milliseconds(Int(seconds * 1000))
     while !condition() {
         guard ContinuousClock.now < deadline else {
-            Issue.record("Timed out: \(what)", sourceLocation: sourceLocation)
+            Issue.record("Timed out: \(what())", sourceLocation: sourceLocation)
             throw CancellationError()
         }
         try await Task.sleep(for: .milliseconds(10))
@@ -456,16 +530,80 @@ extension AgentsStore {
 }
 
 /// Stores over a live stub stream, for the suites that drove the old stores with changes (`apply`). Each keeps its
-/// stub and session wrapper for the run.
+/// stub and session wrapper until its test ends (`StreamedStores`).
 @MainActor
 private var streamedStores: [ObjectIdentifier: (stub: PlatformSyncStreamStub, sync: PlatformSync)] = [:]
+
+/// Ends the streams of the stores a test made with `streamed` when the test ends, and lets their stubs, clients and
+/// syncs go. Kept for the whole run, each one's stream stayed open and opened again every minute (the core's idle
+/// wait, the stub sends no keepalive): about 330 of them in a full run, on the network stack every new stub uses. A
+/// suite that makes streamed stores says so: `@Suite(.streamedStores)`.
+nonisolated struct StreamedStores: SuiteTrait, TestTrait, TestScoping {
+    var isRecursive: Bool {
+        true
+    }
+
+    /// Around each test case, not the suite.
+    func scopeProvider(for test: Test, testCase: Test.Case?) -> Self? {
+        testCase == nil ? nil : self
+    }
+
+    func provideScope(for test: Test, testCase: Test.Case?, performing function: @concurrent @Sendable () async throws -> Void) async throws {
+        let made = StreamedStoreBag()
+        do {
+            try await StreamedStoreScope.$bag.withValue(made) {
+                try await function()
+            }
+        } catch {
+            await made.release()
+            throw error
+        }
+        await made.release()
+    }
+}
+
+/// The test's bag, while `StreamedStores` runs it.
+private nonisolated enum StreamedStoreScope {
+    @TaskLocal static var bag: StreamedStoreBag?
+}
+
+nonisolated extension Trait where Self == StreamedStores {
+    /// The suite makes stores with `streamed`; their streams end with each test.
+    static var streamedStores: Self {
+        Self()
+    }
+}
+
+/// The stores one test made with `streamed`.
+final class StreamedStoreBag {
+    private var stores: [ObjectIdentifier] = []
+
+    /// Keeps the store's stub and sync until the test ends.
+    static func keep(_ store: AnyObject, stub: PlatformSyncStreamStub, sync: PlatformSync) throws {
+        let bag = try #require(StreamedStoreScope.bag, "a suite that makes streamed stores needs `@Suite(.streamedStores)`")
+        streamedStores[ObjectIdentifier(store)] = (stub, sync)
+        bag.stores.append(ObjectIdentifier(store))
+    }
+
+    /// Whether the store's stub and sync are still kept: until its test ends.
+    static func isKept(_ store: AnyObject) -> Bool {
+        streamedStores[ObjectIdentifier(store)] != nil
+    }
+
+    func release() {
+        for store in stores {
+            streamedStores.removeValue(forKey: store)?.sync.end()
+        }
+        stores = []
+    }
+}
 
 extension AgentsStore {
     /// The session's Agents store, over a stream of a fresh stub.
     static func streamed(service: AgentPlatformServiceProtocol) async throws -> AgentsStore {
         let stub = try await PlatformSyncStreamStub()
         let sync = try await stub.platformSync(agentsService: service)
-        streamedStores[ObjectIdentifier(sync.agentsStore)] = (stub, sync)
+        try StreamedStoreBag.keep(sync.agentsStore, stub: stub, sync: sync)
         return sync.agentsStore
     }
 
@@ -508,7 +646,7 @@ extension FeedStore {
     static func streamed(feedService: FeedServiceProtocol, currentUserID: String = "@me:spiral.md") async throws -> FeedStore {
         let stub = try await PlatformSyncStreamStub()
         let sync = try await stub.platformSync(feedService: feedService, currentUserID: currentUserID)
-        streamedStores[ObjectIdentifier(sync.feedStore)] = (stub, sync)
+        try StreamedStoreBag.keep(sync.feedStore, stub: stub, sync: sync)
         return sync.feedStore
     }
 

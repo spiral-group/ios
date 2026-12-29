@@ -56,6 +56,7 @@ enum SpiralPushRegistrationOutcome: Equatable, CustomStringConvertible, CustomDe
     }
 }
 
+
 // sourcery: AutoMockable
 protocol NotificationServiceProtocol: AnyObject {
     var userID: String { get }
@@ -74,6 +75,10 @@ protocol NotificationServiceProtocol: AnyObject {
     /// pusher updates. Without `takerClientSecret` the key is taken from every other owner; with it (the round's
     /// taker's `client_secret`) the account appends beside them.
     func registerSpiralPushDevice(takerClientSecret: String?) async -> SpiralPushRegistrationOutcome
+    /// AGENT-PLATFORM (1.0.5): registers the account as the key's taker refreshing its row: with `append` and its own
+    /// secret as the taker's, so every other owner keeps the key. A `.conflict` when the account is no longer the key's
+    /// taker (the key was taken since, or its row is gone).
+    func registerSpiralPushDeviceAsTaker() async -> SpiralPushRegistrationOutcome
     func requestAuthorization()
     func removeDeliveredMessageNotifications(for roomID: String)
     /// Deletes the pusher and this account's delivered notifications, before signing out.

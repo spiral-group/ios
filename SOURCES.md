@@ -10,6 +10,22 @@ Public License v3.0 only. Spiral's own code is AGPL-3.0-or-later. The app
 as a whole is distributed under AGPL-3.0-only. `NOTICE` says which code is
 whose. The other components keep their own licences.
 
+## Release: 1.0.5
+
+The build number is the one App Store Connect shows for 1.0.5; Xcode sets it at upload, from this same tree.
+
+| Component | What it is | Licence | Source | Commit |
+|---|---|---|---|---|
+| ios | the app, a fork of Element X iOS (this repository) | AGPL-3.0-only (Element's code), AGPL-3.0-or-later (Spiral's) | `https://github.com/spiral-group/ios`, tag `spiral/1.0.5` | the commit that tag names |
+| matrix-rust-sdk | the Matrix client core, a fork of matrix-org/matrix-rust-sdk | Apache-2.0 | `https://github.com/spiral-group/matrix-rust-sdk`, branch `spiral/main` | `d359c260a3be73038d66f360f64f5ab9d4401ab8` |
+| matrix-rust-components-swift | Swift bindings for the above, a fork of element-hq/matrix-rust-components-swift; its release `26.12.17-spiral.19` carries the framework built from the commit above | Apache-2.0 | `https://github.com/spiral-group/matrix-rust-components-swift`, tag `26.12.17-spiral.19` | `e737be2bbd8f64489c3c6320d261a1f4f712c5e0` |
+| compound-design-tokens | design tokens and icons, a fork of element-hq/compound-design-tokens (unchanged since 1.0.4) | AGPL-3.0-only | `https://github.com/spiral-group/compound-design-tokens`, tag `v11.3.1-spiral.5` | `39f2b57cb61950621654d84bc41fda36c674ee6e` |
+| spiral-app-shell | the Interactive Posts runtime, Spiral's own (unchanged since 1.0.4) | AGPL-3.0-or-later | `https://github.com/spiral-group/spiral-app-shell`, tag `1.2.0` | `281d30a9e37f0a1abf0a5a41e685ae8c1fc70fcd` |
+| synapse | the Matrix homeserver the app talks to, element-hq/synapse v1.167.1 with Spiral's eight patches and four modules (the post guard, the member hints, the call membership guard and the deletion of agents' files); not built into the app, published because users reach it over the network (AGPL-3.0 §13) | AGPL-3.0-only | `https://github.com/spiral-group/synapse`, branch `spiral/v1.167.1`, tag `v1.167.1-spiral.2` (the image the server runs) | `f87d987c371ffaf6023eb1ced8b4b50c8ba6ee8c` |
+| matrix-authentication-service | the sign-in service the app talks to, element-hq/matrix-authentication-service v1.31.1 with Spiral's page templates and translations; the service itself runs from Element's own image; not built into the app, published because users reach it over the network (AGPL-3.0 §13) | AGPL-3.0-only | `https://github.com/spiral-group/matrix-authentication-service`, branch `spiral/v1.31.1`, tag `v1.31.1-spiral.1` | `046ddee4704962982b7c36610e9a7ff9e9187dfb` |
+
+The LiveKit client is no longer Spiral's fork: 1.0.5 takes `https://github.com/livekit/client-sdk-swift` 2.21.0 unchanged, as `Package.resolved` pins it.
+
 ## Release: 1.0.4
 
 The build number is the one App Store Connect shows for 1.0.4; Xcode sets it at upload, from this same tree.
@@ -73,12 +89,15 @@ lists every package with its licence.
 ## The server
 
 The app talks to Spiral's Matrix homeserver, which runs Synapse
-(element-hq/synapse, AGPL-3.0-only) with Spiral's patches. Users reach it
-over the network, so its source is offered too (AGPL-3.0 §13):
-`https://github.com/spiral-group/synapse`. The `synapse` row
-of the latest release above names the branch and the tag the server runs;
-a server upgrade adds them here, so this section stays current for every
-app build that links to it.
+(element-hq/synapse, AGPL-3.0-only) with Spiral's patches and modules, and
+signs in through Matrix Authentication Service
+(element-hq/matrix-authentication-service, AGPL-3.0-only) with Spiral's
+page templates. Users reach both over the network, so their source is
+offered too (AGPL-3.0 §13): `https://github.com/spiral-group/synapse` and
+`https://github.com/spiral-group/matrix-authentication-service`. The `synapse` and
+`matrix-authentication-service` rows of the latest release above name what
+the server runs; a server upgrade adds it here, so this section stays
+current for every app build that links to it.
 
 How to build from these: `BUILDING.md`.
 

@@ -78,7 +78,6 @@ struct AgentSettingsScreenViewModelTests {
                                service: AgentPlatformServiceMock,
                                store: AgentsStore? = nil) -> AgentSettingsScreenViewModel {
         service.fetchAgentRoomsAgentIDReturnValue = .success([])
-        service.listVerificationsForAgentAgentIDReturnValue = .success([])
         return AgentSettingsScreenViewModel(agent: card,
                                             section: section,
                                             agentPlatformService: service,
@@ -92,7 +91,6 @@ struct AgentSettingsScreenViewModelTests {
                                       limits: Bool = true) async -> AgentsStore {
         service.fetchAgentReadModelAgentIDReturnValue = .success(Self.readModel(for: card))
         service.fetchAgentRoomsAgentIDReturnValue = .success([])
-        service.listVerificationsForAgentAgentIDReturnValue = .success([])
         service.fetchAgentEditSchemaAgentIDReturnValue = .success(Self.schema)
         let store = AgentsStore.standalone(service: service)
         await store.reread(.agent(agentID: card.agentID))

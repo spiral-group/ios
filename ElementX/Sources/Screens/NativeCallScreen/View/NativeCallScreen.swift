@@ -8,6 +8,7 @@
 
 import Combine
 import Compound
+import MatrixRustSDK
 import SpiralTokens // AGENT-PLATFORM (Brief 0083)
 import SwiftUI
 
@@ -66,74 +67,14 @@ struct NativeCallScreen: View {
         // SwiftUI-owned anchor was `window nil` at that moment and the
         // window never appeared).
         .background {
-            if context.viewState.isVideoCall, let pictureInPicture {
+            // AGENT-PLATFORM (1.0.5): once there it stays: the last camera may go off under a window that is up.
+            if let pictureInPicture, context.viewState.isVideoCall || pictureInPicture.isAttached {
                 NativeCallPictureInPictureAnchor(controller: pictureInPicture)
             }
         }
-        .onAppear { applyPictureInPictureContent() }
-        .onChange(of: pictureInPictureContent) { _, _ in applyPictureInPictureContent() }
         // AGENT-PLATFORM (Brief 0083, question 383): a group's stage holds still while VoiceOver reads it.
         .onChange(of: isVoiceOverEnabled, initial: true) { _, isRunning in
             context.send(viewAction: .voiceOverStatusChanged(isRunning: isRunning))
-        }
-    }
-
-    /// What the floating window should show: the speaking remote tile with
-    /// a live picture, else the first remote tile with one, else the remote
-    /// peer's identity. Covers BOTH scopes — attempt-1 fed only the 1:1
-    /// stage, which left a group call's window pitch black (C3). Nil for
-    /// audio calls: PiP is a video affordance (operator decision); audio
-    /// survives backgrounding through CallKit and the bar already.
-    private var pictureInPictureContent: NativeCallPictureInPictureController.Content? {
-        guard context.viewState.isVideoCall else { return nil }
-
-        let remoteVideoTiles = context.viewState.videoTiles.filter { !$0.participant.isLocal && $0.source != nil }
-        // The person talking beats the person first in userID order
-        // (critic-2 N4): a group window pinned to an arbitrary silent
-        // participant reads as broken.
-        // A group's window shows whoever its stage shows (question 383): the same sustained-turn rule, no flicker.
-        let staged = remoteVideoTiles.first { $0.participant.userID == context.viewState.groupFocusUserID }
-        if let tile = staged ?? remoteVideoTiles.first(where: \.participant.isSpeaking) ?? remoteVideoTiles.first {
-            return .init(source: tile.source, identityKey: tile.participant.userID)
-        }
-
-        let remotePeer = context.viewState.humanParticipants.first { !$0.isLocal }
-        return .init(source: nil, identityKey: remotePeer?.userID ?? context.viewState.roomName)
-    }
-
-    private func applyPictureInPictureContent() {
-        guard let pictureInPicture else { return }
-        guard let content = pictureInPictureContent else {
-            // The call stopped being a video call under an open window —
-            // take it down instead of floating a stale tile (critic-2 N2).
-            pictureInPicture.contentBecameUnavailable()
-            return
-        }
-
-        let profile = content.identityKey.hasPrefix("@") ? context.viewState.memberProfiles[content.identityKey] : nil
-        let roomAvatar = context.viewState.roomAvatar
-        let roomName = context.viewState.roomName
-        let mediaProvider = context.mediaProvider
-        pictureInPicture.setContent(content) {
-            // The same identity sources the call screen renders (wave-1
-            // rule): the peer's real profile picture when there is one, the
-            // room's avatar (a DM's single hero) when the roster has no
-            // remote yet — never a bare letter tile when the real picture
-            // is known (attempt-1 C11).
-            AnyView(ZStack {
-                Color.black
-                if let profile {
-                    NativeCallLetterAvatar(userID: content.identityKey,
-                                           profile: profile,
-                                           fallbackName: roomName,
-                                           size: SpiralAvatarSize.large, // AGENT-PLATFORM (Brief 0083, decision 300b)
-                                           mediaProvider: mediaProvider)
-                } else {
-                    RoomAvatarImage(avatar: roomAvatar,
-                                    avatarSize: .custom(SpiralAvatarSize.large), // AGENT-PLATFORM (Brief 0083, decision 300b)
-                                    mediaProvider: mediaProvider)
-                }
-            })
         }
     }
 
@@ -239,7 +180,10 @@ struct NativeCallScreen: View {
     }
 
     private var fullScreenBody: some View {
-        Group {
+        // A container of its own, not a `Group`, which hands the alert and the sheets to each layout: the first picture
+        // to come swapped the layout, and an open alert was left with nothing to close it, over the chat after the call
+        // (staging, 2026-12-29).
+        ZStack {
             if context.viewState.isVideoCall, !context.viewState.isAssistantPage {
                 videoBody
             } else if context.viewState.isVideoCall {
@@ -284,7 +228,6 @@ struct NativeCallScreen: View {
                                         profile: context.viewState.memberProfiles[ownTile.participant.userID],
                                         mediaProvider: context.mediaProvider,
                                         avatarSize: SpiralAvatarSize.xLarge,
-                                        showsSpeakingRing: false,
                                         // No caption and its shade over your own full-screen picture.
                                         showsCaption: false,
                                         // swiftlint:disable:next spiral_raw_corner_radius - the picture fills the screen, edge to edge
@@ -337,13 +280,15 @@ struct NativeCallScreen: View {
     private var assistantCornerTile: some View {
         if let assistant = context.viewState.stagePeer {
             NativeCallDraggableTile(corner: $cornerTileCorner, onSwap: { context.send(viewAction: .swapVideos) }) {
-                NativeCallSpeakingRing(userID: assistant.userID, diameter: SpiralAvatarSize.medium) {
+                NativeCallSpeakingRing(userID: assistant.userID) {
                     NativeCallLetterAvatar(userID: assistant.userID,
                                            profile: context.viewState.memberProfiles[assistant.userID],
                                            fallbackName: context.viewState.roomName,
                                            size: SpiralAvatarSize.medium,
                                            mediaProvider: context.mediaProvider)
                 }
+                // As on a video tile: at the accessibility sizes the avatar filled the corner and hid its ring.
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background {
                     NativeCallBackdrop(photoURL: context.viewState.backdropPhotoURL,
@@ -410,7 +355,7 @@ struct NativeCallScreen: View {
     private var oneToOneVideoStage: some View {
         if let largeTile = context.viewState.videoStage.large {
             // The header already names the 1:1 peer — the full-bleed
-            // stage carries neither a ring, a caption nor corners
+            // stage carries neither an edge, a caption nor corners
             // (`06`): the picture IS the screen.
             NativeCallVideoTileView(tile: largeTile,
                                     renderer: videoRenderer,
@@ -418,7 +363,6 @@ struct NativeCallScreen: View {
                                     profile: context.viewState.memberProfiles[largeTile.participant.userID],
                                     mediaProvider: context.mediaProvider,
                                     avatarSize: SpiralAvatarSize.xLarge, // AGENT-PLATFORM (Brief 0083, decisions 300b and 340)
-                                    showsSpeakingRing: false,
                                     showsCaption: false,
                                     // swiftlint:disable:next spiral_raw_corner_radius - the stage has no corners
                                     cornerRadius: 0,
@@ -497,7 +441,6 @@ struct NativeCallScreen: View {
                                 profile: context.viewState.memberProfiles[tile.participant.userID],
                                 mediaProvider: context.mediaProvider,
                                 avatarSize: avatarSize,
-                                showsSpeakingRing: false,
                                 isCaptionCompact: isCompact,
                                 cornerRadius: cornerRadius)
             .overlay {
@@ -538,7 +481,10 @@ struct NativeCallScreen: View {
                                   symbol: .spiral("spiral.peek.layers"),
                                   title: UntranslatedL10n.screenNativeCallControlAgent,
                                   kind: .assistant(isInCall: context.viewState.agentBlock != nil),
-                                  accessibilityLabel: UntranslatedL10n.screenNativeCallAgentCenterOpen) {
+                                  // On the assistant's page there is one assistant: VoiceOver says what is drawn (1.0.5).
+                                  accessibilityLabel: context.viewState.isAssistantPage
+                                      ? UntranslatedL10n.screenNativeCallControlAgent
+                                      : UntranslatedL10n.screenNativeCallAgentCenterOpen) {
                     context.send(viewAction: .showAgentCenter)
                 })
         }
@@ -683,15 +629,14 @@ struct NativeCallScreen_Previews: PreviewProvider, TestablePreview, SpiralGatedP
     static func makePhotoViewModel() -> NativeCallScreenViewModel {
         let viewModel = makeViewModel(mediaProvider: MediaProviderMock(.init()))
         viewModel.state.callState = .connected
-        viewModel.state.agentCenter.isAvailable = true
-        viewModel.state.agentCenter.isConfigured = true
+        viewModel.state.agentCenter = agentCenter()
         viewModel.state.participants = [participant("@alice:matrix.org", isLocal: true),
                                         participant("@bob:matrix.org", isSpeaking: true)]
         viewModel.state.memberProfiles = ["@bob:matrix.org": .init(displayName: "Mira Testova", avatarURL: .mockMXCUserAvatar)]
         return viewModel
     }
 
-    /// A 1:1 with one's assistant in it, translating everyone into Ukrainian and recording.
+    /// A 1:1 with an assistant in it, translating everyone into Ukrainian and recording.
     static func makeTranslatingViewModel() -> NativeCallScreenViewModel {
         let viewModel = makeViewModel()
         viewModel.state.callState = .connected
@@ -701,13 +646,10 @@ struct NativeCallScreen_Previews: PreviewProvider, TestablePreview, SpiralGatedP
         viewModel.state.memberProfiles = ["@alice:matrix.org": .init(displayName: "Alice Kovalenko"),
                                           "@bob:matrix.org": .init(displayName: "Mira Testova"),
                                           "@assistant-alice:matrix.org": .init(displayName: "Alice's Assistant")]
-        viewModel.state.agentClaims.documents = ["@assistant-alice:matrix.org": .make(translation: .producing("uk", speakers: ["@bob:matrix.org"]), recording: true)]
-        viewModel.state.agentClaims.speaking = ["@assistant-alice:matrix.org"]
-        viewModel.state.agentCenter.isAvailable = true
-        viewModel.state.agentCenter.isConfigured = true
-        viewModel.state.agentCenter.sessions = [session(agentMxid: "@assistant-alice:matrix.org",
-                                                        sessionID: "session-1",
-                                                        isRecording: true)]
+        viewModel.state.setAgents(["@assistant-alice:matrix.org": .make(translation: .producing("uk", speakers: ["@bob:matrix.org"]), recording: true)],
+                                  speaking: ["@assistant-alice:matrix.org"])
+        // None of the person's own is read: a language somebody else's assistant brings has the 文A button's dot.
+        viewModel.state.agentCenter = agentCenter()
         return viewModel
     }
 
@@ -718,12 +660,11 @@ struct NativeCallScreen_Previews: PreviewProvider, TestablePreview, SpiralGatedP
         let viewModel = makeViewModel(scope: .assistant)
         viewModel.state.callState = .connected
         viewModel.state.roomName = "Alice's assistant"
-        viewModel.state.agentCenter.isAvailable = true
-        viewModel.state.agentCenter.isConfigured = true
+        viewModel.state.agentCenter = agentCenter()
         viewModel.state.participants = [participant("@alice:matrix.org", isLocal: true),
                                         participant("@assistant-alice:matrix.org", role: .agent, isSpeaking: true)]
         viewModel.state.memberProfiles = ["@assistant-alice:matrix.org": .init(displayName: "Alice's assistant")]
-        viewModel.state.agentClaims.speaking = ["@assistant-alice:matrix.org"]
+        viewModel.state.setAgents(speaking: ["@assistant-alice:matrix.org"])
         return viewModel
     }
 
@@ -744,8 +685,7 @@ struct NativeCallScreen_Previews: PreviewProvider, TestablePreview, SpiralGatedP
     static func makeRingingViewModel() -> NativeCallScreenViewModel {
         let viewModel = makeViewModel()
         viewModel.state.callState = .ringing
-        viewModel.state.agentCenter.isAvailable = true
-        viewModel.state.agentCenter.isConfigured = true
+        viewModel.state.agentCenter = agentCenter()
         viewModel.state.participants = [participant("@alice:matrix.org", isLocal: true)]
         return viewModel
     }
@@ -771,10 +711,9 @@ struct NativeCallScreen_Previews: PreviewProvider, TestablePreview, SpiralGatedP
         viewModel.state.videoTiles = people.enumerated().map { index, person in
             NativeCallVideoTile(participant: person, source: hasCamerasOff && index % 2 == 1 ? nil : videoSource(frame: index))
         }
-        viewModel.state.agentClaims.documents = ["@assistant-alice:matrix.org": .make(translation: .producing("uk", speakers: ["@bob:matrix.org"]), recording: true)]
-        viewModel.state.agentClaims.speaking = ["@assistant-alice:matrix.org"]
-        viewModel.state.agentCenter.isAvailable = true
-        viewModel.state.agentCenter.isConfigured = true
+        viewModel.state.setAgents(["@assistant-alice:matrix.org": .make(translation: .producing("uk", speakers: ["@bob:matrix.org"]), recording: true)],
+                                  speaking: ["@assistant-alice:matrix.org"])
+        viewModel.state.agentCenter = agentCenter()
         return viewModel
     }
 
@@ -798,17 +737,11 @@ struct NativeCallScreen_Previews: PreviewProvider, TestablePreview, SpiralGatedP
                                           "@assistant-alice:matrix.org": .init(displayName: "Alice's Assistant")]
         // The wave is the agent's document claim confirmed by the speaking
         // signal (the SpiralAgentDock rule), never a timer. REC is the
-        // recorder's DOCUMENT claim — the REST session below is control.
-        viewModel.state.agentClaims.documents = ["@assistant-alice:matrix.org": .make(translation: .producing("de", speakers: ["@bob:matrix.org"]), recording: true)]
-        viewModel.state.agentClaims.speaking = ["@assistant-alice:matrix.org"]
-        viewModel.state.agentCenter.isAvailable = true
-        viewModel.state.agentCenter.isConfigured = true
-        viewModel.state.agentCenter.sessions = [session(agentMxid: "@assistant-alice:matrix.org",
-                                                        sessionID: "session-1",
-                                                        isRecording: true),
-                                                session(agentMxid: "@notetaker-bob:matrix.org",
-                                                        sessionID: "session-2",
-                                                        isRecording: false)]
+        // recorder's DOCUMENT claim.
+        viewModel.state.setAgents(["@assistant-alice:matrix.org": .make(translation: .producing("de", speakers: ["@bob:matrix.org"]), recording: true)],
+                                  speaking: ["@assistant-alice:matrix.org"])
+        // None of the person's own is read: a language somebody else's assistant brings has the 文A button's dot.
+        viewModel.state.agentCenter = agentCenter()
         return viewModel
     }
 
@@ -831,10 +764,9 @@ struct NativeCallScreen_Previews: PreviewProvider, TestablePreview, SpiralGatedP
         viewModel.state.videoTiles = [NativeCallVideoTile(participant: remote, source: remoteFrame.map(videoSource)),
                                       NativeCallVideoTile(participant: local, source: videoSource(frame: 2))]
         viewModel.state.isPeerSettled = true
-        viewModel.state.agentClaims.documents = ["@assistant-alice:matrix.org": .make(translation: .producing("en", speakers: ["@bob:matrix.org"]), recording: true)]
-        viewModel.state.agentClaims.speaking = ["@assistant-alice:matrix.org"]
-        viewModel.state.agentCenter.isAvailable = true
-        viewModel.state.agentCenter.isConfigured = true
+        viewModel.state.setAgents(["@assistant-alice:matrix.org": .make(translation: .producing("en", speakers: ["@bob:matrix.org"]), recording: true)],
+                                  speaking: ["@assistant-alice:matrix.org"])
+        viewModel.state.agentCenter = agentCenter()
         viewModel.state.bindings.isVideoChromeHidden = isChromeHidden
         return viewModel
     }
@@ -847,8 +779,7 @@ struct NativeCallScreen_Previews: PreviewProvider, TestablePreview, SpiralGatedP
     static func makeNoAgentViewModel() -> NativeCallScreenViewModel {
         let viewModel = makeViewModel()
         viewModel.state.callState = .connected
-        viewModel.state.agentCenter.isAvailable = true
-        viewModel.state.agentCenter.isConfigured = true
+        viewModel.state.agentCenter = agentCenter()
         viewModel.state.participants = [participant("@alice:matrix.org", isLocal: true),
                                         participant("@bob:matrix.org", isSpeaking: true)]
         viewModel.state.memberProfiles = ["@bob:matrix.org": .init(displayName: "Mira Testova")]
@@ -862,20 +793,11 @@ struct NativeCallScreen_Previews: PreviewProvider, TestablePreview, SpiralGatedP
         let assistant = "@assistant-alice:matrix.org"
         viewModel.state.participants.append(participant(assistant, role: .agent))
         viewModel.state.memberProfiles[assistant] = .init(displayName: "Alice's Assistant")
-        viewModel.state.agentClaims.documents = [assistant: .make(summaryArmed: true)]
-        var paused = NativeAgentCenterTranslation.unknown
-        paused.effective.forLanguage = "uk"
-        paused.effective.stoppedReason = .translationPaused
-        paused.effective.pause = .untilChanged
-        viewModel.state.agentCenter.ownAgentMxids = [assistant]
-        viewModel.state.agentCenter.sessions = [NativeAgentCenterSession(sessionID: "session-1",
-                                                                         agentMxid: assistant,
-                                                                         canControl: true,
-                                                                         isEnding: false,
-                                                                         recording: .init(isEnabled: false, revision: 1, delivery: .notArmed, isStopped: false),
-                                                                         summary: .init(isEnabled: true, revision: 1, delivery: .notArmed, isStopped: false),
-                                                                         translation: paused,
-                                                                         conversation: .unknown)]
+        viewModel.state.setAgents([assistant: .make(summaryArmed: true)])
+        var paused = session("session-1", of: assistant)
+        paused.summary.isEnabled = true
+        paused.translation = NativeAgentCenterFixture.Session.translation(into: "uk", isPaused: true)
+        viewModel.state.agentCenter = agentCenter(ofSessions: [paused])
         return viewModel
     }
 
@@ -893,15 +815,16 @@ struct NativeCallScreen_Previews: PreviewProvider, TestablePreview, SpiralGatedP
                               isLocal: isLocal)
     }
 
-    static func session(agentMxid: String, sessionID: String, isRecording: Bool) -> NativeAgentCenterSession {
-        NativeAgentCenterSession(sessionID: sessionID,
-                                 agentMxid: agentMxid,
-                                 canControl: true,
-                                 isEnding: false,
-                                 recording: .init(isEnabled: isRecording, revision: 1, delivery: .notArmed, isStopped: false),
-                                 summary: .init(isEnabled: false, revision: 1, delivery: .notArmed, isStopped: false),
-                                 translation: .unknown,
-                                 conversation: .unknown)
+    static func session(_ id: String, of agent: String, isRecording: Bool = false) -> NativeAgentCenterFixture.Session {
+        .init(id: id, agent: agent, recording: .init(isEnabled: isRecording, revision: 1), summary: .init(revision: 1))
+    }
+
+    /// The platform answered, with one's own assistants' `sessions` in the call.
+    static func agentCenter(ofSessions sessions: [NativeAgentCenterFixture.Session] = []) -> NativeAgentCenterSnapshot {
+        let fixture = NativeAgentCenterFixture()
+        fixture.sessions = sessions
+        fixture.load()
+        return fixture.snapshot()
     }
 
     /// A preview/session pair that never touches LiveKit: the default
@@ -910,6 +833,7 @@ struct NativeCallScreen_Previews: PreviewProvider, TestablePreview, SpiralGatedP
     /// AccessibilityTests.
     static func makePreviewTransport() -> NativeCallTransportMock {
         let transport = NativeCallTransportMock()
+        transport.underlyingLink = .up
         transport.underlyingEvents = Empty().eraseToAnyPublisher()
         transport.localIdentity = "@alice:matrix.org:DEVICE"
         transport.underlyingIsLocalSpeaking = false
@@ -931,13 +855,13 @@ struct NativeCallScreen_Previews: PreviewProvider, TestablePreview, SpiralGatedP
         return NativeCallScreenViewModel(session: NativeCallSession(rtcSession: rtcSession,
                                                                     isRoomEncrypted: true,
                                                                     notifyRoom: true,
-                                                                    configuration: .init(media: isVideoCall ? .video : .audio, scope: scope),
+                                                                    configuration: .init(media: isVideoCall ? .video : .audio, scope: scope,
+                                                                                         chat: .init(joined: ["@alice:matrix.org", "@assistant-alice:matrix.org"], hinted: [])),
                                                                     transport: makePreviewTransport()),
                                          callKitService: CallKitServiceMock(.init()),
                                          agentCenter: NativeAgentCenterController(agentPlatformService: nil,
                                                                                   roomID: "!room:matrix.org",
-                                                                                  roomMemberMxids: { [] },
-                                                                                  inviteAgent: { _ in false }),
+                                                                                  room: .none),
                                          appMediator: AppMediatorMock(.init()),
                                          audioRouting: .inert, // AGENT-PLATFORM (407)
                                          mediaProvider: mediaProvider, // AGENT-PLATFORM (Brief 0083)
@@ -949,7 +873,8 @@ struct NativeCallScreen_Previews: PreviewProvider, TestablePreview, SpiralGatedP
                                          // hero. The dialing/ended header renders identity
                                          // from this, not from the (empty) call roster.
                                          roomAvatar: .heroes([UserProfile(userID: "@mira:matrix.org",
-                                                                          displayName: "Mira Testova")]))
+                                                                          displayName: "Mira Testova")]),
+                                         myLanguageStore: .onDevice(of: nil))
     }
 }
 
@@ -977,7 +902,7 @@ final class NativeCallPreviewVideoRenderer: NativeCallVideoRendering {
         false
     }
 
-    func pictureInPictureVideoView(for source: NativeCallVideoSource) -> UIView? {
+    func pictureInPictureVideoView(for source: NativeCallVideoSource, onDrawingChange: @escaping (Bool) -> Void) -> UIView? {
         nil
     }
 

@@ -62,6 +62,24 @@ extension DevE2ETestCase {
         return true
     }
     
+    /// A button of the start screen, once a tap can land. 1.0.5 covers the
+    /// screen with «signed out» for an account the server ended (a run before
+    /// this one deleted it), and only once the server has answered.
+    func tapOnStartScreen(_ button: XCUIElement, _ what: String) throws {
+        try require(button, timeout: 30, what)
+        let noticeRead = element(A11yIdentifiers.remoteLogoutScreen.done)
+        let reachable = waitUntil(30) {
+            if canTap(noticeRead) { noticeRead.tap() }
+            return !noticeRead.exists && canTap(button)
+        }
+        guard reachable else {
+            attachHierarchy("\(what) can't be tapped")
+            throw DevE2EError.flow("\(what) can't be tapped")
+        }
+        settle(1)
+        try tap(button, what)
+    }
+
     /// The MXID Settings shows; Settings is closed again.
     func currentAccount() throws -> String {
         try openSettings()
@@ -111,7 +129,7 @@ extension DevE2ETestCase {
 
     func signInWithPassword(_ person: DevE2EFixture.Person) async throws {
         guard let passwordFile = person.passwordFile else { throw DevE2EError.flow("\(person.mxid) has no password file") }
-        try tap(startSignIn, timeout: 30, "Sign in")
+        try tapOnStartScreen(startSignIn, "Sign in")
         try confirmWebAuthenticationSheet()
 
         let username = webView.textFields.matching(NSPredicate(format: "label CONTAINS[c] 'Username'")).firstMatch
@@ -130,9 +148,9 @@ extension DevE2ETestCase {
     }
 
     /// MAS remembers the last web session: a signed-in one offers «Sign out» /
-    /// «Use another account», a deleted one «Account deleted» with «Sign in».
+    /// «Another account», a deleted one «Account deleted» with «Sign in».
     func passRememberedMASSession(until page: XCUIElement) throws {
-        let leave = webView.buttons.matching(NSPredicate(format: "label == 'Sign out' OR label == 'Use another account' OR label == 'Sign in'")).firstMatch
+        let leave = webView.buttons.matching(NSPredicate(format: "label == 'Sign out' OR label == 'Another account' OR label == 'Use another account' OR label == 'Sign in'")).firstMatch
         for _ in 0..<3 {
             guard firstAppearing([page, leave], timeout: 30) == 1 else { return }
             leave.tap()
@@ -262,9 +280,9 @@ extension DevE2ETestCase {
     // MARK: - Registration (identity-login, seed phrase)
 
     /// From the start screen, the invitation `spiral://join/<inviteCode>`:
-    /// Create account → the dev MAS → identity-login, the Terms ticked, the
-    /// phrase read off the page and confirmed. With `checkTermsRefusal` it
-    /// first submits without the tick and requires the page to refuse. With
+    /// Create account → the dev MAS → identity-login, one question a step
+    /// since 2026-11-21: the name, the username, the Terms, the phrase. With
+    /// `checkTermsRefusal` the Terms step must not go on before the tick. With
     /// `inviter` the banner must name them before Create account.
     func registerWithSeedPhrase(_ person: DevE2EFixture.Person, inviteCode: String, inviter: String? = nil,
                                 checkTermsRefusal: Bool) async throws {
@@ -276,58 +294,112 @@ extension DevE2ETestCase {
             let named = waitUntil(30) { banner.label.contains(inviter) }
             guard named else { throw DevE2EError.flow("the banner does not name \(inviter): '\(banner.label)'") }
         }
-        try tap(element(A11yIdentifiers.authenticationStartScreen.createAccount), "Create account")
+        // The invitation swaps the two buttons, so a tap at once can hit the one on its way out.
+        try tapOnStartScreen(element(A11yIdentifiers.authenticationStartScreen.createAccount), "Create account")
         try confirmWebAuthenticationSheet()
 
         let seedPhrase = webControl(NSPredicate(format: "label CONTAINS[c] 'Seed Phrase'"))
         try passRememberedMASSession(until: seedPhrase)
         try tap(seedPhrase, timeout: 30, "MAS › Continue with Seed Phrase")
-        try tap(webControl(NSPredicate(format: "label == 'Create account'")), timeout: 30, "identity-login › the Create account tab")
+        try openNameStep()
 
-        let username = webView.textFields["Username"].firstMatch
-        try require(username, "identity-login › Username")
-        username.tap()
-        settle(1)
-        dismissKeyboardTip()
-        username.typeText(person.localpart)
-        dismissWebKeyboard() // the keyboard's bar covers the next field
-        let displayName = webView.textFields["Display name"].firstMatch
-        displayName.tap()
-        settle(1)
-        displayName.typeText(person.displayName) // Cyrillic on purpose: typeText, not HID
-        dismissWebKeyboard()
+        // Cyrillic on purpose: typeText, not HID.
+        try answer("Display name", person.displayName, "identity-login › the name")
+        // «Next» waits for the page to find the username free.
+        try answer("Username", person.localpart, "identity-login › the username")
 
-        let continueButton = webView.buttons.matching(NSPredicate(format: "label == 'Continue'")).firstMatch
+        try require(termsRow(), timeout: 20, "identity-login › the Terms step")
         if checkTermsRefusal {
-            try tap(continueButton, "identity-login › Continue without the Terms")
-            let refusal = webView.staticTexts["Confirm you are 16 or older and accept the Terms of Use and the Privacy Policy to continue."].firstMatch
-            guard refusal.waitForExistence(timeout: 10) else {
-                throw DevE2EError.flow("identity-login went on without the Terms ticked")
+            guard nextButton.exists, !nextButton.isEnabled else {
+                throw DevE2EError.flow("identity-login offers Next without the Terms ticked")
             }
-            guard !webView.buttons["Show"].exists else {
+            tapFrame(nextButton)
+            settle(1)
+            guard !phraseCover.exists else {
                 throw DevE2EError.flow("the phrase step opened without the Terms ticked")
             }
         }
         try tickTerms()
-        try tap(continueButton, "identity-login › Continue")
+        try tap(nextButton, "identity-login › the Terms › Next")
 
-        try tap(webView.buttons["Show"].firstMatch, timeout: 30, "identity-login › Show the phrase")
+        try tap(phraseCover, timeout: 30, "identity-login › Show the words")
         settle(1)
         _ = try readPhraseWords()
-        // No word quiz since 2026-11-19: Show unlocked the tick, the tick
-        // unlocks «Create account and sign in».
-        let saved = webView.switches.matching(NSPredicate(format: "label BEGINSWITH 'I have saved the phrase'")).firstMatch
-        try require(saved, "identity-login › I have saved the phrase")
-        try revealInWeb(saved, "identity-login › I have saved the phrase")
+        // No word quiz since 2026-11-19: showing the words unlocked the tick, the tick
+        // unlocks «Create account».
+        let saved = webPage.switches.matching(NSPredicate(format: "label CONTAINS 'written the phrase down'")).firstMatch
+        try require(saved, "identity-login › I've written the phrase down")
+        try revealInWeb(saved, "identity-login › I've written the phrase down")
         tapFrame(saved)
         settle(0.5)
-        let create = webView.buttons["Create account and sign in"].firstMatch
-        try require(create, "identity-login › Create account and sign in")
-        try revealInWeb(create, "identity-login › Create account and sign in")
-        guard create.isEnabled else { throw DevE2EError.flow("Create account stays off: the phrase was not acknowledged") }
+        let create = webPage.buttons["Create account"].firstMatch
+        try require(create, "identity-login › Create account")
+        guard waitUntil(5, { create.isEnabled }) else { throw DevE2EError.flow("Create account stays off: the phrase was not acknowledged") }
         create.tap()
-        try tap(webView.buttons["Skip"].firstMatch, timeout: 60, "identity-login › skip the passkey")
+        try tap(webPage.buttons["Later"].firstMatch, timeout: 60, "identity-login › the passkey, Later")
         try finishWebSignIn()
+    }
+
+    /// The page itself, without Safari's own controls: the keyboard's bar and
+    /// its return key are called «Next» too.
+    private var webPage: XCUIElement {
+        webView.webViews.firstMatch
+    }
+
+    /// Lies over the words until tapped; it is the only «Show» while it is up.
+    private var phraseCover: XCUIElement {
+        webPage.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Show the words'")).firstMatch
+    }
+
+    private var nextButton: XCUIElement {
+        webPage.buttons["Next"].firstMatch
+    }
+
+    /// Up to «What's your name?». An invitation opens «Sign up» by itself, and
+    /// the question how to sign in shows only where there is a choice.
+    private func openNameStep() throws {
+        let name = webPage.textFields["Display name"].firstMatch
+        let withPhrase = webPage.radioButtons.matching(NSPredicate(format: "label CONTAINS[c] 'phrase'")).firstMatch
+        let signUp = webControl(NSPredicate(format: "label == 'Sign up'"))
+        for _ in 0..<3 {
+            // The tab is there before the page's script opens a step: wait for the step first.
+            switch firstAppearing([name, withPhrase], timeout: 20) {
+            case 0:
+                return
+            case 1:
+                tapFrame(withPhrase)
+                try tap(webPage.buttons["Create with a phrase"].firstMatch, "identity-login › Create with a phrase")
+            default:
+                if signUp.exists { signUp.tap() }
+            }
+            settle(1)
+        }
+        // No phrase is on the page yet: its texts say which step it stopped at.
+        let page = try staticTexts(in: webView.snapshot()).map(\.label).joined(separator: " | ")
+        throw DevE2EError.flow("identity-login › «What's your name?» did not appear; the page says: \(page.prefix(400))")
+    }
+
+    /// Types one step's answer and goes on.
+    private func answer(_ field: String, _ text: String, _ what: String) throws {
+        let input = webPage.textFields[field].firstMatch
+        try require(input, timeout: 20, what)
+        // The page suggests a username from the name: go to its end and delete it. An empty field reads as its placeholder.
+        input.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
+        settle(1)
+        dismissKeyboardTip()
+        if let suggested = input.value as? String, !suggested.isEmpty, suggested != input.placeholderValue {
+            input.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: suggested.count))
+        }
+        input.typeText(text)
+        guard input.value as? String == text else {
+            throw DevE2EError.flow("\(what): the field holds '\(input.value as? String ?? "")', not '\(text)'")
+        }
+        dismissWebKeyboard()
+        guard waitUntil(20, { nextButton.exists && nextButton.isEnabled }) else {
+            attachHierarchy("Next stays off")
+            throw DevE2EError.flow("\(what): Next stays off")
+        }
+        try tap(nextButton, "\(what) › Next")
     }
 
     /// A button, link or tab on a web page: WebKit exposes `<a>` and
@@ -364,17 +436,21 @@ extension DevE2ETestCase {
         settle(0.5)
     }
 
+    /// The Terms checkbox, or its text: its label holds the two links.
+    private func termsRow() -> XCUIElement {
+        let predicate = NSPredicate(format: "label BEGINSWITH 'I am 16 or older and I agree to the'")
+        let candidates = [webPage.switches, webPage.checkBoxes, webPage.staticTexts].map { $0.matching(predicate).firstMatch }
+        return firstAppearing(candidates, timeout: 20).map { candidates[$0] } ?? candidates[0]
+    }
+
     private func tickTerms() throws {
         // The checkbox's text holds the Terms and Privacy links, and since
         // decision 205's «16 or older» it runs to two lines. WebKit may expose
         // the box, or only the text, with the whole row's frame: a tap on its
         // centre lands on a link and the sheet leaves the form. So tap the
         // row's left edge, where the box is.
-        let predicate = NSPredicate(format: "label BEGINSWITH 'I am 16 or older and I agree to the'")
-        let candidates = [webView.switches, webView.checkBoxes, webView.staticTexts].map { $0.matching(predicate).firstMatch }
-        guard let row = firstAppearing(candidates, timeout: 20).map({ candidates[$0] }) else {
-            throw DevE2EError.flow("identity-login › the Terms checkbox did not appear within 20 s")
-        }
+        let row = termsRow()
+        try require(row, "identity-login › the Terms checkbox")
         // A coordinate tap skips XCUITest's own scrolling: bring the row into reach first.
         try revealInWeb(row, "identity-login › the Terms checkbox")
         let frame = row.frame
@@ -390,31 +466,31 @@ extension DevE2ETestCase {
             : CGVector(dx: frame.minX - webView.frame.minX + (row.elementType == .staticText ? -22 : 12),
                        dy: frame.minY - webView.frame.minY + 12)
         origin.withOffset(point).tap()
-        // Still on the form — a link that took the tap would leave it.
-        let continueButton = webView.buttons.matching(NSPredicate(format: "label == 'Continue'")).firstMatch
-        let end = Date().addingTimeInterval(5)
-        while !(continueButton.exists && continueButton.isHittable), Date() < end { settle(0.3) }
-        guard continueButton.exists, webView.staticTexts.matching(predicate).firstMatch.exists else {
-            throw DevE2EError.flow("identity-login › ticking the Terms left the form (a link took the tap)")
+        // Still on the step, and the tick took: a link that took the tap would leave it.
+        guard waitUntil(5, { nextButton.exists && nextButton.isEnabled }) else {
+            attachHierarchy("the Terms not ticked")
+            throw DevE2EError.flow("identity-login › ticking the Terms did not turn Next on (a link may have taken the tap)")
         }
     }
 
-    /// The 12 words of the phrase plate, in order. They sit between the
-    /// plate's lead text and its warning; numbers are hidden from AX.
+    /// The 12 words of the phrase card, in order: 1-6 down the left, 7-12
+    /// down the right. They sit between the step's lead text and the warning;
+    /// the numbers are hidden from AX.
     private func readPhraseWords() throws -> [String] {
         let texts = try staticTexts(in: webView.snapshot())
-        guard let top = texts.first(where: { $0.label.hasPrefix("Write these 12 words") })?.frame,
-              let bottom = texts.first(where: { $0.label.hasPrefix("This is your only way to sign in") })?.frame else {
-            throw DevE2EError.flow("the phrase plate is not on the page")
+        guard let top = texts.first(where: { $0.label.hasPrefix("In order") })?.frame,
+              let bottom = texts.first(where: { $0.label.contains("keep this phrase") })?.frame else {
+            throw DevE2EError.flow("the phrase card is not on the page")
         }
         let words = texts
             .filter { $0.frame.minY > top.maxY && $0.frame.maxY < bottom.minY && $0.label.range(of: "^[a-z]+$", options: .regularExpression) != nil }
-            .sorted { ($0.frame.minY.rounded(), $0.frame.minX) < ($1.frame.minY.rounded(), $1.frame.minX) }
-            .map(\.label)
-        guard words.count == 12 else {
-            throw DevE2EError.flow("the phrase plate showed \(words.count) words, not 12")
+        guard words.count == 12, let left = words.map(\.frame.minX).min(), let right = words.map(\.frame.minX).max() else {
+            throw DevE2EError.flow("the phrase card showed \(words.count) words, not 12")
         }
+        let middle = (left + right) / 2
         return words
+            .sorted { ($0.frame.minX > middle ? 1 : 0, $0.frame.minY) < ($1.frame.minX > middle ? 1 : 0, $1.frame.minY) }
+            .map(\.label)
     }
 
     /// Swipes the web page until the element's frame is on screen.

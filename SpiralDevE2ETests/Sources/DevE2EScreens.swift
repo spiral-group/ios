@@ -74,9 +74,9 @@ extension DevE2ETestCase {
     func openCatalogueLink(roomNamed roomName: String) async throws {
         try await openLink("spiral:///catalog/\(fixture.catalogTemplate)")
         let room = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@ AND identifier CONTAINS %@",
-                                                                        A11yIdentifiers.roomSelectionScreen.room(""), roomName)).firstMatch
+                                                                        A11yIdentifiers.spiralChatPickerScreen.room(""), roomName)).firstMatch
         try tap(room, timeout: 30, "the chat picker's row '\(roomName)'")
-        try tap(element(A11yIdentifiers.roomSelectionScreen.confirm), "the chat picker's Continue")
+        try tap(element(A11yIdentifiers.spiralChatPickerScreen.confirm), "the chat picker's Continue")
         let title = element(A11yIdentifiers.interactivePostCatalogScreen.currentTitle)
         try require(title, timeout: 30, "the catalogue on a template")
         XCTAssertTrue(title.label.contains("Poll with names"), "the link must open the catalogue on its own template")

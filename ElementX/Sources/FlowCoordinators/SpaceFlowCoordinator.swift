@@ -647,7 +647,7 @@ class SpaceFlowCoordinator: FlowCoordinatorProtocol {
                 navigationStackCoordinator.setSheetCoordinator(nil)
             case .showRoomDirectory:
                 fatalError("Not implemented yet")
-            case .showUserProfile: // AGENT-PLATFORM (Brief 0073): the space picker has no invite row.
+            case .showUserProfile, .fromProfile: // AGENT-PLATFORM (Brief 0073): the space picker has no invite row.
                 navigationStackCoordinator.setSheetCoordinator(nil)
             }
         }

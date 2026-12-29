@@ -8,5 +8,6 @@ import Foundation
 enum SpiralTabSymbol {
     static let chats = "spiral.chats.fill"
     static let feed = "spiral.feed.crest.fill"
+    static let calls = "spiral.calls.fill"
     static let agents = "spiral.peek.layers"
 }

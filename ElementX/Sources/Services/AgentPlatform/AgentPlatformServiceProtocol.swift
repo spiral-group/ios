@@ -28,6 +28,7 @@
 import AgentPlatformClient
 import Combine
 import Foundation
+import MatrixRustSDK
 
 // sourcery: AutoMockable
 /// Owner-scoped service for the Agent Platform REST API
@@ -54,8 +55,7 @@ protocol AgentPlatformServiceProtocol: RoomToolsServiceProtocol {
     // MARK: - Approvals
 
     /// `GET /api/v1/me/notifications` (Brief 0041 D3, ADR-0054).
-    /// The notifications hub payload: needs-action union (pending
-    /// approvals + verifications) + a cursor-
+    /// The notifications hub payload: the pending approvals + a cursor-
     /// addressed activity page + the last-seen marker + unseen
     /// count. `activityCursor == nil` fetches the first page.
     func fetchNotifications(activityCursor: String?,
@@ -102,37 +102,6 @@ protocol AgentPlatformServiceProtocol: RoomToolsServiceProtocol {
     /// final Matrix message landed, didn't, or failed mid-send
     /// (in which case the UI surfaces a retry CTA).
     func decideApproval(id: String, decision: ApprovalDecision) async -> Result<ApprovalDecisionResult, AgentPlatformError>
-
-    // MARK: - Cross-signing verifications (S156)
-
-    /// `GET /api/v1/agents/:agent_id/verifications`. Returns the
-    /// non-terminal verification approvals where the owner must
-    /// compare SAS emojis with the requester out-of-band and
-    /// decide. Lifecycle is owner-driven; the orchestrator only
-    /// produces the row, it never confirms on the user's behalf.
-    func listVerificationsForAgent(agentID: String) async -> Result<[VerificationSummary], AgentPlatformError>
-
-    /// `GET /api/v1/verifications/:id`. Returns the full
-    /// verification approval including the 7 SAS emojis if the
-    /// flow has reached the `pending_owner` state. Before that
-    /// (`pending_dh_exchange`) the `emojis` field is nil and
-    /// the UI surfaces a "waiting for emojis" copy.
-    func fetchVerification(id: String) async -> Result<VerificationDetail, AgentPlatformError>
-
-    /// `POST /api/v1/verifications/:id/confirm` with body
-    /// `{"comparison_acknowledged": true}`. Implementing types
-    /// MUST always send `comparison_acknowledged: true` — the UI
-    /// gates the call behind a strict-SAS checkbox so by the
-    /// time the action fires the owner has already
-    /// acknowledged. Returns the updated row (state moves to
-    /// `awaiting_remote_done`).
-    func confirmVerification(id: String) async -> Result<VerificationDetail, AgentPlatformError>
-
-    /// `POST /api/v1/verifications/:id/reject`. Empty body. The
-    /// owner explicitly declines (or the SAS emojis didn't
-    /// match). Returns the updated row (state moves to
-    /// `cancelled`).
-    func rejectVerification(id: String) async -> Result<VerificationDetail, AgentPlatformError>
 
     // MARK: - Agent activity (Phase R3.5 E1)
 
@@ -220,6 +189,9 @@ protocol AgentPlatformServiceProtocol: RoomToolsServiceProtocol {
     /// Who registered through the caller's links, newest first
     /// (`GET /api/v1/me/invite/joined`).
     func fetchMyInviteJoined() async -> Result<[InviteJoinedEntry], AgentPlatformError>
+    /// 1.0.5: the same list in pages, for a link without a limit. `cursor` is the page before's `nextCursor`; nil asks
+    /// for the newest.
+    func fetchInviteJoinedPage(after cursor: String?) async -> Result<InviteJoinedPage, AgentPlatformError>
     /// 1.0.3: who invited the account, and whether its welcome («X invited you») is still owed
     /// (`GET /api/v1/me/invited-by`); `nil` without a personal link.
     func fetchInvitedBy() async -> Result<InvitedBy?, AgentPlatformError>
@@ -409,51 +381,24 @@ protocol AgentPlatformServiceProtocol: RoomToolsServiceProtocol {
 
     // MARK: - In-call agent session controls (Brief 0054 / ADR-0071)
 
-    /// `GET /api/v1/voice-sessions` filtered to the given room's
-    /// live sessions. Backs the Element Call widget's
-    /// `spiralBridge.getSessions()`.
-    func voiceSessionControlContexts(roomID: String) async -> Result<[VoiceSessionControlContext], VoiceControlsError>
-
-    /// `GET /api/v1/voice-sessions/{id}/controls`.
-    func voiceSessionControls(sessionID: String) async -> Result<VoiceControlsState, VoiceControlsError>
+    /// Sends one of the call's Agent Center requests (`SpiralAgentCenter`) and gives its answer back as it came: the
+    /// status, `0` when none did, and the body. Rust reads it. Not for `listOwnAgents`, `readCatalog` and `resume`, which
+    /// are the app's own calls. A control's write is sent again while the platform can't act for the agent in the room yet.
+    func agentCenterAnswer(to request: SpiralAgentCenterRequest, roomID: String) async -> PlatformAnswer
+    
+    // MARK: Phone lookup (1.0.5, Brief 0088)
+    
+    /// The answer to one of the phone routes' requests as it came; Rust reads it.
+    func phoneLookupAnswer(to request: PhoneLookupRequest) async -> SpiralPhoneLookupAnswer
+    
+    /// A one-time page that confirms a phone number for the account (`POST /me/phone-link`).
+    func createPhoneLink() async -> Result<IdentityPageLink, AgentPlatformError>
+    
+    /// Puts the number that page confirmed on the account (`POST /me/phone/complete`).
+    func completePhone(code: PhoneLinkCode) async -> PhoneLinkAnswer
 
     /// `GET /api/v1/voice/languages` (ADR-0094 A.8) — the voice-translation catalog, for anyone signed in.
-    func voiceLanguages() async -> Result<[VoiceControlsCatalogLanguage], VoiceControlsError>
-
-    /// `PUT /api/v1/voice-sessions/{id}/controls/translation`
-    /// (`state: enabled`, ADR-0094 A.2). CAS-guarded by `revision`; 0 = no
-    /// override row yet. A 503 is retried within the service's bound, on its `Retry-After` (`setVoiceSwitch`).
-    func setVoiceTranslation(sessionID: String, params: VoiceTranslationParams, revision: Int32) async -> Result<VoiceControlsState, VoiceControlsError>
-
-    /// `PUT /api/v1/voice-sessions/{id}/controls/translation`
-    /// (`state: disabled`). A 503 is retried as `setVoiceSwitch`'s.
-    func disableVoiceTranslation(sessionID: String, revision: Int32) async -> Result<VoiceControlsState, VoiceControlsError>
-
-    /// `POST /api/v1/agents/{id}/voice-sessions` with attach-time
-    /// controls (Brief 0055): add the agent to THIS call,
-    /// session-scoped (`leave_policy=call_end`), configured
-    /// explicitly. Returns the new session id (or the existing one on
-    /// a benign 409). A 503 comes back as `.serviceUnavailable`: the
-    /// caller retries it, re-inviting the agent if the retry needs it.
-    func attachVoiceAgent(agentID: String, roomID: String, params: VoiceAttachParams) async -> Result<String, VoiceControlsError>
-
-    /// `DELETE /api/v1/voice-sessions/{id}` — remove the agent from
-    /// the call (live teardown backend-side).
-    func endVoiceSession(sessionID: String) async -> Result<Void, VoiceControlsError>
-
-    /// `GET /api/v1/voice-sessions/{id}` — where an attached session is, and why it ended (question 387, B1).
-    func voiceSessionProgress(sessionID: String) async -> Result<VoiceSessionProgress, VoiceControlsError>
-
-    /// `GET /api/v1/agents/{id}/voice-sessions/join-check` — can the owner's agent join a call in this room
-    /// (question 387, B4). A fact the backend could not read is `.unavailable`, not an answer.
-    func voiceJoinCheck(agentID: String, roomID: String) async -> Result<VoiceJoinCheckReason, VoiceControlsError>
-
-    /// `PUT …/controls/{control}` with `state=enabled|disabled` and no
-    /// params — every on/off session control, CAS-guarded by `revision`.
-    /// A 503 (the agent hasn't joined the room yet) changed nothing and is
-    /// retried within the service's bound, on its `Retry-After` up to 5 s,
-    /// as `/tools`' is; after the last try it is the answer.
-    func setVoiceSwitch(sessionID: String, control: VoiceSessionSwitch, enabled: Bool, revision: Int32) async -> Result<VoiceControlsState, VoiceControlsError>
+    func voiceLanguages() async -> Result<[SpiralCatalogLanguage], AgentPlatformError>
 }
 
 // MARK: - DTOs (lifecycle-stable mirrors of generated types)
@@ -507,10 +452,10 @@ nonisolated struct ApprovalSummary: Equatable, Identifiable {
 // MARK: - Notifications hub (Brief 0041, ADR-0054)
 
 /// One page of the notifications hub. `needsAction` is always the
-/// FULL pending set (both families, TTL-bounded); `activity`
+/// FULL pending set of approvals, newest first; `activity`
 /// is the requested page of the terminal-outcome chronology.
 nonisolated struct NotificationsSnapshot: Equatable {
-    let needsAction: [NeedsActionItem]
+    let needsAction: [ApprovalSummary]
     let activity: [AgentActivityEntry]
     /// Non-nil iff the activity page filled exactly `limit` rows.
     let nextActivityCursor: String?
@@ -553,33 +498,6 @@ nonisolated struct VisitorMessage: Equatable, Identifiable {
     /// What they wrote, as written; empty for a missed call.
     let body: String
     let createdAt: Date
-}
-
-/// Union row for the pinned "Needs action" section. Each family
-/// keeps its existing summary type so detail routing reuses the
-/// screens that already exist (ApprovalDetail handles approvals;
-/// VerificationDetail handles verifications).
-nonisolated enum NeedsActionItem: Equatable, Identifiable {
-    case approval(ApprovalSummary)
-    case verification(VerificationSummary)
-
-    /// Family-prefixed so ids never collide across families in one
-    /// SwiftUI `ForEach`.
-    var id: String {
-        switch self {
-        case .approval(let approval): "approval-\(approval.id)"
-        case .verification(let verification): "verification-\(verification.id)"
-        }
-    }
-
-    /// Shared sort key — the hub interleaves the two families
-    /// newest-first inside the pinned section.
-    var createdAt: Date {
-        switch self {
-        case .approval(let approval): approval.createdAt
-        case .verification(let verification): verification.createdAt
-        }
-    }
 }
 
 /// Full approval shape consumed by `ApprovalDetailScreen`. Mirrors
@@ -834,136 +752,6 @@ nonisolated struct AgentEditPatch: Equatable {
         displayName == nil && avatarMXC == nil && visibility == nil && (persona?.isEmpty ?? true)
             && roleBrief == nil && voiceLanguage == nil && visitorPolicy == nil && paused == nil
     }
-}
-
-// MARK: - Verifications
-
-/// Domain-side state machine for a verification approval. Mirrors
-/// the backend's `VerificationApprovalState` (`pending_dh_exchange`
-/// → `pending_owner` → `awaiting_remote_done` → `confirmed` /
-/// `cancelled`). Stored as a string on the wire; we parse to this
-/// enum at the service boundary so the UI doesn't pattern-match
-/// on `String`.
-nonisolated enum AgentVerificationState: Equatable {
-    /// DH key exchange still in flight — emojis aren't available
-    /// yet. The list keeps the row visible (so the owner sees
-    /// "verification incoming") but the detail screen renders a
-    /// "waiting for emojis" placeholder.
-    case pendingDhExchange
-    /// SAS key phase reached, emojis available, owner must
-    /// decide. The detail screen renders the 7-emoji grid +
-    /// strict-SAS checkbox + Confirm/Reject buttons.
-    case pendingOwner
-    /// Owner confirmed; the request is now waiting for the
-    /// remote party's `m.key.verification.done` event. List
-    /// hides this state by default (backend's
-    /// `list_pending_for_agent` filters non-terminal only — so
-    /// this state is fleeting but legitimate).
-    case awaitingRemoteDone
-    /// Terminal: both parties signed and the cross-signing keys
-    /// are now trusted. Listed only on detail open if the
-    /// flow finished during the screen's lifetime.
-    case confirmed
-    /// Terminal: someone cancelled (owner rejected, remote
-    /// dropped, deadline elapsed, MAC mismatched, …). The wire
-    /// `cancel_code` is preserved in `VerificationDetail` for
-    /// diagnostics.
-    case cancelled
-    /// Forward-compat: a future backend introduced a new state.
-    /// The UI degrades gracefully to "no actions available".
-    case unknown(rawValue: String)
-
-    var isActionable: Bool {
-        if case .pendingOwner = self { return true }
-        return false
-    }
-}
-
-/// One SAS emoji + its description, mapped from the backend's
-/// `EmojiResponse { glyph, description }`. The field name `symbol`
-/// (not `glyph`) is deliberate: it matches upstream Element X's
-/// `SessionVerificationEmoji` shape so the view layer can reuse
-/// the same `EmojiView` rendering recipe and the same SASL10n
-/// localised-description lookup. The service-layer mapper
-/// translates wire `glyph` → DTO `symbol`.
-///
-/// The order of elements in `VerificationDetail.emojis` is
-/// significant — both sides of the SAS exchange must agree on
-/// the same ordered list, in the same order, or the MAC check
-/// rejects.
-nonisolated struct VerificationEmoji: Equatable, Hashable {
-    /// Single emoji character (e.g. `🐶`). Named `symbol` to
-    /// match upstream `SessionVerificationEmoji.symbol`.
-    let symbol: String
-    /// Human-readable label (e.g. `"Dog"`). Run through
-    /// `SASL10n.localizedDescription(for:)` at render time so
-    /// the user sees the localised label, not the wire's
-    /// English-only string.
-    let description: String
-
-    /// The label in the user's language. Upstream keys the SAS table by
-    /// the emoji's index in the spec (26.11), so the wire's English name is
-    /// looked up in the English table first; an unknown name stays as sent.
-    @MainActor var localizedDescription: String {
-        guard let index = Self.indexByEnglishDescription[description.lowercased()] else { return description }
-        return SASL10n.localizedDescription(for: index) ?? description
-    }
-
-    /// Each English name in the spec's SAS table, lowercased, to its index. Internal for tests.
-    @MainActor static let indexByEnglishDescription: [String: Int] = {
-        guard let path = Bundle.app.path(forResource: "SAS", ofType: "strings", inDirectory: nil, forLocalization: "en"),
-              let table = NSDictionary(contentsOfFile: path) as? [String: String] else {
-            return [:]
-        }
-        return Dictionary(table.compactMap { key, value in Int(key).map { (value.lowercased(), $0) } },
-                          uniquingKeysWith: { first, _ in first })
-    }()
-}
-
-/// Slim row shape consumed by `VerificationsListScreen`. Mirrors
-/// the backend's `VerificationApprovalResponse` but only carries
-/// the fields the list cell renders.
-nonisolated struct VerificationSummary: Equatable, Identifiable {
-    let id: String
-    /// MXID of whoever requested the cross-signing verification.
-    /// Rendered as the row's primary label. Safe to log per
-    /// AGENTS.md (Matrix IDs are not secrets).
-    let requesterUserID: String
-    /// Optional device ID — surfaced as a small secondary label
-    /// so the owner can tell apart "Alice's iPhone" vs "Alice's
-    /// laptop" when the requester has multiple sessions.
-    let requesterDeviceID: String?
-    let state: AgentVerificationState
-    let createdAt: Date
-    /// Wall-clock instant the request expires; rendered as a
-    /// relative countdown ("expires in 4m 32s") on the cell.
-    let deadlineAt: Date
-}
-
-/// Full verification shape consumed by `VerificationDetailScreen`.
-/// Stronger than `VerificationSummary` — carries the emoji list
-/// (when `state == .pendingOwner`) and the diagnostic
-/// `cancelCode` (when `state == .cancelled`).
-nonisolated struct VerificationDetail: Equatable, Identifiable {
-    let id: String
-    let agentID: String
-    /// MXID of the agent's owner (the caller of the API). Logged
-    /// for diagnostics; not rendered.
-    let ownerUserID: String
-    let requesterUserID: String
-    let requesterDeviceID: String?
-    let state: AgentVerificationState
-    /// `nil` until `state == .pendingOwner` (the SAS key phase).
-    /// Exactly 7 entries when present — pinned by tests.
-    let emojis: [VerificationEmoji]?
-    /// Wire string, e.g. `"m.user"` (owner-rejected), `"m.mac"`
-    /// (MAC mismatch), `"m.timeout"`. Populated only when
-    /// `state == .cancelled`.
-    let cancelCode: String?
-    let createdAt: Date
-    let deadlineAt: Date
-    let decidedAt: Date?
-    let decidedBy: String?
 }
 
 // MARK: - Agent activity (Phase R3.5 E1)
@@ -1323,19 +1111,53 @@ nonisolated struct AIConsent: Equatable {
 /// reports it.
 nonisolated struct MyInvite: Equatable, Hashable {
     let link: SpiralInviteLink
+    /// Seats in all, never fewer than are taken (1.0.5). More than ten may have come while a link had no limit, and the server
+    /// then counts them as its seats; its release before still answers ten.
     let maxUses: Int
     /// Seats taken — reserved and completed.
     let used: Int
     let expiresAt: Date?
+    /// 1.0.5: any number of people may come by it. Its seats mean nothing then: what counts is `InviteJoinedPage.total`.
+    let isUnlimited: Bool
     
-    var seatsLeft: Int { max(0, maxUses - used) }
-    var isExhausted: Bool { seatsLeft == 0 }
+    init(link: SpiralInviteLink, maxUses: Int, used: Int, expiresAt: Date?, isUnlimited: Bool = false) {
+        self.link = link
+        self.maxUses = max(maxUses, used)
+        self.used = used
+        self.expiresAt = expiresAt
+        self.isUnlimited = isUnlimited
+    }
+    
+    var seatsLeft: Int {
+        max(0, maxUses - used)
+    }
+    
+    var isExhausted: Bool {
+        !isUnlimited && seatsLeft == 0
+    }
+    
+    /// How many seats are left, in words, under Start chat's row. A link without a limit has none to count (1.0.5).
+    var seatsLeftText: String? {
+        guard !isUnlimited else { return nil }
+        return isExhausted
+            ? UntranslatedL10n.screenInvitePeopleExhausted(maxUses)
+            : UntranslatedL10n.screenInvitePeopleSeatsLeft(seatsLeft, maxUses)
+    }
 }
 
 /// One person who registered through the caller's invite link.
 nonisolated struct InviteJoinedEntry: Equatable, Hashable {
     let userID: String
     let joinedAt: Date
+}
+
+/// 1.0.5: a page of those people, newest first.
+nonisolated struct InviteJoinedPage: Equatable {
+    let joined: [InviteJoinedEntry]
+    /// Everybody on the list, not only this page.
+    let total: Int
+    /// Asks for the page after this one; nil at the end.
+    let nextCursor: String?
 }
 
 /// 1.0.3: who invited the signed-in account (shown on Invite to Spiral), and whether the platform still owes it the

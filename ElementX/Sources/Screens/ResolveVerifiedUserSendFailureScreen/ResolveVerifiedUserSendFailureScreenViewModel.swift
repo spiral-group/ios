@@ -61,7 +61,8 @@ class ResolveVerifiedUserSendFailureScreenViewModel: ResolveVerifiedUserSendFail
         super.init(initialViewState: ResolveVerifiedUserSendFailureScreenViewState(currentFailure: failure,
                                                                                    currentMemberDisplayName: members[userID]?.displayName ?? userID,
                                                                                    isYou: userID == roomProxy.ownUserID,
-                                                                                   resendButtonTitle: resolver.resendTitle)) // AGENT-PLATFORM (spiral.28)
+                                                                                   resendButtonTitle: resolver.resendTitle, // AGENT-PLATFORM (spiral.28)
+                                                                                   discardButtonTitle: resolver.discard?.title)) // AGENT-PLATFORM (1.0.5)
     }
     
     // MARK: Public
@@ -74,6 +75,8 @@ class ResolveVerifiedUserSendFailureScreenViewModel: ResolveVerifiedUserSendFail
             act { await self.resolveAndResend() } // AGENT-PLATFORM: was `Task { await resolveAndResend() }`
         case .resend:
             act { await self.resend() } // AGENT-PLATFORM: was `Task { await resend() }`
+        case .discard:
+            act { await self.discard() } // AGENT-PLATFORM (1.0.5)
         case .cancel:
             close() // AGENT-PLATFORM (1.0.4): was `actionsSubject.send(.dismiss)`
         }
@@ -131,6 +134,20 @@ class ResolveVerifiedUserSendFailureScreenViewModel: ResolveVerifiedUserSendFail
             close() // AGENT-PLATFORM (1.0.4): was `actionsSubject.send(.dismiss)`
         case .failure(let error):
             MXLog.error("Failed to resend message: \(error)")
+            showFailureIndicator()
+        }
+    }
+    
+    // AGENT-PLATFORM (1.0.5): drops what was refused, for a person who won't lower anyone's trust.
+    private func discard() async {
+        guard let discard = resolver.discard else { return }
+        let result = await discard.action()
+        guard !isClosed else { return }
+        switch result {
+        case .success:
+            close()
+        case .failure(let error):
+            MXLog.error("Failed to discard the refused send: \(error)")
             showFailureIndicator()
         }
     }

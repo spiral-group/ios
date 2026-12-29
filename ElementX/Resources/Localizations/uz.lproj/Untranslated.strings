@@ -74,7 +74,6 @@
 "screen_notifications_hub_empty_title" = "Hammasi ko'rib chiqilgan";
 "screen_notifications_hub_empty_subtitle" = "Tasdiqlashlar, rozilik so'rovlari va agentlaringiz faoliyati shu yerda paydo bo'ladi.";
 "screen_notifications_hub_kind_approval" = "Tasdiqlash";
-"screen_notifications_hub_kind_verification" = "Tekshirish";
 "state_event_spiral_tools_updated" = "%1$@ agent vositalarini yangiladi";
 "state_event_spiral_tools_active" = "%1$@: %2$@";
 "state_event_spiral_tools_off" = "%1$@ barcha vositalarni o'chirdi";
@@ -114,25 +113,6 @@
 "notification_approval_action_auth_required_title" = "Tizimga kirish talab qilinadi";
 "notification_approval_action_auth_required_body" = "Tizimga kirish va tasdiqlashni yakunlash uchun Spiral'ni oching.";
 "notification_approval_body" = "Agentingiz bir xabar uchun roziligingizni kutmoqda. Ko'rib chiqish uchun bosing.";
-"notification_verification_body" = "Kimdir agentingizni tekshirmoqchi. Emojilarni solishtirish uchun bosing.";
-"screen_verification_detail_title" = "Tekshirish";
-"screen_verification_detail_loading_title" = "Tekshirish yuklanmoqda";
-"screen_verification_detail_loading_subtitle" = "Agentingizdan so'nggi holat olinmoqda.";
-"screen_verification_detail_waiting_title" = "Emojilar kutilmoqda";
-"screen_verification_detail_waiting_subtitle" = "Agentingiz va so'rov yuboruvchi hamon kalitlar almashmoqda. Ular tayyor bo'lgach yangilash uchun pastga torting.";
-"screen_verification_detail_compare_title" = "Emojilarni solishtiring";
-"screen_verification_detail_compare_subtitle" = "Bu yettita emoji so'rov yuboruvchi ko'rgani bilan bir xil tartibda mos kelishi kerak.";
-"screen_verification_detail_warning" = "Mosligini tasdiqlash uchun Matrix'ga tayanmang. They match tugmasini bosishdan oldin so'rov yuboruvchi bilan boshqa ishonchli kanal orqali — telefon, shaxsan yoki Signal orqali — solishtiring. Shunchaki tasdiqlash maqsadni yo'qqa chiqaradi.";
-"screen_verification_detail_action_match" = "Ular mos keladi";
-"screen_verification_detail_action_mismatch" = "Ular mos kelmaydi";
-"screen_verification_detail_awaiting_title" = "Deyarli tayyor";
-"screen_verification_detail_awaiting_subtitle" = "Siz tasdiqladingiz. Endi boshqa tomon o'z tasdig'ini yuborishini kutmoqdamiz.";
-"screen_verification_detail_confirmed_title" = "Tasdiqlangan";
-"screen_verification_detail_confirmed_subtitle" = "Agentingiz va so'rov yuboruvchi o'zaro imzolashni yakunladi.";
-"screen_verification_detail_cancelled_title" = "Tekshirish bekor qilindi";
-"screen_verification_detail_cancelled_subtitle" = "Bu tekshirish bekor qilindi. So'rov yuboruvchidan o'z tomonidan qayta urinishni so'rashingiz mumkin.";
-"screen_verification_detail_cancelled_remote_subtitle" = "Boshqa tomon tekshirishni bekor qildi yoki qaror qabul qilinishidan oldin muddati tugadi.";
-"screen_verification_detail_rejected_subtitle" = "Siz tekshirishni rad etdingiz. So'rov yuboruvchiga xabar berildi.";
 "screen_agent_activity_title" = "Faoliyat";
 "screen_agent_activity_empty_title" = "Hali hech narsa yo'q";
 "screen_agent_activity_empty_subtitle" = "Agentingiz qayd etadigan hech qanday harakat qilmagan. U ishlagani sari yangi yozuvlar shu yerda paydo bo'ladi.";
@@ -337,6 +317,8 @@
 "common_verification_failed_spiral" = "Tasdiqlab bo‘lmadi";
 "screen_session_verification_failed_subtitle_spiral" = "So‘rov vaqti tugadi, rad etildi yoki emojilar mos kelmadi.";
 "a11y_session_verification_time_limited_action_required_spiral" = "Tasdiqlash uchun bir daqiqangiz bor.";
+/* AGENT-PLATFORM (1.0.5; EN and UK approved by the operator 2026-12-22): verifying somebody while one of your own devices isn't verified. The two sentences after the first are those of screen_native_call_ring_refused_own_device. Both have the button screen_settings_devices_title, and name that page's place. */
+"screen_session_verification_own_device_not_verified" = "Qurilmalaringizdan biri tasdiqlanmagan, shuning uchun hozircha boshqa odamlarni tasdiqlay olmaysiz. Agar u sizniki bo'lsa, unda Spiral ilovasini oching va o'sha yerda tasdiqlang. Aks holda, uni Sozlamalar → Xavfsizlik → Qurilmalar va seanslar bo'limida olib tashlang.";
 "banner_set_up_recovery_title_spiral" = "Xabarlaringizga kirishni saqlab qoling";
 "banner_set_up_recovery_content_spiral" = "Xabarlaringizning zaxira nusxasi avtomatik olinadi. Agar barcha qurilmalaringizni yo‘qotsangiz, qayta tiklash kaliti xabarlar tarixingizni qaytaradi va hammasini boshidan boshlashingiz shart bo‘lmaydi.";
 "banner_set_up_recovery_submit_spiral" = "Qayta tiklash kalitini yaratish";
@@ -347,7 +329,13 @@
 /* AGENT-PLATFORM (Brief 0083): Settings' sign-out alert, in the identity screen's words, and the profile, call and filter labels that fell back to English. */
 "screen_signout_confirmation_dialog_title_spiral" = "Chiqasizmi?";
 "screen_signout_confirmation_dialog_content_spiral" = "Bu qurilmada Spiral hisobingizdan chiqasiz. Hisobingizdan bu yerda foydalanish uchun qayta kirishingiz kerak bo'ladi.";
+"screen_signed_out_title_spiral" = "Bu qurilmada hisobdan chiqdingiz";
+"screen_signed_out_content_spiral" = "Hisobingiz bu yerda boshqa qurilmadan yoki vebdan chiqarildi yoki hisob o'chirildi. Spiral'dan foydalanishda davom etish uchun kiring yoki hisob yarating.";
 "screen_signout_confirmation_dialog_submit_spiral" = "Chiqish";
+"screen_signout_server_unreachable_title_spiral" = "Serverga ulanib bo'lmadi";
+"screen_signout_server_unreachable_content_spiral" = "Hozir chiqsangiz, bu qurilma hisobingizning qurilmalar ro'yxatida qoladi. Uni u yerdan keyinroq olib tashlashingiz yoki qolib, aloqa paydo bo'lganda qayta urinishingiz mumkin.";
+"screen_signout_server_unreachable_only_device_spiral" = "Agar bu yagona qurilmangiz bo'lsa, shifrlangan suhbatlaringizni tiklash uchun qayta tiklash kaliti kerak bo'ladi.";
+"screen_signout_server_unreachable_submit_spiral" = "Baribir chiqish";
 "screen_profile_action_call" = "Qo‘ng‘iroq";
 "screen_profile_action_more" = "Yana";
 "a11y_native_call_show_controls" = "Boshqaruv elementlarini ko‘rsatish";
@@ -419,6 +407,7 @@
 "screen_post_failed_to_start" = "Bu postni ishga tushirib bo‘lmadi";
 "screen_post_tap_to_open" = "Ochish uchun bosing";
 "screen_post_try_again_later" = "Postni hozir ochib bo‘lmadi. Qayta urinib ko‘ring";
+"screen_post_not_opened_unencrypted" = "Shifrlanmagan post ochilmadi.";
 "screen_interactive_post_move_not_counted" = "Kimdir sizdan oldin yurdi, shuning uchun yurishingiz hisoblanmadi.";
 "screen_interactive_catalog_all_count" = "Hammasi (%1$d)";
 "screen_interactive_catalog_error_title" = "Katalogni yuklab bo'lmadi";
@@ -516,7 +505,7 @@
 "screen_native_call_assistants_reason_consent_room_detail" = "Hamma ruxsat bergach, yordamchilar qo'shila oladi";
 "screen_native_call_assistants_learn_more" = "Batafsil";
 "screen_native_call_assistants_consent_room_explainer" = "Qo'ng'iroqdagi AI faqat shu chatdagi hamma ruxsat berganda ishga tushadi. Har kim o'zi uchun Sozlamalarda qaror qiladi, o'z tanlovingizni ham o'sha yerda o'zgartira olasiz.";
-"screen_native_call_assistants_reason_ask_to_join" = "Bu chatga a'zolarni faqat administratorlar qo'sha oladi";
+"screen_native_call_assistants_reason_cannot_add_members" = "Siz bu chatga a'zo qo'sha olmaysiz";
 "screen_native_call_assistants_reason_ask_to_join_detail" = "Administratordan yordamchingizni qo'shishni so'rang";
 "screen_native_call_assistants_copy_id" = "Yordamchi ID sini nusxalash";
 "screen_native_call_assistants_reason_budget" = "Haftalik limitga yetildi";
@@ -638,7 +627,8 @@
 "screen_native_call_capsule_stopped_owner_left" = "%1$@ · qo'ng'iroqdan chiqdi";
 "screen_native_call_assistants_status_starting" = "Tarjima boshlanmoqda…";
 "screen_native_call_translation_tool_fallback_detail" = "AI limitingizdan foydalanadi";
-"screen_native_call_translation_tool_footer_shared" = "Bu chat qo'ng'iroqlarini tanlagan tilingizda eshitasiz. Yordamchingiz tarjima qilsa, chatdagi hamma vositani ko'radi.";
+"screen_native_call_translation_tool_no_assistant" = "Bu chatda yordamchingiz yo'q.";
+"screen_native_call_translation_tool_footer_shared" = "Bu yoniq bo'lsa va kimningdir yordamchisi bu yerda qo'ng'iroqni tarjima qilsa, uni tanlagan tilingizda eshitasiz. Yordamchingiz tarjima qilsa, chatdagi hamma vositani ko'radi.";
 
 /* AGENT-PLATFORM (question 394): the weekly Limit page. Weekday phrases (on_/until_) carry their own preposition and case. Localazy: change %1$@ -> %1$s */
 "notice_ai_budget_reached_title" = "Haftalik SI limiti tugadi";
@@ -800,15 +790,16 @@
 "screen_feed_composer_error_not_accepted_message" = "Postda biroz matn bo'lishi va ko'pi bilan 5 000 ta belgi bo'lishi kerak.";
 "screen_feed_composer_error_unsupported_message" = "Lenta hozircha bunday postni qabul qila olmaydi.";
 "screen_feed_composer_error_server_message" = "Spiral tomonida nimadir xato ketdi. Qayta urinib ko'ring; qayta urinish postni ikki marta joylamaydi.";
-"screen_feed_rules_title" = "Bir nechta oddiy qoida";
-"screen_feed_rules_intro" = "Lenta Spiraldagi hamma uchun. U yaxshi joy bo'lib qolishi uchun:";
-"screen_feed_rules_kind" = "Mehribon bo'ling. Nafrat, ta'qib yoki tahdid bo'lmasin.";
-"screen_feed_rules_no_harm" = "Odamlarga zarar yetkazadigan hech narsa bo'lmasin va hech qachon voyaga yetmaganlar ishtirokidagi jinsiy kontent bo'lmasin.";
+"screen_feed_rules_title" = "Lenta qoidalari";
+"screen_feed_rules_intro" = "Lentani Spiraldagi hamma o'qiy oladi. Birinchi postingiz yoki izohingizdan oldin, iltimos, uning qoidalarini o'qing.";
+"screen_feed_rules_kind" = "Mehribon bo'ling: nafrat, ta'qib yoki tahdid bo'lmasin.";
+"screen_feed_rules_no_harm" = "Jinsiy kontent bo'lmasin va hech qachon bolani shahvoniy obyektga aylantiradigan yoki xavf ostiga qo'yadigan narsa bo'lmasin.";
 "screen_feed_rules_privacy" = "Boshqa odamlarning shaxsiy ma'lumotlarini ulashmang.";
-"screen_feed_rules_no_scams" = "Firibgarlik, spam yoki zararli saytlarga havolalar bo'lmasin.";
+"screen_feed_rules_law" = "Noqonuniy hech narsa bo'lmasin — giyohvand moddalar yoki qurol savdosi bo'lmasin, qo'shinlar joylashuvi yoki harbiy zarbalar joylari bo'lmasin.";
+"screen_feed_rules_no_scams" = "Spam, firibgarlik yoki zararli saytlarga havolalar bo'lmasin.";
 "screen_feed_rules_own_content" = "Faqat ulashishga huquqingiz bor narsalarni joylang.";
-"screen_feed_rules_moderation" = "Postlar Spiraldagi hamma uchun ochiq. Moderator shikoyatlarni odatda 24 soat ichida ko'rib chiqadi va ushbu qoidalar buzilgani uchun postlarni olib tashlashi yoki post joylashni to'xtatib qo'yishi mumkin. Savollar: support@spiral.md";
-"screen_feed_rules_agree" = "Tushunarli, joylash";
+"screen_feed_rules_moderation" = "Postlaringiz va izohlaringiz Spiraldagi har bir hisob uchun ochiq. Ba'zilari ko'rinishidan oldin ko'rib chiqish uchun ushlab turiladi, moderator esa shikoyatlar bo'yicha odatda 24 soat ichida chora ko'radi. Ushbu qoidalarni buzish postingiz olib tashlanishiga yoki post joylashingiz to'xtatib qo'yilishiga olib kelishi mumkin. To'liq qoidalar Foydalanish shartlarining 6-bo'limida. Savollar va e'tirozlar: support@spiral.md";
+"screen_feed_rules_agree" = "Rozilik va joylash";
 "screen_feed_rules_accept_failed" = "Javobingizni saqlab bo'lmadi. Qayta urinib ko'ring.";
 "screen_feed_own_posts" = "Postlaringiz";
 "screen_feed_post_delete" = "Postni o'chirish";
@@ -883,7 +874,7 @@
 "screen_feed_comments_turned_off" = "Izohlar yopildi";
 "screen_feed_comments_turned_on" = "Izohlar ochildi";
 "screen_feed_comments_toggle_failed" = "Izohlar sozlamasini o'zgartirib bo'lmadi";
-"screen_feed_rules_agree_comment" = "Tushunarli, izoh qoldirish";
+"screen_feed_rules_agree_comment" = "Rozilik va izoh qoldirish";
 "screen_feed_comment_update_required_message" = "Lenta qoidalari o'zgardi. Yangi qoidalarni o'qish uchun Spiralni yangilang, so'ng izoh qoldiring. Matningiz saqlanadi.";
 "screen_feed_comment_read_only_message" = "Lentani o'qishda davom etishingiz mumkin. Keyinroq qayta urinib ko'ring.";
 "screen_feed_comment_error_link_refused_message" = "Izohingizdagi havola Spiralda bloklangan saytga olib boradi. Yuborish uchun uni olib tashlang.";
@@ -1042,6 +1033,8 @@
 "screen_agent_activity_reason_capability_always_requires_consent" = "Har doim avval sizdan so'raydi";
 "screen_native_call_swap" = "Almashtirish";
 "screen_room_interactive_draft_bad_digest" = "Bu qoralamani nashr qilib bo'lmaydi: uning kodi va dayjesti mos kelmaydi.";
+"screen_room_interactive_draft_file_gone" = "Bu qoralamani endi ochib bo‘lmaydi";
+"screen_room_interactive_post_file_gone" = "Bu postni ochib bo‘lmaydi.";
 "screen_agent_blocked_empty" = "Hech kim bloklanmagan";
 "screen_ai_consent_prompt_content" = "Yordamchilar javob berish, xulosa qilish va tarjima qilish uchun ular bilan suhbatlardagi xabarlaringiz va ovozingizni shu AI provayderlariga yuboradi. Faqat siz ruxsat bersangiz.";
 "screen_agent_activity_reason_ai_consent_needed_notice" = "AI ga hali ruxsat berilmagan";
@@ -1062,6 +1055,7 @@
 "a11y_message_read" = "O'qildi";
 "screen_legal_information_source_code_spiral" = "Manba kodi";
 "screen_native_call_tile_not_joined" = "Siz qo'shilmadingiz";
+"common_call_length_separator" = " · ";
 "screen_agent_settings_show_in_search_footer" = "Odamlar uni qidiruvda topa oladimi. Manzilini bilgan har kim baribir unga yoza oladi.";
 "screen_agent_edit_tone_calm" = "Xotirjam";
 "screen_agent_activity_action_listed_members" = "Chatdagi odamlar ro'yxatini oldi";
@@ -1178,7 +1172,7 @@
 "a11y_native_call_bar" = "%1$@ bilan davom etayotgan qo'ng'iroq. Qaytish uchun bosing.";
 "screen_agent_activity_action_read_call_summary" = "Qo'ng'iroq xulosasini o'qidi";
 "screen_ai_consent_prompt_title" = "Uchinchi tomon AI ga ruxsat berilsinmi?";
-"screen_agent_edit_voice_language_footer" = "Yordamchi har doim siz gapirgan tilda javob beradi. Bu sozlama uning qo'ng'iroqlarni qaysi tilda eshitishini va qo'ng'iroq xulosalari tilini belgilaydi.";
+"screen_agent_edit_voice_language_footer" = "Yordamchi qo'ng'iroqlarni shu tilda boshlaydi va siz so'rasangiz yoki boshqa tilda gapira boshlasangiz, o'sha tilga o'tadi. Qo'ng'iroq xulosalari ham shu tilda bo'ladi.";
 "screen_agent_activity_reason_blocked_visitor" = "Bloklangan odam";
 "screen_deactivate_account_spiral_list_item_1_bold_part" = "butunlay faolsizlantirish";
 "screen_native_call_agent_center_recording_live" = "Yozib olinmoqda…";
@@ -1282,6 +1276,12 @@
 "screen_legal_information_based_on_element_spiral" = "Element kompaniyasining Element X ilovasi asosida yaratilgan. Ilova va u bog'lanadigan Matrix serveri (Synapse) GNU Affero General Public License litsenziyasi ostidagi erkin dasturiy ta'minotdir.";
 "notice_recording_moved_title" = "Qo'ng'iroq yozuvi";
 "screen_native_call_failure_disconnected" = "Qo'ng'iroq uzilib qoldi.";
+"screen_native_call_ring_refused_identity" = "%1$@ foydalanuvchisining tasdiqlangan raqamli shaxsi qayta o'rnatildi, shuning uchun qo'ng'iroq qilinmadi. Qo'ng'iroq qilsangiz, bu odamning tasdig'i barcha chatlarda bekor qilinadi.";
+"screen_native_call_ring_refused_device" = "%1$@ foydalanuvchisida tasdiqlanmagan qurilma bor, shuning uchun qo'ng'iroq qilinmadi. Qo'ng'iroq qilsangiz, bundan buyon o'sha qurilmani barcha chatlarda qabul qilasiz.";
+"screen_native_call_ring_refused_own_device" = "Qurilmalaringizdan biri tasdiqlanmagan, shuning uchun qo'ng'iroq qilinmadi. Agar u sizniki bo'lsa, unda Spiral ilovasini oching va o'sha yerda tasdiqlang. Aks holda, uni Sozlamalar → Xavfsizlik → Qurilmalar va seanslar bo'limida olib tashlang.";
+"screen_native_call_ring_refused_keys" = "Qo'ng'iroqni himoyalab bo'lmadi. Qayta urinib ko'ring va bu qurilma tasdiqlanganini tekshiring.";
+"screen_native_call_ring_refused_withdraw_and_call" = "Tasdiqni bekor qilib, qo'ng'iroq qilish";
+"screen_native_call_ring_refused_call_anyway" = "Baribir qo'ng'iroq qilish";
 "screen_room_member_details_agent_block_footer" = "Agentingiz uni bloklashni so'ragan. Bu yerda blokdan chiqarish barcha agentlaringizga tegishli bo'lgan Foydalanuvchini bloklash sozlamasini o'zgartirmaydi.";
 "screen_agent_activity_reason_no_contact_relationship" = "Kontaktlaringizdan emas";
 "screen_room_alias_link_not_found" = "Bu havola hech qanday chatga olib bormaydi.";
@@ -1293,6 +1293,9 @@
 "screen_invite_people_seat_taken" = "Band";
 "screen_invite_people_chain_footer" = "%1$d kishi uchun bitta havola, u yangilanmaydi. Profilini ochish uchun odamga teging.";
 "screen_invite_people_all_used" = "Barcha takliflar ishlatildi";
+"screen_invite_people_nobody_yet" = "Hali hech kim taklif qilinmagan";
+"screen_invite_people_everyone" = "Barcha taklif qilinganlar";
+"screen_invite_people_unlimited_footer" = "Istalgancha kishi uchun bitta havola. Profilini ochish uchun odamga teging.";
 "screen_approval_detail_escalation_cold_outreach" = "Agentingiz kimgadir birinchi marta yozmoqchi.";
 "screen_start_invited_by" = "%1$@ sizni Spiralga taklif qildi";
 "screen_agent_spaces_section_retry" = "Qayta urinish uchun bosing.";
@@ -1313,6 +1316,7 @@
 "screen_settings_devices_title" = "Qurilmalar va seanslar";
 "screen_agent_activity_action_worked_on_post" = "Siz bilan post ustida ishladi";
 "screen_native_call_tile_missed" = "Javobsiz qo'ng'iroq";
+"screen_native_call_tile_missed_group" = "Javobsiz guruh qo'ng'irog'i";
 "screen_native_call_camera_denied_message" = "Videongizni ulashish uchun Sozlamalarda Spiralga kameradan foydalanishga ruxsat bering.";
 "notice_ai_consent_needed_body" = "%1$@ AI bilan ishlaydi. Javob olish uchun Sozlamalarda AI ga ruxsat bering.";
 "screen_agent_tools_list_needs_update_message" = "Ilovaning bu versiyasi vosita qachon ishlashini ko'rsata olmaydi. Uni baribir o'chirib qo'yishingiz mumkin.";
@@ -1341,6 +1345,8 @@
 "screen_native_call_agent_center_talking" = "Yordamchi gapirmoqda";
 "screen_native_call_tile_call_back" = "Qayta qo'ng'iroq qilish uchun bosing";
 "notice_reply_failed_body" = "Men tomonda nimadir xato ketdi. Iltimos, uni qayta yuboring.";
+"notice_action_done_reply_failed_title" = "Bajarildi, javobsiz";
+"notice_action_done_reply_failed_body" = "Bajarildi, lekin javob bera olmadim. Qayta yuborish shart emas.";
 "screen_native_call_status_connecting_detail" = "Shifrlash sozlanmoqda";
 "screen_edit_profile_bio_too_long" = "Bio ko'pi bilan %1$d belgidan iborat bo'lishi mumkin. Saqlash uchun qisqartiring.";
 "a11y_native_call_agent_block_role" = "%1$@, %2$@";
@@ -1402,6 +1408,7 @@
 "screen_account_route_end_call_to_switch" = "Hisobni almashtirish uchun qo'ng'iroqni tugating.";
 "screen_call_back_sign_in_to_account" = "Qayta qo'ng'iroq qilish uchun o'sha hisobga kiring.";
 "screen_call_back_open_chat" = "Qayta qo'ng'iroq qilish uchun chatni oching.";
+"screen_call_back_person_not_found_ios" = "Spiral bu odamni raqami bo'yicha topa olmayapti.";
 "screen_account_route_not_opened" = "Uni ko'rish uchun o'sha hisobga o'ting.";
 "screen_account_route_still_loading" = "O'sha hisob hali yuklanmoqda. Birozdan keyin qayta urinib ko'ring.";
 "screen_account_switcher_title" = "Hisoblar";
@@ -1468,6 +1475,9 @@
 "screen_native_call_held_call_pill" = "%@ kutishda";
 "screen_native_call_status_ended" = "Qo'ng'iroq tugadi";
 "screen_start_invited_hint" = "Qo'shilish uchun hisob yarating.";
+"screen_start_invitation_expired" = "Bu taklif endi amal qilmaydi. Yangisini soʻrang.";
+"screen_start_invitation_used_up" = "Bu taklif ruxsat bergan hamma allaqachon qoʻshilgan. Spiralʼdagi boshqa odamdan taklif soʻrang.";
+"screen_start_invitation_unknown" = "Bunday taklif yoʻq.";
 "screen_agent_room_tool_audience_others" = "mendan boshqa hamma uchun";
 "screen_room_interactive_post_marker_updated" = "«%2$@» chatida «%1$@» yangilandi";
 "screen_approval_detail_block_room_title" = "Qayerda yozgan";
@@ -1543,6 +1553,7 @@
 "screen_room_member_details_erase_assistant_memory_nothing" = "Yordamchilaringizda %1$@ haqida hech narsa yo'q edi";
 "screen_room_interactive_draft_code" = "Kod";
 "screen_agent_detail_add_to_chat_empty_message" = "Agent siz a'zo bo'lgan guruh chatiga qo'shiladi. Uni bitta odam bilan chatga yoki u allaqachon bor chatga qo'shib bo'lmaydi. Guruh chatini boshlang, so'ng shu yerga qayting.";
+"screen_agent_detail_add_to_chat_empty_no_invite_message" = "Guruh chatlaringizda odamlarni taklif qila olmaysiz. Chat administratoridan ruxsat so'rang yoki o'z guruh chatingizni boshlang.";
 "screen_room_details_agents" = "Agentlar";
 "state_event_spiral_tool_off_by_you" = "Siz %1$@ ni o'chirdingiz";
 "screen_agent_detail_control_section" = "Boshqaruv";
@@ -1613,6 +1624,113 @@
 "screen_room_agents_cancel_invite_message" = "%1$@ uchun taklifni bekor qiladi. Egasi uni qayta taklif qila oladi.";
 "screen_room_agents_remove_from_chat_message" = "%1$@ ni bu chatdan olib tashlaydi. Uning bu chatdagi vositalari to'xtaydi. Egasi uni qayta qo'sha oladi.";
 "screen_room_timeline_not_translated" = "Tarjima qilinmadi";
+"screen_room_timeline_ai_notice" = "Bu AI, odam emas";
 "crypto_identity_change_pin_violation_got_it_spiral" = "Tushunarli";
-"screen_room_interactive_post_accept_invite_first" = "Assistentingiz taklifini qabul qiling, keyin postni qayta yarating.";
 "screen_room_header_connecting" = "Ulanmoqda…";
+"screen_age_check_closed_title" = "Bu yerda Spiral faqat kattalar uchun";
+"screen_age_check_closed_message" = "Sizga ilovalar do'konlari to'g'risidagi qonun tatbiq etiladi va unga ko'ra Spiral faqat 18 yosh va undan kattalar uchun. App Store ma'lumotiga ko'ra, siz 18 yoshga to'lmagansiz.";
+"screen_age_check_again" = "Qayta tekshirish";
+"screen_age_check_source_title" = "Bu ma'lumot qayerdan olingan";
+"screen_age_check_source_message" = "Yosh oralig'ini App Store Apple hisobingiz asosida taqdim etadi. Spiral uni o'zgartira olmaydi. Agar bu xato deb hisoblasangiz, Apple bilan bog'laning yoki Spiral Support xizmatiga yozing.";
+"screen_age_check_delete_account" = "Hisobni o'chirish";
+"screen_age_check_account_kept" = "Hisobingiz o'chirilmagan.";
+"screen_age_check_sign_in" = "Eksport qilish yoki o'chirish uchun kiring";
+"screen_age_check_share_title" = "Yosh oralig'ingizni ulashing";
+"screen_age_check_share_message" = "Ilovalar do'konlari to'g'risidagi qonun Spiraldan 18 yoshga to'lganingizni tekshirishni talab qiladi. Spiral tug'ilgan sanangizni emas, faqat yosh oralig'ini ko'radi va uni saqlamaydi.";
+"screen_age_check_data_and_account" = "Ma'lumotlar va hisob";
+"screen_age_check_failed" = "Yoshingizni tekshirib bo'lmadi. Ulanishni tekshiring va qayta urinib ko'ring.";
+"screen_age_check_try_again" = "Qayta urinish";
+"screen_report_problem_mail_subject" = "Spiral: muammo haqida xabar";
+"screen_report_problem_mail_body" = "Iltimos, nima bo'lganini va nimani kutganingizni yozing. Ilovaning jurnallari biriktirilgan.";
+"screen_search_people_title" = "Spiraldagi odamlar";
+"screen_search_people_has_chat" = "suhbatingiz bor";
+"screen_search_people_new_chat" = "Yangi suhbat";
+
+/* AGENT-PLATFORM (1.0.5, Q9 group 5): upstream's gesture banner teaches Spiral's long press on the Settings tab. EN and UK approved by the operator 2026-12-21. */
+"banner_swipe_avatar_title" = "Hisobni almashtirish uchun avataringizni bosib turing";
+"banner_swipe_avatar_content" = "Sozlamalarni ochmasdan hisoblaringiz orasida almashish uchun Sozlamalar varag‘idagi avataringizni bosib turing.";
+
+/* AGENT-PLATFORM (1.0.5, the Calls tab, Contacts and the phone number; EN and UK approved by the operator 2026-12-22). The Calls tab. «Calls» is also the screen's title and its first part. The two «history» texts belong to deleting one row and a row «(2)». */
+"screen_home_tab_calls" = "Qo'ng'iroqlar";
+"screen_calls_filter_all" = "Barcha qo'ng'iroqlar";
+"screen_calls_filter_missed" = "Javobsiz";
+"screen_calls_delete_title" = "Bu qo'ng'iroq o'chirilsinmi?";
+"screen_calls_delete_message" = "U barcha qurilmalaringizdagi tarixdan yo'qoladi. Chatda qo'ng'iroq qoladi.";
+"screen_calls_delete_several_message" = "Ular barcha qurilmalaringizdagi tarixdan yo'qoladi. Chatda ular qoladi.";
+"screen_calls_delete_failed" = "O'chirib bo'lmadi. Qayta urinib ko'ring.";
+"screen_calls_loading_older" = "Eskiroq qo'ng'iroqlar yuklanmoqda…";
+"screen_calls_empty_title" = "Hali qo'ng'iroqlar yo'q";
+"screen_calls_empty_message" = "Barcha chatlaringizdagi qo'ng'iroqlar shu yerda ko'rinadi.";
+"screen_calls_empty_action" = "Qo'ng'iroq qilish uchun odam topish";
+"screen_calls_empty_missed_title" = "Javobsiz qo'ng'iroqlar yo'q";
+
+/* AGENT-PLATFORM (1.0.5): a call started while the person is in another one asks first. %1$@: whom or which chat they call. EN and UK approved by the operator 2026-12-23. */
+"screen_calls_end_current_title" = "Joriy qo'ng'iroq tugatilsinmi?";
+"screen_calls_end_current_message" = "%1$@ bilan bog'lansangiz, hozirgi suhbatingiz tugaydi.";
+"screen_calls_end_current_action" = "Tugatib, qo'ng'iroq qilish";
+"notification_call_not_started_title" = "Qo'ng'iroq boshlanmadi";
+"notification_call_not_started_message" = "Siz allaqachon suhbatdasiz. %1$@ bilan bog'lanish uchun uni tugating.";
+
+/* The Calls tab's second part, Contacts. «Only codes…» is a privacy promise: a translation says no more and no less. `_android`: Android's Contacts app; `_ios`: iOS's limited access. */
+"screen_contacts_title" = "Kontaktlar";
+"screen_contacts_section_on_spiral" = "Allaqachon Spiralda";
+"screen_contacts_section_chats" = "Chatingiz bor odamlar";
+"screen_contacts_section_assistants" = "Yordamchilar";
+"screen_contacts_add_number_title" = "Bu yerda kimlarni tanishingizni ko'ring";
+"screen_contacts_add_number_message" = "Kontaktlaringizdan kim Spiralda ekanini ko'rish uchun telefon raqamingizni qo'shing.";
+"screen_contacts_find_title" = "Tanishlaringizni toping";
+"screen_contacts_find_message" = "Kontaktlaringizdan kim allaqachon Spiralda ekanini ko'rsatamiz. Faqat raqamlarning kodlarini (xeshlarni) yuboramiz, ismlarsiz.";
+"screen_contacts_find_privacy" = "Faqat raqamlardan yaratilgan kodlar (xeshlar) yuboriladi. Ismlar va raqamlar telefoningizda qoladi, server esa bu kodlarni saqlamaydi.";
+"screen_contacts_find_buttons_android" = "Spiral Kontaktlar ilovangizda bu odamlarga o'zining qo'ng'iroq va xabar tugmalarini ham qo'shadi.";
+"screen_contacts_denied_title" = "Kontaktlaringizga ruxsat yo'q";
+"screen_contacts_denied_message" = "Kim Spiralda ekanini ko'rish uchun Sozlamalarda kontaktlarga ruxsat bering.";
+"screen_contacts_limited_title_ios" = "Spiral faqat siz tanlagan kontaktlarni ko'radi";
+"screen_contacts_limited_message_ios" = "Yana qo'shish uchun Sozlamalarda Kontaktlar bandiga teging.";
+"screen_contacts_limited_action_ios" = "Yana kontaktlar tanlash";
+"screen_contacts_nobody_found_title" = "Hozircha kontaktlaringizdan hech kim yo'q";
+"screen_contacts_nobody_found_message" = "Ba'zi odamlar raqam orqali topilmaslikni tanlagan bo'lishi mumkin.";
+"screen_contacts_check_failed_title" = "Kontaktlaringizni tekshirib bo'lmadi";
+"screen_contacts_check_failed_message" = "Ulanishni tekshirib, qayta urinib ko'ring.";
+"screen_contacts_limit_reached" = "Qolgan kontaktlaringiz ertaga tekshiriladi.";
+"screen_contacts_empty_title" = "Hali kontaktlar yo'q";
+"screen_contacts_empty_message" = "Tanishlaringiz va chatingiz bor odamlar shu yerda ko'rinadi.";
+"screen_contacts_call_after_invite" = "Taklif qabul qilingach, qo‘ng‘iroq qilishingiz mumkin.";
+
+/* Settings → Phone number. The title is the Settings row's too, and the number's words are those of the page on id.spiral.md. «Spiral doesn't keep…» is a privacy promise. */
+"screen_phone_number_title" = "Telefon raqami";
+"screen_phone_number_add" = "Telefon raqamini qo'shish";
+"screen_phone_number_empty_title" = "Do‘stlaringiz sizni topishi uchun";
+"screen_phone_number_empty_message" = "Raqamingiz bor do'stlar sizni Spiralda topa oladi, siz esa kontaktlaringizdan kim bu yerda ekanini ko'rasiz.";
+"screen_phone_number_empty_footer" = "Kod Telegram orqali keladi, shuning uchun Telegram bor raqamni kiriting.";
+"screen_phone_number_confirmed" = "Telegramda tasdiqlangan";
+"screen_phone_number_footer" = "Spiral raqamni to'liq saqlamaydi: faqat undan yaratilgan kodni (xeshni), mamlakatni, oxirgi ikki xonasini va necha xonali ekanini saqlaydi.";
+"screen_phone_number_findable_title" = "Meni raqamim orqali topish mumkin";
+"screen_phone_number_findable_on_footer" = "Kontaktlarida raqamingiz bor odamlar sizni Spiralda topa oladi.";
+"screen_phone_number_findable_off_footer" = "Sizni raqamingiz orqali topib bo'lmaydi. Siz kontaktlaringizdan kim bu yerda ekanini ko'rishda davom etasiz.";
+"screen_phone_number_change" = "Raqamni o'zgartirish";
+"screen_phone_number_remove" = "Raqamni olib tashlash";
+"screen_phone_number_remove_title" = "Telefon raqamingiz olib tashlansinmi?";
+"screen_phone_number_remove_message" = "Endi sizni u orqali topa olishmaydi, siz ham kontaktlaringizdan kim Spiralda ekanini ko'rmaysiz. Keyinroq uni qayta qo'shishingiz mumkin.";
+"screen_phone_number_save_failed" = "Saqlab bo'lmadi. Qayta urinib ko'ring.";
+"screen_phone_number_link_other_account" = "Bu havola boshqa hisobda boshlangan, shuning uchun raqamingiz qo'shilmadi. Sozlamalar → Telefon raqami bo'limida qaytadan boshlang.";
+"screen_phone_number_link_expired" = "Havola muddati tugagan. Qaytadan boshlang.";
+"screen_phone_number_taken" = "Bu raqam 7 kundan kamroq vaqt oldin boshqa Spiral akkauntiga qo‘shilgan, shuning uchun hozircha bu yerga ko‘chirib bo‘lmaydi. Keyinroq qayta urinib ko‘ring.";
+
+/* The assistant's card when the person's number was confirmed on another account (`phone_number_moved`, ADR-0100). The body names the Settings row above. */
+"notice_phone_number_moved_title" = "Raqamingiz boshqa hisobga o'tdi";
+"notice_phone_number_moved_body" = "Telefon raqamingiz boshqa Spiral hisobida tasdiqlandi, shuning uchun u sizning hisobingizdan olib tashlandi. Endi sizni u orqali topa olishmaydi. Agar raqam hali ham sizniki bo'lsa, 7 kundan keyin uni Sozlamalar → Telefon raqami bo'limida qayta qo'shishingiz mumkin.";
+
+/* AGENT-PLATFORM (1.0.5): Element's strings the Calls tab shows, still English in Element's own table; in the words of Spiral's call strings. */
+"action_voice_call" = "Audio qo'ng'iroq";
+"action_video_call" = "Video qo'ng'iroq";
+"common_group_call_in_progress" = "Guruh qo'ng'irog'i davom etmoqda";
+
+/* A chat that nobody else is in: whoever left or never came, whatever their gender (approved 2026-12-23). */
+"common_empty_chat" = "Bo'sh chat";
+"common_empty_chat_was" = "%1$@ (chatda emas)";
+
+/* Upstream dropped these words though their English is the same (lost-translations.py). */
+"rich_text_editor_url_placeholder" = "Havola";
+"screen_home_tab_chats" = "Suhbatlar";
+"screen_roomlist_main_space_title" = "Suhbatlar";
+"screen_roomlist_mark_as_read" = "Oʻqilgan deb belgilash";

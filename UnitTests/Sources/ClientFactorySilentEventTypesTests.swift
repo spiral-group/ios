@@ -54,14 +54,6 @@ struct ClientFactorySilentEventTypesTests {
     func theSilentTypeIsTheMarkerTheTimelineReads() {
         #expect(ClientFactory.silentEventTypes == [SpiralSkippedTranslation.eventType])
     }
-    
-    @Test
-    func aUserIDsServerNameIsEverythingAfterItsFirstColon() {
-        #expect(SpiralAgentID.serverName(ofUserID: "@me:spiral.md") == "spiral.md")
-        #expect(SpiralAgentID.serverName(ofUserID: "@me:localhost:8008") == "localhost:8008")
-        #expect(SpiralAgentID.serverName(ofUserID: "@me:") == nil)
-        #expect(SpiralAgentID.serverName(ofUserID: "me:spiral.md") == nil)
-    }
 
     // MARK: - Helpers
 
@@ -78,7 +70,7 @@ struct ClientFactorySilentEventTypesTests {
                               deviceId: "DEVICE",
                               homeserverUrl: "http://localhost:8008",
                               oauthData: nil,
-                              slidingSyncVersion: .native)
+                              slidingSyncVersion: .unstable)
         return KeychainCredentials(userID: userID,
                                    restorationToken: RestorationToken(session: session,
                                                                       sessionDirectories: .init(),

@@ -19,6 +19,7 @@ import Foundation
 import MatrixRustSDK
 @testable import Spiral
 import SpiralAppTestArtifacts
+import UIKit
 
 @MainActor
 final class SpiralAppSpikeRunner {
@@ -56,6 +57,8 @@ final class SpiralAppSpikeRunner {
     }
 
     private var host: SpiralAppWebViewHost?
+    /// The host is on screen, as a post is: WebKit slows a page in no window down and may stop its process altogether.
+    private let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 300))
 
     /// Reports delivered over the port, newest last.
     ///
@@ -110,12 +113,17 @@ final class SpiralAppSpikeRunner {
     func tearDown() {
         host?.destroy()
         host = nil
+        window.isHidden = true
     }
 
     // MARK: - Wiring
 
     private func makeHost() throws -> SpiralAppWebViewHost {
-        SpiralAppWebViewHost(allowsSpikeProbe: true, methodHandler: bridgeHandler)
+        let host = SpiralAppWebViewHost(allowsSpikeProbe: true, methodHandler: bridgeHandler)
+        host.containerView.frame = window.bounds
+        window.addSubview(host.containerView)
+        window.isHidden = false
+        return host
     }
 
     /// The spike is about isolation, not about the API surface, so the bridge
@@ -125,7 +133,7 @@ final class SpiralAppSpikeRunner {
     private var bridgeHandler: SpiralAppMethodHandler {
         { [weak self] method, args, _ in
             switch method {
-            case SpiralAppCapability.appContextRead.rawValue:
+            case "app.context.read":
                 return SpiralAppBridge.ok(["instanceId": "spike", "userId": "@spike:local"])
 
             case "spike.report":
@@ -162,20 +170,16 @@ final class SpiralAppSpikeRunner {
         // Verified against the digest the packer wrote, not one recomputed
         // here: a probe whose bytes and digest disagree is exactly what the
         // verifier exists to refuse, and the spike should see that refusal.
-        guard let artifact = SpiralAppArtifact.verified(packed: packed.bytes,
-                                                        claimedDigest: packed.digest) else {
+        guard let artifact = SpiralAppArtifact.opened(packed: packed.bytes, claimedDigest: packed.digest) else {
             throw SpikeError.digestFailed
         }
 
-        // The four a real post gets, plus the channel the probe reports on.
-        // Production would refuse this manifest, which is the point of the
-        // probe asking for it.
-        guard let capabilities = SpiralAppCapability.granted(requestedBy: artifact.manifest,
-                                                             from: SpiralAppCapability.production + [.spikeReport]) else {
-            throw SpikeError.digestFailed
-        }
-
-        return SpiralAppMount(instanceID: instanceID, artifact: artifact, capabilities: capabilities)
+        // What a real post may get, plus the channel the probe reports on.
+        // Production refuses this manifest (Rust's verdict: not granted),
+        // which is the point of the probe asking for it; the harness grants
+        // what it asks.
+        return SpiralAppMount(instanceID: instanceID, artifact: artifact,
+                              capabilities: artifact.manifest.capabilities ?? [], runtime: artifact.manifest.runtime ?? "1")
     }
 
     /// Wait for the next report to arrive over the port.
@@ -221,5 +225,24 @@ final class SpiralAppSpikeRunner {
             self.continuation = nil
             continuation.resume(returning: report)
         }
+    }
+}
+
+// AGENT-PLATFORM (1.0.5, `fix/1.0.5-post-reader-in-rust`): the tests' ways to the artifacts Rust packs and opens, now
+// that the app's Swift container is gone.
+extension SpiralAppArtifact {
+    /// Rust's open (`spiralPostOpen`), nil for any refusal.
+    static func opened(packed: Data, claimedDigest: String) -> SpiralAppArtifact? {
+        try? open(packed: packed, claimedDigest: claimedDigest).get()
+    }
+
+    /// Every capability a post may be granted and the harness's own report channel, by wire name.
+    static let harnessCapabilities = spiralPostCapabilities().map { spiralPostCapabilityName(capability: $0) } + ["spike.report"]
+}
+
+/// Rust's pack (`spiralPostPack`), for a test that writes a post's bytes: empty when Rust packs none.
+enum SpiralAppTestContainer {
+    static func pack(manifestJSON: String, entry: String, source: String) -> Data {
+        (try? spiralPostPack(manifestJson: manifestJSON, entry: entry, source: Data(source.utf8))) ?? Data()
     }
 }

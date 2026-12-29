@@ -98,6 +98,7 @@ struct FeedScreen: View {
                         card(pinned, style: .pinned)
                             .accessibilityIdentifier(A11yIdentifiers.feedScreen.pinnedPost)
                             .padding(CompoundDesignTokens.space2X)
+                            .feedPostOpenBeside(pinned.id == context.viewState.openPostID)
                     }
 
                     ForEach(context.viewState.pendingPosts) { pending in
@@ -124,6 +125,7 @@ struct FeedScreen: View {
                         FeedPostListCell {
                             card(item)
                         }
+                        .feedPostOpenBeside(item.id == context.viewState.openPostID)
                     }
 
                     if let sentinel = context.viewState.sentinel {
@@ -284,6 +286,20 @@ struct FeedScreen_Previews: PreviewProvider, TestablePreview, SpiralGatedPreview
                               FeedPreviewData.unsupportedPost,
                               FeedPreviewData.sensitivePost]
     static let variedViewModel = makeViewModel(.success(FeedPage(items: variedPosts, nextCursor: nil, pinned: FeedPreviewData.welcomePost)))
+    /// 1.0.5: beside the list the sensitive post is open; its box stays to be seen on the grey.
+    static let openBesideViewModel = {
+        let viewModel = makeViewModel(.success(FeedPage(items: [FeedPreviewData.sensitivePost, FeedPreviewData.engagedPost], nextCursor: nil, pinned: nil)))
+        viewModel.setOpenPost(id: FeedPreviewData.sensitivePost.id)
+        return viewModel
+    }()
+
+    /// The same for the pinned post.
+    static let pinnedOpenBesideViewModel = {
+        let viewModel = makeViewModel(.success(FeedPage(items: [FeedPreviewData.engagedPost], nextCursor: nil, pinned: FeedPreviewData.welcomePost)))
+        viewModel.setOpenPost(id: FeedPreviewData.welcomePost.id)
+        return viewModel
+    }()
+
     static let emptyViewModel = makeViewModel(.success(FeedPage(items: [], nextCursor: nil, pinned: nil)))
     static let offlineViewModel = makeViewModel(.failure(.transport), cached: FeedPage(items: [FeedPreviewData.textPost], nextCursor: nil, pinned: nil))
     static let failedViewModel = makeViewModel(.failure(.transport))
@@ -296,6 +312,8 @@ struct FeedScreen_Previews: PreviewProvider, TestablePreview, SpiralGatedPreview
     static var previews: some View {
         preview(loadedViewModel, name: "Loaded", expect: loadedViewModel.context.observe(\.viewState.newPostsCount).map { $0 == 3 })
         preview(variedViewModel, name: "Varied posts")
+        preview(openBesideViewModel, name: "A post open beside")
+        preview(pinnedOpenBesideViewModel, name: "The pinned post open beside")
         preview(emptyViewModel, name: "Empty")
         preview(offlineViewModel, name: "Offline")
         preview(failedViewModel, name: "Failed")
@@ -314,7 +332,6 @@ struct FeedScreen_Previews: PreviewProvider, TestablePreview, SpiralGatedPreview
         .previewDisplayName("Loading")
     }
 
-    @ViewBuilder
     private static func preview(_ viewModel: FeedScreenViewModel, name: String, expect: (any AsyncSequence<Bool, Never>)? = nil) -> some View {
         ElementNavigationStack {
             FeedScreen(context: viewModel.context)

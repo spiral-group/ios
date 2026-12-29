@@ -159,6 +159,130 @@ final class NotificationServiceTests {
         (0..<count).map { .mock(id: "!room\($0):example.com", name: "Room \($0)", unreadNotificationsCount: 1) }
     }
     
+    // MARK: - Joined rooms
+    
+    @Test("Room list changes save the rooms the account has joined")
+    func joinedRoomsUpdates() async throws {
+        let roomListSubject = CurrentValueSubject<[RoomSummary], Never>([])
+        let roomSummaryProvider = RoomSummaryProviderMock(.init(state: .loaded([])))
+        roomSummaryProvider.roomListPublisher = roomListSubject.asCurrentValuePublisher()
+        clientProxy.staticRoomSummaryProvider = roomSummaryProvider
+        let service = makeService()
+        #expect(userSettings.account.nseJoinedRoomIDsSnapshot.isEmpty)
+        
+        let deferred = deferFulfillment(userSettings.account.nseJoinedRoomIDsSnapshotPublisher) { $0 == ["!joined:example.com"] }
+        roomListSubject.send([.mock(id: "!joined:example.com", name: "Joined"),
+                              .mock(id: "!invited:example.com", name: "Invited", isJoined: false)])
+        try await deferred.fulfill()
+        
+        withExtendedLifetime(service) { }
+    }
+    
+    @Test("An empty room list doesn't clear the saved rooms until the list has loaded")
+    func emptyRoomListWhileLoading() async throws {
+        userSettings.account.nseJoinedRoomIDsSnapshot = ["!joined:example.com"]
+        clientProxy.staticRoomSummaryProvider = RoomSummaryProviderMock(.init(state: .loading))
+        
+        let deferred = deferFailure(userSettings.account.nseJoinedRoomIDsSnapshotPublisher, timeout: .milliseconds(300)) { $0.isEmpty }
+        let service = makeService()
+        try await deferred.fulfill()
+        
+        withExtendedLifetime(service) { }
+    }
+    
+    /// AGENT-PLATFORM (Element X 26.12.3 sync): the rooms of an account signed out stay out of the shared defaults.
+    @Test("A room list that emits after sign-out doesn't save the signed-out account's rooms")
+    func joinedRoomsAfterSignOut() async throws {
+        let roomListSubject = CurrentValueSubject<[RoomSummary], Never>([])
+        let roomSummaryProvider = RoomSummaryProviderMock(.init(state: .loaded([])))
+        roomSummaryProvider.roomListPublisher = roomListSubject.asCurrentValuePublisher()
+        clientProxy.staticRoomSummaryProvider = roomSummaryProvider
+        let service = makeService()
+        
+        await service.tearDown()
+        userSettings.account.reset() // As sign-out does, after the teardown.
+        let deferred = deferFailure(userSettings.account.nseJoinedRoomIDsSnapshotPublisher, timeout: .milliseconds(300)) { !$0.isEmpty }
+        roomListSubject.send([.mock(id: "!joined:example.com", name: "Joined")])
+        try await deferred.fulfill()
+        
+        #expect(userSettings.account.nseJoinedRoomIDsSnapshot.isEmpty)
+        withExtendedLifetime(service) { }
+    }
+    
+    /// AGENT-PLATFORM (Element X 26.12.3 sync): sign-out resets the account through another settings instance.
+    @Test("A room list that emits after another instance reset the account doesn't save its rooms")
+    func joinedRoomsAfterAReset() async throws {
+        let roomListSubject = CurrentValueSubject<[RoomSummary], Never>([])
+        let roomSummaryProvider = RoomSummaryProviderMock(.init(state: .loaded([])))
+        roomSummaryProvider.roomListPublisher = roomListSubject.asCurrentValuePublisher()
+        clientProxy.staticRoomSummaryProvider = roomSummaryProvider
+        let service = makeService()
+        
+        appSettings.userSettings(for: "@alice:example.com").account.reset()
+        let deferred = deferFailure(userSettings.account.nseJoinedRoomIDsSnapshotPublisher, timeout: .milliseconds(300)) { !$0.isEmpty }
+        roomListSubject.send([.mock(id: "!joined:example.com", name: "Joined")])
+        try await deferred.fulfill()
+        
+        withExtendedLifetime(service) { }
+    }
+    
+    // MARK: - Display name for the extension
+    
+    /// AGENT-PLATFORM (1.0.5, Q11): the two-account prefix names the account by its display name, «(Olena)».
+    @Test("The account's display name is saved for the extension and follows the profile")
+    func displayNameSavedForTheExtension() {
+        let profileSubject = CurrentValueSubject<Spiral.UserProfile, Never>(Spiral.UserProfile(userID: "@alice:example.com", displayName: "Alice"))
+        clientProxy.userProfilePublisher = profileSubject.asCurrentValuePublisher()
+        let service = makeService()
+        #expect(userSettings.account.nseDisplayNameSnapshot == "Alice")
+        
+        profileSubject.send(Spiral.UserProfile(userID: "@alice:example.com", displayName: "Olena"))
+        #expect(userSettings.account.nseDisplayNameSnapshot == "Olena")
+        
+        withExtendedLifetime(service) { }
+    }
+    
+    /// AGENT-PLATFORM (1.0.5, Q11): a launch whose profile hasn't loaded yet doesn't forget the name.
+    @Test("A profile not loaded yet keeps the saved name")
+    func profileNotLoadedKeepsTheSavedName() {
+        userSettings.account.nseDisplayNameSnapshot = "Olena"
+        clientProxy.hasLoadedUserProfile = false
+        clientProxy.userProfilePublisher = .init(Spiral.UserProfile(userID: "@alice:example.com"))
+        let service = makeService()
+        
+        #expect(userSettings.account.nseDisplayNameSnapshot == "Olena")
+        withExtendedLifetime(service) { }
+    }
+    
+    /// AGENT-PLATFORM (1.0.5, Q11, review): a display name removed stops naming the account.
+    @Test("A loaded profile without a display name clears the saved one")
+    func loadedProfileWithoutDisplayNameClearsTheSavedOne() {
+        let profileSubject = CurrentValueSubject<Spiral.UserProfile, Never>(Spiral.UserProfile(userID: "@alice:example.com", displayName: "Olena"))
+        clientProxy.userProfilePublisher = profileSubject.asCurrentValuePublisher()
+        let service = makeService()
+        #expect(userSettings.account.nseDisplayNameSnapshot == "Olena")
+        
+        profileSubject.send(Spiral.UserProfile(userID: "@alice:example.com"))
+        #expect(userSettings.account.nseDisplayNameSnapshot == nil)
+        
+        withExtendedLifetime(service) { }
+    }
+    
+    /// AGENT-PLATFORM (1.0.5, Q11): a signed-out account's name stays out of the shared defaults.
+    @Test("A profile that emits after sign-out doesn't save the signed-out account's name")
+    func displayNameAfterSignOut() async {
+        let profileSubject = CurrentValueSubject<Spiral.UserProfile, Never>(Spiral.UserProfile(userID: "@alice:example.com"))
+        clientProxy.userProfilePublisher = profileSubject.asCurrentValuePublisher()
+        let service = makeService()
+        
+        await service.tearDown()
+        userSettings.account.reset() // As sign-out does, after the teardown.
+        profileSubject.send(Spiral.UserProfile(userID: "@alice:example.com", displayName: "Olena"))
+        
+        #expect(userSettings.account.nseDisplayNameSnapshot == nil)
+        withExtendedLifetime(service) { }
+    }
+    
     // MARK: - Delivered notifications
     
     @Test
@@ -219,7 +343,7 @@ final class NotificationServiceTests {
     
     // MARK: - Spiral push registry (1.0.4, ios-defects-verified-2026-11-25 § 6–7)
     
-    // AGENT-PLATFORM: the platform's own pushes (approvals, verifications, the feed) ride on
+    // AGENT-PLATFORM: the platform's own pushes (approvals, the feed) ride on
     // `POST /me/push-devices` and come off with `POST /me/push-devices/remove`. The switch and
     // sign-out deleted only the Matrix pusher, so the phone kept getting them.
     
@@ -286,6 +410,23 @@ final class NotificationServiceTests {
         let arguments = try #require(platform.registerPushDevicePushkeyAppIDClientSecretTakerClientSecretReceivedArguments)
         #expect(arguments.clientSecret == Self.spiralPushSecret)
         #expect(arguments.takerClientSecret == Self.takerClientSecret)
+    }
+    
+    /// AGENT-PLATFORM (1.0.5): the key's taker refreshes its row with `append` and its own secret as the taker's, so
+    /// the key's other owners keep theirs; a 409 says it no longer holds the key.
+    @Test
+    func theTakersRefreshAppendsWithItsOwnSecret() async throws {
+        let service = makeSpiralService()
+        await service.register(deviceToken: Self.deviceToken)
+        
+        #expect(await service.registerSpiralPushDeviceAsTaker() == .registered(clientSecret: Self.spiralPushSecret))
+        let arguments = try #require(platform.registerPushDevicePushkeyAppIDClientSecretTakerClientSecretReceivedArguments)
+        #expect(arguments.pushkey == Self.deviceToken.base64EncodedString())
+        #expect(arguments.clientSecret == Self.spiralPushSecret)
+        #expect(arguments.takerClientSecret == Self.spiralPushSecret, "the refresh took the key from the other owners")
+        
+        platform.registerPushDevicePushkeyAppIDClientSecretTakerClientSecretClosure = { _, _, _, _ in .failure(.pushKeyConflict(type: "/errors/push-append-taker-mismatch")) }
+        #expect(await service.registerSpiralPushDeviceAsTaker() == .conflict)
     }
     
     /// Turned off, the account isn't registered by a round.

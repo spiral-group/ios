@@ -14,6 +14,8 @@ struct SecureBackupLogoutConfirmationScreenCoordinatorParameters {
     let homeserverReachabilityPublisher: CurrentValuePublisher<HomeserverReachability, Never>
     let learnMoreURL: URL
     let mode: SecureBackupLogoutConfirmationScreenViewMode
+    let accountPublisher: CurrentValuePublisher<UserProfile, Never>? // AGENT-PLATFORM (1.0.5): the account to name
+    let mediaProvider: MediaProviderProtocol // AGENT-PLATFORM (1.0.5): its avatar
 }
 
 enum SecureBackupLogoutConfirmationScreenCoordinatorAction {
@@ -36,7 +38,9 @@ final class SecureBackupLogoutConfirmationScreenCoordinator: CoordinatorProtocol
         viewModel = SecureBackupLogoutConfirmationScreenViewModel(secureBackupController: parameters.secureBackupController,
                                                                   homeserverReachabilityPublisher: parameters.homeserverReachabilityPublisher,
                                                                   learnMoreURL: parameters.learnMoreURL,
-                                                                  mode: parameters.mode)
+                                                                  mode: parameters.mode,
+                                                                  accountPublisher: parameters.accountPublisher, // AGENT-PLATFORM (1.0.5)
+                                                                  mediaProvider: parameters.mediaProvider) // AGENT-PLATFORM (1.0.5)
     }
     
     func start() {

@@ -73,7 +73,7 @@ struct CallKitRingSpendVectorsTests {
         let file = try Self.vectors.get()
         let rows = try (file["rows"] as? [[String: Any]]).orThrowRingSpend("the vectors have no rows")
         let calls = try (file["calls"] as? [String: [String: Any]]).orThrowRingSpend("the vectors have no calls")
-        #expect(rows.count == 18)
+        #expect(rows.count == 19)
         var failures: [String] = []
         for row in rows {
             let name = row["name"] as? String ?? "?"
@@ -102,7 +102,7 @@ struct CallKitRingSpendVectorsTests {
         #expect(failures.isEmpty, "\(failures.joined(separator: "\n"))")
     }
 
-    nonisolated static let vectorsSHA256 = "cbc59ada45f83c413e53c2abc128cc221c2eac6aaaed15d0a6279859ee4ad733"
+    nonisolated static let vectorsSHA256 = "4ced1013738e03e515d59f1a81dac91b8c4ea18c642bdd9bcdd4d550639d1f6f"
 
     private static let vectors: Result<[String: Any], Error> = Result {
         let url = try Bundle(for: RingSpendVectorsBundleToken.self).url(forResource: "ring-spend-vectors", withExtension: "json")
@@ -179,7 +179,7 @@ private final class RingSpendHarness {
                                             ringEventID: $0["ringEventId"] as? String) }
         self.declinedHere = declinedHere
         let accounts = Set(self.calls.values.map(\.sessionID)).sorted()
-        let clients = accounts.map { ClientProxyMock(.init(userID: $0)) }
+        let clients = accounts.map { ClientProxyMock(.init(userID: $0, deviceID: "THIS")) }
         sessions = .init(clients.map { UserSessionMock(.init(clientProxy: $0)) })
         service = CallKitService(callProvider: callProvider,
                                  callController: callController,
@@ -331,8 +331,12 @@ private final class RingSpendHarness {
             try await waitForScheduledSleep()
             await testClock.advance(by: .seconds(91))
         case "callerGone":
+            room.proxy.ringCallStateCallerIDRingTimestampRingEventIDReturnValue = .ended
             room.info.send(RoomInfoProxyMock(.init(id: call.roomID, hasOngoingCall: false, ownUserID: call.sessionID)))
         case "answeredElsewhere":
+            let rtcSession = MatrixRTCSessionMock()
+            rtcSession.membershipsReturnValue = .success([.init(userID: call.sessionID, deviceID: "OTHER", identity: "\(call.sessionID):OTHER")])
+            room.proxy.matrixRTCSessionReturnValue = .success(rtcSession)
             room.info.send(RoomInfoProxyMock(.init(id: call.roomID, hasOngoingCall: true,
                                                    activeRoomCallParticipants: [call.sessionID, "@caller"], ownUserID: call.sessionID)))
         case "declinedElsewhere":

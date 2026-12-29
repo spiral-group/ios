@@ -1,4 +1,5 @@
 "NSCameraUsageDescription" = "For at foretage videoopkald og tage billeder eller videoer og sende dem som en besked skal Spiral have adgang til kameraet.";
+"NSContactsUsageDescription" = "Spiral viser, hvem af dine kontakter der er her. Den sender kun hashes af deres numre, aldrig navne eller selve numrene.";
 "NSFaceIDUsageDescription" = "Face ID bruges til at få adgang til din app.";
 "NSMicrophoneUsageDescription" = "For at foretage opkald og optage og sende beskeder med lyd skal Spiral have adgang til mikrofonen.";
 "NSPhotoLibraryUsageDescription" = "Dette giver dig mulighed for at gemme billeder og videoer i dit fotobibliotek.";

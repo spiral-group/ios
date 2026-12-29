@@ -193,8 +193,75 @@ struct ResolveVerifiedUserSendFailureScreenViewModelTests {
         #expect(makeViewModel(with: failure).context.viewState.resendButtonTitle == L10n.actionRetry)
     }
     
+    // AGENT-PLATFORM (1.0.5): a Discard that fails keeps the sheet, so the person can try again or answer otherwise,
+    // and says so.
+    @Test
+    func aDiscardThatFailsKeepsTheSheetAndSaysSo() async throws {
+        let failure = TimelineItemSendFailure.VerifiedUser.changedIdentity(users: ["@alice:matrix.org"])
+        let resolver = VerifiedUserSendFailureResolver(roomProxy: roomProxy,
+                                                       resolve: { _, _, _ in .success(()) },
+                                                       resend: { .success(()) },
+                                                       discard: .init(title: L10n.actionDiscard) { .failure(SpiralResolveTestError.failed) })
+        let indicators = UserIndicatorControllerMock()
+        let viewModel = ResolveVerifiedUserSendFailureScreenViewModel(failure: failure, resolver: resolver, userIndicatorController: indicators)
+
+        let stays = deferFailure(viewModel.actionsPublisher, timeout: .milliseconds(300)) { $0 == .dismiss }
+        viewModel.context.send(viewAction: .discard)
+        try await stays.fulfill()
+
+        #expect(indicators.submitIndicatorDelayReceivedArguments?.indicator.title == L10n.errorUnknown)
+    }
+
+    // AGENT-PLATFORM (1.0.5): a second tap on Discard, or a Discard during a Retry, waits for nothing and does
+    // nothing: one answer at a time, as for the other buttons.
+    @Test(arguments: [ResolveVerifiedUserSendFailureScreenViewAction.discard, .resend])
+    func aDiscardWhileAnotherAnswerIsCarriedOutIsIgnored(first: ResolveVerifiedUserSendFailureScreenViewAction) async throws {
+        let failure = TimelineItemSendFailure.VerifiedUser.changedIdentity(users: ["@alice:matrix.org"])
+        var discards = 0
+        var resends = 0
+        var started = false
+        var letGo = false
+        let wait = {
+            started = true
+            while !letGo {
+                try? await Task.sleep(for: .milliseconds(1))
+            }
+        }
+        let resolver = VerifiedUserSendFailureResolver(roomProxy: roomProxy,
+                                                       resolve: { _, _, _ in .success(()) },
+                                                       resend: {
+                                                           resends += 1
+                                                           await wait()
+                                                           return .success(())
+                                                       },
+                                                       discard: .init(title: L10n.actionDiscard) {
+                                                           discards += 1
+                                                           await wait()
+                                                           return .success(())
+                                                       })
+        let viewModel = ResolveVerifiedUserSendFailureScreenViewModel(failure: failure, resolver: resolver,
+                                                                      userIndicatorController: UserIndicatorControllerMock())
+
+        viewModel.context.send(viewAction: first)
+        for _ in 0..<500 where !started {
+            await Task.yield()
+        }
+        try #require(started)
+        viewModel.context.send(viewAction: .discard)
+        viewModel.context.send(viewAction: .discard)
+
+        let deferred = deferFulfillment(viewModel.actionsPublisher) { $0 == .dismiss }
+        letGo = true
+        try await deferred.fulfill()
+        for _ in 0..<50 {
+            await Task.yield()
+        }
+        #expect(discards == (first == .discard ? 1 : 0), "a Discard ran while another answer was carried out")
+        #expect(resends == (first == .resend ? 1 : 0))
+    }
+
     // MARK: Helpers
-    
+
     private func makeViewModel(with failure: TimelineItemSendFailure.VerifiedUser) -> ResolveVerifiedUserSendFailureScreenViewModel {
         ResolveVerifiedUserSendFailureScreenViewModel(failure: failure,
                                                       resolver: .sendQueue(sendHandle: .mock, roomProxy: roomProxy), // AGENT-PLATFORM: § 5.87

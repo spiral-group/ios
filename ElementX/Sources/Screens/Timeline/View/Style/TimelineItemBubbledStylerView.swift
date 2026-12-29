@@ -87,7 +87,7 @@ struct TimelineItemBubbledStylerView<Content: View>: View {
         // The ZStack keeps the transition on the indicator's appearance rather than its checked state.
         ZStack {
             ListRowAccessory.multiSelection(isSelected)
-                .opacity(timelineItem.isForwardable ? 1 : 0) // Keeps the bubbles aligned.
+                .opacity(isForwardable ? 1 : 0) // Keeps the bubbles aligned. AGENT-PLATFORM (1.0.5): `isForwardable`
         }
         .padding(.leading, 8)
         .transition(.move(edge: .leading).combined(with: .opacity))
@@ -227,9 +227,8 @@ struct TimelineItemBubbledStylerView<Content: View>: View {
             
             // AGENT-PLATFORM (1.0.4, lane AU): an agent's translation Tool skipped this message.
             if rowContext.isNotTranslated {
-                TimelineItemNotTranslatedLabel()
+                TimelineItemNotTranslatedLabel(isAccessibilityHidden: isMessageSelectionActive)
                     .padding(.horizontal, 6)
-                    .accessibilityHidden(isMessageSelectionActive)
             }
             
             if let accessory {
@@ -257,8 +256,8 @@ struct TimelineItemBubbledStylerView<Content: View>: View {
                 TimelineThreadSummaryView(threadSummary: threadSummary) {
                     context?.send(viewAction: .displayThread(itemID: timelineItem.id))
                 }
+                .accessibilityHidden(isMessageSelectionActive) // AGENT-PLATFORM (1.0.5): before the chip, see `chatBackgroundChip()`.
                 .chatBackgroundChip()
-                .accessibilityHidden(isMessageSelectionActive)
             }
             
             // AGENT-PLATFORM (Brief 0083, decision 323): a failed send says so under the bubble. Its time is in the bubble.
@@ -313,7 +312,8 @@ struct TimelineItemBubbledStylerView<Content: View>: View {
                                                       areThreadsEnabled: viewState.areThreadsEnabled,
                                                       timelineKind: viewState.timelineKind,
                                                       emojiProvider: viewState.emojiProvider,
-                                                      hasReaders: viewState.hasReaders(timelineItem))
+                                                      hasReaders: viewState.hasReaders(timelineItem),
+                                                      roomEncryption: viewState.roomEncryption) // AGENT-PLATFORM (1.0.5)
             } send: { action in
                 context.send(viewAction: .handleTimelineItemMenuAction(itemID: timelineItem.id, action: action))
             }
@@ -430,13 +430,29 @@ struct TimelineItemBubbledStylerView<Content: View>: View {
         !rowContext.timelineKind.isThread && timelineItem.properties.isThreaded
     }
     
+    // AGENT-PLATFORM (1.0.5): an answer's AI line is under the content, not in it: it hangs as low as the time, and the content's shape would cut it.
+    @ViewBuilder
     private var bubbleContent: some View {
+        if timelineItem.properties.hasAINotice {
+            VStack(alignment: .leading, spacing: 4) {
+                clippedContent
+                SpiralAINoticeLine(timelineItem: timelineItem)
+            }
+        } else {
+            clippedContent
+        }
+    }
+    
+    private var clippedContent: some View {
         content
             .cornerRadius(pictureReachesEdges ? 0 : timelineItem.contentCornerRadius)
     }
     
+    // AGENT-PLATFORM (1.0.5, posts in clear): a post or a draft that doesn't open isn't selectable.
+    private var isForwardable: Bool { timelineItem.isForwardable(roomEncryption: context?.viewState.roomEncryption ?? .unknown) }
+    
     private func toggleSelection() {
-        guard timelineItem.isForwardable else { return }
+        guard isForwardable else { return } // AGENT-PLATFORM (1.0.5)
         context?.send(viewAction: .toggleMessageSelection(itemID: timelineItem.id))
     }
     
@@ -691,7 +707,7 @@ struct TimelineItemBubbledStylerView_Previews: PreviewProvider, TestablePreview 
                                  appMediator: AppMediatorMock(.init()),
                                  analyticsService: AnalyticsServiceMock(.init()),
                                  emojiProvider: EmojiProvider(userSettings: userSettings),
-                                 linkMetadataProvider: LinkMetadataProvider(),
+                                 linkMetadataProvider: LinkMetadataProvider(userSession: UserSessionMock(.init())),
                                  timelineControllerFactory: TimelineControllerFactoryMock(.init()))
     }()
     
@@ -707,7 +723,7 @@ struct TimelineItemBubbledStylerView_Previews: PreviewProvider, TestablePreview 
                                           appMediator: AppMediatorMock(.init()),
                                           analyticsService: AnalyticsServiceMock(.init()),
                                           emojiProvider: EmojiProvider(userSettings: .mock()),
-                                          linkMetadataProvider: LinkMetadataProvider(),
+                                          linkMetadataProvider: LinkMetadataProvider(userSession: UserSessionMock(.init())),
                                           timelineControllerFactory: TimelineControllerFactoryMock(.init()))
         viewModel.state.messageSelection.isActive = true
         viewModel.state.messageSelection.selectedEventIDs = ["selected"]
@@ -849,8 +865,8 @@ struct TimelineItemBubbledStylerView_Previews: PreviewProvider, TestablePreview 
                                                                              properties: .init(replyDetails: .loaded(sender: .init(id: "", displayName: "Alice"),
                                                                                                                      eventID: "123",
                                                                                                                      eventContent: .message(.image(.init(filename: "amazing.jpeg",
-                                                                                                                                                         imageInfo: .mockImage,
-                                                                                                                                                         thumbnailInfo: .mockThumbnail)))))),
+                                                                                                                                                         source: .mockImage,
+                                                                                                                                                         imageInfo: .mockImage())))))),
                                                   groupStyle: .single))
                 .environmentObject(unsafeViewModel.context)
                 .environment(\.timelineContext, unsafeViewModel.context)
@@ -872,8 +888,8 @@ struct TimelineItemBubbledStylerView_Previews: PreviewProvider, TestablePreview 
                                                                              properties: .init(replyDetails: .loaded(sender: .init(id: "", displayName: "Alice"),
                                                                                                                      eventID: "123",
                                                                                                                      eventContent: .message(.image(.init(filename: "amazing.jpeg",
-                                                                                                                                                         imageInfo: .mockImage,
-                                                                                                                                                         thumbnailInfo: .mockThumbnail)))))),
+                                                                                                                                                         source: .mockImage,
+                                                                                                                                                         imageInfo: .mockImage())))))),
                                                   groupStyle: .single))
                 .environmentObject(unsafeViewModel.context)
                 .environment(\.timelineContext, unsafeViewModel.context)
@@ -960,8 +976,8 @@ struct TimelineItemBubbledStylerView_Previews: PreviewProvider, TestablePreview 
                                                                       canBeRepliedTo: true,
                                                                       sender: .init(id: "Bob"),
                                                                       content: .init(filename: "other.png",
-                                                                                     imageInfo: .mockImage,
-                                                                                     thumbnailInfo: nil),
+                                                                                     source: .mockImage,
+                                                                                     imageInfo: .mockImage(withThumbnail: false)),
                                                                       
                                                                       properties: RoomTimelineItemProperties(encryptionAuthenticity: .notGuaranteed(color: .gray))))
             
@@ -1037,8 +1053,8 @@ struct TimelineItemBubbledStylerView_Previews: PreviewProvider, TestablePreview 
                                                                       canBeRepliedTo: true,
                                                                       sender: .init(id: "Bob"),
                                                                       content: .init(filename: "other.png",
-                                                                                     imageInfo: .mockImage,
-                                                                                     thumbnailInfo: nil),
+                                                                                     source: .mockImage,
+                                                                                     imageInfo: .mockImage(withThumbnail: false)),
                                                                       properties: RoomTimelineItemProperties(encryptionForwarder: .test)))
             
             VoiceMessageRoomTimelineView(timelineItem: .init(id: .randomEvent,
@@ -1123,8 +1139,8 @@ private struct MockTimelineContent: View {
                                                   canBeRepliedTo: true,
                                                   sender: .init(id: ""),
                                                   content: .init(filename: "image.jpg",
-                                                                 imageInfo: .mockImage,
-                                                                 thumbnailInfo: nil),
+                                                                 source: .mockImage,
+                                                                 imageInfo: .mockImage(withThumbnail: false)),
                                                   properties: .init(replyDetails: replyDetails,
                                                                     isThreaded: isThreaded,
                                                                     threadSummary: threadSummary)))

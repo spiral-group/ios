@@ -143,15 +143,18 @@ struct AuthenticationStartScreen: View {
         // registration's first step asks for one (1.0.3).
         // AGENT-PLATFORM (1.0.3 onboarding): the white capsule leads on the blue, the frosted one follows.
         VStack(spacing: CompoundDesignTokens.space3X) {
-            // AGENT-PLATFORM (Brief 0073 / ADR-0008): who is inviting.
-            if let pendingInvite = context.viewState.pendingInvite {
+            // AGENT-PLATFORM (Brief 0073 / ADR-0008): who is inviting; 1.0.5: or that the invitation can't be used.
+            if let deadInvitation = context.viewState.deadInvitation {
+                DeadInvitationNote(invitation: deadInvitation)
+                    .padding(.bottom, CompoundDesignTokens.space1X)
+            } else if let pendingInvite = context.viewState.pendingInvite {
                 invitedBanner(pendingInvite)
                     .padding(.bottom, CompoundDesignTokens.space1X)
             }
             
             // AGENT-PLATFORM (Brief 0073): an invitation leads with Create
             // account; without one Sign in stays first.
-            if context.viewState.pendingInvite != nil, context.viewState.showCreateAccountButton {
+            if context.viewState.leadsWithCreateAccount {
                 Button { context.send(viewAction: .register) } label: {
                     Text(L10n.screenCreateAccountTitle)
                 }
@@ -223,13 +226,7 @@ struct AuthenticationStartScreen: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, CompoundDesignTokens.space4X)
-        .padding(.vertical, CompoundDesignTokens.space3X)
-        .background(.white.opacity(0.16), in: RoundedRectangle(cornerRadius: SpiralRadius.listCard, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: SpiralRadius.listCard, style: .continuous)
-                .strokeBorder(.white.opacity(0.22), lineWidth: 0.5)
-        }
+        .startScreenCard()
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier(A11yIdentifiers.authenticationStartScreen.invitedBanner)
     }

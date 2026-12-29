@@ -217,7 +217,7 @@ nonisolated extension SpiralSkippedTranslation {
     }
 
     private static func rawEvent(of item: EventTimelineItemProxy) -> [String: Any]? {
-        guard let json = item.debugInfo.originalJSON, let data = json.data(using: .utf8) else { return nil }
+        guard let json = item.item.lazyProvider.debugInfo().originalJson, let data = json.data(using: .utf8) else { return nil }
         return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
     }
 }

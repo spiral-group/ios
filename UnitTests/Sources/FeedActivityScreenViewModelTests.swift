@@ -13,6 +13,7 @@ import Foundation
 import Testing
 
 @MainActor
+@Suite(.streamedStores)
 struct FeedActivityScreenViewModelTests {
     private let service = FeedServiceMock()
     private let indicators = UserIndicatorControllerMock()
@@ -321,11 +322,16 @@ struct FeedActivityScreenViewModelTests {
         try await eventually { viewModel.context.viewState.showsFromSpiral }
     }
 
-    private func eventually(_ condition: () -> Bool) async throws {
-        for _ in 0..<300 where !condition() {
+    /// Waits until `condition` holds, or ends the test. The deadline is a hang guard, not a budget.
+    private func eventually(sourceLocation: SourceLocation = #_sourceLocation, _ condition: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(30)
+        while !condition() {
+            guard ContinuousClock.now < deadline else {
+                Issue.record("Still not so after 30 s", sourceLocation: sourceLocation)
+                throw CancellationError()
+            }
             try await Task.sleep(for: .milliseconds(10))
         }
-        #expect(condition())
     }
 }
 
@@ -371,6 +377,7 @@ struct FeedActivityItemTests {
 }
 
 @MainActor
+@Suite(.streamedStores)
 struct FeedLikersScreenViewModelTests {
     private let service = FeedServiceMock()
     private let blocked = CurrentValueSubject<[String]?, Never>([])

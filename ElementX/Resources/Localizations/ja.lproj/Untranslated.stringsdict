@@ -411,7 +411,7 @@
 			<string>ツールが%1$d回変更されました</string>
 		</dict>
 	</dict>
-	<key>screen_agent_detail_verification_banner</key>
+	<key>screen_calls_delete_several_title</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
 		<string>%#@COUNT@</string>
@@ -422,7 +422,23 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>d</string>
 			<key>other</key>
-			<string>%1$d 件の検証リクエストがあなたを待っています</string>
+			<string>この%1$d件の通話を削除しますか？</string>
+		</dict>
+	</dict>
+	<key>screen_invite_people_invited_total</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@COUNT@</string>
+		<key>COUNT</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%1$d人を招待済み</string>
+			<key>other</key>
+			<string>%1$d人を招待済み</string>
 		</dict>
 	</dict>
 </dict>

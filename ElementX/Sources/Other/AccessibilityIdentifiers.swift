@@ -9,6 +9,7 @@
 import Foundation
 
 enum A11yIdentifiers {
+    static let accountPicker = AccountPicker()
     static let alertInfo = AlertInfo()
     static let analyticsPromptScreen = AnalyticsPromptScreen()
     static let appLockScreen = AppLockScreen()
@@ -21,17 +22,24 @@ enum A11yIdentifiers {
     static let encryptionResetPasswordScreen = EncryptionResetPasswordScreen()
     static let homeScreen = HomeScreen()
     static let homeTabs = HomeTabs()
+    static let callsScreen = CallsScreen() // AGENT-PLATFORM (1.0.5)
+    static let contactsScreen = ContactsScreen() // AGENT-PLATFORM (1.0.5)
     static let loginScreen = LoginScreen()
+    static let mediaUploadPreviewScreen = MediaUploadPreviewScreen()
     static let authenticationStartScreen = AuthenticationStartScreen()
     static let invitePeopleScreen = InvitePeopleScreen() // AGENT-PLATFORM (Brief 0073).
+    static let invitedPeopleScreen = InvitedPeopleScreen() // AGENT-PLATFORM (1.0.5).
     static let reportContent = ReportContent()
     static let joinRoomScreen = JoinRoomScreen()
+    static let remoteLogoutScreen = RemoteLogoutScreen()
     static let roomScreen = RoomScreen()
     static let roomDetailsScreen = RoomDetailsScreen()
     static let roomNotificationSettingsScreen = RoomNotificationSettingsScreen()
     static let roomRolesAndPermissionsScreen = RoomRolesAndPermissionsScreen()
+    static let roomSelectionScreen = RoomSelectionScreen()
     static let secureBackupScreen = SecureBackupScreen()
     static let secureBackupKeyBackupScreen = SecureBackupKeyBackupScreen()
+    static let secureBackupLogoutConfirmationScreen = SecureBackupLogoutConfirmationScreen()
     static let secureBackupRecoveryKeyScreen = SecureBackupRecoveryKeyScreen()
     static let serverConfirmationScreen = ServerConfirmationScreen()
     static let sessionVerificationScreen = SessionVerificationScreen()
@@ -43,6 +51,7 @@ enum A11yIdentifiers {
     static let inviteUsersScreen = InviteUsersScreen()
     static let notificationSettingsScreen = NotificationSettingsScreen()
     static let notificationSettingsEditScreen = NotificationSettingsEditScreen()
+    static let permalinkAccountSelectionScreen = PermalinkAccountSelectionScreen()
     static let pollFormScreen = PollFormScreen()
     static let roomPollsHistoryScreen = RoomPollsHistoryScreen()
     static let roomMembersListScreen = RoomMembersListScreen()
@@ -57,11 +66,13 @@ enum A11yIdentifiers {
     static let inviteWelcomeScreen = InviteWelcomeScreen()
     static let notificationPermissionsScreen = NotificationPermissionsScreen()
     static let aiConsentPromptScreen = AIConsentPromptScreen()
+    static let spiralNoticeScreen = SpiralNoticeScreen()
     static let identityConfirmationScreen = IdentityConfirmationScreen()
     static let blockedUsersScreen = BlockedUsersScreen()
     static let yourDataScreen = YourDataScreen()
+    static let phoneNumberScreen = PhoneNumberScreen()
     static let deactivateAccountScreen = DeactivateAccountScreen()
-    static let roomSelectionScreen = RoomSelectionScreen()
+    static let spiralChatPickerScreen = SpiralChatPickerScreen() // AGENT-PLATFORM (26.12.3 sync): upstream's picker is the share sheet now.
     static let interactivePostCatalogScreen = InteractivePostCatalogScreen()
     static let mediaViewer = MediaViewer() // AGENT-PLATFORM (Brief 0083, question 398)
     static let agentSpacesScreen = AgentSpacesScreen()
@@ -75,6 +86,13 @@ enum A11yIdentifiers {
     static let approvalDetailScreen = ApprovalDetailScreen()
     static let advancedSettingsScreen = AdvancedSettingsScreen()
     static let securitySettingsScreen = SecuritySettingsScreen() // AGENT-PLATFORM (decision 187)
+    
+    struct AccountPicker {
+        let otherAccountPrefix = "account_picker-other_account"
+        func otherAccount(_ userID: String) -> String {
+            "\(otherAccountPrefix):\(userID)"
+        }
+    }
     
     struct AlertInfo {
         let primaryButton = "alert_info-primary_button"
@@ -121,7 +139,6 @@ enum A11yIdentifiers {
     struct ChangeServer {
         let server = "change_server-server"
         let `continue` = "change_server-continue"
-        let dismiss = "change_server-dismiss"
     }
     
     struct EncryptionResetScreen {
@@ -153,6 +170,27 @@ enum A11yIdentifiers {
         let agents = "home_tabs-agents" // AGENT-PLATFORM: the Agents tab.
     }
     
+    // AGENT-PLATFORM (1.0.5)
+    struct CallsScreen {
+        let tab = "calls_screen-tab"
+        let list = "calls_screen-list"
+        let row = "calls_screen-row"
+        let loading = "calls_screen-loading"
+        let empty = "calls_screen-empty"
+        let parts = "calls_screen-parts"
+        let filter = "calls_screen-filter"
+        let edit = "calls_screen-edit"
+        let searchResults = "calls_screen-search_results"
+    }
+    
+    // AGENT-PLATFORM (1.0.5)
+    struct ContactsScreen {
+        let list = "contacts_screen-list"
+        let row = "contacts_screen-row"
+        let loading = "contacts_screen-loading"
+        let empty = "contacts_screen-empty"
+    }
+    
     struct InviteUsersScreen {
         let proceed = "invite_users-proceed"
         let userProfile = "invite_users-user_profile"
@@ -165,6 +203,11 @@ enum A11yIdentifiers {
         let unsupportedServer = "login-unsupported_server"
     }
     
+    struct MediaUploadPreviewScreen {
+        let send = "media_upload_preview-send"
+        let cancel = "media_upload_preview-cancel"
+    }
+    
     struct AuthenticationStartScreen {
         let signIn = "authentication_start-sign_in"
         let signInWithQr = "authentication_start-sign_in_with_qr"
@@ -172,8 +215,18 @@ enum A11yIdentifiers {
         let hidden = "authentication_start-hidden"
         // AGENT-PLATFORM (Brief 0073).
         let invitedBanner = "authentication_start-invited_banner"
+        let deadInvitation = "authentication_start-dead_invitation" // AGENT-PLATFORM (1.0.5)
         let createAccount = "authentication_start-create_account" // AGENT-PLATFORM (decision 146)
         let back = "authentication_start-back" // AGENT-PLATFORM (1.0.4, lane T): Add account's way back
+    }
+    
+    // AGENT-PLATFORM (1.0.5).
+    struct InvitedPeopleScreen {
+        let list = "invited_people-list"
+        let retry = "invited_people-retry"
+        func person(_ userID: String) -> String {
+            "invited_people-person:\(userID)"
+        }
     }
     
     // AGENT-PLATFORM (Brief 0073 / ADR-0008).
@@ -184,6 +237,8 @@ enum A11yIdentifiers {
         // AGENT-PLATFORM (decision 148): G5 of the dev-stack E2E suite.
         let seats = "invite_people-seats"
         let invitedBy = "invite_people-invited_by" // AGENT-PLATFORM (1.0.3)
+        let everyone = "invite_people-everyone" // AGENT-PLATFORM (1.0.5)
+        let retry = "invite_people-retry" // AGENT-PLATFORM (1.0.5)
         func joinedUser(_ userID: String) -> String {
             "invite_people-joined:\(userID)"
         }
@@ -218,6 +273,7 @@ enum A11yIdentifiers {
         let attachmentPickerCamera = "room-attachment_picker_camera"
         let attachmentPickerLocation = "room-attachment_picker_location"
         let attachmentPickerPoll = "room-attachment_picker_poll"
+        let attachmentPickerSticker = "room-attachment_picker_sticker"
         let attachmentPickerTextFormatting = "room-attachment_picker_text_formatting"
         let attachmentPickerInteractivePost = "room-attachment_picker_interactive_post" // AGENT-PLATFORM (decision 146)
         let attachmentPickerAgentTools = "room-attachment_picker_agent_tools" // AGENT-PLATFORM (decision 146)
@@ -273,6 +329,15 @@ enum A11yIdentifiers {
         let reportRoom = "room_details-report_room"
     }
     
+    struct RemoteLogoutScreen {
+        let done = "remote_logout-done"
+        
+        let accountPrefix = "remote_logout-account"
+        func account(_ userID: String) -> String {
+            "\(accountPrefix):\(userID)"
+        }
+    }
+    
     struct RoomMemberDetailsScreen {
         let ignore = "room_member_details-ignore"
         let unignore = "room_member_details-unignore"
@@ -290,6 +355,15 @@ enum A11yIdentifiers {
         let permissions = "room_roles_and_permissions-permissions"
     }
     
+    struct RoomSelectionScreen {
+        let share = "room_selection_screen-share"
+        
+        let roomNamePrefix = "room_selection_screen-room_name"
+        func roomName(_ name: String) -> String {
+            "\(roomNamePrefix):\(name)"
+        }
+    }
+    
     struct SecureBackupScreen {
         let keyStorage = "secure_backup-key_storage"
         let recoveryKey = "secure_backup-recovery_key"
@@ -297,6 +371,10 @@ enum A11yIdentifiers {
     
     struct SecureBackupKeyBackupScreen {
         let deleteKeyStorage = "secure_backup_key_backup-delete_key_storage"
+    }
+    
+    struct SecureBackupLogoutConfirmationScreen {
+        let logout = "secure_backup_logout_confirmation-logout"
     }
     
     struct SecureBackupRecoveryKeyScreen {
@@ -308,8 +386,6 @@ enum A11yIdentifiers {
     }
     
     struct ServerConfirmationScreen {
-        let `continue` = "server_confirmation-continue"
-        let changeServer = "server_confirmation-change_server"
         let serverPicker = "server_confirmation-server_picker"
     }
     
@@ -327,6 +403,7 @@ enum A11yIdentifiers {
         let invitePeople = "settings-invite_people" // AGENT-PLATFORM (Brief 0073).
         let shareProfile = "settings-share_profile" // AGENT-PLATFORM (1.0.3): the bar's share button.
         let security = "settings-security" // AGENT-PLATFORM (decision 187).
+        let phoneNumber = "settings-phone_number" // AGENT-PLATFORM (1.0.5, Brief 0088).
         let privacy = "settings-privacy" // AGENT-PLATFORM (decision 187).
         let yourData = "settings-your_data" // AGENT-PLATFORM (decision 146).
         let appearanceAndMedia = "settings-appearance_and_media" // AGENT-PLATFORM (decision 187).
@@ -383,6 +460,11 @@ enum A11yIdentifiers {
         let roomTopic = "create_room-room_topic"
         let mediaPicker = "create_room-media_picker"
         let filePicker = "create_room-file_picker"
+    }
+    
+    struct PermalinkAccountSelectionScreen {
+        let `continue` = "permalink_account_selection-continue"
+        let close = "permalink_account_selection-close"
     }
     
     struct PollFormScreen {
@@ -478,6 +560,18 @@ enum A11yIdentifiers {
         let notNow = "ai_consent_prompt-not_now"
     }
     
+    /// AGENT-PLATFORM (1.0.5)
+    struct SpiralNoticeScreen {
+        let checkAgain = "spiral_notice-check_again"
+        let source = "spiral_notice-source"
+        let accounts = "spiral_notice-accounts"
+        let signIn = "spiral_notice-sign_in"
+        let export = "spiral_notice-export"
+        let signOut = "spiral_notice-sign_out"
+        let deleteAccount = "spiral_notice-delete_account"
+        let developerOptions = "spiral_notice-developer_options"
+    }
+    
     struct IdentityConfirmationScreen {
         /// The Debug build's skip: a dev password account has a cross-signing
         /// identity and no other device to confirm this one.
@@ -490,6 +584,14 @@ enum A11yIdentifiers {
         }
     }
     
+    struct PhoneNumberScreen {
+        let add = "phone_number-add"
+        let number = "phone_number-number"
+        let findable = "phone_number-findable"
+        let change = "phone_number-change"
+        let remove = "phone_number-remove"
+    }
+    
     struct YourDataScreen {
         let exportAccount = "your_data-export_account"
     }
@@ -499,7 +601,7 @@ enum A11yIdentifiers {
         let account = "deactivate_account-account" // AGENT-PLATFORM (1.0.4)
     }
     
-    struct RoomSelectionScreen {
+    struct SpiralChatPickerScreen {
         let confirm = "room_selection-confirm"
         func room(_ name: String) -> String {
             "room_selection-room:\(name)"
@@ -615,9 +717,9 @@ enum A11yIdentifiers {
     // MARK: AGENT-PLATFORM (decision 148): the coverage lane.
     
     struct NotificationsHubScreen {
-        /// A pinned "needs action" row, by its approval's or verification's id.
-        func item(_ subjectID: String) -> String {
-            "notifications_hub-item:\(subjectID)"
+        /// A pinned "needs action" row, by its approval's id.
+        func item(_ approvalID: String) -> String {
+            "notifications_hub-item:\(approvalID)"
         }
         
         /// A row of the activity feed, by its audit row's id.

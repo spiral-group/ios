@@ -157,17 +157,10 @@ private struct RoomBlockCapsule: ViewModifier {
     func body(content: Content) -> some View {
         let capsule = content.frame(minHeight: CompoundDesignTokens.space11X)
         if #available(iOS 26, *) {
-            capsule.glassEffect(glass, in: Capsule())
+            capsule.glassEffect(.roomCapsule(in: colorScheme), in: Capsule())
         } else {
             capsule.background(.thickMaterial, in: Capsule())
         }
-    }
-    
-    // The one exception to decision 346 (347): over a blue bubble in dark, plain glass leaves white text at 3:1.
-    // 0.2 is the least that holds 4.5:1 over the whole capsule.
-    @available(iOS 26, *)
-    private var glass: Glass {
-        colorScheme == .dark ? .regular.tint(.compound.bgCanvasDefault.opacity(0.2)).interactive() : .regular.interactive()
     }
 }
 

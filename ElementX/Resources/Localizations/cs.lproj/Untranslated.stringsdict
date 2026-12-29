@@ -521,7 +521,7 @@
 			<string>Nástroje změněny %1$dkrát</string>
 		</dict>
 	</dict>
-	<key>screen_agent_detail_verification_banner</key>
+	<key>screen_calls_delete_several_title</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
 		<string>%#@COUNT@</string>
@@ -532,13 +532,33 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>d</string>
 			<key>one</key>
-			<string>%1$d žádost o ověření vyžaduje vaši pozornost</string>
+			<string>Smazat %1$d hovor?</string>
 			<key>few</key>
-			<string>%1$d žádosti o ověření vyžadují vaši pozornost</string>
+			<string>Smazat tyto %1$d hovory?</string>
 			<key>many</key>
-			<string>%1$d žádosti o ověření vyžaduje vaši pozornost</string>
+			<string>Smazat %1$d hovoru?</string>
 			<key>other</key>
-			<string>%1$d žádostí o ověření vyžaduje vaši pozornost</string>
+			<string>Smazat těchto %1$d hovorů?</string>
+		</dict>
+	</dict>
+	<key>screen_invite_people_invited_total</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@COUNT@</string>
+		<key>COUNT</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>Pozván %1$d člověk</string>
+			<key>few</key>
+			<string>Pozváni %1$d lidé</string>
+			<key>many</key>
+			<string>Pozváno %1$d člověka</string>
+			<key>other</key>
+			<string>Pozváno %1$d lidí</string>
 		</dict>
 	</dict>
 </dict>

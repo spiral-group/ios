@@ -1,0 +1,8179 @@
+{
+ "about": "A removal the server never answered, sent again until it does (spiral_platform::call::owed_end, OE1-OE11): step scripts run by spiral-platform's tests/owed_end.rs and by both apps against SpiralOwedEnds. `now` is the monotonic clock, `epoch` the wall clock. A core is made from `given`, and again at each `restart`, which expects nothing itself, from what the steps before it stored. A try is counted from 1 in each run: `sending` expects its own (`send`), an `answer` names whose it is (`try`). Every step's `expect` is exact: `store` null (leave what is stored), \"remove\", or what the text written says as JSON; `sends`, each with its try, in order; `next_look_at_ms`. `adding` is an add that goes out, `added` its answer as it came (`status` 0 and no `body` for none).",
+ "cases": [
+  {
+   "id": "oe-001",
+   "area": "status",
+   "what": "200: the session has ended or is gone, nothing is owed",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 300,
+      "epoch": 1800000000300,
+      "session": "session-a",
+      "status": 200,
+      "try": 1
+     },
+     "expect": {
+      "store": "remove",
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-002",
+   "area": "status",
+   "what": "202: the session has ended or is gone, nothing is owed",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 300,
+      "epoch": 1800000000300,
+      "session": "session-a",
+      "status": 202,
+      "try": 1
+     },
+     "expect": {
+      "store": "remove",
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-003",
+   "area": "status",
+   "what": "204: the session has ended or is gone, nothing is owed",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 300,
+      "epoch": 1800000000300,
+      "session": "session-a",
+      "status": 204,
+      "try": 1
+     },
+     "expect": {
+      "store": "remove",
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-004",
+   "area": "status",
+   "what": "404: the session has ended or is gone, nothing is owed",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 300,
+      "epoch": 1800000000300,
+      "session": "session-a",
+      "status": 404,
+      "try": 1
+     },
+     "expect": {
+      "store": "remove",
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-005",
+   "area": "status",
+   "what": "410: the session has ended or is gone, nothing is owed",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 300,
+      "epoch": 1800000000300,
+      "session": "session-a",
+      "status": 410,
+      "try": 1
+     },
+     "expect": {
+      "store": "remove",
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-006",
+   "area": "status",
+   "what": "400: the server refused, and would again",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 300,
+      "epoch": 1800000000300,
+      "session": "session-a",
+      "status": 400,
+      "try": 1
+     },
+     "expect": {
+      "store": "remove",
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-007",
+   "area": "status",
+   "what": "403: the server refused, and would again",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 300,
+      "epoch": 1800000000300,
+      "session": "session-a",
+      "status": 403,
+      "try": 1
+     },
+     "expect": {
+      "store": "remove",
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-008",
+   "area": "status",
+   "what": "405: the server refused, and would again",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 300,
+      "epoch": 1800000000300,
+      "session": "session-a",
+      "status": 405,
+      "try": 1
+     },
+     "expect": {
+      "store": "remove",
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-009",
+   "area": "status",
+   "what": "422: the server refused, and would again",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 300,
+      "epoch": 1800000000300,
+      "session": "session-a",
+      "status": 422,
+      "try": 1
+     },
+     "expect": {
+      "store": "remove",
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-010",
+   "area": "status",
+   "what": "0: owed still, again after 5 s",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 300,
+      "epoch": 1800000000300,
+      "session": "session-a",
+      "status": 0,
+      "try": 1
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000300,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 300
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 5300
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 5299,
+      "epoch": 1800000005299
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": 5300
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 5300,
+      "epoch": 1800000005300
+     },
+     "expect": {
+      "store": null,
+      "sends": [
+       {
+        "session": "session-a",
+        "try": 2
+       }
+      ],
+      "next_look_at_ms": 125300
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-011",
+   "area": "status",
+   "what": "302: owed still, again after 5 s",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 300,
+      "epoch": 1800000000300,
+      "session": "session-a",
+      "status": 302,
+      "try": 1
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000300,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 300
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 5300
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 5299,
+      "epoch": 1800000005299
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": 5300
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 5300,
+      "epoch": 1800000005300
+     },
+     "expect": {
+      "store": null,
+      "sends": [
+       {
+        "session": "session-a",
+        "try": 2
+       }
+      ],
+      "next_look_at_ms": 125300
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-012",
+   "area": "status",
+   "what": "401: owed still, again after 5 s",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 300,
+      "epoch": 1800000000300,
+      "session": "session-a",
+      "status": 401,
+      "try": 1
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000300,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 300
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 5300
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 5299,
+      "epoch": 1800000005299
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": 5300
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 5300,
+      "epoch": 1800000005300
+     },
+     "expect": {
+      "store": null,
+      "sends": [
+       {
+        "session": "session-a",
+        "try": 2
+       }
+      ],
+      "next_look_at_ms": 125300
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-013",
+   "area": "status",
+   "what": "407: owed still, again after 5 s",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 300,
+      "epoch": 1800000000300,
+      "session": "session-a",
+      "status": 407,
+      "try": 1
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000300,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 300
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 5300
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 5299,
+      "epoch": 1800000005299
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": 5300
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 5300,
+      "epoch": 1800000005300
+     },
+     "expect": {
+      "store": null,
+      "sends": [
+       {
+        "session": "session-a",
+        "try": 2
+       }
+      ],
+      "next_look_at_ms": 125300
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-014",
+   "area": "status",
+   "what": "408: owed still, again after 5 s",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 300,
+      "epoch": 1800000000300,
+      "session": "session-a",
+      "status": 408,
+      "try": 1
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000300,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 300
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 5300
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 5299,
+      "epoch": 1800000005299
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": 5300
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 5300,
+      "epoch": 1800000005300
+     },
+     "expect": {
+      "store": null,
+      "sends": [
+       {
+        "session": "session-a",
+        "try": 2
+       }
+      ],
+      "next_look_at_ms": 125300
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-015",
+   "area": "status",
+   "what": "409: owed still, again after 5 s",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 300,
+      "epoch": 1800000000300,
+      "session": "session-a",
+      "status": 409,
+      "try": 1
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000300,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 300
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 5300
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 5299,
+      "epoch": 1800000005299
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": 5300
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 5300,
+      "epoch": 1800000005300
+     },
+     "expect": {
+      "store": null,
+      "sends": [
+       {
+        "session": "session-a",
+        "try": 2
+       }
+      ],
+      "next_look_at_ms": 125300
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-016",
+   "area": "status",
+   "what": "425: owed still, again after 5 s",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 300,
+      "epoch": 1800000000300,
+      "session": "session-a",
+      "status": 425,
+      "try": 1
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000300,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 300
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 5300
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 5299,
+      "epoch": 1800000005299
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": 5300
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 5300,
+      "epoch": 1800000005300
+     },
+     "expect": {
+      "store": null,
+      "sends": [
+       {
+        "session": "session-a",
+        "try": 2
+       }
+      ],
+      "next_look_at_ms": 125300
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-017",
+   "area": "status",
+   "what": "500: owed still, again after 5 s",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 300,
+      "epoch": 1800000000300,
+      "session": "session-a",
+      "status": 500,
+      "try": 1
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000300,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 300
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 5300
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 5299,
+      "epoch": 1800000005299
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": 5300
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 5300,
+      "epoch": 1800000005300
+     },
+     "expect": {
+      "store": null,
+      "sends": [
+       {
+        "session": "session-a",
+        "try": 2
+       }
+      ],
+      "next_look_at_ms": 125300
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-018",
+   "area": "status",
+   "what": "502: owed still, again after 5 s",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 300,
+      "epoch": 1800000000300,
+      "session": "session-a",
+      "status": 502,
+      "try": 1
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000300,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 300
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 5300
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 5299,
+      "epoch": 1800000005299
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": 5300
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 5300,
+      "epoch": 1800000005300
+     },
+     "expect": {
+      "store": null,
+      "sends": [
+       {
+        "session": "session-a",
+        "try": 2
+       }
+      ],
+      "next_look_at_ms": 125300
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-019",
+   "area": "status",
+   "what": "503: owed still, again after 5 s",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 300,
+      "epoch": 1800000000300,
+      "session": "session-a",
+      "status": 503,
+      "try": 1
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000300,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 300
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 5300
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 5299,
+      "epoch": 1800000005299
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": 5300
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 5300,
+      "epoch": 1800000005300
+     },
+     "expect": {
+      "store": null,
+      "sends": [
+       {
+        "session": "session-a",
+        "try": 2
+       }
+      ],
+      "next_look_at_ms": 125300
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-020",
+   "area": "status",
+   "what": "504: owed still, again after 5 s",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 300,
+      "epoch": 1800000000300,
+      "session": "session-a",
+      "status": 504,
+      "try": 1
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000300,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 300
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 5300
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 5299,
+      "epoch": 1800000005299
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": 5300
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 5300,
+      "epoch": 1800000005300
+     },
+     "expect": {
+      "store": null,
+      "sends": [
+       {
+        "session": "session-a",
+        "try": 2
+       }
+      ],
+      "next_look_at_ms": 125300
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-021",
+   "area": "status",
+   "what": "429 waits as the server says",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 300,
+      "epoch": 1800000000300,
+      "session": "session-a",
+      "status": 429,
+      "retry_after": "30",
+      "try": 1
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000300,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 300,
+         "hold_ms": 30000
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 30300
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 30300,
+      "epoch": 1800000030300
+     },
+     "expect": {
+      "store": null,
+      "sends": [
+       {
+        "session": "session-a",
+        "try": 2
+       }
+      ],
+      "next_look_at_ms": 150300
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-022",
+   "area": "status",
+   "what": "429 without a time waits the pause, and a wake doesn't cut it short",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 300,
+      "epoch": 1800000000300,
+      "session": "session-a",
+      "status": 429,
+      "try": 1
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000300,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 300,
+         "hold_ms": 5000
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 5300
+     }
+    },
+    {
+     "do": {
+      "op": "wake",
+      "now": 1000,
+      "epoch": 1800000001000
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": 5300
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-023",
+   "area": "status",
+   "what": "429 with a date is one without a time",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 300,
+      "epoch": 1800000000300,
+      "session": "session-a",
+      "status": 429,
+      "retry_after": "Wed, 21 Oct 2026 07:28:00 GMT",
+      "try": 1
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000300,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 300,
+         "hold_ms": 5000
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 5300
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-024",
+   "area": "status",
+   "what": "429 that says 0 s still waits 5 s",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 300,
+      "epoch": 1800000000300,
+      "session": "session-a",
+      "status": 429,
+      "retry_after": "0",
+      "try": 1
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000300,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 300,
+         "hold_ms": 5000
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 5300
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-025",
+   "area": "status",
+   "what": "503 with a Retry-After waits as the server says",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 300,
+      "epoch": 1800000000300,
+      "session": "session-a",
+      "status": 503,
+      "retry_after": "60",
+      "try": 1
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000300,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 300,
+         "hold_ms": 60000
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 60300
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-026",
+   "area": "network",
+   "what": "no network, the pauses grow, then the network is back",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 100,
+      "epoch": 1800000000100,
+      "session": "session-a",
+      "status": 0,
+      "try": 1
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000100,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 100
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 5100
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 5100,
+      "epoch": 1800000005100
+     },
+     "expect": {
+      "store": null,
+      "sends": [
+       {
+        "session": "session-a",
+        "try": 2
+       }
+      ],
+      "next_look_at_ms": 125100
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 5200,
+      "epoch": 1800000005200,
+      "session": "session-a",
+      "status": 0,
+      "try": 2
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000005200,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 5200
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 20200
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 20200,
+      "epoch": 1800000020200
+     },
+     "expect": {
+      "store": null,
+      "sends": [
+       {
+        "session": "session-a",
+        "try": 3
+       }
+      ],
+      "next_look_at_ms": 140200
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 20300,
+      "epoch": 1800000020300,
+      "session": "session-a",
+      "status": 0,
+      "try": 3
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000020300,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 20300
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 80300
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 80300,
+      "epoch": 1800000080300
+     },
+     "expect": {
+      "store": null,
+      "sends": [
+       {
+        "session": "session-a",
+        "try": 4
+       }
+      ],
+      "next_look_at_ms": 200300
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 80400,
+      "epoch": 1800000080400,
+      "session": "session-a",
+      "status": 0,
+      "try": 4
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000080400,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 80400
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 380400
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 380400,
+      "epoch": 1800000380400
+     },
+     "expect": {
+      "store": null,
+      "sends": [
+       {
+        "session": "session-a",
+        "try": 5
+       }
+      ],
+      "next_look_at_ms": 500400
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 380500,
+      "epoch": 1800000380500,
+      "session": "session-a",
+      "status": 0,
+      "try": 5
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000380500,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 380500
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 1280500
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 1280500,
+      "epoch": 1800001280500
+     },
+     "expect": {
+      "store": null,
+      "sends": [
+       {
+        "session": "session-a",
+        "try": 6
+       }
+      ],
+      "next_look_at_ms": 1400500
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 1280600,
+      "epoch": 1800001280600,
+      "session": "session-a",
+      "status": 0,
+      "try": 6
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800001280600,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 1280600
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 2180600
+     }
+    },
+    {
+     "do": {
+      "op": "wake",
+      "now": 1300000,
+      "epoch": 1800001300000
+     },
+     "expect": {
+      "store": null,
+      "sends": [
+       {
+        "session": "session-a",
+        "try": 7
+       }
+      ],
+      "next_look_at_ms": 1420000
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 1300200,
+      "epoch": 1800001300200,
+      "session": "session-a",
+      "status": 0,
+      "try": 7
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800001300200,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 1300200
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 1305200
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 1305200,
+      "epoch": 1800001305200
+     },
+     "expect": {
+      "store": null,
+      "sends": [
+       {
+        "session": "session-a",
+        "try": 8
+       }
+      ],
+      "next_look_at_ms": 1425200
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 1305400,
+      "epoch": 1800001305400,
+      "session": "session-a",
+      "status": 204,
+      "try": 8
+     },
+     "expect": {
+      "store": "remove",
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    },
+    {
+     "do": {
+      "op": "wake",
+      "now": 1400000,
+      "epoch": 1800001400000
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-027",
+   "area": "network",
+   "what": "the network comes back while the End is out: again the moment it fails",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "wake",
+      "now": 1000,
+      "epoch": 1800000001000
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": 120000
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 30000,
+      "epoch": 1800000030000,
+      "session": "session-a",
+      "status": 0,
+      "try": 1
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000030000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 30000
+        }
+       ]
+      },
+      "sends": [
+       {
+        "session": "session-a",
+        "try": 2
+       }
+      ],
+      "next_look_at_ms": 150000
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 30200,
+      "epoch": 1800000030200,
+      "session": "session-a",
+      "status": 0,
+      "try": 2
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000030200,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 30200
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 35200
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-028",
+   "area": "network",
+   "what": "a new token comes while the End is out with the old one",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "wake",
+      "now": 100,
+      "epoch": 1800000000100
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": 120000
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 300,
+      "epoch": 1800000000300,
+      "session": "session-a",
+      "status": 401,
+      "try": 1
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000300,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 300
+        }
+       ]
+      },
+      "sends": [
+       {
+        "session": "session-a",
+        "try": 2
+       }
+      ],
+      "next_look_at_ms": 120300
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-029",
+   "area": "network",
+   "what": "woken while out, a 503 still waits its pause",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "wake",
+      "now": 100,
+      "epoch": 1800000000100
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": 120000
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 300,
+      "epoch": 1800000000300,
+      "session": "session-a",
+      "status": 503,
+      "try": 1
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000300,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 300
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 5300
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-030",
+   "area": "network",
+   "what": "woken while out after several tries, the pauses start over",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 100,
+      "epoch": 1800000000100,
+      "session": "session-a",
+      "status": 0,
+      "try": 1
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000100,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 100
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 5100
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 5100,
+      "epoch": 1800000005100
+     },
+     "expect": {
+      "store": null,
+      "sends": [
+       {
+        "session": "session-a",
+        "try": 2
+       }
+      ],
+      "next_look_at_ms": 125100
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 5200,
+      "epoch": 1800000005200,
+      "session": "session-a",
+      "status": 0,
+      "try": 2
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000005200,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 5200
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 20200
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 20200,
+      "epoch": 1800000020200
+     },
+     "expect": {
+      "store": null,
+      "sends": [
+       {
+        "session": "session-a",
+        "try": 3
+       }
+      ],
+      "next_look_at_ms": 140200
+     }
+    },
+    {
+     "do": {
+      "op": "wake",
+      "now": 20250,
+      "epoch": 1800000020250
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": 140200
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 20300,
+      "epoch": 1800000020300,
+      "session": "session-a",
+      "status": 0,
+      "try": 3
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000020300,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 20300
+        }
+       ]
+      },
+      "sends": [
+       {
+        "session": "session-a",
+        "try": 4
+       }
+      ],
+      "next_look_at_ms": 140300
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 20400,
+      "epoch": 1800000020400,
+      "session": "session-a",
+      "status": 0,
+      "try": 4
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000020400,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 20400
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 25400
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-031",
+   "area": "network",
+   "what": "an answer that never comes is none after 2 min",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 119999,
+      "epoch": 1800000119999
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": 120000
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 120000,
+      "epoch": 1800000120000
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000120000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 120000
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 125000
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 125000,
+      "epoch": 1800000125000
+     },
+     "expect": {
+      "store": null,
+      "sends": [
+       {
+        "session": "session-a",
+        "try": 2
+       }
+      ],
+      "next_look_at_ms": 245000
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-032",
+   "area": "network",
+   "what": "the answer that comes after all still counts",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 120000,
+      "epoch": 1800000120000
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000120000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 120000
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 125000
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 121000,
+      "epoch": 1800000121000,
+      "session": "session-a",
+      "status": 204,
+      "try": 1
+     },
+     "expect": {
+      "store": "remove",
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-033",
+   "area": "restart",
+   "what": "the app dies with the End out: it goes at the next start",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "restart",
+      "now": 500,
+      "epoch": 1800000600000
+     },
+     "expect": null
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 500,
+      "epoch": 1800000600000
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000600000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 600000
+        }
+       ]
+      },
+      "sends": [
+       {
+        "session": "session-a",
+        "try": 1
+       }
+      ],
+      "next_look_at_ms": 120500
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 900,
+      "epoch": 1800000600400,
+      "session": "session-a",
+      "status": 204,
+      "try": 1
+     },
+     "expect": {
+      "store": "remove",
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-034",
+   "area": "restart",
+   "what": "the app dies between two tries: at once at the next start, the pauses from the first",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 100,
+      "epoch": 1800000000100,
+      "session": "session-a",
+      "status": 0,
+      "try": 1
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000100,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 100
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 5100
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 5100,
+      "epoch": 1800000005100
+     },
+     "expect": {
+      "store": null,
+      "sends": [
+       {
+        "session": "session-a",
+        "try": 2
+       }
+      ],
+      "next_look_at_ms": 125100
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 5200,
+      "epoch": 1800000005200,
+      "session": "session-a",
+      "status": 0,
+      "try": 2
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000005200,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 5200
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 20200
+     }
+    },
+    {
+     "do": {
+      "op": "restart",
+      "now": 0,
+      "epoch": 1800000010000
+     },
+     "expect": null
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 0,
+      "epoch": 1800000010000
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000010000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 10000
+        }
+       ]
+      },
+      "sends": [
+       {
+        "session": "session-a",
+        "try": 1
+       }
+      ],
+      "next_look_at_ms": 120000
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 100,
+      "epoch": 1800000010100,
+      "session": "session-a",
+      "status": 500,
+      "try": 1
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000010100,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 10100
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 5100
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-035",
+   "area": "restart",
+   "what": "a server's wait holds through a restart and a wake",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a",
+      "status": 429,
+      "retry_after": "60",
+      "try": 1
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0,
+         "hold_ms": 60000
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 60000
+     }
+    },
+    {
+     "do": {
+      "op": "restart",
+      "now": 0,
+      "epoch": 1800000020000
+     },
+     "expect": null
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 0,
+      "epoch": 1800000020000
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000020000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 20000,
+         "hold_ms": 40000
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 40000
+     }
+    },
+    {
+     "do": {
+      "op": "wake",
+      "now": 1000,
+      "epoch": 1800000021000
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": 40000
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 40000,
+      "epoch": 1800000060000
+     },
+     "expect": {
+      "store": null,
+      "sends": [
+       {
+        "session": "session-a",
+        "try": 1
+       }
+      ],
+      "next_look_at_ms": 160000
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-036",
+   "area": "restart",
+   "what": "a start with nothing stored owes nothing",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "look",
+      "now": 0,
+      "epoch": 1800000000000
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-037",
+   "area": "clock",
+   "what": "set back while the app was off: no time passed, the time before still counts",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 3600000,
+      "epoch": 1800003600000,
+      "session": "session-a",
+      "status": 0,
+      "try": 1
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800003600000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 3600000
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 3605000
+     }
+    },
+    {
+     "do": {
+      "op": "restart",
+      "now": 0,
+      "epoch": 1799913600000
+     },
+     "expect": null
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 0,
+      "epoch": 1799913600000
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1799913600000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 3600000
+        }
+       ]
+      },
+      "sends": [
+       {
+        "session": "session-a",
+        "try": 1
+       }
+      ],
+      "next_look_at_ms": 120000
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-038",
+   "area": "clock",
+   "what": "set back while the app was off: a server's wait is waited in full",
+   "given": {
+    "stored": "{\"v\": 1, \"saved_at\": 1800000000000, \"owed\": [{\"id\": \"session-a\", \"age_ms\": 1000, \"hold_ms\": 60000}]}",
+    "now": 0,
+    "epoch": 1799913600000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "look",
+      "now": 0,
+      "epoch": 1799913600000
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1799913600000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 1000,
+         "hold_ms": 60000
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 60000
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-039",
+   "area": "clock",
+   "what": "set back within a run: only the monotonic clock counts",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 1000,
+      "epoch": 1799913600000,
+      "session": "session-a",
+      "status": 0,
+      "try": 1
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1799913600000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 1000
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 6000
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 6000,
+      "epoch": 1799913605000
+     },
+     "expect": {
+      "store": null,
+      "sends": [
+       {
+        "session": "session-a",
+        "try": 2
+       }
+      ],
+      "next_look_at_ms": 126000
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-040",
+   "area": "clock",
+   "what": "a monotonic clock that goes back counts as no time passed",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 10000,
+      "epoch": 1800000010000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000010000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 130000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 4000,
+      "epoch": 1800000004000,
+      "session": "session-a",
+      "status": 0,
+      "try": 1
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000004000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 15000
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 15000,
+      "epoch": 1800000015000
+     },
+     "expect": {
+      "store": null,
+      "sends": [
+       {
+        "session": "session-a",
+        "try": 2
+       }
+      ],
+      "next_look_at_ms": 135000
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-041",
+   "area": "clock",
+   "what": "jumped ahead while the app was off: still tried once",
+   "given": {
+    "stored": "{\"v\": 1, \"saved_at\": 1800000000000, \"owed\": [{\"id\": \"session-a\", \"age_ms\": 0}]}",
+    "now": 0,
+    "epoch": 1834560000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "look",
+      "now": 0,
+      "epoch": 1834560000000
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1834560000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 34560000000
+        }
+       ]
+      },
+      "sends": [
+       {
+        "session": "session-a",
+        "try": 1
+       }
+      ],
+      "next_look_at_ms": 120000
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 200,
+      "epoch": 1834560000200,
+      "session": "session-a",
+      "status": 204,
+      "try": 1
+     },
+     "expect": {
+      "store": "remove",
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-042",
+   "area": "two",
+   "what": "two assistants owed: each its own answer",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "sending",
+      "now": 50,
+      "epoch": 1800000000050,
+      "session": "session-b"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000050,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 50
+        },
+        {
+         "id": "session-b",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-b",
+       "try": 2
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 100,
+      "epoch": 1800000000100,
+      "session": "session-a",
+      "status": 0,
+      "try": 1
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000100,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 100
+        },
+        {
+         "id": "session-b",
+         "age_ms": 50
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 5100
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 200,
+      "epoch": 1800000000200,
+      "session": "session-b",
+      "status": 0,
+      "try": 2
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000200,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 200
+        },
+        {
+         "id": "session-b",
+         "age_ms": 150
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 5100
+     }
+    },
+    {
+     "do": {
+      "op": "wake",
+      "now": 1000,
+      "epoch": 1800000001000
+     },
+     "expect": {
+      "store": null,
+      "sends": [
+       {
+        "session": "session-a",
+        "try": 3
+       },
+       {
+        "session": "session-b",
+        "try": 4
+       }
+      ],
+      "next_look_at_ms": 121000
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 1100,
+      "epoch": 1800000001100,
+      "session": "session-a",
+      "status": 204,
+      "try": 3
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000001100,
+       "owed": [
+        {
+         "id": "session-b",
+         "age_ms": 1050
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 121000
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 1200,
+      "epoch": 1800000001200,
+      "session": "session-b",
+      "status": 404,
+      "try": 4
+     },
+     "expect": {
+      "store": "remove",
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-043",
+   "area": "two",
+   "what": "two owed through a restart, one of them held",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-b"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        },
+        {
+         "id": "session-b",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-b",
+       "try": 2
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 100,
+      "epoch": 1800000000100,
+      "session": "session-b",
+      "status": 429,
+      "retry_after": "10",
+      "try": 2
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000100,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 100
+        },
+        {
+         "id": "session-b",
+         "age_ms": 100,
+         "hold_ms": 10000
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 10100
+     }
+    },
+    {
+     "do": {
+      "op": "restart",
+      "now": 0,
+      "epoch": 1800000005100
+     },
+     "expect": null
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 0,
+      "epoch": 1800000005100
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000005100,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 5100
+        },
+        {
+         "id": "session-b",
+         "age_ms": 5100,
+         "hold_ms": 5000
+        }
+       ]
+      },
+      "sends": [
+       {
+        "session": "session-a",
+        "try": 1
+       }
+      ],
+      "next_look_at_ms": 5000
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 5000,
+      "epoch": 1800000010100
+     },
+     "expect": {
+      "store": null,
+      "sends": [
+       {
+        "session": "session-b",
+        "try": 2
+       }
+      ],
+      "next_look_at_ms": 120000
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-044",
+   "area": "again",
+   "what": "the same assistant back in the call with a new session: the End owed names the old one alone",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-1"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-1",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-1",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 100,
+      "epoch": 1800000000100,
+      "session": "session-1",
+      "status": 0,
+      "try": 1
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000100,
+       "owed": [
+        {
+         "id": "session-1",
+         "age_ms": 100
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 5100
+     }
+    },
+    {
+     "do": {
+      "op": "wake",
+      "now": 60000,
+      "epoch": 1800000060000
+     },
+     "expect": {
+      "store": null,
+      "sends": [
+       {
+        "session": "session-1",
+        "try": 2
+       }
+      ],
+      "next_look_at_ms": 180000
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 60200,
+      "epoch": 1800000060200,
+      "session": "session-1",
+      "status": 204,
+      "try": 2
+     },
+     "expect": {
+      "store": "remove",
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    },
+    {
+     "do": {
+      "op": "wake",
+      "now": 120000,
+      "epoch": 1800000120000
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 200000,
+      "epoch": 1800000200000
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-045",
+   "area": "again",
+   "what": "the same assistant removed again, its new session: two Ends, neither settles the other",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-1"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-1",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-1",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 100,
+      "epoch": 1800000000100,
+      "session": "session-1",
+      "status": 0,
+      "try": 1
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000100,
+       "owed": [
+        {
+         "id": "session-1",
+         "age_ms": 100
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 5100
+     }
+    },
+    {
+     "do": {
+      "op": "sending",
+      "now": 1000,
+      "epoch": 1800000001000,
+      "session": "session-2"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000001000,
+       "owed": [
+        {
+         "id": "session-1",
+         "age_ms": 1000
+        },
+        {
+         "id": "session-2",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 5100,
+      "send": {
+       "session": "session-2",
+       "try": 2
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 1200,
+      "epoch": 1800000001200,
+      "session": "session-2",
+      "status": 204,
+      "try": 2
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000001200,
+       "owed": [
+        {
+         "id": "session-1",
+         "age_ms": 1200
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 5100
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 5100,
+      "epoch": 1800000005100
+     },
+     "expect": {
+      "store": null,
+      "sends": [
+       {
+        "session": "session-1",
+        "try": 3
+       }
+      ],
+      "next_look_at_ms": 125100
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-046",
+   "area": "again",
+   "what": "Remove tapped again on the same session: owed afresh, not twice",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 3600000,
+      "epoch": 1800003600000,
+      "session": "session-a",
+      "status": 0,
+      "try": 1
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800003600000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 3600000
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 3605000
+     }
+    },
+    {
+     "do": {
+      "op": "sending",
+      "now": 3601000,
+      "epoch": 1800003601000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800003601000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 3721000,
+      "send": {
+       "session": "session-a",
+       "try": 2
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 3601100,
+      "epoch": 1800003601100,
+      "session": "session-a",
+      "status": 0,
+      "try": 2
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800003601100,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 100
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 3606100
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-047",
+   "area": "used",
+   "what": "used again before the next try: forgotten at the tap, never sent",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 100,
+      "epoch": 1800000000100,
+      "session": "session-a",
+      "status": 0,
+      "try": 1
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000100,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 100
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 5100
+     }
+    },
+    {
+     "do": {
+      "op": "used_again",
+      "now": 2000,
+      "epoch": 1800000002000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": "remove",
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 5100,
+      "epoch": 1800000005100
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    },
+    {
+     "do": {
+      "op": "wake",
+      "now": 6000,
+      "epoch": 1800000006000
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-048",
+   "area": "used",
+   "what": "the write that used it again fails: still nothing ends it",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 100,
+      "epoch": 1800000000100,
+      "session": "session-a",
+      "status": 0,
+      "try": 1
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000100,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 100
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 5100
+     }
+    },
+    {
+     "do": {
+      "op": "used_again",
+      "now": 2000,
+      "epoch": 1800000002000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": "remove",
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    },
+    {
+     "do": {
+      "op": "wake",
+      "now": 60000,
+      "epoch": 1800000060000
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    },
+    {
+     "do": {
+      "op": "restart",
+      "now": 0,
+      "epoch": 1800003600000
+     },
+     "expect": null
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 0,
+      "epoch": 1800003600000
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-049",
+   "area": "used",
+   "what": "removed again after it was used: owed anew",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 100,
+      "epoch": 1800000000100,
+      "session": "session-a",
+      "status": 0,
+      "try": 1
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000100,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 100
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 5100
+     }
+    },
+    {
+     "do": {
+      "op": "used_again",
+      "now": 2000,
+      "epoch": 1800000002000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": "remove",
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    },
+    {
+     "do": {
+      "op": "sending",
+      "now": 3000,
+      "epoch": 1800000003000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000003000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 123000,
+      "send": {
+       "session": "session-a",
+       "try": 2
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 3100,
+      "epoch": 1800000003100,
+      "session": "session-a",
+      "status": 500,
+      "try": 2
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000003100,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 100
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 8100
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 8100,
+      "epoch": 1800000008100
+     },
+     "expect": {
+      "store": null,
+      "sends": [
+       {
+        "session": "session-a",
+        "try": 3
+       }
+      ],
+      "next_look_at_ms": 128100
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-050",
+   "area": "used",
+   "what": "another assistant's End stays owed",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-b"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        },
+        {
+         "id": "session-b",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-b",
+       "try": 2
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 100,
+      "epoch": 1800000000100,
+      "session": "session-a",
+      "status": 0,
+      "try": 1
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000100,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 100
+        },
+        {
+         "id": "session-b",
+         "age_ms": 100
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 5100
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 100,
+      "epoch": 1800000000100,
+      "session": "session-b",
+      "status": 0,
+      "try": 2
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000100,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 100
+        },
+        {
+         "id": "session-b",
+         "age_ms": 100
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 5100
+     }
+    },
+    {
+     "do": {
+      "op": "used_again",
+      "now": 2000,
+      "epoch": 1800000002000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000002000,
+       "owed": [
+        {
+         "id": "session-b",
+         "age_ms": 2000
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 5100
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 5100,
+      "epoch": 1800000005100
+     },
+     "expect": {
+      "store": null,
+      "sends": [
+       {
+        "session": "session-b",
+        "try": 3
+       }
+      ],
+      "next_look_at_ms": 125100
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-051",
+   "area": "used",
+   "what": "used again while the End is out: its answer changes nothing more",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "used_again",
+      "now": 50,
+      "epoch": 1800000000050,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": "remove",
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 100,
+      "epoch": 1800000000100,
+      "session": "session-a",
+      "status": 0,
+      "try": 1
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 200000,
+      "epoch": 1800000200000
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-052",
+   "area": "used",
+   "what": "a session that isn't owed, used: nothing",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "used_again",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-b"
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    },
+    {
+     "do": {
+      "op": "sending",
+      "now": 10,
+      "epoch": 1800000000010,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000010,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120010,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "used_again",
+      "now": 20,
+      "epoch": 1800000000020,
+      "session": "session-b"
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": 120010
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-053",
+   "area": "bound",
+   "what": "24 h within a run: the next answer that isn't the end is the last",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 86399999,
+      "epoch": 1800086399999,
+      "session": "session-a",
+      "status": 503,
+      "try": 1
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800086399999,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 86399999
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 86404999
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 86404999,
+      "epoch": 1800086404999
+     },
+     "expect": {
+      "store": null,
+      "sends": [
+       {
+        "session": "session-a",
+        "try": 2
+       }
+      ],
+      "next_look_at_ms": 86524999
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 86405100,
+      "epoch": 1800086405100,
+      "session": "session-a",
+      "status": 503,
+      "try": 2
+     },
+     "expect": {
+      "store": "remove",
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    },
+    {
+     "do": {
+      "op": "wake",
+      "now": 86406000,
+      "epoch": 1800086406000
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-054",
+   "area": "bound",
+   "what": "24 h over a restart: one more try, and an answer settles it",
+   "given": {
+    "stored": "{\"v\": 1, \"saved_at\": 1800000000000, \"owed\": [{\"id\": \"session-a\", \"age_ms\": 0}]}",
+    "now": 0,
+    "epoch": 1800090000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "look",
+      "now": 0,
+      "epoch": 1800090000000
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800090000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 90000000
+        }
+       ]
+      },
+      "sends": [
+       {
+        "session": "session-a",
+        "try": 1
+       }
+      ],
+      "next_look_at_ms": 120000
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 300,
+      "epoch": 1800090000300,
+      "session": "session-a",
+      "status": 204,
+      "try": 1
+     },
+     "expect": {
+      "store": "remove",
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-055",
+   "area": "bound",
+   "what": "24 h over a restart, the network not back yet: kept until a server answers",
+   "given": {
+    "stored": "{\"v\": 1, \"saved_at\": 1800000000000, \"owed\": [{\"id\": \"session-a\", \"age_ms\": 0}]}",
+    "now": 0,
+    "epoch": 1800090000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "look",
+      "now": 0,
+      "epoch": 1800090000000
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800090000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 90000000
+        }
+       ]
+      },
+      "sends": [
+       {
+        "session": "session-a",
+        "try": 1
+       }
+      ],
+      "next_look_at_ms": 120000
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 300,
+      "epoch": 1800090000300,
+      "session": "session-a",
+      "status": 0,
+      "try": 1
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800090000300,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 90000300
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 5300
+     }
+    },
+    {
+     "do": {
+      "op": "wake",
+      "now": 2000,
+      "epoch": 1800090002000
+     },
+     "expect": {
+      "store": null,
+      "sends": [
+       {
+        "session": "session-a",
+        "try": 2
+       }
+      ],
+      "next_look_at_ms": 122000
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 2300,
+      "epoch": 1800090002300,
+      "session": "session-a",
+      "status": 302,
+      "try": 2
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800090002300,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 90002300
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 7300
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 7300,
+      "epoch": 1800090007300
+     },
+     "expect": {
+      "store": null,
+      "sends": [
+       {
+        "session": "session-a",
+        "try": 3
+       }
+      ],
+      "next_look_at_ms": 127300
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 7400,
+      "epoch": 1800090007400,
+      "session": "session-a",
+      "status": 407,
+      "try": 3
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800090007400,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 90007400
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 22400
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 22400,
+      "epoch": 1800090022400
+     },
+     "expect": {
+      "store": null,
+      "sends": [
+       {
+        "session": "session-a",
+        "try": 4
+       }
+      ],
+      "next_look_at_ms": 142400
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 22500,
+      "epoch": 1800090022500,
+      "session": "session-a",
+      "status": 500,
+      "try": 4
+     },
+     "expect": {
+      "store": "remove",
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-056",
+   "area": "bound",
+   "what": "past 24 h an answer that never comes keeps it",
+   "given": {
+    "stored": "{\"v\": 1, \"saved_at\": 1800000000000, \"owed\": [{\"id\": \"session-a\", \"age_ms\": 0}]}",
+    "now": 0,
+    "epoch": 1800090000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "look",
+      "now": 0,
+      "epoch": 1800090000000
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800090000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 90000000
+        }
+       ]
+      },
+      "sends": [
+       {
+        "session": "session-a",
+        "try": 1
+       }
+      ],
+      "next_look_at_ms": 120000
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 120000,
+      "epoch": 1800090120000
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800090120000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 90120000
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 125000
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-057",
+   "area": "bound",
+   "what": "48 h at the latest: still tried once, then gone without an answer",
+   "given": {
+    "stored": "{\"v\": 1, \"saved_at\": 1800000000000, \"owed\": [{\"id\": \"session-a\", \"age_ms\": 0}]}",
+    "now": 0,
+    "epoch": 1800172800000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "look",
+      "now": 0,
+      "epoch": 1800172800000
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800172800000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 172800000
+        }
+       ]
+      },
+      "sends": [
+       {
+        "session": "session-a",
+        "try": 1
+       }
+      ],
+      "next_look_at_ms": 120000
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 300,
+      "epoch": 1800172800300,
+      "session": "session-a",
+      "status": 0,
+      "try": 1
+     },
+     "expect": {
+      "store": "remove",
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-058",
+   "area": "bound",
+   "what": "just under 48 h, no answer keeps it",
+   "given": {
+    "stored": "{\"v\": 1, \"saved_at\": 1800000000000, \"owed\": [{\"id\": \"session-a\", \"age_ms\": 0}]}",
+    "now": 0,
+    "epoch": 1800172799000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "look",
+      "now": 0,
+      "epoch": 1800172799000
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800172799000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 172799000
+        }
+       ]
+      },
+      "sends": [
+       {
+        "session": "session-a",
+        "try": 1
+       }
+      ],
+      "next_look_at_ms": 120000
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 300,
+      "epoch": 1800172799300,
+      "session": "session-a",
+      "status": 0,
+      "try": 1
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800172799300,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 172799300
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 5300
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-059",
+   "area": "added",
+   "what": "added back while the End waits for the server: the 409 names the old session, and it stays",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 300,
+      "epoch": 1800000000300,
+      "session": "session-a",
+      "status": 429,
+      "retry_after": "600",
+      "try": 1
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000300,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 300,
+         "hold_ms": 600000
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 600300
+     }
+    },
+    {
+     "do": {
+      "op": "used_again",
+      "now": 5000,
+      "epoch": 1800000005000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": "remove",
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 600300,
+      "epoch": 1800000600300
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    },
+    {
+     "do": {
+      "op": "wake",
+      "now": 601000,
+      "epoch": 1800000601000
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-060",
+   "area": "added",
+   "what": "added back while the End is out: its failure isn't followed by another try",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 100,
+      "epoch": 1800000000100,
+      "session": "session-a",
+      "status": 0,
+      "try": 1
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000100,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 100
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 5100
+     }
+    },
+    {
+     "do": {
+      "op": "wake",
+      "now": 4000,
+      "epoch": 1800000004000
+     },
+     "expect": {
+      "store": null,
+      "sends": [
+       {
+        "session": "session-a",
+        "try": 2
+       }
+      ],
+      "next_look_at_ms": 124000
+     }
+    },
+    {
+     "do": {
+      "op": "used_again",
+      "now": 4200,
+      "epoch": 1800000004200,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": "remove",
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 4300,
+      "epoch": 1800000004300,
+      "session": "session-a",
+      "status": 0,
+      "try": 2
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 124000,
+      "epoch": 1800000124000
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    },
+    {
+     "do": {
+      "op": "wake",
+      "now": 125000,
+      "epoch": 1800000125000
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-061",
+   "area": "added",
+   "what": "added back after a restart, before the first try",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "restart",
+      "now": 0,
+      "epoch": 1800003600000
+     },
+     "expect": null
+    },
+    {
+     "do": {
+      "op": "used_again",
+      "now": 50,
+      "epoch": 1800003600050,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": "remove",
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 60,
+      "epoch": 1800003600060
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-062",
+   "area": "tries",
+   "what": "a try that fails late says nothing of the newer one",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 120000,
+      "epoch": 1800000120000
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000120000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 120000
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 125000
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 125000,
+      "epoch": 1800000125000
+     },
+     "expect": {
+      "store": null,
+      "sends": [
+       {
+        "session": "session-a",
+        "try": 2
+       }
+      ],
+      "next_look_at_ms": 245000
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 126000,
+      "epoch": 1800000126000,
+      "session": "session-a",
+      "status": 0,
+      "try": 1
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": 245000
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 127000,
+      "epoch": 1800000127000,
+      "session": "session-a",
+      "status": 500,
+      "try": 2
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000127000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 127000
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 142000
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-063",
+   "area": "tries",
+   "what": "a try that fails late while the next one waits changes nothing",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 120000,
+      "epoch": 1800000120000
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000120000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 120000
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 125000
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 121000,
+      "epoch": 1800000121000,
+      "session": "session-a",
+      "status": 429,
+      "retry_after": "900",
+      "try": 1
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": 125000
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-064",
+   "area": "tries",
+   "what": "a late try that ended the session settles it, whichever is out",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 120000,
+      "epoch": 1800000120000
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000120000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 120000
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 125000
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 125000,
+      "epoch": 1800000125000
+     },
+     "expect": {
+      "store": null,
+      "sends": [
+       {
+        "session": "session-a",
+        "try": 2
+       }
+      ],
+      "next_look_at_ms": 245000
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 126000,
+      "epoch": 1800000126000,
+      "session": "session-a",
+      "status": 204,
+      "try": 1
+     },
+     "expect": {
+      "store": "remove",
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 127000,
+      "epoch": 1800000127000,
+      "session": "session-a",
+      "status": 0,
+      "try": 2
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-065",
+   "area": "tries",
+   "what": "used and removed again: the first Remove's failure doesn't touch the second",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "used_again",
+      "now": 50,
+      "epoch": 1800000000050,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": "remove",
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    },
+    {
+     "do": {
+      "op": "sending",
+      "now": 60,
+      "epoch": 1800000000060,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000060,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120060,
+      "send": {
+       "session": "session-a",
+       "try": 2
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 100,
+      "epoch": 1800000000100,
+      "session": "session-a",
+      "status": 0,
+      "try": 1
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": 120060
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 200,
+      "epoch": 1800000000200,
+      "session": "session-a",
+      "status": 204,
+      "try": 2
+     },
+     "expect": {
+      "store": "remove",
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-066",
+   "area": "sign_out",
+   "what": "a sign-out forgets what is owed, and nothing is owed after it",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "sign_out",
+      "now": 100,
+      "epoch": 1800000000100
+     },
+     "expect": {
+      "store": "remove",
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 200,
+      "epoch": 1800000000200,
+      "session": "session-a",
+      "status": 0,
+      "try": 1
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    },
+    {
+     "do": {
+      "op": "wake",
+      "now": 300,
+      "epoch": 1800000000300
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    },
+    {
+     "do": {
+      "op": "sending",
+      "now": 400,
+      "epoch": 1800000000400,
+      "session": "session-b"
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": null,
+      "send": {
+       "session": "session-b",
+       "try": 0
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 200000,
+      "epoch": 1800000200000
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-067",
+   "area": "sign_out",
+   "what": "after a sign-out the next start owes nothing",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "sign_out",
+      "now": 100,
+      "epoch": 1800000000100
+     },
+     "expect": {
+      "store": "remove",
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    },
+    {
+     "do": {
+      "op": "restart",
+      "now": 0,
+      "epoch": 1800003600000
+     },
+     "expect": null
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 0,
+      "epoch": 1800003600000
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-068",
+   "area": "unreadable",
+   "what": "not JSON: nothing is owed, and it is removed",
+   "given": {
+    "stored": "{owed",
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "look",
+      "now": 0,
+      "epoch": 1800000000000
+     },
+     "expect": {
+      "store": "remove",
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 1000,
+      "epoch": 1800000001000
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-069",
+   "area": "unreadable",
+   "what": "empty: nothing is owed, and it is removed",
+   "given": {
+    "stored": "",
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "look",
+      "now": 0,
+      "epoch": 1800000000000
+     },
+     "expect": {
+      "store": "remove",
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 1000,
+      "epoch": 1800000001000
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-070",
+   "area": "unreadable",
+   "what": "another shape: nothing is owed, and it is removed",
+   "given": {
+    "stored": "[1,2]",
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "look",
+      "now": 0,
+      "epoch": 1800000000000
+     },
+     "expect": {
+      "store": "remove",
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 1000,
+      "epoch": 1800000001000
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-071",
+   "area": "unreadable",
+   "what": "a newer version: nothing is owed, and it is removed",
+   "given": {
+    "stored": "{\"v\": 2, \"saved_at\": 1800000000000, \"owed\": [{\"id\": \"session-a\", \"age_ms\": 0}]}",
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "look",
+      "now": 0,
+      "epoch": 1800000000000
+     },
+     "expect": {
+      "store": "remove",
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 1000,
+      "epoch": 1800000001000
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-072",
+   "area": "unreadable",
+   "what": "an End without its age: nothing is owed, and it is removed",
+   "given": {
+    "stored": "{\"v\": 1, \"saved_at\": 1800000000000, \"owed\": [{\"id\": \"session-a\"}]}",
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "look",
+      "now": 0,
+      "epoch": 1800000000000
+     },
+     "expect": {
+      "store": "remove",
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 1000,
+      "epoch": 1800000001000
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-073",
+   "area": "unreadable",
+   "what": "a negative age: nothing is owed, and it is removed",
+   "given": {
+    "stored": "{\"v\": 1, \"saved_at\": 1800000000000, \"owed\": [{\"id\": \"session-a\", \"age_ms\": -1}]}",
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "look",
+      "now": 0,
+      "epoch": 1800000000000
+     },
+     "expect": {
+      "store": "remove",
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 1000,
+      "epoch": 1800000001000
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-074",
+   "area": "unreadable",
+   "what": "fields newer than this build are passed over",
+   "given": {
+    "stored": "{\"v\": 1, \"saved_at\": 1800000000000, \"new\": 1, \"owed\": [{\"id\": \"session-a\", \"age_ms\": 1000, \"why\": \"x\"}]}",
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "look",
+      "now": 0,
+      "epoch": 1800000000000
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 1000
+        }
+       ]
+      },
+      "sends": [
+       {
+        "session": "session-a",
+        "try": 1
+       }
+      ],
+      "next_look_at_ms": 120000
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-075",
+   "area": "unreadable",
+   "what": "an End without an id, and one named twice",
+   "given": {
+    "stored": "{\"v\": 1, \"saved_at\": 1800000000000, \"owed\": [{\"id\": \"\", \"age_ms\": 1}, {\"id\": \"session-a\", \"age_ms\": 5}, {\"id\": \"session-a\", \"age_ms\": 9}]}",
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "look",
+      "now": 0,
+      "epoch": 1800000000000
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 5
+        }
+       ]
+      },
+      "sends": [
+       {
+        "session": "session-a",
+        "try": 1
+       }
+      ],
+      "next_look_at_ms": 120000
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-076",
+   "area": "strangers",
+   "what": "an answer for a session that isn't owed changes nothing",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "answer",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-b",
+      "status": 0,
+      "try": 0
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    },
+    {
+     "do": {
+      "op": "sending",
+      "now": 10,
+      "epoch": 1800000000010,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000010,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120010,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 20,
+      "epoch": 1800000000020,
+      "session": "session-b",
+      "status": 204,
+      "try": 0
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": 120010
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-077",
+   "area": "held",
+   "what": "an add is out as the pause ends: the End isn't sent beside it, and the session the add was answered with is used again",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 10000,
+      "epoch": 1800000010000,
+      "session": "session-a",
+      "status": 0,
+      "try": 1
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000010000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 10000
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 15000
+     }
+    },
+    {
+     "do": {
+      "op": "adding",
+      "now": 11000,
+      "epoch": 1800000011000
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": 131000
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 15000,
+      "epoch": 1800000015000
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": 131000
+     }
+    },
+    {
+     "do": {
+      "op": "used_again",
+      "now": 20000,
+      "epoch": 1800000020000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": "remove",
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    },
+    {
+     "do": {
+      "op": "added",
+      "now": 20000,
+      "epoch": 1800000020000,
+      "status": 409,
+      "body": "{\"type\": \"/errors/voice-session-active\", \"title\": \"t\", \"status\": 409, \"existing_session_id\": \"session-a\"}"
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-078",
+   "area": "held",
+   "what": "the add got a session of its own: what is still owed goes as soon as it is answered",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 10000,
+      "epoch": 1800000010000,
+      "session": "session-a",
+      "status": 0,
+      "try": 1
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000010000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 10000
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 15000
+     }
+    },
+    {
+     "do": {
+      "op": "adding",
+      "now": 11000,
+      "epoch": 1800000011000
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": 131000
+     }
+    },
+    {
+     "do": {
+      "op": "added",
+      "now": 20000,
+      "epoch": 1800000020000,
+      "status": 202,
+      "body": "{\"session_id\": \"session-b\"}"
+     },
+     "expect": {
+      "store": null,
+      "sends": [
+       {
+        "session": "session-a",
+        "try": 2
+       }
+      ],
+      "next_look_at_ms": 140000
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-079",
+   "area": "held",
+   "what": "answered before the pause is over: the End keeps its time",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 10000,
+      "epoch": 1800000010000,
+      "session": "session-a",
+      "status": 0,
+      "try": 1
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000010000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 10000
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 15000
+     }
+    },
+    {
+     "do": {
+      "op": "adding",
+      "now": 11000,
+      "epoch": 1800000011000
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": 131000
+     }
+    },
+    {
+     "do": {
+      "op": "added",
+      "now": 12000,
+      "epoch": 1800000012000,
+      "status": 0,
+      "body": ""
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": 15000
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 15000,
+      "epoch": 1800000015000
+     },
+     "expect": {
+      "store": null,
+      "sends": [
+       {
+        "session": "session-a",
+        "try": 2
+       }
+      ],
+      "next_look_at_ms": 135000
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-080",
+   "area": "held",
+   "what": "a network comes back while the add is out: the End goes after it, without the rest of its pause",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 10000,
+      "epoch": 1800000010000,
+      "session": "session-a",
+      "status": 0,
+      "try": 1
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000010000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 10000
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 15000
+     }
+    },
+    {
+     "do": {
+      "op": "adding",
+      "now": 11000,
+      "epoch": 1800000011000
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": 131000
+     }
+    },
+    {
+     "do": {
+      "op": "wake",
+      "now": 12000,
+      "epoch": 1800000012000
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": 131000
+     }
+    },
+    {
+     "do": {
+      "op": "added",
+      "now": 13000,
+      "epoch": 1800000013000,
+      "status": 0,
+      "body": ""
+     },
+     "expect": {
+      "store": null,
+      "sends": [
+       {
+        "session": "session-a",
+        "try": 2
+       }
+      ],
+      "next_look_at_ms": 133000
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-081",
+   "area": "held",
+   "what": "one that is out as the add begins, woken, fails: it doesn't go again before the add is answered",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 10000,
+      "epoch": 1800000010000,
+      "session": "session-a",
+      "status": 0,
+      "try": 1
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000010000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 10000
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 15000
+     }
+    },
+    {
+     "do": {
+      "op": "wake",
+      "now": 10500,
+      "epoch": 1800000010500
+     },
+     "expect": {
+      "store": null,
+      "sends": [
+       {
+        "session": "session-a",
+        "try": 2
+       }
+      ],
+      "next_look_at_ms": 130500
+     }
+    },
+    {
+     "do": {
+      "op": "adding",
+      "now": 10600,
+      "epoch": 1800000010600
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": 130500
+     }
+    },
+    {
+     "do": {
+      "op": "wake",
+      "now": 10700,
+      "epoch": 1800000010700
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": 130500
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 10800,
+      "epoch": 1800000010800,
+      "session": "session-a",
+      "status": 0,
+      "try": 2
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000010800,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 10800
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 130600
+     }
+    },
+    {
+     "do": {
+      "op": "added",
+      "now": 11000,
+      "epoch": 1800000011000,
+      "status": 0,
+      "body": ""
+     },
+     "expect": {
+      "store": null,
+      "sends": [
+       {
+        "session": "session-a",
+        "try": 3
+       }
+      ],
+      "next_look_at_ms": 131000
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-082",
+   "area": "held",
+   "what": "an add that never says anything holds an End for two minutes",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 10000,
+      "epoch": 1800000010000,
+      "session": "session-a",
+      "status": 0,
+      "try": 1
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000010000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 10000
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 15000
+     }
+    },
+    {
+     "do": {
+      "op": "adding",
+      "now": 11000,
+      "epoch": 1800000011000
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": 131000
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 130999,
+      "epoch": 1800000130999
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": 131000
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 131000,
+      "epoch": 1800000131000
+     },
+     "expect": {
+      "store": null,
+      "sends": [
+       {
+        "session": "session-a",
+        "try": 2
+       }
+      ],
+      "next_look_at_ms": 251000
+     }
+    },
+    {
+     "do": {
+      "op": "added",
+      "now": 140000,
+      "epoch": 1800000140000,
+      "status": 0,
+      "body": ""
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": 251000
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-083",
+   "area": "held",
+   "what": "two adds are out: the End waits for both",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 10000,
+      "epoch": 1800000010000,
+      "session": "session-a",
+      "status": 0,
+      "try": 1
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000010000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 10000
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 15000
+     }
+    },
+    {
+     "do": {
+      "op": "adding",
+      "now": 11000,
+      "epoch": 1800000011000
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": 131000
+     }
+    },
+    {
+     "do": {
+      "op": "adding",
+      "now": 12000,
+      "epoch": 1800000012000
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": 132000
+     }
+    },
+    {
+     "do": {
+      "op": "added",
+      "now": 16000,
+      "epoch": 1800000016000,
+      "status": 0,
+      "body": ""
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": 132000
+     }
+    },
+    {
+     "do": {
+      "op": "added",
+      "now": 17000,
+      "epoch": 1800000017000,
+      "status": 0,
+      "body": ""
+     },
+     "expect": {
+      "store": null,
+      "sends": [
+       {
+        "session": "session-a",
+        "try": 2
+       }
+      ],
+      "next_look_at_ms": 137000
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-084",
+   "area": "held",
+   "what": "a tap on Remove while an add is out is the app's own to send, and goes again only after it",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "adding",
+      "now": 0,
+      "epoch": 1800000000000
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    },
+    {
+     "do": {
+      "op": "sending",
+      "now": 1000,
+      "epoch": 1800000001000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000001000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 121000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 2000,
+      "epoch": 1800000002000,
+      "session": "session-a",
+      "status": 0,
+      "try": 1
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000002000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 1000
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 7000,
+      "epoch": 1800000007000
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": 120000
+     }
+    },
+    {
+     "do": {
+      "op": "added",
+      "now": 8000,
+      "epoch": 1800000008000,
+      "status": 0,
+      "body": ""
+     },
+     "expect": {
+      "store": null,
+      "sends": [
+       {
+        "session": "session-a",
+        "try": 2
+       }
+      ],
+      "next_look_at_ms": 128000
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-085",
+   "area": "held",
+   "what": "a server that says when is waited for after the add as before it",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 1000,
+      "epoch": 1800000001000,
+      "session": "session-a",
+      "status": 429,
+      "try": 1,
+      "retry_after": "60"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000001000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 1000,
+         "hold_ms": 60000
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 61000
+     }
+    },
+    {
+     "do": {
+      "op": "adding",
+      "now": 2000,
+      "epoch": 1800000002000
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": 122000
+     }
+    },
+    {
+     "do": {
+      "op": "added",
+      "now": 3000,
+      "epoch": 1800000003000,
+      "status": 0,
+      "body": ""
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": 61000
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-086",
+   "area": "held",
+   "what": "an app that starts again knows of no add: what is owed is due",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 10000,
+      "epoch": 1800000010000,
+      "session": "session-a",
+      "status": 0,
+      "try": 1
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000010000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 10000
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 15000
+     }
+    },
+    {
+     "do": {
+      "op": "adding",
+      "now": 11000,
+      "epoch": 1800000011000
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": 131000
+     }
+    },
+    {
+     "do": {
+      "op": "restart",
+      "now": 12000,
+      "epoch": 1800000012000
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 12000,
+      "epoch": 1800000012000
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000012000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 12000
+        }
+       ]
+      },
+      "sends": [
+       {
+        "session": "session-a",
+        "try": 1
+       }
+      ],
+      "next_look_at_ms": 132000
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-087",
+   "area": "held",
+   "what": "an answer to an add that this knows nothing of changes nothing",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "added",
+      "now": 0,
+      "epoch": 1800000000000,
+      "status": 0,
+      "body": ""
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    },
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 10000,
+      "epoch": 1800000010000,
+      "session": "session-a",
+      "status": 0,
+      "try": 1
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000010000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 10000
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 15000
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-088",
+   "area": "held",
+   "what": "the answer is told here before the session is used again: the End is forgotten all the same, and none goes",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 10000,
+      "epoch": 1800000010000,
+      "session": "session-a",
+      "status": 0,
+      "try": 1
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000010000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 10000
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 15000
+     }
+    },
+    {
+     "do": {
+      "op": "adding",
+      "now": 11000,
+      "epoch": 1800000011000
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": 131000
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 15000,
+      "epoch": 1800000015000
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": 131000
+     }
+    },
+    {
+     "do": {
+      "op": "added",
+      "now": 20000,
+      "epoch": 1800000020000,
+      "status": 409,
+      "body": "{\"type\": \"/errors/voice-session-active\", \"title\": \"t\", \"status\": 409, \"existing_session_id\": \"session-a\"}"
+     },
+     "expect": {
+      "store": "remove",
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    },
+    {
+     "do": {
+      "op": "used_again",
+      "now": 20001,
+      "epoch": 1800000020001,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": null
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-089",
+   "area": "held",
+   "what": "an add that was never told to be over doesn't stand in the way of the next one's answer",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 10000,
+      "epoch": 1800000010000,
+      "session": "session-a",
+      "status": 0,
+      "try": 1
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000010000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 10000
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 15000
+     }
+    },
+    {
+     "do": {
+      "op": "adding",
+      "now": 11000,
+      "epoch": 1800000011000
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": 131000
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 131000,
+      "epoch": 1800000131000
+     },
+     "expect": {
+      "store": null,
+      "sends": [
+       {
+        "session": "session-a",
+        "try": 2
+       }
+      ],
+      "next_look_at_ms": 251000
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 132000,
+      "epoch": 1800000132000,
+      "session": "session-a",
+      "status": 0,
+      "try": 2
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000132000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 132000
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 147000
+     }
+    },
+    {
+     "do": {
+      "op": "adding",
+      "now": 140000,
+      "epoch": 1800000140000
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": 260000
+     }
+    },
+    {
+     "do": {
+      "op": "added",
+      "now": 150000,
+      "epoch": 1800000150000,
+      "status": 503,
+      "body": ""
+     },
+     "expect": {
+      "store": null,
+      "sends": [
+       {
+        "session": "session-a",
+        "try": 3
+       }
+      ],
+      "next_look_at_ms": 270000
+     }
+    }
+   ]
+  },
+  {
+   "id": "oe-090",
+   "area": "held",
+   "what": "an add that was never told to be over runs out while the next one is out: that one's answer is its own",
+   "given": {
+    "stored": null,
+    "now": 0,
+    "epoch": 1800000000000
+   },
+   "steps": [
+    {
+     "do": {
+      "op": "sending",
+      "now": 0,
+      "epoch": 1800000000000,
+      "session": "session-a"
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000000000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 0
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 120000,
+      "send": {
+       "session": "session-a",
+       "try": 1
+      }
+     }
+    },
+    {
+     "do": {
+      "op": "answer",
+      "now": 10000,
+      "epoch": 1800000010000,
+      "session": "session-a",
+      "status": 0,
+      "try": 1
+     },
+     "expect": {
+      "store": {
+       "v": 1,
+       "saved_at": 1800000010000,
+       "owed": [
+        {
+         "id": "session-a",
+         "age_ms": 10000
+        }
+       ]
+      },
+      "sends": [],
+      "next_look_at_ms": 15000
+     }
+    },
+    {
+     "do": {
+      "op": "adding",
+      "now": 11000,
+      "epoch": 1800000011000
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": 131000
+     }
+    },
+    {
+     "do": {
+      "op": "adding",
+      "now": 130000,
+      "epoch": 1800000130000
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": 250000
+     }
+    },
+    {
+     "do": {
+      "op": "look",
+      "now": 131000,
+      "epoch": 1800000131000
+     },
+     "expect": {
+      "store": null,
+      "sends": [],
+      "next_look_at_ms": 250000
+     }
+    },
+    {
+     "do": {
+      "op": "added",
+      "now": 140000,
+      "epoch": 1800000140000,
+      "status": 0,
+      "body": ""
+     },
+     "expect": {
+      "store": null,
+      "sends": [
+       {
+        "session": "session-a",
+        "try": 2
+       }
+      ],
+      "next_look_at_ms": 260000
+     }
+    }
+   ]
+  }
+ ]
+}

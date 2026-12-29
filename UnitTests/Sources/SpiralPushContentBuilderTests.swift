@@ -30,18 +30,12 @@ struct SpiralPushContentBuilderTests {
     }
 
     @Test
-    func buildsLocalizedContentPerKind() {
+    func buildsLocalizedContentForAnApproval() {
         let base = UNMutableNotificationContent()
-        let cases: [(String, String, String)] = [
-            ("approval", NotificationConstants.Category.approval, NotificationConstants.UserInfoKey.agentApprovalIdentifier),
-            ("verification", NotificationConstants.Category.verification, NotificationConstants.UserInfoKey.agentVerificationIdentifier)
-        ]
-        for (kind, category, userInfoKey) in cases {
-            let content = SpiralPushContentBuilder.build(kind: kind, subjectID: "id-1", baseContent: base)
-            #expect(content?.categoryIdentifier == category, "kind \(kind)")
-            #expect(content?.userInfo[userInfoKey] as? String == "id-1", "kind \(kind)")
-            #expect(content?.body.isEmpty == false, "kind \(kind)")
-        }
+        let content = SpiralPushContentBuilder.build(kind: "approval", subjectID: "id-1", baseContent: base)
+        #expect(content?.categoryIdentifier == NotificationConstants.Category.approval)
+        #expect(content?.userInfo[NotificationConstants.UserInfoKey.agentApprovalIdentifier] as? String == "id-1")
+        #expect(content?.body.isEmpty == false)
     }
 
     /// Brief 0082 (decision 266): the feed's kinds carry ids only; the text
@@ -98,7 +92,6 @@ struct SpiralPushContentBuilderTests {
         #expect(content.title == InfoPlistReader.main.bundleDisplayName)
         #expect(content.categoryIdentifier.isEmpty)
         #expect(content.userInfo[NotificationConstants.UserInfoKey.agentApprovalIdentifier] == nil)
-        #expect(content.userInfo[NotificationConstants.UserInfoKey.agentVerificationIdentifier] == nil)
     }
 
     /// Operator question 88: a block request's push is tap-to-review only. It
@@ -116,10 +109,24 @@ struct SpiralPushContentBuilderTests {
         #expect(other?.categoryIdentifier == NotificationConstants.Category.approval)
     }
 
+    /// 1.0.5: verifying an assistant went from the app. A platform from before that still sends its push, which is
+    /// dropped as what it is, whoever it is for: «update the app» would be untrue.
+    @Test
+    func aPushOfAKindThatIsGoneIsDiscarded() {
+        let notificationsOff = AppSettings.volatile()
+        notificationsOff.userSettings(for: Self.alice).account.enableNotifications = false
+
+        #expect(Self.delivery(kind: "verification", cs: Self.alicesSecret, signedIn: [Self.alice]) == .discard(.retiredKind))
+        #expect(Self.delivery(kind: "verification", cs: Self.alicesSecret, signedIn: [], storedSessionCount: 0) == .discard(.retiredKind))
+        #expect(Self.delivery(kind: "verification", cs: Self.alicesSecret, signedIn: [Self.alice], appSettings: notificationsOff) == .discard(.retiredKind))
+        #expect(Self.delivery(kind: "future-kind", cs: Self.alicesSecret, signedIn: [Self.alice]) == .show(receiverID: Self.alice),
+                "a newer kind still says to update the app")
+    }
+
     // MARK: - Notifications off (1.0.4, ios-defects-verified-2026-11-25 § 6)
 
-    /// The person turned notifications off in Spiral: an approval, a
-    /// verification or a feed push the platform still sends is dropped by the
+    /// The person turned notifications off in Spiral: an approval
+    /// or a feed push the platform still sends is dropped by the
     /// extension before it is built, as the Matrix path drops a room's push
     /// (`NotificationHandler.processEvent`). It was shown, with sound and the
     /// lock screen's Approve and Reject.
@@ -181,7 +188,7 @@ struct SpiralPushContentBuilderTests {
     /// The keychain refused the lookup of the push's secret: a fault, logged as unreadable sessions.
     @Test
     func aSpiralPushWhoseLookupFailsIsDiscardedAsAFault() {
-        let userInfo: [AnyHashable: Any] = ["spiral": ["kind": "verification", "id": "v1"], "cs": Self.alicesSecret]
+        let userInfo: [AnyHashable: Any] = ["spiral": ["kind": "approval", "id": "id-1"], "cs": Self.alicesSecret]
 
         let delivery = SpiralPushContentBuilder.delivery(forPushWith: userInfo,
                                                          signedInUserIDs: [Self.alice],
@@ -220,11 +227,12 @@ struct SpiralPushContentBuilderTests {
     private static let alicesSecret = "alice-push-secret-aaaaaaaaaaaaaaaaaaaaaaaaa"
     private static let bobsSecret = "bob-push-secret-bbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 
-    private static func delivery(cs: String?,
+    private static func delivery(kind: String = "approval",
+                                 cs: String?,
                                  signedIn: [String],
                                  storedSessionCount: Int? = 1,
                                  appSettings: AppSettings = .volatile()) -> SpiralPushContentBuilder.Delivery {
-        var userInfo: [AnyHashable: Any] = ["spiral": ["kind": "verification", "id": "v1"]]
+        var userInfo: [AnyHashable: Any] = ["spiral": ["kind": kind, "id": "id-1"]]
         userInfo["cs"] = cs
         return SpiralPushContentBuilder.delivery(forPushWith: userInfo,
                                                  signedInUserIDs: signedIn,

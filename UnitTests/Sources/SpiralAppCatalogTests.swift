@@ -42,6 +42,16 @@ extension SpiralAppCatalogTests {
         try #require(catalog.items().first { $0.id == id })
     }
 
+    /// A file larger than it may be is not read; one of exactly that size is.
+    @Test
+    func aFileIsReadUpToItsLimit() async throws {
+        let base = try catalogue(index: "0123456789")
+
+        #expect(await SpiralAppCatalog.data(at: "index.json", from: base, upTo: 10) == Data("0123456789".utf8))
+        #expect(await SpiralAppCatalog.data(at: "index.json", from: base, upTo: 9) == nil)
+        #expect(await SpiralAppCatalog.data(at: "missing.json", from: base, upTo: 10) == nil)
+    }
+
     /// The app reads the catalogue in its own languages, best first.
     @Test
     func theCatalogueIsReadInTheAppsLanguages() async throws {
@@ -125,13 +135,16 @@ extension SpiralAppCatalogTests {
         #expect(new.still?.path == "new/still.ru.jpg")
         #expect(old.still == nil)
 
-        let compiled = try #require(await SpiralAppCatalog.artifact(of: new, from: base))
-        #expect(compiled.manifest.isCompiled)
+        guard case .ready(let compiled) = await SpiralAppCatalog.artifact(of: new, from: base),
+              case .ready(let source) = await SpiralAppCatalog.artifact(of: old, from: base) else {
+            Issue.record("a template didn't pack")
+            return
+        }
+        #expect(compiled.isCompiled)
         #expect(String(decoding: compiled.source, as: UTF8.self) == files["new/app.js"])
         #expect(await SpiralAppCatalog.source(of: new, from: base) == files["new/app.jsx"], "the agent is handed source")
 
-        let source = try #require(await SpiralAppCatalog.artifact(of: old, from: base))
-        #expect(!source.manifest.isCompiled)
+        #expect(!source.isCompiled)
         #expect(String(decoding: source.source, as: UTF8.self) == files["old/app.jsx"])
     }
 
@@ -142,8 +155,8 @@ extension SpiralAppCatalogTests {
         let module = #"import { jsx as _jsx } from "react/jsx-runtime"; export default () => _jsx("p", { children: "new" });"#
         let still = Self.picture(.white)
         // Upper case: Rust's check ignores a digest's case.
-        let moduleDigest = SpiralAppArtifact.digest(of: Data(module.utf8)).uppercased()
-        let stillDigest = SpiralAppArtifact.digest(of: still)
+        let moduleDigest = spiralPostDigest(packed: Data(module.utf8)).uppercased()
+        let stillDigest = spiralPostDigest(packed: still)
         let stills = { (id: String) in #"{"uk":"\#(id)/still.uk.jpg","ru":"\#(id)/still.ru.jpg","en":"\#(id)/still.en.jpg"}"# }
         let digests = #"{"module":"\#(moduleDigest)","stills":{"uk":"\#(stillDigest)","ru":"\#(stillDigest)","en":"\#(stillDigest)"}}"#
         let base = try catalogue(index: """

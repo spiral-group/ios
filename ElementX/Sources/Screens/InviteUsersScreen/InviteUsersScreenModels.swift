@@ -13,7 +13,7 @@ enum InviteUsersScreenErrorType: Error {
     case unknown
 }
 
-enum InviteUsersScreenViewModelAction {
+enum InviteUsersScreenViewModelAction: Equatable {
     case dismiss
     case openRoom(roomID: String)
 }
@@ -68,7 +68,6 @@ struct InviteUsersScreenViewState: BindableState {
 
 struct InviteUsersScreenViewStateBindings {
     var searchQuery = ""
-    var selectedUsersPosition: String?
     
     /// Whether we are showing the confirmation dialog.
     var presentConfirmationDialog = false

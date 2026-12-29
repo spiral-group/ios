@@ -15,8 +15,14 @@ final nonisolated class AppHooks: AppHooksProtocol {
     @AppHook(default: DefaultAppSettingsHook())
     var appSettingsHook: AppSettingsHookProtocol
     
-    @AppHook(default: DefaultCompoundHook())
-    var compoundHook: CompoundHookProtocol
+    @AppHook(default: DefaultAppCoordinatorHook())
+    var appCoordinatorHook: AppCoordinatorHookProtocol
+    
+    @AppHook(default: DefaultRootFlowHook())
+    var rootFlowHook: RootFlowHookProtocol
+    
+    @AppHook(default: DefaultAuthenticationServiceHook())
+    var authenticationServiceHook: AuthenticationServiceHookProtocol
     
     @AppHook(default: DefaultBugReportHook())
     var bugReportHook: BugReportHookProtocol

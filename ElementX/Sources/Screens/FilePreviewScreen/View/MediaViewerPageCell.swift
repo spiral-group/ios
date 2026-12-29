@@ -447,8 +447,6 @@ private struct MediaViewerDownloadError: View {
 private extension TimelineMediaPreviewItem.Media {
     /// The file's type and size, for the file card.
     var fileDetails: String? {
-        let size = fileSize.map { UInt($0).formatted(.byteCount(style: .file)) }
-        let parts = [contentType, size].compactMap { $0 }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+        MediaViewerText.fileDetails(contentType: contentType, fileSize: fileSize)
     }
 }

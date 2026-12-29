@@ -51,10 +51,10 @@ struct SettingsTabAccountsTests {
         userSessionManager.sessionsPublisher = sessions.asCurrentValuePublisher()
         userSessionManager.userIDs = [Self.alice, Self.bob]
         userSessionManager.sessionForClosure = { byID[$0] }
-        userSessionManager.selectAccountUserIDClosure = { [userSessionManagerCallbacks] userID in
+        userSessionManager.selectAccountUserIDAnimatedClosure = { [userSessionManagerCallbacks] userID, _ in
             guard let selected = byID[userID] else { return }
             userSessionManager.activeSession = selected
-            userSessionManagerCallbacks.send(.didSelectAccount(userID: userID))
+            userSessionManagerCallbacks.send(.didSelectAccount(userID: userID, animated: false))
         }
         self.userSessionManager = userSessionManager
 
@@ -89,6 +89,31 @@ struct SettingsTabAccountsTests {
         #expect(sheet.context.viewState.shownProfile.id == Self.alice)
     }
 
+    // AGENT-PLATFORM (1.0.5, Q9 group 5)
+    @Test("The long press is the gesture Chats' banner teaches, so using it dismisses the banner")
+    func longPressDismissesTheGestureBanner() {
+        aliceSettings.app.hasSeenMultiAccountGestureBanner = false
+        showAlice()
+
+        tabs.tabLongPressBegan()
+
+        #expect(tabs.sheetCoordinator is AccountSwitcherScreenCoordinator)
+        #expect(aliceSettings.app.hasSeenMultiAccountGestureBanner)
+    }
+
+    @Test("A long press refused because another sheet is up leaves the gesture banner")
+    func refusedLongPressKeepsTheGestureBanner() {
+        aliceSettings.app.hasSeenMultiAccountGestureBanner = false
+        showAlice()
+        let otherSheet = StandInSheetCoordinator()
+        tabs.setSheetCoordinator(otherSheet, animated: false)
+
+        tabs.tabLongPressBegan()
+
+        #expect(tabs.sheetCoordinator === otherSheet, "the accounts sheet didn't open")
+        #expect(!aliceSettings.app.hasSeenMultiAccountGestureBanner)
+    }
+
     // AGENT-PLATFORM (1.0.4, multi-account iOS-6)
     @Test("With one account the long press opens the sheet with that account, and the badge stays hidden")
     func oneAccount() throws {
@@ -116,7 +141,7 @@ struct SettingsTabAccountsTests {
         sheet.context.send(viewAction: .select(userID: Self.bob))
 
         #expect(aliceTabs.sheetCoordinator == nil)
-        #expect(userSessionManager.selectAccountUserIDReceivedInvocations == [Self.bob])
+        #expect(userSessionManager.selectAccountUserIDAnimatedReceivedInvocations.map(\.userID) == [Self.bob])
         #expect(rootFlowCoordinator.shownUserID == Self.bob)
     }
 
@@ -129,7 +154,7 @@ struct SettingsTabAccountsTests {
         sheet.context.send(viewAction: .select(userID: Self.alice))
 
         #expect(tabs.sheetCoordinator == nil)
-        #expect(!userSessionManager.selectAccountUserIDCalled)
+        #expect(!userSessionManager.selectAccountUserIDAnimatedCalled)
         #expect(rootFlowCoordinator.shownUserID == Self.alice)
     }
 
@@ -155,7 +180,7 @@ struct SettingsTabAccountsTests {
 
         sheet.context.send(viewAction: .select(userID: Self.bob))
 
-        #expect(!userSessionManager.selectAccountUserIDCalled, "a switch would end the call")
+        #expect(!userSessionManager.selectAccountUserIDAnimatedCalled, "a switch would end the call")
         #expect(navigationRootCoordinator.rootCoordinator === shownRoot)
         #expect(tabs.sheetCoordinator == nil, "the sheet goes, so the toast isn't under it")
         #expect(toastTitles.filter { $0 == Self.endCallToast }.count == 1)
@@ -221,3 +246,6 @@ struct SettingsTabAccountsTests {
         userIndicatorController.submitIndicatorDelayReceivedInvocations.map(\.indicator.title)
     }
 }
+
+/// A sheet that isn't the accounts sheet, already up when the long press comes.
+private final class StandInSheetCoordinator: CoordinatorProtocol { }

@@ -18,6 +18,8 @@ struct ResolveVerifiedUserSendFailureScreenViewState: BindableState {
     var isYou: Bool
     /// AGENT-PLATFORM (1.0.4, SDK spiral.28): the second button's title, the resolver's (`resendTitle`).
     let resendButtonTitle: String
+    /// AGENT-PLATFORM (1.0.5): the title of the button dropping what was refused, where the resolver offers it.
+    let discardButtonTitle: String?
     
     var title: String {
         switch currentFailure {
@@ -48,5 +50,6 @@ struct ResolveVerifiedUserSendFailureScreenViewState: BindableState {
 enum ResolveVerifiedUserSendFailureScreenViewAction {
     case resolveAndResend
     case resend
+    case discard // AGENT-PLATFORM (1.0.5)
     case cancel
 }

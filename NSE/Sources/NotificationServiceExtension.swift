@@ -25,11 +25,9 @@ import Synchronization
 //      terminated
 //
 // Note that the NSE does *not* always spawn a new process to
-// handle a new notification and will also try and process notifications
-// in parallel. `didReceive` could be called twice for the same process,
-// but it will always be called on different threads. It may or may not be
-// called on the same instance of `NotificationService` as a previous
-// notification.
+// handle a new notification. `didReceive` could be called twice for
+// the same process, and it may or may not be called on the same
+// instance of `NotificationService` as a previous notification.
 
 final nonisolated class NotificationServiceExtension: UNNotificationServiceExtension {
     let actor: NotificationServiceExtensionActor
@@ -131,7 +129,7 @@ actor NotificationServiceExtensionActor {
                 return contentHandler(request.content)
             } else {
                 await MainActor.run { Self.hasHandledFirstNotificationSinceBoot = true }
-                deliverReceivedWhileOfflineNotification(for: request)
+                deliverReceivedWhileOfflineNotification()
                 return contentHandler(.init())
             }
         }
@@ -140,10 +138,8 @@ actor NotificationServiceExtensionActor {
         Self.targetConfiguration.withLock { $0?.context.update() }
         
         guard await !shouldDeliverReceivedWhileOfflineNotification() else {
-            // Don't log until the app hooks have been run:
-            // swiftlint:disable:next print_deprecation
-            print("Device is unlocked but may have missed notifications while offline.")
-            deliverReceivedWhileOfflineNotification(for: request)
+            MXLog.info("Device is unlocked but may have missed notifications while offline.")
+            deliverReceivedWhileOfflineNotification()
             return contentHandler(.init())
         }
         
@@ -182,30 +178,25 @@ actor NotificationServiceExtensionActor {
         }
 
         guard let roomID = request.content.roomID else {
-            // Don't log until the app hooks have been run:
-            // swiftlint:disable:next print_deprecation
-            print("Missing roomID, bailing out.")
+            MXLog.error("Missing roomID, bailing out.")
             return contentHandler(request.content)
         }
         
         guard let eventID = request.content.eventID else {
-            // Don't log until the app hooks have been run:
-            // swiftlint:disable:next print_deprecation
-            print("Missing eventID, bailing out.")
+            MXLog.error("Missing eventID, bailing out.")
             return contentHandler(request.content)
         }
         
         guard let clientID = request.content.pusherNotificationClientIdentifier else {
-            // Don't log until the app hooks have been run:
-            // swiftlint:disable:next print_deprecation
-            print("Missing clientID, bailing out.")
+            MXLog.error("Missing clientID, bailing out.")
             return contentHandler(request.content)
         }
         
         // AGENT-PLATFORM (1.0.4, multi-account iOS-6): a push for an account not signed in here is dropped.
+        let allCredentials = keychainController.restorationTokens()
         let credentials: KeychainCredentials
         switch SpiralPushContentBuilder.matrixPushSession(clientID: clientID,
-                                                          credentials: keychainController.restorationTokens(),
+                                                          credentials: allCredentials,
                                                           storedSessionCount: keychainController.storedRestorationTokenCount()) {
         case .signedIn(let matched):
             credentials = matched
@@ -227,7 +218,21 @@ actor NotificationServiceExtensionActor {
         
         ExtensionLogger.logMemory(with: tag)
         
-        MXLog.info("\(tag) Received payload: \(request.content.userInfo)")
+        // AGENT-PLATFORM (1.0.5): the log can be mailed to support, so the payload's keys and codes, never its values (the pusher's client secret).
+        let payloadKeys = request.content.userInfo.keys.map { "\($0)" }.sorted().joined(separator: ", ")
+        MXLog.info("\(tag) Received payload for \(eventID) in \(roomID), keys: \(payloadKeys)")
+        
+        #warning("We shouldn't call appSettings.userSettings(for:), they must only come from a user session.")
+        // Only the receiver's session is restored, so the other accounts' rooms come from what the app saved for them.
+        let isRoomJoinedByOtherAccounts = allCredentials.contains { otherCredentials in
+            otherCredentials.userID != credentials.userID && appSettings.userSettings(for: otherCredentials.userID).account.nseJoinedRoomIDsSnapshot.contains(roomID)
+        }
+        MXLog.info("\(tag) Room joined by other accounts: \(isRoomJoinedByOtherAccounts)")
+        // AGENT-PLATFORM (1.0.5, Q11): what the other accounts would show, so the prefix never reads the same for two.
+        let otherAccountNames = Set(allCredentials.filter { $0.userID != credentials.userID }.map { otherCredentials in
+            NotificationContentBuilder.shownAccountName(userID: otherCredentials.userID,
+                                                        displayName: appSettings.userSettings(for: otherCredentials.userID).account.nseDisplayNameSnapshot)
+        })
         
         do {
             let userSession = try await NSEUserSession(credentials: credentials,
@@ -239,6 +244,8 @@ actor NotificationServiceExtensionActor {
             notificationHandler = NotificationHandler(userSession: userSession,
                                                       contentHandler: contentHandler,
                                                       notificationContent: mutableContent,
+                                                      isRoomJoinedByOtherAccounts: isRoomJoinedByOtherAccounts,
+                                                      otherAccountNames: otherAccountNames,
                                                       tag: tag)
             
             ExtensionLogger.logMemory(with: tag)
@@ -283,6 +290,8 @@ actor NotificationServiceExtensionActor {
             MXLog.info("\(tag) Discarding a Spiral push: its secret belongs to no account signed in here.")
         case .notificationsOff:
             MXLog.info("\(tag) Discarding a Spiral push: its account's notifications are off.")
+        case .retiredKind:
+            MXLog.info("\(tag) Discarding a Spiral push: what it is about is no longer in the app.")
         }
     }
     
@@ -381,8 +390,8 @@ actor NotificationServiceExtensionActor {
     ///
     /// Note: it is safe to call this method multiple times as it simply replaces any existing instance of the notification
     /// with a fresh copy, meaning it won't queue multiple copies but will still re-play the notification sound.
-    private func deliverReceivedWhileOfflineNotification(for originalRequest: UNNotificationRequest) {
-        // This is intended to be called before the app hooks have been run, so don't log:
+    private func deliverReceivedWhileOfflineNotification() {
+        // This can be called before the target has been configured, so don't log:
         // swiftlint:disable:next print_deprecation
         print("Delivering the 'received while offline' notification.")
         

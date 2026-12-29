@@ -13,14 +13,34 @@ import SwiftUI
 
 struct SessionVerificationRequestDetailsView: View {
     let details: SessionVerificationRequestDetails
+    /// AGENT-PLATFORM (1.0.5, Q9): the account the request is for, always named, as upstream and Android do.
+    let account: UserProfile
     let isUserVerification: Bool
     let mediaProvider: MediaProviderProtocol?
     
     var body: some View {
-        if isUserVerification {
-            userRequestDetails
-        } else {
-            deviceRequestDetails
+        // AGENT-PLATFORM (1.0.5, Q9): Element X 26.12.3's account info card above the request, as Spiral's account row in
+        // the identity path's card.
+        VStack(alignment: .leading, spacing: CompoundDesignTokens.space4X) {
+            SpiralCard {
+                SpiralAccountRow(account: account, mediaProvider: mediaProvider)
+            }
+            .fixedSize(horizontal: false, vertical: true) // Its row's height, whatever space it's offered.
+            
+            if isUserVerification {
+                // Upstream's caption tells the person asking from the account asked.
+                VStack(alignment: .leading, spacing: CompoundDesignTokens.space2X) {
+                    Text(L10n.screenSessionVerificationUserRequestingVerification)
+                        .font(.compound.bodySM)
+                        .foregroundColor(.compound.textSecondary)
+                        .padding(.horizontal, CompoundDesignTokens.space4X)
+                        .accessibilityAddTraits(.isHeader)
+                    
+                    userRequestDetails
+                }
+            } else {
+                deviceRequestDetails
+            }
         }
     }
     
@@ -105,15 +125,19 @@ struct SessionVerificationRequestDetailsView_Previews: PreviewProvider, Testable
     
     static var previews: some View {
         SessionVerificationRequestDetailsView(details: details,
+                                              account: account, // AGENT-PLATFORM (1.0.5, Q9)
                                               isUserVerification: true,
                                               mediaProvider: MediaProviderMock(.init()))
             .padding()
             .previewDisplayName("User")
         
         SessionVerificationRequestDetailsView(details: details,
+                                              account: account, // AGENT-PLATFORM (1.0.5, Q9)
                                               isUserVerification: false,
                                               mediaProvider: MediaProviderMock(.init()))
             .padding()
             .previewDisplayName("Device")
     }
+    
+    static let account = UserProfile(userID: "@alice:spiral.md", displayName: "Alice Liddell") // AGENT-PLATFORM (1.0.5, Q9)
 }

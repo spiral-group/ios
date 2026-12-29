@@ -904,7 +904,11 @@ struct InteractivePostCatalogScreenViewModelTests {
         try await loaded.fulfill()
 
         #expect(viewModel.context.viewState.catalog?.items().count == 1)
-        #expect(viewModel.context.viewState.artifacts["dice"]?.manifest.appID == "tpl-dice")
+        guard case .ready(let dice) = viewModel.context.viewState.artifacts["dice"] else {
+            Issue.record("the template didn't pack")
+            return
+        }
+        #expect(dice.manifest.appId == "tpl-dice")
     }
 
     // MARK: - Question 412: the «New» slider and a post's facts
@@ -1021,10 +1025,9 @@ struct InteractivePostCatalogScreenViewModelTests {
         return try spiralCatalogParse(indexJson: json, languages: ["en"])
     }
 
-    private static func artifact(_ id: String) -> SpiralAppArtifact? {
+    private static func artifact(_ id: String) -> SpiralAppTemplatePacking? {
         let manifest = #"{"app_id":"tpl-\#(id)","runtime":"1","entry":"app.jsx","aspect":"1:1","state_channel":"matrix","capabilities":["app.context.read"],"limits":{"max_state_bytes":16384}}"#
-        let packed = SpiralAppContainer.pack(manifestJSON: manifest, entry: "app.jsx", source: "export default () => null;")
-        return SpiralAppArtifact.verified(packed: packed, claimedDigest: SpiralAppArtifact.digest(of: packed))
+        return SpiralAppCatalog.packing(manifestJSON: manifest, module: "export default () => null;", title: id)
     }
 
     /// A screen on a real preview and live card, with only WebKit replaced.
@@ -1309,7 +1312,7 @@ struct InteractivePostCatalogScreenViewModelTests {
         }
 
         func mount(_ mount: SpiralAppMount) async throws {
-            let appID = mount.artifact.manifest.appID
+            let appID = mount.artifact.manifest.appId ?? ""
             isMounted = true
             hosts.didMount(appID, title: mount.cappedTitle)
             // The time a real mount takes, so that a second one would overlap.
@@ -1365,5 +1368,51 @@ struct InteractivePostCatalogScreenViewModelTests {
             guard !isOpen else { return }
             await withCheckedContinuation { waiting.append($0) }
         }
+    }
+}
+
+// Out of the suite's body, which is at its length limit.
+extension InteractivePostCatalogScreenViewModelTests {
+    /// A redraw reads what is shown, the «New» slider among it, and never searches again.
+    @Test
+    func aRedrawDoesNotSearchAgain() {
+        let catalog = CountingCatalog(noHandle: .init())
+        var state = Self.state(assistant: .available)
+        state.show(catalog, peopleInRoom: nil)
+        state.bindings.searchQuery = "chess"
+        let searches = catalog.searches
+
+        for _ in 0..<3 {
+            _ = state.content
+            _ = state.newCardTemplates
+        }
+
+        #expect(catalog.searches == searches)
+        state.bindings.searchQuery = "chess "
+        #expect(catalog.searches == searches + 1, "new words are searched, once")
+        state.bindings.searchQuery = "chess "
+        #expect(catalog.searches == searches + 1, "the same words aren't")
+    }
+}
+
+/// A catalogue with nothing in it that counts its searches.
+nonisolated private final class CountingCatalog: SpiralCatalog, @unchecked Sendable {
+    private(set) var searches = 0
+
+    override func sections(people: UInt32?) -> [SpiralCatalogSection] {
+        []
+    }
+
+    override func introduction() -> [SpiralCatalogItem] {
+        []
+    }
+
+    override func newItems() -> [SpiralCatalogItem] {
+        []
+    }
+
+    override func search(query: String, people: UInt32?, sectionId: String?) -> [SpiralCatalogItem]? {
+        searches += 1
+        return []
     }
 }

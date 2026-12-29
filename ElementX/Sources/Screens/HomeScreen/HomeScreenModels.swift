@@ -23,7 +23,7 @@ enum HomeScreenViewModelAction {
     case presentEncryptionResetScreen
     case presentFeedbackScreen
     case presentStartChatScreen
-    case logout
+    case addAccount
 }
 
 enum HomeScreenViewAction {
@@ -39,6 +39,7 @@ enum HomeScreenViewAction {
     case resetEncryption
     case skipRecoveryKeyConfirmation
     case dismissNewSoundBanner
+    case dismissMultiAccountGestureBanner // AGENT-PLATFORM (1.0.5, Q9 group 5)
     case screenAppeared
     case multiAccountAnnouncementAppeared
     case dismissMultiAccountAnnouncement
@@ -98,6 +99,8 @@ struct HomeScreenViewState: BindableState {
     
     var securityBannerMode = HomeScreenSecurityBannerMode.none
     var shouldShowNewSoundBanner = false
+    /// AGENT-PLATFORM (1.0.5, Q9 group 5): upstream's gesture banner, teaching Spiral's long press on the Settings tab.
+    var shouldShowMultiAccountGestureBanner = false
     /// AGENT-PLATFORM (operator 2026-12-12): the title says «Connecting…» while sync isn't live, as in Telegram.
     var isConnecting = false
     
@@ -151,6 +154,12 @@ struct HomeScreenViewState: BindableState {
     
     var shouldShowBanner: Bool {
         securityBannerMode.isShown || shouldShowNewSoundBanner
+    }
+    
+    /// AGENT-PLATFORM (1.0.5, Q9 group 5): the gesture banner shows only where the layout has the long press it teaches
+    /// (iPad on iOS 18–25 at regular width has none), and only when no other banner is up (upstream's order).
+    func showsMultiAccountGestureBanner(offersTabLongPress: Bool) -> Bool {
+        shouldShowMultiAccountGestureBanner && offersTabLongPress && !shouldShowBanner
     }
 }
 
@@ -237,6 +246,13 @@ struct HomeScreenRoom: Identifiable, Equatable {
     var assistantInvite = AssistantInvite.none
     /// AGENT-PLATFORM (question 359): the person's own assistant stays with their account, so its chat offers no Leave.
     var offersLeave = true
+    /// AGENT-PLATFORM (1.0.5): the latest event is a call, and Rust knows how it went.
+    var lastCall: RoomListCallLine?
+
+    /// AGENT-PLATFORM (1.0.5): the call line, unless the row says something else instead of its last message.
+    var displayedLastCall: RoomListCallLine? {
+        isTombstoned || lastMessageState == .failed ? nil : lastCall
+    }
 
     var displayedLastMessage: AttributedString? {
         if isTombstoned {
@@ -285,7 +301,10 @@ extension HomeScreenRoom {
         let isMuteShown = summary.isMuted
         let isHighlighted = summary.isMarkedUnread || (!summary.isMuted && (summary.hasUnreadNotifications || summary.hasUnreadMentions)) || isUnseenInvite
         
-        let callBadge = if summary.hasOngoingCall {
+        // AGENT-PLATFORM (1.0.5, operator «Лише на початку»): a line that is the live call already leads with its
+        // green symbol, so the trailing badge shows only when the line says something else.
+        let isLineTheLiveCall = summary.lastCall?.isRunning == true && !summary.isTombstoned && summary.lastMessageState != .failed
+        let callBadge = if summary.hasOngoingCall, !isLineTheLiveCall {
             summary.activeCallIntent == .audio ? CallBadgeType.voice : CallBadgeType.video
         } else {
             CallBadgeType.none
@@ -320,6 +339,7 @@ extension HomeScreenRoom {
         // AGENT-PLATFORM (Brief 0072, ADR-0083)
         dmUserID = summary.dmUserID
         isOnline = dmUserID.flatMap { presences[$0]?.isOnline } ?? false
+        lastCall = summary.lastCall // AGENT-PLATFORM (1.0.5)
     }
 }
 

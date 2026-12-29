@@ -1,4 +1,5 @@
 "NSCameraUsageDescription" = "Untuk melakukan panggilan video, serta mengambil gambar atau video dan mengirimkannya sebagai pesan, Spiral memerlukan akses ke kamera.";
+"NSContactsUsageDescription" = "Spiral menampilkan siapa dari kontak Anda yang ada di sini. Spiral hanya mengirim hash nomor mereka, tidak pernah nama atau nomor itu sendiri.";
 "NSFaceIDUsageDescription" = "Face ID digunakan untuk melindungi akses ke akun Anda.";
 "NSMicrophoneUsageDescription" = "Untuk melakukan panggilan, serta merekam dan mengirim pesan dengan audio, Spiral perlu mengakses mikrofon.";
 "NSPhotoLibraryUsageDescription" = "Ini memungkinkan Anda menyimpan gambar dan video ke perpustakaan foto Anda.";

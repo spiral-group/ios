@@ -36,7 +36,7 @@ struct CompanyEditScreenViewModelTests {
     private static func imageMediaInfo() -> MediaInfo {
         .image(imageURL: .picturesDirectory,
                thumbnailURL: .picturesDirectory,
-               imageInfo: .init(height: 1, width: 1, mimetype: "image/png", size: nil, thumbnailInfo: nil, thumbnailSource: nil, blurhash: nil, isAnimated: nil))
+               imageInfo: .init(width: 1, height: 1, mimeType: "image/png"))
     }
     
     @Test

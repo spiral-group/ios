@@ -76,7 +76,10 @@ import SwiftUI
             } else {
                 switch glyph {
                 case .compound(let icon, let selectedIcon):
+                    // AGENT-PLATFORM (1.0.5): the bar names its button after the icon, and an icon's own name is the asset's:
+                    // VoiceOver read the Calls tab as «voiceCallSolid».
                     CompoundIcon(appearance.isSelected ? selectedIcon : icon)
+                        .accessibilityLabel(title)
                 case .symbol(let name):
                     // Decision 386: the bar redraws any symbol it is given as a one-colour template, which flattens
                     // its layers, so the symbol comes drawn: hierarchical, the lighter layer lighter, in the colour the
@@ -194,8 +197,15 @@ import SwiftUI
     /// The currently selected tab's tag.
     var selectedTab: Tag? {
         // AGENT-PLATFORM (1.0.3): the tab left behind stays alive, so a field focused in it would keep the keyboard.
-        didSet { if selectedTab != oldValue { KeyboardDismissal.endEditing() } }
+        didSet {
+            guard selectedTab != oldValue else { return }
+            KeyboardDismissal.endEditing()
+            if let selectedTab { tabSelected?(selectedTab) } // AGENT-PLATFORM (1.0.5)
+        }
     }
+    
+    /// AGENT-PLATFORM (1.0.5): another tab is being shown, before it is drawn: a person's tap or the app's own move.
+    @ObservationIgnored var tabSelected: ((Tag) -> Void)?
     
     // MARK: - AGENT-PLATFORM (1.0.4, multi-account iOS-5): a long press on a tab
     
@@ -521,6 +531,23 @@ import SwiftUI
         }
     }
     
+    /// AGENT-PLATFORM (1.0.5): whether `keep` holds one of the sheets and covers ``dismissModalsCoveringTheOverlay(sparing:animated:)``
+    /// reaches. Observable, as it reads only observed properties.
+    func hasModalCoveringTheOverlay(keptBy keep: (any CoordinatorProtocol, OverlayCoveringModal) -> Bool) -> Bool {
+        if let sheetCoordinator, keep(sheetCoordinator, .sheet) { return true }
+        if let fullScreenCoverCoordinator, keep(fullScreenCoverCoordinator, .fullScreenCover) { return true }
+        return tabCoordinators.contains { coordinator in
+            let modals: [(any CoordinatorProtocol)?] = switch coordinator {
+            case let split as NavigationSplitCoordinator: [split.sheetCoordinator, split.fullScreenCoverCoordinator]
+            case let stack as NavigationStackCoordinator: [stack.sheetCoordinator, stack.fullScreenCoverCoordinator]
+            default: []
+            }
+            return zip(modals, [OverlayCoveringModal.sheet, .fullScreenCover]).contains { modal, kind in
+                modal.map { keep($0, kind) } ?? false
+            }
+        }
+    }
+    
     /// Whether a modal shows a screen marked ``HoldsItsModalAboveACall``, anywhere in it or in the modals it
     /// presents itself. A stack's own `isInteractiveDismissDisabled` doesn't count: the post catalogue sets it
     /// against a gesture clash inside a post (question 412), not to keep anything, and a call closes it.
@@ -537,6 +564,13 @@ import SwiftUI
         default:
             return false
         }
+    }
+    
+    /// AGENT-PLATFORM (1.0.5, Q9 review): whether anything is presented above the tabs: a sheet, a cover or the call's
+    /// overlay (full screen or not), on the tabs or in any of them at any depth. Observable.
+    var presentsAnything: Bool {
+        sheetCoordinator != nil || fullScreenCoverCoordinator != nil || overlayCoordinator != nil
+            || tabCoordinators.contains { coordinatorPresentsAnything($0) }
     }
     
     // MARK: - CoordinatorProtocol
@@ -586,6 +620,21 @@ extension EnvironmentValues {
     // currently minimized. A self-minimizing overlay reads it to render its
     // compact bar instead of being hidden entirely.
     @Entry var isOverlayMinimized = false
+    
+    /// AGENT-PLATFORM (1.0.5, Q9 group 5): whether the layout shown has the long press on a tab (``TabLongPressLayout``).
+    @Entry var offersTabLongPress = false
+}
+
+/// AGENT-PLATFORM (1.0.5, Q9 group 5): which layouts of ``NavigationTabCoordinatorView`` have `tabLongPress`, and its
+/// VoiceOver action. The rail (iOS 26+, regular width, no bar on a vertical edge) and the bar at compact width do; the
+/// system bar at regular width (iPad on iOS 18–25, DECISIONS «iPad» of the 1.0.4 accounts on the Settings tab) has none.
+enum TabLongPressLayout {
+    static func offersTabLongPress(horizontalSizeClass: UserInterfaceSizeClass?, hasToolbarVerticalEdge: Bool, hasRail: Bool) -> Bool {
+        if horizontalSizeClass == .regular, !hasToolbarVerticalEdge, hasRail {
+            return true // `tabRailLayout`
+        }
+        return horizontalSizeClass == .compact // `tabViewLayout`, as `updateTabBarLongPress` installs it
+    }
 }
 
 // AGENT-PLATFORM (Brief 0063, native call UI G9): an overlay coordinator that
@@ -605,12 +654,12 @@ private struct NavigationTabCoordinatorView<Tag: Hashable>: View {
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast // AGENT-PLATFORM (1.0.3): Increase Contrast
     @Environment(\.legibilityWeight) private var legibilityWeight // AGENT-PLATFORM (1.0.3): Bold Text
     @Environment(\.displayScale) private var displayScale // AGENT-PLATFORM (Brief 0083, question 343)
+    /// The edge the system places bars on (e.g. iPhone Duo), so we can keep the default tab bar there.
+    @Environment(\.backportToolbarVerticalEdge) private var toolbarVerticalEdge
     
     @Bindable var navigationTabCoordinator: NavigationTabCoordinator<Tag>
     
     @State private var standardAppearance = UITabBarAppearance()
-    @State private var window: UIWindow?
-    @State private var isFullScreen = true
     @State private var railBackgroundColor: Color = .compound.bgCanvasDefault
     @State private var tabBarLongPress = TabBarLongPress() // AGENT-PLATFORM (1.0.4, multi-account iOS-5)
     
@@ -650,7 +699,12 @@ private struct NavigationTabCoordinatorView<Tag: Hashable>: View {
 
     private var appContent: some View {
         tabView
+            .background { // AGENT-PLATFORM (1.0.5): no gap under a title when the call's bar comes
+                if #available(iOS 27, *) { NavigationContentRelayout().ignoresSafeArea().accessibilityHidden(true) }
+            }
             .environment(\.tabViewHorizontalSizeClass, horizontalSizeClass)
+            .onChange(of: horizontalSizeClass, initial: true) { navigationTabCoordinator.setSplitsCompact(horizontalSizeClass == .compact) } // AGENT-PLATFORM (1.0.5)
+            .environment(\.offersTabLongPress, offersTabLongPress) // AGENT-PLATFORM (1.0.5, Q9 group 5)
             .sheet(item: $navigationTabCoordinator.sheetModule) { module in
                 module.coordinator?.toPresentable()
                     .id(module.id)
@@ -687,9 +741,19 @@ private struct NavigationTabCoordinatorView<Tag: Hashable>: View {
             }
     }
     
+    /// AGENT-PLATFORM (1.0.5, Q9 group 5): what Chats' gesture banner may teach, following the size class.
+    private var offersTabLongPress: Bool {
+        guard navigationTabCoordinator.tabLongPress != nil else { return false }
+        var hasRail = false
+        if #available(iOS 26, *) { hasRail = true }
+        return TabLongPressLayout.offersTabLongPress(horizontalSizeClass: horizontalSizeClass,
+                                                     hasToolbarVerticalEdge: toolbarVerticalEdge != nil,
+                                                     hasRail: hasRail)
+    }
+    
     @ViewBuilder
     var tabView: some View {
-        if horizontalSizeClass == .regular, #available(iOS 26, *) {
+        if horizontalSizeClass == .regular, toolbarVerticalEdge == nil, #available(iOS 26, *) {
             tabRailLayout
         } else {
             tabViewLayout
@@ -701,7 +765,7 @@ private struct NavigationTabCoordinatorView<Tag: Hashable>: View {
         // room for its sidebar again, which shows the rail, ad infinitum. Keeping it means the split's
         // width never depends on it and the two can't drive each other.
         HStack(spacing: 0) {
-            TabRailView(navigationTabCoordinator: navigationTabCoordinator, isFullScreen: isFullScreen)
+            TabRailView(navigationTabCoordinator: navigationTabCoordinator)
                 .background(railBackgroundColor.ignoresSafeArea())
                 .animation(.easeInOut(duration: 0.4).disabledDuringTests(), value: railBackgroundColor)
                 .overlay(alignment: .trailing) { NavigationSidebarDivider() }
@@ -716,23 +780,6 @@ private struct NavigationTabCoordinatorView<Tag: Hashable>: View {
         .onPreferenceChange(CompoundBackgroundPreferenceKey.self) { background in
             guard #unavailable(iOS 27) else { return } // The background is only necessary for iOS 26's inset sidebar.
             railBackgroundColor = background?.colorValue ?? .compound.bgCanvasDefault
-        }
-        .introspect(.window, on: .supportedVersions) { window in
-            guard self.window !== window else { return }
-            
-            DispatchQueue.main.async {
-                self.window = window
-                isFullScreen = window.isFullScreen
-            }
-        }
-        .onGeometryChange(for: CGSize.self) { geometry in
-            geometry.size // We don't need the size, but it's a signal to re-compute.
-        } action: { _ in
-            guard let newValue = window?.isFullScreen else { return }
-            
-            if newValue != isFullScreen {
-                isFullScreen = newValue
-            }
         }
     }
     
@@ -852,12 +899,6 @@ struct TabRailView<Tag: Hashable>: View {
     @Environment(\.displayScale) private var displayScale // AGENT-PLATFORM (Brief 0083, question 343)
     
     let navigationTabCoordinator: NavigationTabCoordinator<Tag>
-    let isFullScreen: Bool
-    
-    var topPadding: CGFloat {
-        // Add additional top padding on iPad when the traffic light buttons are shown.
-        isFullScreen || ProcessInfo.processInfo.isiOSAppOnMac ? 0 : 48
-    }
     
     var body: some View {
         ScrollView {
@@ -878,6 +919,7 @@ struct TabRailView<Tag: Hashable>: View {
                                                                colorSchemeContrast: colorSchemeContrast,
                                                                legibilityWeight: legibilityWeight,
                                                                displayScale: displayScale))
+                                .foregroundStyle(SpiralTabGlyph.color(isSelected: isSelected)) // AGENT-PLATFORM (1.0.5): a Compound icon in the drawn ones' colours.
                         }
                     }
                     .buttonStyle(TabButtonStyle(isSelected: isSelected))
@@ -894,10 +936,10 @@ struct TabRailView<Tag: Hashable>: View {
                 }
             }
             .padding(.horizontal, 8)
-            .padding(.top, topPadding)
             .padding(.bottom)
         }
         .scrollBounceBehavior(.basedOnSize)
+        .backportContainerCornerOffset(.top, sizeToFit: true)
         .fixedSize(horizontal: true, vertical: false)
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isTabBar)
@@ -985,6 +1027,30 @@ private struct FullScreenCoverAppearanceProbe: UIViewControllerRepresentable {
             super.viewDidAppear(animated)
             didAppear(self)
         }
+    }
+}
+
+// AGENT-PLATFORM (1.0.5, Q9 review): a coordinator that knows whether it presents anything above itself.
+protocol PresentsAboveItself: AnyObject {
+    var presentsAnything: Bool { get }
+}
+
+extension NavigationTabCoordinator: PresentsAboveItself { }
+
+/// AGENT-PLATFORM (1.0.5, Q9 review): whether `coordinator` presents a sheet or a cover, or holds a coordinator that
+/// does, at any depth. What a root's own modal would have to wait for: SwiftUI presents one modal at a time. Observable.
+func coordinatorPresentsAnything(_ coordinator: any CoordinatorProtocol) -> Bool {
+    switch coordinator {
+    case let holder as any PresentsAboveItself:
+        return holder.presentsAnything
+    case let stack as NavigationStackCoordinator:
+        guard stack.sheetCoordinator == nil, stack.fullScreenCoverCoordinator == nil else { return true }
+        return ([stack.rootCoordinator].compactMap(\.self) + stack.stackCoordinators).contains { coordinatorPresentsAnything($0) }
+    case let split as NavigationSplitCoordinator:
+        guard split.sheetCoordinator == nil, split.fullScreenCoverCoordinator == nil else { return true }
+        return [split.sidebarCoordinator, split.detailCoordinator].compactMap(\.self).contains { coordinatorPresentsAnything($0) }
+    default:
+        return false
     }
 }
 

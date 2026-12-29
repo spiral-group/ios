@@ -429,7 +429,7 @@
 			<string>ٹولز %1$d بار تبدیل ہوئے</string>
 		</dict>
 	</dict>
-	<key>screen_agent_detail_verification_banner</key>
+	<key>screen_calls_delete_several_title</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
 		<string>%#@COUNT@</string>
@@ -440,9 +440,25 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>d</string>
 			<key>one</key>
-			<string>%1$d توثیقی درخواست کو آپ کی ضرورت ہے</string>
+			<string>%1$d کال حذف کریں؟</string>
 			<key>other</key>
-			<string>%1$d توثیقی درخواستوں کو آپ کی ضرورت ہے</string>
+			<string>یہ %1$d کالز حذف کریں؟</string>
+		</dict>
+	</dict>
+	<key>screen_invite_people_invited_total</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@COUNT@</string>
+		<key>COUNT</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%1$d شخص مدعو کیا</string>
+			<key>other</key>
+			<string>%1$d لوگ مدعو کیے</string>
 		</dict>
 	</dict>
 </dict>

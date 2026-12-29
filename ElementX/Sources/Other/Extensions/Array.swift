@@ -7,6 +7,7 @@
 //
 
 import Foundation
+import MatrixRustSDK // AGENT-PLATFORM (1.0.5)
 
 nonisolated extension Array {
     func groupBy(_ isGroupable: (Element) -> Bool) -> [[Element]] {
@@ -80,16 +81,16 @@ nonisolated extension Array where Element == RoomTimelineItemProtocol {
     }
     
     /// The items that can be forwarded, in timeline order.
-    var forwardableItems: [EventBasedTimelineItemProtocol] {
+    func forwardableItems(roomEncryption: EncryptionState) -> [EventBasedTimelineItemProtocol] { // AGENT-PLATFORM (1.0.5)
         compactMap { item in
-            guard let item = item as? EventBasedTimelineItemProtocol, item.isForwardable else { return nil }
+            guard let item = item as? EventBasedTimelineItemProtocol, item.isForwardable(roomEncryption: roomEncryption) else { return nil }
             return item
         }
     }
     
     /// The selected items in timeline order, whatever the order they were selected in.
-    func selectedItems(_ selectedEventIDs: Set<String>) -> [EventBasedTimelineItemProtocol] {
-        forwardableItems.filter { item in
+    func selectedItems(_ selectedEventIDs: Set<String>, roomEncryption: EncryptionState) -> [EventBasedTimelineItemProtocol] { // AGENT-PLATFORM (1.0.5)
+        forwardableItems(roomEncryption: roomEncryption).filter { item in
             guard let eventID = item.id.eventID else { return false }
             return selectedEventIDs.contains(eventID)
         }

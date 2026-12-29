@@ -18,6 +18,11 @@ class SettingsScreenViewModel: SettingsScreenViewModelType, SettingsScreenViewMo
     // AGENT-PLATFORM (Brief 0078): App Review 2.3.1 — no hidden features in a Release build.
     /// Whether Developer options may appear at all: Debug and Nightly builds only.
     private let allowsDeveloperOptions: Bool
+    // AGENT-PLATFORM (1.0.5, operator 2026-12-18): with no rageshake server, «Report a problem» mails the logs to support.
+    private let logReporter: SpiralLogReporter
+    private var isPreparingLogReport = false
+    /// The archive Mail or the share sheet has open, removed once it closes.
+    private var openLogArchive: URL?
     
     private var actionsSubject: PassthroughSubject<SettingsScreenViewModelAction, Never> = .init()
     
@@ -29,11 +34,13 @@ class SettingsScreenViewModel: SettingsScreenViewModelType, SettingsScreenViewMo
          availableSessionsPublisher: CurrentValuePublisher<[UserSessionDetails], Never>, // AGENT-PLATFORM (1.0.4)
          isInSecondaryWindow: Bool,
          userIndicatorController: UserIndicatorControllerProtocol,
-         allowsDeveloperOptions: Bool = AppSettings.appBuildType != .release) { // AGENT-PLATFORM (Brief 0078)
+         allowsDeveloperOptions: Bool = AppSettings.appBuildType != .release, // AGENT-PLATFORM (Brief 0078)
+         logReporter: SpiralLogReporter = .live) { // AGENT-PLATFORM (1.0.5)
         userSettings = userSession.userSettings
         clientProxy = userSession.clientProxy
         self.userIndicatorController = userIndicatorController
         self.allowsDeveloperOptions = allowsDeveloperOptions
+        self.logReporter = logReporter
         
         super.init(initialViewState: .init(deviceID: userSession.clientProxy.deviceID,
                                            userProfile: userSession.clientProxy.userProfilePublisher.value,
@@ -44,9 +51,9 @@ class SettingsScreenViewModel: SettingsScreenViewModelType, SettingsScreenViewMo
                                            // AGENT-PLATFORM (Brief 0078): a Spiral account is deleted through the platform.
                                            showAccountDeactivation: userSession.clientProxy.canDeactivateAccount || userSession.agentPlatformService != nil,
                                            showYourData: userSession.agentPlatformService != nil, // AGENT-PLATFORM (Brief 0078)
+                                           showPhoneNumber: userSession.contacts?.number.statePublisher.value.isOffered ?? false, // AGENT-PLATFORM (1.0.5, Brief 0088)
                                            showDeveloperOptions: allowsDeveloperOptions && userSettings.app.developerOptionsEnabled, // AGENT-PLATFORM (Brief 0078)
                                            showAnalyticsSettings: userSettings.app.canPromptForAnalytics,
-                                           isBugReportServiceEnabled: userSettings.account.bugReportRageshakeConfiguration.publisher.value.isEnabled,
                                            navigationBarVisibility: isInSecondaryWindow ? .hidden : .automatic,
                                            bindings: .init(userSettings: userSettings)),
                    mediaProvider: userSession.mediaProvider)
@@ -67,6 +74,13 @@ class SettingsScreenViewModel: SettingsScreenViewModelType, SettingsScreenViewMo
         userSession.clientProxy.userProfilePublisher
             .receive(on: DispatchQueue.main)
             .weakAssign(to: \.state.userProfile, on: self)
+            .store(in: &cancellables)
+        
+        userSession.contacts?.number.statePublisher // AGENT-PLATFORM (1.0.5, Brief 0088)
+            .map(\.isOffered)
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .weakAssign(to: \.state.showPhoneNumber, on: self)
             .store(in: &cancellables)
         
         // AGENT-PLATFORM (decision 187): Encryption lives in the Security hub;
@@ -113,6 +127,8 @@ class SettingsScreenViewModel: SettingsScreenViewModelType, SettingsScreenViewMo
             actionsSubject.send(.invitePeople)
         case .security: // AGENT-PLATFORM (decision 187).
             actionsSubject.send(.security)
+        case .phoneNumber: // AGENT-PLATFORM (1.0.5, Brief 0088).
+            actionsSubject.send(.phoneNumber)
         case .privacy: // AGENT-PLATFORM (decision 187).
             actionsSubject.send(.privacy)
         case .notifications:
@@ -124,7 +140,18 @@ class SettingsScreenViewModel: SettingsScreenViewModelType, SettingsScreenViewMo
         case .analytics:
             actionsSubject.send(.analytics)
         case .reportBug:
-            actionsSubject.send(.reportBug)
+            // AGENT-PLATFORM (1.0.5): Element's report screen needs a rageshake server; without one the logs go by email.
+            if userSettings.account.bugReportRageshakeConfiguration.publisher.value.isEnabled {
+                actionsSubject.send(.reportBug)
+            } else if !isPreparingLogReport {
+                isPreparingLogReport = true
+                Task { await prepareLogReport() }
+            }
+        case .logReportClosed: // AGENT-PLATFORM (1.0.5)
+            if let openLogArchive {
+                SpiralLogArchive.remove(openLogArchive)
+            }
+            openLogArchive = nil
         case .about:
             actionsSubject.send(.about)
         case .labs:
@@ -151,11 +178,11 @@ class SettingsScreenViewModel: SettingsScreenViewModelType, SettingsScreenViewMo
     
     private var pickCustomEmojiCancellable: AnyCancellable?
     private func pickCustomEmoji() {
-        let (stream, continuation) = AsyncStream<String>.makeStream()
-        actionsSubject.send(.userStatusEmojiPicker(continuation))
+        let (stream, continuation) = AsyncStream<ExpressionPickerItem>.makeStream()
+        actionsSubject.send(.userStatusExpressionPicker(continuation))
         
         pickCustomEmojiCancellable = Task { [weak self] in
-            for await emoji in stream {
+            for await case let .emoji(emoji) in stream {
                 self?.state.bindings.customStatusEmoji = Character(emoji)
             }
         }
@@ -185,6 +212,46 @@ class SettingsScreenViewModel: SettingsScreenViewModelType, SettingsScreenViewMo
         if case .failure = await clientProxy.clearUserStatus() {
             showFailureIndicator()
         }
+    }
+    
+    /// AGENT-PLATFORM (1.0.5, operator 2026-12-18): zips the logs, then opens Mail to support with the archive, or the
+    /// share sheet on a phone without Mail. A second tap while zipping does nothing.
+    private func prepareLogReport() async {
+        defer { isPreparingLogReport = false }
+        
+        let indicatorID = "\(Self.self)-LogReport"
+        userIndicatorController.submitIndicator(UserIndicator(id: indicatorID,
+                                                              type: .modal(progress: .indeterminate, interactiveDismissDisabled: true, allowsInteraction: false),
+                                                              title: L10n.commonLoading,
+                                                              persistent: true))
+        defer { userIndicatorController.retractIndicatorWithId(indicatorID) }
+        
+        let archiveURL: URL
+        do {
+            archiveURL = try await logReporter.makeArchive()
+        } catch {
+            MXLog.error("Failed to zip the logs for a report: \(error)")
+            showFailureIndicator()
+            return
+        }
+        
+        let delivery: SpiralLogReport.Delivery
+        if logReporter.canSendMail() {
+            // Read before the composer opens: a mail that says the logs are attached must carry them.
+            do {
+                delivery = try await .mail(recipient: userSettings.app.sourceRequestAddress, attachment: logReporter.readArchive(archiveURL))
+            } catch {
+                MXLog.error("Failed to read the log archive for a report: \(error)")
+                SpiralLogArchive.remove(archiveURL)
+                showFailureIndicator()
+                return
+            }
+        } else {
+            delivery = .share
+        }
+        
+        openLogArchive = archiveURL
+        state.bindings.logReport = SpiralLogReport(archiveURL: archiveURL, delivery: delivery)
     }
     
     // MARK: - Indicators

@@ -142,7 +142,7 @@ extension AgentSpaceAgentCard {
     }
 
     var chatsAndTools: String {
-        [UntranslatedL10n.screenAgentsChatCount(roomCount), UntranslatedL10n.screenAgentsToolCount(activeToolCount)].joined(separator: " · ")
+        [UntranslatedL10n.screenAgentsChatCount(roomCount), UntranslatedL10n.screenAgentsToolCount(activeToolCount)].joined(separator: .listSeparator)
     }
 
     /// A row's line of facts. A role says what a role agent does; the assistant, and an agent of a kind this build

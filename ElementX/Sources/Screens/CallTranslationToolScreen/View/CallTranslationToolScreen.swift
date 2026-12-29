@@ -5,6 +5,7 @@
 // 14): the chat's personal tool "Call translation" — in calls here I listen in a language; if nobody translates, my
 // assistant does. "If nobody translates" on arms the personal `live_translate` Tool with the language shown; off removes
 // it, and only this device keeps the listening language. Every change is stored at once, as a chat tool's switch is.
+// Where the assistant can't translate (operator, 2026-12-22), the tool is on only to listen, with the reason at that row.
 
 import Compound
 import MatrixRustSDK
@@ -58,8 +59,9 @@ struct CallTranslationToolScreen: View {
                         })
                         // A tool set for some speakers only can't be changed here (Rust's): only turned off.
                         .disabled(!isInteractive || !tool.isEnabled || !tool.isEditable || context.viewState.catalog.isEmpty)
+                // Off with a reason, it can still be tapped: a tap asks again, about AI too.
                 ListRow(label: .plain(title: UntranslatedL10n.screenNativeCallTranslationToolFallback,
-                                      description: UntranslatedL10n.screenNativeCallTranslationToolFallbackDetail),
+                                      description: context.viewState.blocked?.reason ?? UntranslatedL10n.screenNativeCallTranslationToolFallbackDetail),
                         kind: .toggle(Binding(get: { tool.translatesIfNobodyDoes },
                                               set: { context.send(viewAction: .setTranslatesIfNobodyDoes($0)) })))
                     .disabled(!isInteractive || !tool.isEnabled)
@@ -77,6 +79,11 @@ struct CallTranslationToolScreen: View {
             }
         }
         .spiralGroupedList()
+        .onChange(of: context.viewState.reasonsGiven) {
+            guard let blocked = context.viewState.blocked else { return }
+            // It answers a tap on another row, too.
+            AccessibilityNotification.Announcement(blocked.reason).post()
+        }
         .toolAIConsentSheet($context.aiConsentPrompt) { context.send(viewAction: .aiConsentPromptDismissed(id: $0)) }
         .navigationTitle(UntranslatedL10n.screenNativeCallTranslationToolTitle)
         .navigationBarTitleDisplayMode(.inline)
@@ -112,6 +119,7 @@ struct CallTranslationToolScreen_Previews: PreviewProvider, TestablePreview {
     static let offViewModel = makeViewModel(tool: nil)
     static let onViewModel = makeViewModel(tool: .init(isEnabled: true, language: "uk", translatesIfNobodyDoes: true, toolID: "t1", agentID: "a1"))
     static let listenOnlyViewModel = makeViewModel(tool: .init(isEnabled: true, language: "pt-BR"))
+    static let noAssistantViewModel = makeViewModel(tool: .init(isEnabled: true, language: "uk", blocked: .noAssistant))
 
     static var previews: some View {
         ElementNavigationStack {
@@ -131,6 +139,12 @@ struct CallTranslationToolScreen_Previews: PreviewProvider, TestablePreview {
         }
         .previewDisplayName("Listen only")
         .snapshotPreferences(expect: listenOnlyViewModel.context.observe(\.viewState.isLoading).map { !$0 })
+
+        ElementNavigationStack {
+            CallTranslationToolScreen(context: noAssistantViewModel.context)
+        }
+        .previewDisplayName("Listen only, no assistant")
+        .snapshotPreferences(expect: noAssistantViewModel.context.observe(\.viewState.isLoading).map { !$0 })
     }
 
     private static func makeViewModel(tool: NativeCallTranslationTool?) -> CallTranslationToolScreenViewModel {
@@ -141,16 +155,16 @@ struct CallTranslationToolScreen_Previews: PreviewProvider, TestablePreview {
     }
 
     private final class PreviewService: CallTranslationToolServiceProtocol {
-        static let catalog: [VoiceControlsCatalogLanguage] = [.init(code: "en", label: "English"),
-                                                              .init(code: "uk", label: "Ukrainian"),
-                                                              .init(code: "pt-BR", label: "Portuguese (Brazil)")]
+        static let catalog: [SpiralCatalogLanguage] = [.init(code: "en", displayName: "English"),
+                                                              .init(code: "uk", displayName: "Ukrainian"),
+                                                              .init(code: "pt-BR", displayName: "Portuguese (Brazil)")]
         var tool: NativeCallTranslationTool?
 
         init(tool: NativeCallTranslationTool?) {
             self.tool = tool
         }
 
-        func languages() async -> [VoiceControlsCatalogLanguage]? {
+        func languages() async -> [SpiralCatalogLanguage]? {
             Self.catalog
         }
 
@@ -158,9 +172,11 @@ struct CallTranslationToolScreen_Previews: PreviewProvider, TestablePreview {
             .success(tool)
         }
 
-        func storeTranslationTool(_ tool: NativeCallTranslationTool, consent: ToolArmingConsent?) async -> NativeCallTranslationToolWrite {
+        func storeTranslationTool(_ tool: NativeCallTranslationTool,
+                                  change: NativeCallTranslationToolChange,
+                                  consent: CallTranslationAIConsent?) async -> NativeCallTranslationToolWrite {
             self.tool = tool.isEnabled ? tool : nil
-            return .stored
+            return .stored(blocked: nil)
         }
     }
 }

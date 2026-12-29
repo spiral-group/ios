@@ -22,21 +22,32 @@ struct ChatShadowViewTests {
         let bubble = try #require(hosted.fillLayers.first)
         let spill = shadow.frame.height - bubble.frame.height
         
-        model.isTall = true
-        
-        var heights = Set<CGFloat>()
-        let end = Date().addingTimeInterval(0.5)
-        while Date() < end {
-            // SwiftUI hands these two to Core Animation, so it's what's on screen that moves.
+        // It's what's on screen that moves, and SwiftUI writes it off this thread, one layer after the other: a loaded Mac can stop
+        // between the two, and every sample until it goes on finds the same torn pair. So a pair counts once, and two may be torn;
+        // a shadow that lags is apart at every height. The bubble grows and shrinks until enough heights on the way were seen,
+        // however few a pass gives; the deadline is a hang guard.
+        var heightsTogether = Set<CGFloat>()
+        var pairsApart = Set<[CGFloat]>()
+        let deadline = ContinuousClock.now + .seconds(30)
+        while heightsTogether.count < 20, pairsApart.count <= 2, ContinuousClock.now < deadline {
             let shadowNow = (shadow.presentation() ?? shadow).frame
             let bubbleNow = (bubble.presentation() ?? bubble).frame
-            heights.insert(bubbleNow.height)
-            // Read here they can be a frame apart, as SwiftUI updates them off this thread: 2.5 pt at this speed. Detached is tens.
-            #expect(abs(shadowNow.height - bubbleNow.height - spill) < 3)
-            #expect(abs(shadowNow.midX - bubbleNow.midX) < 1)
+            let end = model.isTall ? AnimatedBubble.tallHeight : AnimatedBubble.shortHeight
+            if bubbleNow.height == end {
+                model.isTall.toggle()
+            } else if bubbleNow.height > AnimatedBubble.shortHeight + 10, bubbleNow.height < AnimatedBubble.tallHeight - 10 {
+                // Away from both ends, where a late shadow has time to catch up. Read here the two can be a frame apart, which
+                // is 2.5 pt at this speed; two frames are 5.
+                if abs(shadowNow.height - bubbleNow.height - spill) < 3, abs(shadowNow.midX - bubbleNow.midX) < 1 {
+                    heightsTogether.insert(bubbleNow.height)
+                } else {
+                    pairsApart.insert([bubbleNow.height, shadowNow.height, shadowNow.midX - bubbleNow.midX])
+                }
+            }
             try await Task.sleep(for: .milliseconds(8))
         }
-        #expect(heights.count > 5)
+        #expect(pairsApart.count <= 2, "the shadow left its bubble: \(pairsApart)")
+        #expect(heightsTogether.count >= 20 || pairsApart.count > 2, "the bubble didn't move")
     }
     
     @Test
@@ -205,11 +216,14 @@ private final class Model: ObservableObject {
 }
 
 private struct AnimatedBubble: View {
+    static let shortHeight: CGFloat = 60
+    static let tallHeight: CGFloat = 180
+    
     @ObservedObject var model: Model
     
     var body: some View {
         Color.white
-            .frame(width: 200, height: model.isTall ? 180 : 60)
+            .frame(width: 200, height: model.isTall ? Self.tallHeight : Self.shortHeight)
             .chatElevation(cornerRadius: SpiralRadius.bubble)
             .onBackground()
             .animation(.linear(duration: 0.8), value: model.isTall)

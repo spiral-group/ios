@@ -14,6 +14,8 @@ struct InteractivePostTimeline_Previews: PreviewProvider, TestablePreview, Spira
     static let directViewModel = makeViewModel(isDirect: true)
     static let groupViewModel = makeViewModel(isDirect: false)
     static let threadViewModel = makeViewModel(isDirect: false, timelineKind: .thread(rootEventID: "$wheel"))
+    /// AGENT-PLATFORM (1.0.5, posts in clear): a room whose encryption this phone doesn't know yet.
+    static let unknownEncryptionViewModel = makeViewModel(isDirect: false, encryption: .unknown)
     
     static var previews: some View {
         rows(directViewModel) {
@@ -93,6 +95,43 @@ struct InteractivePostTimeline_Previews: PreviewProvider, TestablePreview, Spira
         // Retry reads: «Publish as new» stays, off, so the card keeps the height it had.
         draftOffer(.rechecking)
             .previewDisplayName("A draft checking again")
+        // AGENT-PLATFORM (1.0.5): its preview's own starts ran out: it says so, with Retry.
+        rows(threadViewModel) {
+            InteractiveDraftRoomTimelineView(timelineItem: sendableDraft, runsPreview: false,
+                                             preview: DraftPreview(failuresInARow: DraftPreview.retries + 1))
+        }
+        .previewDisplayName("A draft whose preview couldn't start")
+        // The widest a post may be (4:1): its card is shortest, so at large text Retry stands alone.
+        rows(threadViewModel) {
+            InteractiveDraftRoomTimelineView(timelineItem: widestDraft, runsPreview: false,
+                                             preview: DraftPreview(failuresInARow: DraftPreview.retries + 1))
+        }
+        .previewDisplayName("The widest draft whose preview couldn't start")
+        // AGENT-PLATFORM (1.0.5, `fix/1.0.5-post-reader-in-rust`): Rust's verdict says a newer app plays it: «update the
+        // app», with no Retry, from the first draw, as a post's card.
+        rows(threadViewModel) {
+            InteractiveDraftRoomTimelineView(timelineItem: newerDraft, runsPreview: false)
+        }
+        .previewDisplayName("A draft for a newer app")
+        
+        // AGENT-PLATFORM (1.0.5, posts in clear): in an encrypted room a post or a draft sent in the clear isn't opened;
+        // while the room's encryption isn't known, it waits as a loading card.
+        rows(groupViewModel) {
+            quietPost("clear", from: helena, cameInClear: true)
+            InteractiveDraftRoomTimelineView(timelineItem: clearDraft, runsPreview: false)
+        }
+        .previewDisplayName("Sent in the clear")
+        rows(unknownEncryptionViewModel) {
+            quietPost("clear", from: helena, cameInClear: true)
+        }
+        .previewDisplayName("Sent in the clear, the room not known")
+    }
+    
+    /// A sendable draft that came in the clear (1.0.5).
+    private static var clearDraft: InteractiveDraftRoomTimelineItem {
+        var draft = sendableDraft
+        draft.cameInClear = true
+        return draft
     }
     
     /// A sendable draft in a generation thread, its card offering `offer`.
@@ -147,8 +186,10 @@ struct InteractivePostTimeline_Previews: PreviewProvider, TestablePreview, Spira
     }
     
     /// The real row, which shows its card until an app has started.
-    private static func quietPost(_ id: String, runtime: String = "1", from sender: TimelineItemSender) -> some View {
-        InteractivePostRoomTimelineView(timelineItem: post(id, aspect: "16:9", runtime: runtime, from: sender), slot: SpiralAppSlot())
+    private static func quietPost(_ id: String, runtime: String = "1", from sender: TimelineItemSender, cameInClear: Bool = false) -> some View {
+        var item = post(id, aspect: "16:9", runtime: runtime, from: sender)
+        item.cameInClear = cameInClear
+        return InteractivePostRoomTimelineView(timelineItem: item, slot: SpiralAppSlot())
     }
     
     private static func post(_ id: String,
@@ -186,9 +227,7 @@ struct InteractivePostTimeline_Previews: PreviewProvider, TestablePreview, Spira
                                          draft: SpiralAppDraft(InteractiveDraftContent(body: "Where do we eat?",
                                                                                        title: "Where do we eat?",
                                                                                        aspect: "16:9",
-                                                                                       manifestJson: "{}",
-                                                                                       source: "",
-                                                                                       sha256: String(repeating: "0", count: 64),
+                                                                                       source: .inline(manifestJson: "{}", source: "", sha256: String(repeating: "0", count: 64)),
                                                                                        version: 1,
                                                                                        generatedByAgentId: nil,
                                                                                        targetRoomId: nil)))
@@ -199,7 +238,7 @@ struct InteractivePostTimeline_Previews: PreviewProvider, TestablePreview, Spira
     private static let sendableDraft: InteractiveDraftRoomTimelineItem = {
         let manifestJSON = #"{"app_id":"gen-wheel","runtime":"1","entry":"app.jsx","aspect":"16:9","capabilities":[]}"#
         let source = "export default () => null;"
-        let packed = SpiralAppContainer.pack(manifestJSON: manifestJSON, entry: "app.jsx", source: source)
+        let packed = (try? spiralPostPack(manifestJson: manifestJSON, entry: "app.jsx", source: Data(source.utf8))) ?? Data()
         return InteractiveDraftRoomTimelineItem(id: event("sendable"),
                                                 body: "Where do we eat?",
                                                 timestamp: .mock,
@@ -210,9 +249,49 @@ struct InteractivePostTimeline_Previews: PreviewProvider, TestablePreview, Spira
                                                 draft: SpiralAppDraft(InteractiveDraftContent(body: "Where do we eat?",
                                                                                               title: "Where do we eat?",
                                                                                               aspect: "16:9",
-                                                                                              manifestJson: manifestJSON,
-                                                                                              source: source,
-                                                                                              sha256: SpiralAppArtifact.digest(of: packed),
+                                                                                              source: .inline(manifestJson: manifestJSON, source: source, sha256: spiralPostDigest(packed: packed)),
+                                                                                              version: 3,
+                                                                                              generatedByAgentId: nil,
+                                                                                              targetRoomId: nil)))
+    }()
+    
+    /// A draft that packs to its own digest, written for a runtime this build doesn't play (1.0.5).
+    private static let newerDraft: InteractiveDraftRoomTimelineItem = {
+        let manifestJSON = #"{"app_id":"gen-wheel","runtime":"9","entry":"app.jsx","aspect":"16:9","capabilities":[]}"#
+        let source = "export default () => null;"
+        let packed = (try? spiralPostPack(manifestJson: manifestJSON, entry: "app.jsx", source: Data(source.utf8))) ?? Data()
+        return InteractiveDraftRoomTimelineItem(id: event("newer-draft"),
+                                                body: "Where do we eat?",
+                                                timestamp: .mock,
+                                                isOutgoing: false,
+                                                isEditable: false,
+                                                canBeRepliedTo: false,
+                                                sender: helena,
+                                                draft: SpiralAppDraft(InteractiveDraftContent(body: "Where do we eat?",
+                                                                                              title: "Where do we eat?",
+                                                                                              aspect: "16:9",
+                                                                                              source: .inline(manifestJson: manifestJSON, source: source, sha256: spiralPostDigest(packed: packed)),
+                                                                                              version: 3,
+                                                                                              generatedByAgentId: nil,
+                                                                                              targetRoomId: nil)))
+    }()
+    
+    /// `sendableDraft` at the widest shape a post may take (1.0.5).
+    private static let widestDraft: InteractiveDraftRoomTimelineItem = {
+        let manifestJSON = #"{"app_id":"gen-wide","runtime":"1","entry":"app.jsx","aspect":"4:1","capabilities":[]}"#
+        let source = "export default () => null;"
+        let packed = (try? spiralPostPack(manifestJson: manifestJSON, entry: "app.jsx", source: Data(source.utf8))) ?? Data()
+        return InteractiveDraftRoomTimelineItem(id: event("widest"),
+                                                body: "Where do we eat?",
+                                                timestamp: .mock,
+                                                isOutgoing: false,
+                                                isEditable: false,
+                                                canBeRepliedTo: false,
+                                                sender: helena,
+                                                draft: SpiralAppDraft(InteractiveDraftContent(body: "Where do we eat?",
+                                                                                              title: "Where do we eat?",
+                                                                                              aspect: "4:1",
+                                                                                              source: .inline(manifestJson: manifestJSON, source: source, sha256: spiralPostDigest(packed: packed)),
                                                                                               version: 3,
                                                                                               generatedByAgentId: nil,
                                                                                               targetRoomId: nil)))
@@ -221,11 +300,9 @@ struct InteractivePostTimeline_Previews: PreviewProvider, TestablePreview, Spira
     /// A draft that packs to its own digest, one byte past what readers open (1.0.4): Send off, the line in red.
     private static let tooLargeDraft: InteractiveDraftRoomTimelineItem = {
         let manifestJSON = #"{"app_id":"gen-big","runtime":"1","entry":"app.jsx","aspect":"16:9","capabilities":[]}"#
-        let limit = Int(spiralPostArtifactMaxBytes())
-        let bare = SpiralAppContainer.packedByteCount(manifestJSON: manifestJSON, entry: "app.jsx", source: "")
-        // The source's length is written in decimal: six digits more than the empty one's single «0».
-        let source = String(repeating: " ", count: limit + 1 - bare - 6)
-        let packed = SpiralAppContainer.pack(manifestJSON: manifestJSON, entry: "app.jsx", source: source)
+        // Past the limit whatever the manifest weighs: Rust's pack refuses it before any digest (AGENT-PLATFORM 1.0.5).
+        let source = String(repeating: " ", count: Int(spiralPostArtifactMaxBytes()) + 1)
+        let packed = Data()
         return InteractiveDraftRoomTimelineItem(id: event("too-large"),
                                                 body: "Where do we eat?",
                                                 timestamp: .mock,
@@ -236,9 +313,7 @@ struct InteractivePostTimeline_Previews: PreviewProvider, TestablePreview, Spira
                                                 draft: SpiralAppDraft(InteractiveDraftContent(body: "Where do we eat?",
                                                                                               title: "Where do we eat?",
                                                                                               aspect: "16:9",
-                                                                                              manifestJson: manifestJSON,
-                                                                                              source: source,
-                                                                                              sha256: SpiralAppArtifact.digest(of: packed),
+                                                                                              source: .inline(manifestJson: manifestJSON, source: source, sha256: spiralPostDigest(packed: packed)),
                                                                                               version: 2,
                                                                                               generatedByAgentId: nil,
                                                                                               targetRoomId: nil)))
@@ -255,22 +330,31 @@ struct InteractivePostTimeline_Previews: PreviewProvider, TestablePreview, Spira
                                               sender: helena)
     }
     
-    private static func makeViewModel(isDirect: Bool, timelineKind: TimelineKind = .live) -> TimelineViewModel {
+    private static func makeViewModel(isDirect: Bool, timelineKind: TimelineKind = .live, encryption: EncryptionState? = nil) -> TimelineViewModel {
         let roomProxy = JoinedRoomProxyMock(.init(name: "Lunch",
                                                   isDirect: isDirect,
                                                   hasOngoingCall: false,
                                                   members: isDirect ? [.mockMe, .mockAlice] : [.mockMe, .mockAlice, .mockBob, .mockCharlie]))
+        if let encryption, let info = roomProxy.infoPublisher.value as? RoomInfoProxyMock {
+            info.encryptionState = encryption
+        }
         let userSettings = UserSettings.mock()
         userSettings.app.threadsEnabled = true
+        let clientProxy = ClientProxyMock(.init())
+        // A post that hasn't run yet is still being downloaded.
+        clientProxy.spiralPostArtifactSourceClosure = { _ in
+            try? await Task.sleep(for: .seconds(3600))
+            return .failure(.Unavailable(msg: "mock"))
+        }
         return TimelineViewModel(roomProxy: roomProxy,
                                  timelineController: TimelineControllerMock(.init(timelineKind: timelineKind)),
-                                 userSession: UserSessionMock(.init(userSettings: userSettings)),
+                                 userSession: UserSessionMock(.init(clientProxy: clientProxy, userSettings: userSettings)),
                                  mediaPlayerProvider: MediaPlayerProviderMock(),
                                  userIndicatorController: UserIndicatorControllerMock(),
                                  appMediator: AppMediatorMock(.init()),
                                  analyticsService: AnalyticsServiceMock(.init()),
                                  emojiProvider: EmojiProvider(userSettings: userSettings),
-                                 linkMetadataProvider: LinkMetadataProvider(),
+                                 linkMetadataProvider: LinkMetadataProvider(userSession: UserSessionMock(.init())),
                                  timelineControllerFactory: TimelineControllerFactoryMock(.init()))
     }
     

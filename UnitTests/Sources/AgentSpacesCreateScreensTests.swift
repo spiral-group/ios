@@ -70,7 +70,7 @@ struct CreateCompanyScreenViewModelTests {
         viewModel.context.name = "Acme"
         viewModel.state.avatarMediaInfo = .image(imageURL: .picturesDirectory,
                                                  thumbnailURL: .picturesDirectory,
-                                                 imageInfo: .init(height: 1, width: 1, mimetype: "image/png", size: nil, thumbnailInfo: nil, thumbnailSource: nil, blurhash: nil, isAnimated: nil))
+                                                 imageInfo: .init(width: 1, height: 1, mimeType: "image/png"))
         
         let deferred = deferFulfillment(viewModel.actionsPublisher) { action in
             if case .created = action { return true }
@@ -93,7 +93,7 @@ struct CreateCompanyScreenViewModelTests {
         viewModel.context.name = "Acme"
         viewModel.state.avatarMediaInfo = .image(imageURL: .picturesDirectory,
                                                  thumbnailURL: .picturesDirectory,
-                                                 imageInfo: .init(height: 1, width: 1, mimetype: "image/png", size: nil, thumbnailInfo: nil, thumbnailSource: nil, blurhash: nil, isAnimated: nil))
+                                                 imageInfo: .init(width: 1, height: 1, mimeType: "image/png"))
         
         let deferred = deferFulfillment(viewModel.context.observe(\.viewState.bindings.alertInfo)) { $0?.id == .failedUploadingLogo }
         viewModel.context.send(viewAction: .create)
@@ -107,7 +107,7 @@ struct CreateCompanyScreenViewModelTests {
         let viewModel = makeViewModel()
         viewModel.state.avatarMediaInfo = .image(imageURL: .picturesDirectory,
                                                  thumbnailURL: .picturesDirectory,
-                                                 imageInfo: .init(height: 1, width: 1, mimetype: "image/png", size: nil, thumbnailInfo: nil, thumbnailSource: nil, blurhash: nil, isAnimated: nil))
+                                                 imageInfo: .init(width: 1, height: 1, mimeType: "image/png"))
         #expect(viewModel.context.viewState.avatarMediaInfo != nil)
         
         viewModel.context.send(viewAction: .removeImage)

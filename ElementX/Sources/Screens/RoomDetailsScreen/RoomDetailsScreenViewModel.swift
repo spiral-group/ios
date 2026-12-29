@@ -92,6 +92,8 @@ class RoomDetailsScreenViewModel: RoomDetailsScreenViewModelType, RoomDetailsScr
             state.reportRoomEnabled = await userSession.clientProxy.isReportRoomSupported
         }
         
+        // AGENT-PLATFORM (Element X 26.12.3 sync): no image packs row on Spiral's room page yet, so no `hasImagePacks`.
+        
         userSession.clientProxy.homeserverReachabilityPublisher
             .filter { $0 == .reachable }
             .receive(on: DispatchQueue.main)
@@ -130,7 +132,7 @@ class RoomDetailsScreenViewModel: RoomDetailsScreenViewModelType, RoomDetailsScr
     // MARK: - Public
     
     func stop() {
-        // Work around QLPreviewController dismissal issues, see the InteractiveQuickLookModifier.
+        state.bindings.mediaPreviewItem?.dismissImmediately()
         state.bindings.mediaPreviewItem = nil
         // AGENT-PLATFORM (Brief 0072, ADR-0083): kept, cancelled — a late room
         // info update must not start it again.
@@ -181,6 +183,8 @@ class RoomDetailsScreenViewModel: RoomDetailsScreenViewModelType, RoomDetailsScr
             displayFullScreenAvatar(url)
         case .processTapPolls:
             actionsSubject.send(.requestPollsHistoryPresentation)
+        case .processTapImagePacks:
+            actionsSubject.send(.requestImagePacksPresentation)
         case .toggleFavourite(let isFavourite):
             Task { await toggleFavourite(isFavourite) }
         case .processTapRolesAndPermissions:
@@ -347,7 +351,7 @@ class RoomDetailsScreenViewModel: RoomDetailsScreenViewModelType, RoomDetailsScr
         state.details.historySharingState = roomInfo.historySharingState
         
         // AGENT-PLATFORM (Brief 0083, decision 344): the action row offers Join as the room's bar does.
-        state.hasOngoingCall = roomInfo.hasRoomCall
+        state.hasOngoingCall = roomInfo.hasCallToJoin(ownUserID: roomProxy.ownUserID)
         state.activeRoomCallIntent = roomInfo.activeRoomCallIntent
         
         let topic = attributedStringBuilder.fromPlain(roomInfo.topic)
@@ -491,7 +495,8 @@ class RoomDetailsScreenViewModel: RoomDetailsScreenViewModelType, RoomDetailsScr
                     if let knownIgnoreState = self.knownIgnoreState, knownIgnoreState.userID == member.id {
                         member.isIgnored = knownIgnoreState.isIgnored
                     }
-                    return .init(member: member)
+                    // AGENT-PLATFORM (Brief 0060): the spiral.md link of the person, not upstream's `PermalinkBuilder`.
+                    return .init(member: member, permalink: recipient.permalink)
                 }
                 if let dmRecipient { // AGENT-PLATFORM (Brief 0083, question 359)
                     self.setDMUserID(dmRecipient.userID)
@@ -500,6 +505,7 @@ class RoomDetailsScreenViewModel: RoomDetailsScreenViewModelType, RoomDetailsScr
             }
             .store(in: &cancellables)
         
+        // Not really necessary, but reload the members in case e.g. the initial load failed.
         await roomProxy.updateMembers()
         
         // AGENT-PLATFORM (Brief 0083, question 359): the members have the last word over the room info, or a room whose
@@ -565,7 +571,7 @@ class RoomDetailsScreenViewModel: RoomDetailsScreenViewModelType, RoomDetailsScr
                 
                 switch callback {
                 case .settingsDidChange:
-                    self.fetchNotificationSettings()
+                    fetchNotificationSettings()
                 }
             }
             .store(in: &cancellables)

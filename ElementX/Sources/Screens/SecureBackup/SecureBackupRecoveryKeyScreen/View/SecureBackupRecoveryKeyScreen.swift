@@ -37,6 +37,9 @@ struct SecureBackupRecoveryKeyScreen: View {
         .presentationDetents([.large]) // When pushed on to a smaller sheet.
         .interactiveDismissDisabled()
         .alert(item: $context.alertInfo)
+        // AGENT-PLATFORM (1.0.5)
+        .onAppear { context.send(viewAction: .appeared) }
+        .onDisappear { context.send(viewAction: .disappeared) }
     }
     
     private var mainContent: some View {
@@ -270,7 +273,7 @@ struct SecureBackupRecoveryKeyScreen_Previews: PreviewProvider, TestablePreview,
     static let completedViewModel = viewModel(recoveryState: .enabled, key: key, isCompleted: true)
     static let setupCompletedViewModel = viewModel(recoveryState: .disabled, key: key, isCompleted: true)
     static let checkViewModel = viewModel(recoveryState: .enabled, isCheckingKey: true)
-    static let checkInvalidViewModel = viewModel(recoveryState: .enabled, isCheckingKey: true, enteredKey: "Not the key", checkResult: .failure(.failedConfirmingRecoveryKey))
+    static let checkInvalidViewModel = viewModel(recoveryState: .enabled, isCheckingKey: true, enteredKey: "Not the key", checkResult: .failure(.recoveryKeyRefused))
     static let checkCompletedViewModel = viewModel(recoveryState: .enabled, isCheckingKey: true, enteredKey: key)
     
     static var previews: some View {

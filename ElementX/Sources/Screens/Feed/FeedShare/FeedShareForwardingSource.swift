@@ -16,12 +16,15 @@ final class FeedShareForwardingSource: MessageForwardingSource {
     let feedService: FeedServiceProtocol
     /// The app's language, for the line before the link.
     let language: String?
+    /// The server this session lives on: a bridge's puppets and bots are ours (`spiral_account_kind`).
+    let ownServerName: String
     /// Chats the last send could not share to, for the toast that ends it.
     private(set) var failedRoomCount = 0
 
-    init(postID: String, feedService: FeedServiceProtocol, language: String? = Bundle.main.preferredLocalizations.first) {
+    init(postID: String, feedService: FeedServiceProtocol, ownServerName: String, language: String? = Bundle.main.preferredLocalizations.first) {
         self.postID = postID
         self.feedService = feedService
+        self.ownServerName = ownServerName
         self.language = language
     }
 
@@ -32,7 +35,7 @@ final class FeedShareForwardingSource: MessageForwardingSource {
     /// A chat with a bridge's puppet or bot among the members its summary
     /// names. The server checks every member, so one this misses is still refused.
     func excludes(_ room: RoomSummary) -> Bool {
-        room.isSpace || room.heroes.contains { SpiralBridgeUsers.isBridgeUser($0.id) }
+        room.isSpace || room.heroes.contains { SpiralServiceAccount.isBridge($0.id, ownServerName: ownServerName) }
     }
 
     func contents(for roomID: String) async -> Result<[RoomMessageEventContentWithoutRelation], MessageForwardingSourceError> {

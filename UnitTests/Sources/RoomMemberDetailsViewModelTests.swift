@@ -472,7 +472,6 @@ private final class AgentMember {
                                                                                 configVersionNumber: 1, persona: nil,
                                                                                 ownerDMReachable: ownerDMReachable))
         service.fetchAgentRoomsAgentIDReturnValue = .success([])
-        service.listVerificationsForAgentAgentIDReturnValue = .success([])
         let roomProxy = JoinedRoomProxyMock(.init(name: ""))
         roomProxy.getMemberUserIDClosure = { _ in .success(memberProxy) }
         viewModel = RoomMemberDetailsScreenViewModel(userID: memberProxy.userID,

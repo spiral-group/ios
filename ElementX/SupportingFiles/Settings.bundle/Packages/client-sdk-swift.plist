@@ -229,22 +229,6 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
-
-----
-
-Spiral's fork of client-sdk-swift
-Copyright 2026 the Spiral authors.
-
-"The Spiral authors" is Andrii Panasiuk, the individual developer who
-publishes Spiral and holds the copyright in Spiral's changes. Spiral is the
-product's name, not a company. Source requests: support@spiral.md
-
-The Spiral authors modified this software in 2026: E2EEManager gains
-setSenderKeyIndex (Sources/LiveKit/E2EE/E2EEManager.swift), with its test
-(Tests/LiveKitCoreTests/E2EE/SenderKeyIndex.swift); E2EEManager.swift says
-so below its header. Their changes are
-licensed under the Apache License, Version 2.0, too, and sit on top of the
-upstream tag 2.16.0, so `git diff 2.16.0` lists them.
 </string>
 			<key>Title</key>
 			<string>NOTICE</string>

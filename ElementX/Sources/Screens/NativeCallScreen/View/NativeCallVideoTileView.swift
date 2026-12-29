@@ -24,10 +24,7 @@ struct NativeCallVideoTileView: View {
     /// Avatar diameter for the camera-off state — the full-bleed stage
     /// gets a large one, a grid tile a small one.
     var avatarSize: CGFloat = SpiralAvatarSize.medium
-    /// The full-bleed 1:1 tile skips the speaking ring — an outline around
-    /// the whole stage reads as chrome, not as a speaking mark.
-    var showsSpeakingRing = true
-    /// The full-bleed 1:1 tile has no caption either: the header already
+    /// The full-bleed 1:1 tile has no caption: the header already
     /// names the person (`06 · Video call`).
     var showsCaption = true
     /// A filmstrip thumbnail's caption (question 383): the smaller label, close to the corner, so it leaves the face.
@@ -64,10 +61,6 @@ struct NativeCallVideoTileView: View {
             if showsCaption, let captionText {
                 caption(captionText)
             }
-
-            if showsSpeakingRing, tile.participant.isSpeaking {
-                speakingRing
-            }
         }
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
         .accessibilityElement(children: .combine)
@@ -78,17 +71,9 @@ struct NativeCallVideoTileView: View {
     /// on everyone else. A raw MXID is a debugging artefact, never a
     /// caption — an unresolved profile shows none.
     private var captionText: String? {
-        let name = tile.participant.isLocal ? L10n.commonYou : displayName
-        // Brief 0068: a held peer's tile says so — their camera is dark and
-        // their microphone muted underneath, neither of which is the fact.
-        guard let name else { return name }
-        if tile.participant.isOnHold {
-            return "\(name) · \(UntranslatedL10n.screenNativeCallStatusOnHold)"
-        }
-        if tile.participant.isReconnecting {
-            return "\(name) · \(UntranslatedL10n.screenNativeCallParticipantReconnecting)"
-        }
-        return name
+        Self.captionLine(name: tile.participant.isLocal ? L10n.commonYou : displayName,
+                         isOnHold: tile.participant.isOnHold,
+                         isReconnecting: tile.participant.isReconnecting)
     }
 
     /// A camera that is off is a STATE, not an absence — and the state
@@ -143,7 +128,7 @@ struct NativeCallVideoTileView: View {
     /// it reads on bright and dim pictures alike.
     private func caption(_ text: String) -> some View {
         HStack(spacing: CompoundDesignTokens.space1X) {
-            if !tile.participant.isAudioEnabled, !tile.participant.isOnHold {
+            if tile.participant.isMuted {
                 CompoundIcon(\.micOff, size: .xSmall, relativeTo: .compound.bodySM)
             }
 
@@ -161,19 +146,8 @@ struct NativeCallVideoTileView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
     }
 
-    /// White with a dark edge inside it: one of the two holds 3:1 on any picture.
-    private var speakingRing: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .strokeBorder(Color.compound.iconOnSolidPrimary, lineWidth: 3)
-
-            RoundedRectangle(cornerRadius: cornerRadius - 3, style: .continuous)
-                .strokeBorder(.black.opacity(0.45), lineWidth: 1)
-                .padding(3)
-        }
-    }
-
-    private var accessibilityLabel: String {
+    /// What VoiceOver reads; internal for tests.
+    var accessibilityLabel: String {
         var parts = [captionText ?? tile.participant.userID]
         if portrait != nil, let state = tile.stageFacts.state, !parts[0].contains(state) {
             parts.append(state)
@@ -184,10 +158,24 @@ struct NativeCallVideoTileView: View {
         if tile.isStreamPaused {
             parts.append(UntranslatedL10n.screenNativeCallVideoPaused)
         }
-        if !tile.participant.isAudioEnabled {
+        if tile.participant.isMuted {
             parts.append(UntranslatedL10n.a11yNativeCallParticipantMuted)
         }
         return parts.joined(separator: ", ")
+    }
+
+    /// The name, then «On hold» or «Reconnecting» when the peer is.
+    static func captionLine(name: String?, isOnHold: Bool, isReconnecting: Bool) -> String? {
+        // Brief 0068: a held peer's tile says so — their camera is dark and
+        // their microphone muted underneath, neither of which is the fact.
+        guard let name else { return nil }
+        if isOnHold {
+            return [name, UntranslatedL10n.screenNativeCallStatusOnHold].joined(separator: .listSeparator)
+        }
+        if isReconnecting {
+            return [name, UntranslatedL10n.screenNativeCallParticipantReconnecting].joined(separator: .listSeparator)
+        }
+        return name
     }
 }
 
@@ -201,7 +189,7 @@ extension NativeCallVideoTile {
         if participant.mediaState != .connected {
             return (false, UntranslatedL10n.screenNativeCallParticipantReconnecting)
         }
-        return (!participant.isAudioEnabled,
+        return (participant.isMuted,
                 participant.isReconnecting ? UntranslatedL10n.screenNativeCallParticipantReconnecting : nil)
     }
 }

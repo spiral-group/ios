@@ -411,7 +411,7 @@
 			<string>도구가 %1$d번 변경됨</string>
 		</dict>
 	</dict>
-	<key>screen_agent_detail_verification_banner</key>
+	<key>screen_calls_delete_several_title</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
 		<string>%#@COUNT@</string>
@@ -422,7 +422,23 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>d</string>
 			<key>other</key>
-			<string>%1$d개의 검증 요청이 당신을 기다리고 있습니다</string>
+			<string>이 통화 %1$d개를 삭제할까요?</string>
+		</dict>
+	</dict>
+	<key>screen_invite_people_invited_total</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@COUNT@</string>
+		<key>COUNT</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%1$d명 초대함</string>
+			<key>other</key>
+			<string>%1$d명 초대함</string>
 		</dict>
 	</dict>
 </dict>

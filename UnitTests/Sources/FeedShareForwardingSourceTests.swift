@@ -28,14 +28,16 @@ struct FeedShareForwardingSourceTests {
 
     @Test(arguments: [("@telegram_123:spiral.md", true), ("@whatsapp_380:spiral.md", true), ("@instagram_ann:spiral.md", true),
                       ("@telegrambot:spiral.md", true), ("@instagram-login-bot:spiral.md", true),
-                      ("@ann:spiral.md", false), ("@telegramfan:spiral.md", false), ("telegram_1", false)])
+                      ("@ann:spiral.md", false), ("@telegramfan:spiral.md", false), ("telegram_1", false),
+                      // 1.0.5: Rust's `spiral_account_kind`, our own server's bridges only.
+                      ("@telegram_123:matrix.org", false), ("@TelegramBot:Spiral.MD", true)])
     func bridgeUsersAreToldByTheirNamespace(userID: String, isBridged: Bool) {
-        #expect(SpiralBridgeUsers.isBridgeUser(userID) == isBridged)
+        #expect(SpiralServiceAccount.isBridge(userID, ownServerName: "spiral.md") == isBridged)
     }
 
     @Test
     func thePickerLeavesOutBridgedChatsOnly() {
-        let source = FeedShareForwardingSource(postID: FeedPreviewData.textPost.id, feedService: service)
+        let source = FeedShareForwardingSource(postID: FeedPreviewData.textPost.id, feedService: service, ownServerName: "spiral.md")
 
         #expect(!source.excludes(Self.room(id: "!spiral:spiral.md", heroes: ["@ann:spiral.md", "@bob:spiral.md"])))
         #expect(source.excludes(Self.room(id: "!tg:spiral.md", heroes: ["@telegram_123:spiral.md"])))
@@ -47,7 +49,7 @@ struct FeedShareForwardingSourceTests {
     func theMessageIsTheOneTheServerBuiltForTheChat() async throws {
         service.sharePostIDRoomIDLanguageReturnValue = .success(FeedShareMessage(body: "Hello\n\nView the post in Spiral: https://spiral.md/feed/x",
                                                                                  shares: 1))
-        let source = FeedShareForwardingSource(postID: FeedPreviewData.textPost.id, feedService: service, language: "uk")
+        let source = FeedShareForwardingSource(postID: FeedPreviewData.textPost.id, feedService: service, ownServerName: "spiral.md", language: "uk")
 
         // The SDK's content has no getter: what it was built from is the server's answer.
         _ = try await source.contents(for: "!room:spiral.md").get()
@@ -61,7 +63,7 @@ struct FeedShareForwardingSourceTests {
                       (.temporarilyUnavailable(retryAfterSeconds: 5), UntranslatedL10n.screenFeedShareFailed)])
     func aRefusedShareSaysWhy(error: FeedError, message: String) async {
         service.sharePostIDRoomIDLanguageReturnValue = .failure(error)
-        let source = FeedShareForwardingSource(postID: FeedPreviewData.textPost.id, feedService: service)
+        let source = FeedShareForwardingSource(postID: FeedPreviewData.textPost.id, feedService: service, ownServerName: "spiral.md")
 
         let result = await source.contents(for: "!room:spiral.md")
 
@@ -86,7 +88,7 @@ struct FeedShareForwardingSourceTests {
             room.timeline = timeline
             return .joined(room)
         }
-        let source = FeedShareForwardingSource(postID: FeedPreviewData.textPost.id, feedService: service)
+        let source = FeedShareForwardingSource(postID: FeedPreviewData.textPost.id, feedService: service, ownServerName: "spiral.md")
         let viewModel = MessageForwardingScreenViewModel(forwardingPayload: source,
                                                          userSession: UserSessionMock(.init(clientProxy: clientProxy)),
                                                          roomSummaryProvider: RoomSummaryProviderMock(.init(state: .loaded(.mockRooms))),
@@ -194,7 +196,7 @@ struct FeedShareForwardingSourceTests {
             viewModel.stop()
             return .success(())
         }
-        let source = FeedShareForwardingSource(postID: FeedPreviewData.textPost.id, feedService: service)
+        let source = FeedShareForwardingSource(postID: FeedPreviewData.textPost.id, feedService: service, ownServerName: "spiral.md")
         viewModel = Self.forwardingViewModel(source: source, timeline: timeline)
 
         let sent = deferFulfillment(viewModel.actions) { if case .sent(let roomIDs) = $0 { roomIDs.count == 1 } else { false } }

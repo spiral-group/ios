@@ -10,17 +10,12 @@
 // carries the active agent's verdict to the view, already worded.
 
 import Foundation
+import MatrixRustSDK
 
 struct NativeCallAgentBlockState: Equatable {
-    /// What the owner was not sent, for the pill to name it (question 383).
-    enum Delivery: Equatable {
-        case summary
-        case recording
-    }
-
     /// The agent's display name, "Alex Sample · assistant"; the pill shows the owner part of it.
     let name: String
-    let event: NativeCallAgentEvent
+    let event: SpiralAgentEvent
     /// The shown agent's MXID: its avatar, and what its Halo samples the voice by.
     var agentUserID = ""
     /// One's own agent, which the pill calls "Your assistant".
@@ -28,7 +23,8 @@ struct NativeCallAgentBlockState: Equatable {
     var isLeaving = false
     /// A summary is armed: notes have no other mark on screen, so the pill says so even under a recording.
     var isTakingNotes = false
-    var failedDelivery: Delivery?
+    /// What the owner was not sent, for the pill to name it (question 383).
+    var failedDelivery: SpiralFailedDelivery?
     /// Your assistant was called while the call still rings (scenario 9.4): it comes when someone answers.
     var joinsWhenAnswered = false
     /// The other agents in the call, in roster order; the first sits stacked behind the shown one's avatar.
@@ -58,12 +54,12 @@ struct NativeCallAgentBlockState: Equatable {
 
     /// A block from its parts, for previews and the lab.
     init(name: String,
-         event: NativeCallAgentEvent,
+         event: SpiralAgentEvent,
          agentUserID: String = "",
          isOwn: Bool = false,
          isLeaving: Bool = false,
          isTakingNotes: Bool = false,
-         failedDelivery: Delivery? = nil,
+         failedDelivery: SpiralFailedDelivery? = nil,
          joinsWhenAnswered: Bool = false,
          otherAgentUserIDs: [String] = []) {
         self.name = name

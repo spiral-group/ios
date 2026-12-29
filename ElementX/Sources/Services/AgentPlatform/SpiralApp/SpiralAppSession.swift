@@ -40,7 +40,8 @@ protocol SpiralAppSessionProtocol: AnyObject {
     /// Async because a roster can be missing when an app mounts, and
     /// `useRoomMembers` asks once: answered `[]` too early, an app showed an
     /// empty room for good — which a list baked into the module used to hide.
-    func members() async -> [String: Any]
+    /// Throws when the people can't be read: the app is told so, not "nobody".
+    func members() async throws -> [String: Any]
     /// The room's people, whenever they change while the app is mounted —
     /// pushed as `members.changed` (§ 5.67). A session with a fixed roster
     /// publishes nothing.
@@ -134,7 +135,10 @@ extension SpiralAppSessionProtocol {
             return SpiralAppBridge.ok(context)
 
         case .members:
-            return await SpiralAppBridge.ok(members())
+            guard let people = try? await members() else {
+                return spiralPostBridgeFailure(code: .unavailable, message: "the room this post is for could not be read")
+            }
+            return SpiralAppBridge.ok(people)
 
         case .sharedRead:
             // An app mounts alongside the read now, so this can come first.
@@ -261,17 +265,15 @@ final class SpiralAppPreviewSession: SpiralAppSessionProtocol {
     }
 
     private let userID: String
-    private let loadMembers: () async -> [String: Any]
+    private let fixedMembers: [String: Any]
+    /// The room the post is for, read when the app asks — not the thread's,
+    /// and not nobody. Nil where there is no room (the lab): `fixedMembers`.
+    private let people: SpiralAppPreviewPeople?
 
-    convenience init(userID: String, members: [String: Any]) {
-        self.init(userID: userID) { members }
-    }
-
-    /// A preview of a post FOR another room shows that room's people, read
-    /// when the app asks — not the thread's, and not nobody.
-    init(userID: String, loadMembers: @escaping () async -> [String: Any]) {
+    init(userID: String, members: [String: Any] = ["members": []], people: SpiralAppPreviewPeople? = nil) {
         self.userID = userID
-        self.loadMembers = loadMembers
+        fixedMembers = members
+        self.people = people
         post = SpiralAppPostState(postEventId: Self.postID, ownUserId: userID)
     }
 
@@ -285,8 +287,13 @@ final class SpiralAppPreviewSession: SpiralAppSessionProtocol {
         ["instanceId": "preview", "userId": userID, "isPreview": true]
     }
 
-    func members() async -> [String: Any] {
-        await loadMembers()
+    func members() async throws -> [String: Any] {
+        guard let people else { return fixedMembers }
+        return try await people.members()
+    }
+
+    var membersPublisher: AnyPublisher<[String: Any], Never> {
+        people?.changes ?? Empty().eraseToAnyPublisher()
     }
 
     var snapshot: SpiralAppStateReader.Snapshot {

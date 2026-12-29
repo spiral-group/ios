@@ -33,7 +33,7 @@ final class AnalyticsTests {
         #expect(showPrompt, "A prompt should be shown for a new user.")
     }
     
-    @Test
+    @Test("The prompt isn't shown again once the user declined")
     func analyticsPromptUserDeclinedPostHog() {
         // Given an existing install of the app where the user previously declined PostHog
         appSettings.analyticsConsentState = .optedOut
@@ -45,7 +45,7 @@ final class AnalyticsTests {
         #expect(!showPrompt, "A prompt should not be shown any more.")
     }
     
-    @Test
+    @Test("The prompt isn't shown again once the user accepted")
     func analyticsPromptUserAcceptedPostHog() {
         // Given an existing install of the app where the user previously accepted PostHog
         appSettings.analyticsConsentState = .optedIn
@@ -57,7 +57,7 @@ final class AnalyticsTests {
         #expect(!showPrompt, "A prompt should not be shown any more.")
     }
     
-    @Test
+    @Test("Analytics are disabled on a fresh install")
     func analyticsPromptNotDisplayed() {
         // Given a fresh install of the app Analytics should be disabled
         #expect(appSettings.analyticsConsentState == .unknown)
@@ -65,7 +65,7 @@ final class AnalyticsTests {
         #expect(!analyticsClient.startAnalyticsConfigurationCalled)
     }
     
-    @Test
+    @Test("Opting out disables analytics and stops the client")
     func analyticsOptOut() {
         // Given a fresh install of the app (without PostHog analytics having been set).
         // When analytics is opt-out
@@ -90,7 +90,7 @@ final class AnalyticsTests {
         #expect(analyticsClient.startAnalyticsConfigurationCalled)
     }
     
-    @Test
+    @Test("Starting does nothing when the user declined")
     func analyticsStartIfNotEnabled() {
         // Given an existing install of the app where the user previously declined the tracking
         appSettings.analyticsConsentState = .optedOut

@@ -9,7 +9,9 @@
 import CallKit
 
 // sourcery: AutoMockable
-protocol CXProviderProtocol {
+protocol CXProviderProtocol: AnyObject { // AGENT-PLATFORM (1.0.5): a class, whose configuration is set through a `let`.
+    // AGENT-PLATFORM (1.0.5): what handles are taken changes with whom the phone book found.
+    var configuration: CXProviderConfiguration { get set }
     func setDelegate(_ delegate: CXProviderDelegate?, queue: DispatchQueue?)
     func reportNewIncomingCall(with uuid: UUID, update: CXCallUpdate, completion: @escaping @Sendable (Error?) -> Void)
     func reportCall(with uuid: UUID, endedAt: Date?, reason: CXCallEndedReason)

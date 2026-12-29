@@ -180,7 +180,7 @@ final class SpiralAppSchemeHandler: NSObject, WKURLSchemeHandler {
 
         case "/app.jsx":
             // The bytes were verified when the artifact was constructed
-            // (`SpiralAppArtifact.verified`), so anything registered here has
+            // (`SpiralAppArtifact.open`, Rust's `spiralPostOpen`), so anything registered here has
             // already matched its digest.
             respond(task, url: url, data: registered.artifact.source, mime: "text/plain", extraHeaders: [
                 "Content-Security-Policy": policy(for: registered, host: host)
@@ -263,7 +263,7 @@ final class SpiralAppSchemeHandler: NSObject, WKURLSchemeHandler {
     /// WebRTC (`webrtc 'block'`), framed by the shell alone.
     static func document(for artifact: SpiralAppArtifact) -> SpiralPostDocument {
         spiralPostArtifactDocument(source: artifact.source,
-                                   isCompiled: artifact.manifest.isCompiled,
+                                   isCompiled: artifact.isCompiled,
                                    origin: origin(for: artifact.originHost),
                                    shellOrigin: origin(for: SpiralAppScheme.shellHost))
     }

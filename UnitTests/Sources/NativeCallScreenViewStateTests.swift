@@ -2,12 +2,13 @@
 // Copyright 2026 the Spiral authors. AGPL-3.0-or-later.
 //
 
+import MatrixRustSDK
 @testable import Spiral
 import Testing
 
 // AGENT-PLATFORM (Brief 0063, native call UI Phase 1): the view state's
-// derived accessors — G1 (agents are not participants), G2 (REC lives in
-// the header) and G4 (humans and agents counted separately).
+// derived accessors — G1 (agents are not participants) and G4 (humans and
+// agents counted separately). REC (G2) is Rust's: `NativeCallScreenViewModelTests`.
 
 struct NativeCallScreenViewStateTests {
     private let agentMxid = "@assistant-alice:spiral.md"
@@ -38,27 +39,19 @@ struct NativeCallScreenViewStateTests {
     }
 
     private func state(participants: [NativeCallParticipant],
-                       sessions: [NativeAgentCenterSession] = [],
+                       sessions: [NativeAgentCenterFixture.Session] = [],
                        claimed: [String: [String]] = [:],
                        speaking: Set<String> = []) -> NativeCallScreenViewState {
         var state = NativeCallScreenViewState(roomName: "Localization sync")
         state.callState = .connected
         state.participants = participants
-        state.agentClaims.documents = claimed.mapValues { SpiralAgentStateReader.AgentClaim.make(languages: $0) }
-        state.agentClaims.speaking = speaking
-        state.agentCenter = NativeAgentCenterSnapshot(isAvailable: true, isLoading: false, sessions: sessions)
+        state.setAgents(claimed.mapValues { SpiralAgentState.make(languages: $0) }, speaking: speaking)
+        state.agentCenter = NativeCallScreen_Previews.agentCenter(ofSessions: sessions)
         return state
     }
 
-    private func session(recording: Bool) -> NativeAgentCenterSession {
-        NativeAgentCenterSession(sessionID: "session-1",
-                                 agentMxid: agentMxid,
-                                 canControl: true,
-                                 isEnding: false,
-                                 recording: .init(isEnabled: recording, revision: 1, delivery: .notArmed, isStopped: false),
-                                 summary: .init(isEnabled: false, revision: 1, delivery: .notArmed, isStopped: false),
-                                 translation: .unknown,
-                                 conversation: .unknown)
+    private func session(recording: Bool) -> NativeAgentCenterFixture.Session {
+        NativeCallScreen_Previews.session("session-1", of: agentMxid, isRecording: recording)
     }
 
     // MARK: - The assistant's own page (question 383)
@@ -74,15 +67,29 @@ struct NativeCallScreenViewStateTests {
 
         var ringing = state(participants: [])
         ringing.scope = .assistant
+        ringing.party = .init(agents: [agentMxid], areOwn: true)
         #expect(ringing.isAssistantPage, "from the ring: no jump when the assistant joins")
 
         var alone = state(participants: [me, assistant])
         alone.scope = .assistant
+        alone.party = .init(agents: [agentMxid], areOwn: true)
         #expect(alone.isAssistantPage)
 
         var joined = state(participants: [me, assistant, bob])
         joined.scope = .assistant
+        joined.party = .init(agents: [agentMxid], areOwn: true)
         #expect(!joined.isAssistantPage, "a person joined: the usual layout, their camera shows")
+
+        #expect(joined.stagePeer?.userID == "@bob:spiral.md", "once the page ends, the person takes the stage")
+
+        // Somebody else's agent (1.0.5): the ordinary call from the first frame, the agent on its stage.
+        var foreign = state(participants: [])
+        foreign.scope = .assistant
+        foreign.party = .init(agents: [agentMxid])
+        #expect(!foreign.isAssistantPage)
+        foreign.participants = [me, assistant]
+        #expect(!foreign.isAssistantPage)
+        #expect(foreign.stagePeer?.userID == agentMxid)
 
         var direct = state(participants: [me, bob])
         direct.scope = .direct
@@ -93,7 +100,6 @@ struct NativeCallScreenViewStateTests {
         #expect(!group.isAssistantPage)
 
         #expect(alone.stagePeer?.userID == agentMxid, "the page centres on the assistant")
-        #expect(joined.stagePeer?.userID == "@bob:spiral.md", "once the page ends, the person takes the stage")
     }
 
     /// Question 400: the assistant's page takes its colour as the avatar shows it, from the ring (the DM's one hero) to
@@ -107,16 +113,19 @@ struct NativeCallScreenViewStateTests {
 
         var ringing = state(participants: [])
         ringing.scope = .assistant
+        ringing.party = .init(agents: [agentMxid], areOwn: true)
         ringing.roomAvatar = .heroes([UserProfile(userID: agentMxid)])
         #expect(ringing.backdropContentID == agentMxid)
         #expect(NativeCallBackdrop.Fill(contentID: ringing.backdropContentID) == .agent(id: agentMxid))
 
         var alone = state(participants: [me, assistant])
         alone.scope = .assistant
+        alone.party = .init(agents: [agentMxid], areOwn: true)
         #expect(alone.backdropContentID == agentMxid)
 
         var joined = state(participants: [me, assistant, bob])
         joined.scope = .assistant
+        joined.party = .init(agents: [agentMxid], areOwn: true)
         joined.roomAvatar = .heroes([UserProfile(userID: agentMxid)])
         #expect(joined.backdropContentID == nil)
 
@@ -239,6 +248,26 @@ struct NativeCallScreenViewStateTests {
         #expect(!state.isPersonOnStage, "no peer")
     }
 
+    // MARK: - The microphone mark (AGENT-PLATFORM (1.0.5))
+
+    /// One rule for every mark and for VoiceOver: a microphone that is off is the person's own doing only once their media is
+    /// here and they don't hold.
+    @Test @MainActor
+    func onlySomebodyReallyOnTheCallReadsAsMuted() {
+        func isMuted(_ tile: NativeCallVideoTile) -> Bool {
+            let spoken = NativeCallVideoTileView(tile: tile, renderer: nil, displayName: "Bohdan", cornerRadius: 0).accessibilityLabel
+            #expect(spoken.contains(UntranslatedL10n.a11yNativeCallParticipantMuted) == tile.participant.isMuted, "VoiceOver says what the mark shows")
+            #expect(tile.stageFacts.isMuted == tile.participant.isMuted)
+            return tile.participant.isMuted
+        }
+
+        #expect(isMuted(tile("@bob:spiral.md", isMuted: true)))
+        #expect(!isMuted(tile("@bob:spiral.md")), "speaking, or about to")
+        #expect(!isMuted(tile("@bob:spiral.md", mediaState: .connecting, isMuted: true)), "no media yet")
+        #expect(!isMuted(tile("@bob:spiral.md", mediaState: .waitingForKeys, isMuted: true)), "their key isn't here")
+        #expect(!isMuted(tile("@bob:spiral.md", isMuted: true, isOnHold: true)), "on hold")
+    }
+
     // MARK: - What the stage says of the person
 
     @Test @MainActor
@@ -312,7 +341,7 @@ struct NativeCallScreenViewStateTests {
                           claimed: [agentMxid: ["en"]],
                           speaking: [agentMxid])
 
-        #expect(state.agentBlock?.event == .airing(.translation(languages: ["en"])))
+        #expect(state.agentBlock?.event == .airing(airing: .translation(languages: ["en"])))
     }
 
     @Test
@@ -323,70 +352,31 @@ struct NativeCallScreenViewStateTests {
         #expect(state.agentBlock?.name == "Marta's Assistant")
     }
 
-    // MARK: - G2: REC in the header
-
+    /// Rust hears of a person who joined, by the roster, before it hears that the interpreter's pair is gone: else it drops
+    /// a pair it still owes.
     @Test
-    func recordingIsOffWhenNoAgentIsCapturing() {
-        let state = state(participants: [participant(agentMxid, role: .agent)],
-                          sessions: [session(recording: false)])
-
-        #expect(state.isRecording == false)
-    }
-
-    /// The owner-scoped REST session is CONTROL, not a live fact: alone it
-    /// lights nothing (it is what made the peer's phone disagree with the
-    /// owner's). The owner's fresh write bridges until the document agrees.
-    @Test
-    func recordingIsOnWhileTheOwnersWriteIsFreshNotFromRestAlone() {
-        var state = state(participants: [participant(agentMxid, role: .agent)],
-                          sessions: [session(recording: true)])
-        #expect(state.isRecording == false)
-
-        state.agentCenter.pendingOwnerWrites = [agentMxid: [.init(fact: .recording(true), expiresAt: .distantFuture)]]
-        #expect(state.isRecording)
-    }
-
-    /// A stopped recording still publishes what it captured, but it is no
-    /// longer capturing — REC must go out (`isLive`, not `isEnabled`).
-    @Test
-    func aStoppedRecordingClearsTheHeaderBadge() {
-        let stopped = NativeAgentCenterSession(sessionID: "session-1",
-                                               agentMxid: agentMxid,
-                                               canControl: true,
-                                               isEnding: false,
-                                               recording: .init(isEnabled: true, revision: 1, delivery: .pending, isStopped: true),
-                                               summary: .init(isEnabled: false, revision: 1, delivery: .notArmed, isStopped: false),
-                                               translation: .unknown,
-                                               conversation: .unknown)
-        let state = state(participants: [participant(agentMxid, role: .agent)], sessions: [stopped])
-
-        #expect(state.isRecording == false)
-    }
-
-    /// The REST session list is owner-scoped — REC for everyone ELSE comes
-    /// from the agents' shared state documents (found live: recording never
-    /// lit on any device but the owner's).
-    @Test
-    func aForeignRecordingClaimLightsTheHeaderBadgeWithoutAnyRestSession() {
+    func aPersonIsToldByTheRosterAfterTheParticipants() {
+        let bob = participant("@bob:spiral.md", role: .human)
         var state = state(participants: [participant(agentMxid, role: .agent)])
-        state.agentClaims.documents[agentMxid] = .make(recording: true)
+        #expect(!state.isRosterBehindThePeople, "nobody else")
 
-        #expect(state.isRecording)
-        // The sheet's row names the capturer.
-        #expect(state.agents.foreignAgents.first?.shown.isRecording == true)
+        state.participants.append(bob)
+        #expect(state.isRosterBehindThePeople)
+
+        state.setAgents()
+        #expect(!state.isRosterBehindThePeople)
     }
 
-    /// Both truths at once must not double-count or flicker: the union is
-    /// still just "recording".
+    /// One's own assistant leads the pill, whoever comes first in the roster: Rust is told whose are the person's.
     @Test
-    func ownRestTruthAndDocumentTruthUnionIntoOneRecordingFact() {
-        var state = state(participants: [participant(agentMxid, role: .agent)],
-                          sessions: [session(recording: true)])
-        state.agentClaims.documents[agentMxid] = .make(recording: true)
+    func onesOwnAssistantLeadsThePill() {
+        let foreign = "@assistant-aaron:spiral.md"
+        var state = state(participants: [participant(foreign, role: .agent), participant(agentMxid, role: .agent)],
+                          sessions: [session(recording: false)])
+        state.setAgents()
 
-        #expect(state.isRecording)
-        // The controllable session's agent is OWN, not foreign.
-        #expect(state.agents.foreignAgents.isEmpty)
+        #expect(state.agents.agents.first?.mxid == foreign, "precondition")
+        #expect(state.agentBlock?.agentUserID == agentMxid)
     }
 
     // MARK: - The minimized bar's wave
@@ -410,7 +400,7 @@ struct NativeCallScreenViewStateTests {
         // An agent's sound counts too — a ROSTER agent: the speaking
         // signal is a media fact and cannot exist for one that is not here.
         state.participants = [participant("@agent:spiral.md", role: .agent)]
-        state.agentClaims.speaking = ["@agent:spiral.md"]
+        state.setAgents(speaking: ["@agent:spiral.md"])
         #expect(state.isAnyoneSpeaking)
     }
 
@@ -467,10 +457,55 @@ struct NativeCallScreenViewStateTests {
                                           mediaState: .connected, isSpeaking: false, isAudioEnabled: true, isLocal: true)
         var state = state(participants: [alice, participant(agentMxid, role: .agent)])
         state.scope = .assistant
+        state.party = .init(agents: [agentMxid], areOwn: true)
 
         #expect(state.stagePeer?.userID == agentMxid, "the assistant is the face the 1:1 stage centres on")
         #expect(state.statusText == UntranslatedL10n.screenNativeCallAgentBlockIdle)
         #expect(!state.statusText.contains(UntranslatedL10n.screenNativeCallStatusWaiting))
+    }
+
+    /// A call with somebody else's agent stays that agent's when one's own is brought to it: its name and its line, before it
+    /// has joined too. The pill leads with one's own; the call's peer is whom it was started with.
+    @Test
+    func aCallWithSomebodyElsesAgentKeepsItOnTheStage() {
+        let alice = NativeCallParticipant(id: "@alice:spiral.md:ALICE", userID: "@alice:spiral.md", role: .human,
+                                          mediaState: .connected, isSpeaking: false, isAudioEnabled: true, isLocal: true)
+        let called = "@assistant-zoe:spiral.md"
+        var state = state(participants: [alice, participant(agentMxid, role: .agent), participant(called, role: .agent)],
+                          sessions: [session(recording: false)])
+        state.scope = .assistant
+        state.party = .init(agents: [called])
+        state.setAgents([agentMxid: .make(recording: true), called: .make(conversation: true)])
+
+        #expect(state.stagePeer?.userID == called)
+        #expect(state.statusText == UntranslatedL10n.screenNativeCallAgentCenterTalking)
+        #expect(state.agentBlock?.agentUserID == agentMxid)
+
+        state.participants = [alice, participant(agentMxid, role: .agent)]
+        state.setAgents([agentMxid: .make(recording: true)])
+        #expect(state.stagePeer == nil, "it hasn't joined: the room's name stands, not one's own assistant")
+        #expect(state.statusText != UntranslatedL10n.screenNativeCallAgentCenterRecordingLive)
+    }
+
+    @Test("With a person there after the assistant left, the line counts the people, never «0 agents»")
+    func theAssistantLeavesAPersonBehind() {
+        let alice = NativeCallParticipant(id: "@alice:spiral.md:ALICE", userID: "@alice:spiral.md", role: .human,
+                                          mediaState: .connected, isSpeaking: false, isAudioEnabled: true, isLocal: true)
+        let bob = participant("@bob:spiral.md", role: .human)
+        var state = state(participants: [alice, bob, participant(agentMxid, role: .agent)])
+        state.scope = .assistant
+        state.party = .init(agents: [agentMxid], areOwn: true)
+        #expect(state.statusText == UntranslatedL10n.screenNativeCallAgentBlockIdle)
+
+        state.participants = [alice, bob]
+        #expect(state.statusText == "2 people")
+
+        // Another agent is still there: both are counted.
+        state.participants = [alice, bob, participant("@assistant-zoe:spiral.md", role: .agent)]
+        #expect(state.statusText == "2 people · 1 agent")
+
+        state.participants = [alice]
+        #expect(state.statusText == UntranslatedL10n.screenNativeCallStatusWaiting)
     }
 
     @Test
@@ -482,17 +517,8 @@ struct NativeCallScreenViewStateTests {
 
     // MARK: - Phase 2 (G3): every agent in the call, own vs foreign
 
-    private func session(mxid: String, canControl: Bool, languages: [String] = []) -> NativeAgentCenterSession {
-        NativeAgentCenterSession(sessionID: "session-\(mxid)",
-                                 agentMxid: mxid,
-                                 canControl: canControl,
-                                 isEnding: false,
-                                 recording: .init(isEnabled: false, revision: 1, delivery: .notArmed, isStopped: false),
-                                 summary: .init(isEnabled: false, revision: 1, delivery: .notArmed, isStopped: false),
-                                 translation: languages.isEmpty
-                                     ? .unknown
-                                     : .init(effective: .init(source: "override", style: "consecutive", pocket: languages), revision: 1),
-                                 conversation: .unknown)
+    private func session(mxid: String) -> NativeAgentCenterFixture.Session {
+        NativeCallScreen_Previews.session("session-\(mxid)", of: mxid)
     }
 
     /// An agent in the roster with no controllable session is someone
@@ -505,15 +531,8 @@ struct NativeCallScreenViewStateTests {
     /// is gone from the sheet too, without waiting for REST.
     @Test
     func aLeavingSessionWhoseAgentLeftTheRosterIsGone() {
-        var leaving = session(mxid: agentMxid, canControl: true)
-        leaving = NativeAgentCenterSession(sessionID: leaving.sessionID,
-                                           agentMxid: leaving.agentMxid,
-                                           canControl: true,
-                                           isEnding: true,
-                                           recording: leaving.recording,
-                                           summary: leaving.summary,
-                                           translation: leaving.translation,
-                                           conversation: leaving.conversation)
+        var leaving = session(mxid: agentMxid)
+        leaving.state = "ending"
 
         // Still in the roster: still leaving — the row stays, honestly.
         let stillHere = state(participants: [participant("@alice:spiral.md", role: .human),
@@ -537,7 +556,7 @@ struct NativeCallScreenViewStateTests {
         var state = state(participants: [participant("@alice:spiral.md", role: .human),
                                          participant(agentMxid, role: .agent),
                                          participant(foreignMxid, role: .agent)],
-                          sessions: [session(mxid: agentMxid, canControl: true)],
+                          sessions: [session(mxid: agentMxid)],
                           claimed: [foreignMxid: ["en"]])
         state.memberProfiles = [foreignMxid: .init(displayName: "Marta's Assistant")]
 
@@ -557,28 +576,12 @@ struct NativeCallScreenViewStateTests {
         #expect(state.agents.foreignAgents.first?.displayName == "Assistant Marta")
     }
 
-    /// The document is the ONLY live language source; a read-only REST
-    /// session (should the platform ever return one) is control, never a
-    /// status — the closeout rule, enforced by the presentation.
-    @Test
-    func foreignLanguagesComeFromTheDocumentNeverFromRest() {
-        let foreignMxid = "@assistant-marta:spiral.md"
-        let restOnly = state(participants: [participant(foreignMxid, role: .agent)],
-                             sessions: [session(mxid: foreignMxid, canControl: false, languages: ["de"])])
-        #expect(restOnly.agents.foreignAgents.first?.shown.languages == [])
-
-        let documentToo = state(participants: [participant(foreignMxid, role: .agent)],
-                                sessions: [session(mxid: foreignMxid, canControl: false, languages: ["de"])],
-                                claimed: [foreignMxid: ["en"]])
-        #expect(documentToo.agents.foreignAgents.first?.shown.languages == ["en"])
-    }
-
     /// An agent the user controls never appears in the foreign list —
     /// one agent, one row.
     @Test
     func anOwnedAgentIsNeverListedAsForeign() {
         let state = state(participants: [participant(agentMxid, role: .agent)],
-                          sessions: [session(mxid: agentMxid, canControl: true)])
+                          sessions: [session(mxid: agentMxid)])
 
         #expect(state.agents.ownAgents.map(\.mxid) == [agentMxid])
         #expect(state.agents.foreignAgents.isEmpty)
@@ -632,5 +635,65 @@ struct NativeCallScreenViewStateTests {
         #expect(poor.isConnectionPoor)
         #expect(poor.statusDetail == nil)
         #expect(!poor.statusDetailIsDegraded)
+    }
+
+    // MARK: - «Продолжить» on a stopped translation
+
+    /// The call's first read is out, and unanswered.
+    private static var unread: NativeAgentCenterSnapshot {
+        let fixture = NativeAgentCenterFixture()
+        _ = fixture.center.reload(nowMs: fixture.now)
+        return fixture.snapshot()
+    }
+
+    /// 1.0.5 (review of `fix/1.0.5-load-flakes`): «Продолжить» tapped before your assistants are read found none
+    /// and did nothing. The menu's track and the capsule's action wait, disabled, until the list is read.
+    @Test @MainActor
+    func continuingAStoppedTranslationWaitsUntilYourAssistantsAreRead() {
+        var state = state(participants: [participant("@bob:matrix.org", role: .human)])
+        state.stoppedTrackLanguages = ["uk"]
+        state.agentCenter = Self.unread
+        let stop = SpiralCapsuleEvent.stopped(language: "uk", producer: agentMxid, owner: nil, reason: .ended)
+
+        #expect(state.translation.menu.contains(.stopped(language: "uk", canContinue: false)))
+        #expect(!NativeCallCapsuleEventCopy(stop, viewState: state).isActionEnabled)
+
+        state.agentCenter = NativeCallScreen_Previews.agentCenter()
+        #expect(state.translation.menu.contains(.stopped(language: "uk", canContinue: true)))
+        #expect(NativeCallCapsuleEventCopy(stop, viewState: state).isActionEnabled)
+    }
+
+    /// 1.0.5 (review): a first read that failed waits for nothing: «Продолжить» stays enabled, and its tap opens
+    /// the sheet on the unavailable card.
+    @Test @MainActor
+    func afterAFailedReadContinuingAStoppedTranslationIsEnabled() {
+        var state = state(participants: [participant("@bob:matrix.org", role: .human)])
+        state.stoppedTrackLanguages = ["uk"]
+        let failed = NativeAgentCenterFixture()
+        failed.isReachable = false
+        failed.load()
+        state.agentCenter = failed.snapshot()
+        #expect(state.agentCenter.lastError == .unavailable)
+        let stop = SpiralCapsuleEvent.stopped(language: "uk", producer: agentMxid, owner: nil, reason: .ended)
+
+        #expect(state.translation.menu.contains(.stopped(language: "uk", canContinue: true)))
+        #expect(NativeCallCapsuleEventCopy(stop, viewState: state).isActionEnabled)
+
+        // Closing the sheet clears the error, not that the read finished (a scoped check).
+        failed.run(failed.center.clearError())
+        state.agentCenter = failed.snapshot()
+        #expect(state.agentCenter.lastError == nil)
+        #expect(state.translation.menu.contains(.stopped(language: "uk", canContinue: true)))
+        #expect(NativeCallCapsuleEventCopy(stop, viewState: state).isActionEnabled)
+    }
+
+    /// With no agent platform there is no list to wait for: «Продолжить» opens the sheet on «no assistant», as before.
+    @Test @MainActor
+    func withNoAgentPlatformContinuingAStoppedTranslationStaysEnabled() {
+        var state = state(participants: [participant("@bob:matrix.org", role: .human)])
+        state.stoppedTrackLanguages = ["uk"]
+        state.agentCenter = NativeAgentCenterSnapshot()
+
+        #expect(state.translation.menu.contains(.stopped(language: "uk", canContinue: true)))
     }
 }

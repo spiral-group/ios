@@ -7,6 +7,7 @@
 //
 
 import Foundation
+import MatrixRustSDK
 
 // AGENT-PLATFORM (Brief 0063)
 
@@ -22,6 +23,10 @@ enum NativeCallScreenViewModelAction {
     case expand
     /// The assistant's "…" menu (question 401, settings concept A): its profile, over the call's bar.
     case showProfile(userID: String)
+    /// AGENT-PLATFORM (1.0.5): a refused ring's person was set aside; the call is placed again at once.
+    case callAgain
+    /// AGENT-PLATFORM (1.0.5): the call one's own unconfirmed device stopped is over; the page with one's devices opens.
+    case showDevices
 }
 
 enum NativeCallScreenViewAction {
@@ -73,24 +78,23 @@ enum NativeCallScreenViewAction {
     /// Scenario 8.2: the pocket interpreter's other side.
     case setNeighbourLanguage(String)
     /// The own assistant's four buttons (scenario 2): in the call, on or off; with none in it, the tap brings one.
-    case toggleAssistantJob(NativeCallAssistantJob)
+    case toggleAssistantJob(SpiralAssistantJob)
     /// A tap on one of the Assistants sheet's four buttons: recording asks first, or explains whose recording covers
     /// the call (question 404); the rest toggle.
-    case tapAssistantJob(NativeCallAssistantJob)
+    case tapAssistantJob(SpiralAssistantJob)
     /// 1.0.3: a job's question answered yes — turns the job on, never off, whatever changed while it was asked.
-    case confirmAssistantJob(NativeCallAssistantJob)
+    case confirmAssistantJob(SpiralAssistantJob)
     /// A refusal's «Try again»: the write that was refused again — a start, a turn-off, or «Translate into …».
-    case retryAssistantJob(NativeCallAssistantJob)
+    case retryAssistantJob(SpiralAssistantJob)
     /// Scenario 9.3: which own assistant comes, remembered for this chat.
-    case pickAssistant(agentID: String, job: NativeCallAssistantJob)
-    /// Scenario 5: this chat's tool "Call translation".
-    case setTranslationTool(NativeCallTranslationTool)
+    case pickAssistant(agentID: String, job: SpiralAssistantJob)
     // Slice 3 — the native Agent Center.
     /// An enabling translation write (ADR-0094 A.2): `for_language`, or the pocket interpreter.
-    case applyAgentTranslation(sessionID: String, params: VoiceTranslationParams)
+    case applyAgentTranslation(sessionID: String, params: SpiralVoiceTranslationParams)
     case disableAgentTranslation(sessionID: String)
     /// Brings an own assistant with its jobs, translation as its intent.
-    case attachAgentConfigured(agentID: String, params: VoiceAttachParams)
+    /// `job`: the button the add came from, which «Try again» repeats.
+    case attachAgentConfigured(agentID: String, params: SpiralAttachParams, job: SpiralAssistantJob?)
     case showAgentCenter
     /// The agent pill: someone else's agent on it opens the sheet on "In the call" (question 401, remark 15).
     case showAgentCenterFromPill
@@ -104,7 +108,7 @@ enum NativeCallScreenViewAction {
     case reloadAgentCenter
     case removeAgent(sessionID: String)
     /// Recording / summary / conversation: every on/off control shares one write.
-    case setAgentSwitch(sessionID: String, control: VoiceSessionSwitch, enabled: Bool)
+    case setAgentSwitch(sessionID: String, control: SpiralVoiceSwitch, enabled: Bool)
     /// N8: let go of a join that takes too long.
     case cancelAgentJoin(sessionID: String)
     /// F3a: take the owner's pause off.
@@ -139,6 +143,8 @@ struct NativeCallScreenViewState: BindableState {
     /// Direct/group presentation is a room/call fact, never a participant
     /// count. Agents and temporarily disconnected devices cannot change it.
     var scope: NativeCallScope = .direct
+    /// Whom an `.assistant` call is with, by Rust's rule; known from the first frame as far as it can be.
+    var party = NativeCallParty()
     /// The same reactive avatar the room header renders. Group calls keep the
     /// room identity instead of borrowing an arbitrary participant's face.
     var roomAvatar: RoomAvatar = .room(id: "", name: nil, avatarURL: nil)
@@ -158,7 +164,7 @@ struct NativeCallScreenViewState: BindableState {
     var participants: [NativeCallParticipant] = []
     /// Slice 4 — the listening picker: languages the call produces + the
     /// user's choice. The picker renders only when languages are produced.
-    var listening = NativeCallListeningState()
+    var listening = SpiralCallListening.original
     var isMicrophoneEnabled = true
     var isSpeakerEnabled = false
     /// Slice 5 — whether OUR camera publishes, as reported by the engine.
@@ -177,23 +183,31 @@ struct NativeCallScreenViewState: BindableState {
     /// Public agent state, kept beside the human tiles rather than mixed into
     /// them (Brief 0063 Slice 3).
     var agentCenter = NativeAgentCenterSnapshot()
-    /// An action is in flight; the panel disables its controls rather than
-    /// letting a second write race the first.
-    var agentActionsInFlight: Set<NativeCallAgentAction> = []
+    /// The controls whose write or add is out: each shows its progress. Rust says which (`actions_in_flight`); a pocket
+    /// switch writes both jobs, so it holds both.
+    var agentActionsInFlight: Set<NativeCallAgentAction> {
+        Set(agents.panel.actionsInFlight.flatMap(NativeCallAgentAction.actions))
+    }
+
     var isAgentActionInFlight: Bool {
         !agentActionsInFlight.isEmpty
     }
 
     /// The add each own agent was last sent with, by its MXID: its group holds those rows while it joins (board A).
-    var attachesSent: [String: VoiceAttachParams] = [:]
+    var attachesSent: [String: SpiralAttachParams] = [:]
 
     // MARK: Brief 0085 — translation for everyone
 
-    /// What this person hears the call in; the original until they pick (model point 1).
-    var listeningChoice = NativeCallListeningChoice.original
-    /// D10: your own assistant's lanes in the language you hear just went; a standby may take them over in a moment, so
-    /// the language stays chosen until `NativeCallScreenViewModel.takeoverWindow` runs out.
-    var takeoverLanguage: String?
+    /// What this person hears the call in, and what follows it, as Rust keeps it (`spiral_call_listening_follow`): the
+    /// choice, the language held while a standby may take over the lanes that just went (D10), a translation your
+    /// assistant was asked for and that is heard as soon as its lanes run. A fresh one for every call.
+    var listeningFollow = SpiralListeningFollowMemory.fresh
+    /// The original until they pick (model point 1).
+    var listeningChoice: NativeCallListeningChoice {
+        get { listeningFollow.choice.map { .language($0) } ?? .original }
+        set { listeningFollow.choice = newValue.language }
+    }
+
     /// The languages whose lane you listened to stopped, until continued, carried again, or the call ends: the 文A menu
     /// keeps «Продолжить» for each after the capsule's event is gone.
     var stoppedTrackLanguages: [String] = []
@@ -218,29 +232,34 @@ struct NativeCallScreenViewState: BindableState {
     var phoneLanguage: String?
     /// The languages the 文A menu already showed: the rest get the dot.
     var seenTranslationLanguages: Set<String> = []
-    /// A translation your assistant was asked for: heard as soon as its lanes run.
-    var pendingListenLanguage: String?
     /// 1.0.3 (operator's pick B, 2026-11-19): a language picked in «Translate into» while your translation runs. Only
     /// «Translate into …» applies it; Stop, the Translation button, a start or closing the sheet drop it.
     var pickedTranslationLanguage: String?
     /// The capsule's events, one at a time.
     var capsule = NativeCallCapsuleQueue()
     /// Question 404: someone else's assistant records the call, or did and stopped, while yours doesn't.
-    var recordingCover: NativeCallRecordingCover?
+    var recordingCover: SpiralRecordingCover?
+    /// G2: REC is a property of the CALL, so it lives in the header and the minimised bar and nowhere else. Whether
+    /// anyone records it, Rust's answer (`spiral_call_recording_cover`) for everyone's privacy: by the recorders' own
+    /// documents, one that lost its document in a reconnect included; never by one's own tap, which only the sheet's
+    /// switch shows at once.
+    var isRecording = false
     /// The pocket interpreter's other side (scenario 8.2).
     var neighbourLanguage: String?
     /// L11, the private call: the job a one-tap switch between talking and translating is turning on, ringed until
     /// its two writes are done.
-    var switchingAssistantJob: NativeCallAssistantJob?
+    var switchingAssistantJob: SpiralAssistantJob? {
+        agents.panel.switchingJob
+    }
+
     /// The own assistant chosen for this chat, when there are several (scenario 9.3).
     var pickedAssistantID: String?
 
     /// What the call's agents claim and audibly do — the live register
     /// every device shares (`spiral.agent.state` + the speaking signal).
-    /// Drives the block (`claimed ∧ speaking` is the wave), the paused
-    /// state, and the call-wide REC truth the owner-scoped REST list
-    /// cannot provide.
-    var agentClaims = NativeCallAgentClaims()
+    /// Drives the block (`claimed ∧ speaking` is the wave) and the paused
+    /// state.
+    var callAgents = NativeCallAgents()
     /// A group's stage (question 383): whoever has held the floor, the others in a strip. Moved only by a sustained
     /// turn (`NativeCallGroupFocus`).
     var groupFocusUserID: String?
@@ -277,6 +296,13 @@ struct NativeCallScreenViewState: BindableState {
         participants.filter { $0.role == .agent }
     }
 
+    /// People are in the call and its roster has none of them yet: the session tells the participants first and the roster
+    /// right after.
+    var isRosterBehindThePeople: Bool {
+        let people = humanParticipants.filter { !$0.isLocal }.map(\.userID)
+        return !people.isEmpty && Set(people).isDisjoint(with: agents.roster.speakers)
+    }
+
     /// Who fills the 1:1 video stage and who floats in the corner.
     var videoStage: (large: NativeCallVideoTile?, small: NativeCallVideoTile?) {
         NativeCallVideoStage.tiles(remote: videoTiles.first { !$0.participant.isLocal },
@@ -297,33 +323,35 @@ struct NativeCallScreenViewState: BindableState {
         switch scope {
         case .direct: humanParticipants.first { !$0.isLocal }
         // Once a person joins a call with one's assistant, the page ends and the person takes the stage.
-        case .assistant: isAssistantPage ? agentParticipants.first : humanParticipants.first { !$0.isLocal }
+        case .assistant: humanParticipants.first { !$0.isLocal } ?? peerAgent
         case .group: nil
         }
     }
 
-    /// A call with one's own assistant and nobody else is the assistant's page (question 383). It holds from the ring,
-    /// before anyone has joined, so nothing jumps when the assistant answers; a person joining turns it back into a call
-    /// with them, their face and their camera.
-    var isAssistantPage: Bool {
-        scope == .assistant && humanParticipants.allSatisfy(\.isLocal)
+    /// The agent an `.assistant` call is with, and not another brought to it.
+    private var peerAgent: NativeCallParticipant? {
+        agentParticipants.first { party.agents.contains($0.userID) }
     }
 
-    /// THE agent register every surface reads — the block, the header REC,
+    /// A call with one's own assistant and nobody else is the assistant's page (question 383). It holds from the ring,
+    /// before anyone has joined, so nothing jumps when the assistant answers; a person joining turns it back into a call
+    /// with them, their face and their camera. Somebody else's agent gets the ordinary call, with its pill, the sheet and
+    /// its removal (1.0.5).
+    var isAssistantPage: Bool {
+        party.areOwn && humanParticipants.allSatisfy(\.isLocal)
+    }
+
+    /// THE agent register every surface reads — the block,
     /// the bar, the sheet, the roster's covered marks. One pure derive from
     /// the live sources (roster + documents) and the owner's REST snapshot,
     /// so no surface can ever again read an owner-scoped REST value as a
-    /// live fact (closeout audit 2026-09-03). The clock only expires the
-    /// owner's optimism; the controller republishes when it does.
+    /// live fact (closeout audit 2026-09-03).
     var agents: NativeCallAgentPresentation {
-        NativeCallAgentPresentation.derive(live: .init(participants: participants,
-                                                       claims: agentClaims,
-                                                       isCallConnected: callState == .connected,
-                                                       falteredAgents: listening.falteredAgents,
+        NativeCallAgentPresentation.derive(live: .init(callAgents: callAgents,
+                                                       falteredAgents: Set(listening.falteredAgents),
                                                        memberProfiles: memberProfiles,
                                                        ownUserID: ownUserID),
-                                           rest: agentCenter,
-                                           now: Date())
+                                           rest: agentCenter)
     }
 
     /// The local user's MXID, from the roster's local participant.
@@ -336,46 +364,48 @@ struct NativeCallScreenViewState: BindableState {
     /// While you hear a translation it is the assistant that produces it (403, L2): the capsule says what you hear.
     var agentBlock: NativeCallAgentBlockState? {
         let presentation = agents
-        let heard = heardProducer.flatMap { producer in presentation.agents.first { $0.mxid == producer } }
-        return (heard ?? presentation.activeAgent).map { NativeCallAgentBlockState($0, among: presentation.agents) }
+        return pillAgent(among: presentation).map { NativeCallAgentBlockState($0, among: presentation.agents) }
     }
 
-    /// The assistant producing the language you hear: yours when it is yours, else the first other one.
-    private var heardProducer: String? {
-        let translation = translation
-        guard let language = translation.listeningLanguage,
-              let option = translation.options.first(where: { $0.language == language }) else { return nil }
-        if option.isYours, let own = agents.ownAgents.first?.mxid { return own }
-        return option.producers.first
+    /// The agent the pill shows, Rust's choice: whoever produces what you hear, else one's own first, else the first in
+    /// the roster. It stays put while several take turns; whoever speaks shows by their Halo (question 383).
+    private func pillAgent(among presentation: NativeCallAgentPresentation) -> NativeCallAgentPresentation.Agent? {
+        let mxid = spiralCallPillAgent(roster: presentation.roster, ownAgents: presentation.ownAgentMxids.sorted(), state: translation(presentation))
+        return presentation.agents.first { $0.mxid == mxid }
     }
 
     /// Brief 0085 — the call's translation for this person: the 文A button, its menu, the capsule's events, the badges.
-    var translation: NativeCallTranslationState {
-        let presentation = agents
-        let facts = presentation.translationFacts
-        let speakers = humanParticipants.filter { !$0.isLocal }.map(\.userID)
-        var languages = facts.languages
-        if let ownUserID {
-            languages[ownUserID] = myLanguage
-        }
-        let ownAgents = presentation.panel.ownAgentMxids
-        let lanes = NativeCallTranslationLane.lanes(documents: presentation.documents)
-        return NativeCallTranslationState(.init(ownUserID: ownUserID,
-                                                myLanguage: myLanguage,
-                                                speakers: speakers,
-                                                languages: languages,
-                                                lanes: lanes,
-                                                ownAgents: ownAgents,
-                                                choice: listeningChoice,
-                                                heldLanguage: takeoverLanguage,
-                                                stoppedLanguages: stoppedTrackLanguages,
-                                                seenLanguages: seenTranslationLanguages,
-                                                block: NativeCallTranslationBlock.current(presentation, pickedAssistantID: pickedAssistantID),
-                                                isPrivateCall: scope == .assistant,
-                                                canProduceMyLanguage: myLanguageCode != nil,
-                                                isLanguageChosen: isMyLanguageChosen,
-                                                isOwnTranslating: presentation.ownAgents.first?.shown.isTranslating == true
-                                                    || (presentation.ownAgents.first?.control ?? presentation.joining.first(where: \.canControl))?.translation.isOn == true))
+    var translation: SpiralTranslationState {
+        translation(agents)
+    }
+
+    private func translation(_ presentation: NativeCallAgentPresentation) -> SpiralTranslationState {
+        let own = presentation.ownAgents.first
+        return spiralCallTranslationState(roster: presentation.roster,
+                                          inputs: .init(ownUserId: ownUserID,
+                                                        myLanguage: myLanguage,
+                                                        ownAgents: presentation.ownAgentMxids.sorted(),
+                                                        choice: listeningFollow.choice,
+                                                        heldLanguage: listeningFollow.takeoverLanguage,
+                                                        stoppedLanguages: stoppedTrackLanguages,
+                                                        seenLanguages: seenTranslationLanguages.sorted(),
+                                                        block: presentation.translationBlock(pickedAgentID: pickedAssistantID),
+                                                        isPrivateCall: party.areOwn,
+                                                        canProduceMyLanguage: myLanguageCode != nil,
+                                                        isLanguageChosen: isMyLanguageChosen,
+                                                        isOwnTranslating: own?.shown.isTranslating == true
+                                                            || (own?.control ?? presentation.joining.first)?.translation.isOn == true,
+                                                        isAssistantsListRead: presentation.panel.isAssistantsListRead))
+    }
+
+    /// Where your own assistant stands: Rust's rule, over the call's roster.
+    var ownAssistantStage: SpiralOwnAssistantStage {
+        agents.ownStage(pickedAgentID: pickedAssistantID)
+    }
+
+    /// Everyone else already speaks `language`: an assistant asked for it would only stand by, translating nobody.
+    func isNothingToTranslate(into language: String) -> Bool {
+        spiralCallNothingToTranslate(language: language, roster: agents.roster, ownUserId: ownUserID ?? "")
     }
 
     /// L12: the pocket interpreter's badge on the assistant's stage avatar, the neighbour's language only; nil outside
@@ -407,7 +437,7 @@ struct NativeCallScreenViewState: BindableState {
         if let agentBlock { return agentBlock }
         let presentation = agents
         let isRinging = callState == .ringing || callState == .connecting
-        let joining = presentation.joining.first(where: \.canControl)?.agentMxid
+        let joining = presentation.joining.first?.agentMxid
             ?? presentation.panel.candidates.first { presentation.panel.acceptedAttaches.contains($0.id) }?.mxid
         let own = joining ?? (capsule.current == nil ? nil : presentation.panel.candidates.first?.mxid)
         guard let own, isRinging && joining != nil || capsule.current != nil else { return nil }
@@ -416,11 +446,6 @@ struct NativeCallScreenViewState: BindableState {
                                          agentUserID: own,
                                          isOwn: true,
                                          joinsWhenAnswered: isRinging && joining != nil)
-    }
-
-    /// The chat's personal tool "Call translation", nil when not set up (scenario 5).
-    var translationTool: NativeCallTranslationTool? {
-        agents.translationFacts.tool
     }
 
     /// The AI limit stopped the owner's assistant mid-call (D7, D10): «Перевод на паузе до понедельника».
@@ -463,12 +488,6 @@ struct NativeCallScreenViewState: BindableState {
         }
     }
 
-    /// G2: REC is a property of the CALL, so it lives in the header and
-    /// nowhere else — the presentation's call-level fact.
-    var isRecording: Bool {
-        agents.isCallRecording
-    }
-
     /// The minimized bar's wave: sound is flowing in the call — ANY
     /// participant or agent, not just an airing interpreter. Bar-only;
     /// the in-call surfaces keep their precise per-source marks.
@@ -498,21 +517,24 @@ struct NativeCallScreenViewState: BindableState {
         // head line), never a head-count.
         if scope == .assistant {
             let presentation = self.agents
-            guard let assistant = presentation.activeAgent else { return Self.agentCountText(agents) }
-            return NativeCallAgentStatusCopy.headStatus(assistant,
-                                                        ownUserID: ownUserID,
-                                                        profiles: memberProfiles,
-                                                        catalog: presentation.panel.catalog)
+            if let assistant = presentation.agents.first(where: { $0.mxid == peerAgent?.userID }) {
+                return NativeCallAgentStatusCopy.headStatus(assistant,
+                                                            ownUserID: ownUserID,
+                                                            profiles: memberProfiles,
+                                                            catalog: presentation.panel.catalog)
+            }
+            if humans < 2, agents > 0 { return Self.agentCountText(agents) }
+            // It has left and somebody is still there: a call with people, never «0 agents».
         }
         guard humans > 1 else {
             // Alone with an agent is still waiting for people, but the agent
             // must not go unmentioned — it can be recording.
             return agents > 0
-                ? "\(UntranslatedL10n.screenNativeCallStatusWaiting) · \(Self.agentCountText(agents))"
+                ? [UntranslatedL10n.screenNativeCallStatusWaiting, Self.agentCountText(agents)].joined(separator: .listSeparator)
                 : UntranslatedL10n.screenNativeCallStatusWaiting
         }
         let people = UntranslatedL10n.screenNativeCallStatusPeopleCount(humans)
-        return agents > 0 ? "\(people) · \(Self.agentCountText(agents))" : people
+        return agents > 0 ? [people, Self.agentCountText(agents)].joined(separator: .listSeparator) : people
     }
 
     /// Audit C11a — the plural rule belongs to the language, not to this
@@ -563,7 +585,7 @@ struct NativeCallScreenViewStateBindings {
     /// The weekly Limit page pushed in the sheet.
     var agentLimitPage: NativeCallAgentLimitPage?
     /// Scenario 9.3: the sheet asks which own assistant comes, for this job.
-    var assistantPickerJob: NativeCallAssistantJob?
+    var assistantPickerJob: SpiralAssistantJob?
     /// Scenario 8.2: the sheet asks the language of the person next to you.
     var isNeighbourLanguagePresented = false
     /// The AI consent prompt "Allow AI" opens over the sheet (question 387, F3b).
@@ -586,7 +608,7 @@ enum NativeCallAssistantConfirmation: Equatable {
     /// 1.0.3 (operator's pick C in the call lab, 2026-11-21): turning Notes, Talk or Recording on asks first, under the
     /// buttons, the tapped one ringed. Translation's question is the sheet's resting state; `.start(.translation)` is its
     /// button tapped, which brings that question over a refusal or a failed join too.
-    case start(NativeCallAssistantJob)
+    case start(SpiralAssistantJob)
     /// Question 404, layout C: not a question — whose recording already covers the call, after a tap on the covered
     /// «Записує» or a start the platform refused as covered. «Зрозуміло» or the recording's end brings the buttons back.
     case recordingCovered
@@ -605,15 +627,42 @@ enum NativeCallScreenAlertType {
     /// time (video call downgraded to audio) or on the toggle. The camera
     /// button is the retry; the alert says so (audit T3).
     case cameraUnavailable
+    /// The microphone was refused in Settings; the words are a voice message's.
+    case microphoneDenied
 }
 
 /// Question 387 (F9): the control a running Agent Center write belongs to — only it shows progress.
 enum NativeCallAgentAction: Hashable {
     case add(agentID: String)
     case resume(agentID: String)
-    case session(String, NativeAgentCenterErrorScope.Row)
+    case session(String, SpiralAgentCenterRow)
     case removeFromChat(agentMxid: String)
-    case translationTool
+
+    /// The controls an action of the Agent Center holds.
+    static func actions(_ action: SpiralAgentCenterAction) -> [NativeCallAgentAction] {
+        switch action {
+        // An «Undo» waits unseen; its write is the translation's own.
+        case .reload, .joinChecks, .undoChatTranslation: []
+        case .attach(let agentID): [.add(agentID: agentID)]
+        case .remove(let sessionID): [.session(sessionID, .remove)]
+        case .resume(let agentID): [.resume(agentID: agentID)]
+        case .removeFromChat(let agentMxid): [.removeFromChat(agentMxid: agentMxid)]
+        case .switch(let sessionID, let control): [.session(sessionID, control.row)]
+        case .translation(let sessionID): [.session(sessionID, .translation)]
+        case .pocketSwitch(let sessionID): [.session(sessionID, .translation), .session(sessionID, .mainJob)]
+        }
+    }
+}
+
+extension SpiralVoiceSwitch {
+    /// The row a switch's write and its error belong to.
+    var row: SpiralAgentCenterRow {
+        switch self {
+        case .recording: .recording
+        case .summary: .summary
+        case .conversation: .mainJob
+        }
+    }
 }
 
 /// The agent's weekly Limit page in the sheet: Brief 0079's own screen.

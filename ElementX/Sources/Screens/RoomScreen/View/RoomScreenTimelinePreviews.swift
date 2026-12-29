@@ -69,14 +69,19 @@ struct RoomScreenTimeline_Previews: PreviewProvider, TestablePreview, SpiralGate
                                items: [RoomTimelineItemProtocol],
                                typingMembers: [String] = [],
                                contentScannerService: ContentScannerServiceProtocol? = nil,
-                               notTranslatedEventIDs: Set<String> = []) -> RoomScreen_Previews.ViewModels { // AGENT-PLATFORM (1.0.4, lane AU)
+                               notTranslatedEventIDs: Set<String> = [], // AGENT-PLATFORM (1.0.4, lane AU)
+                               dmPartner: TimelineItemSender? = nil) -> RoomScreen_Previews.ViewModels { // AGENT-PLATFORM (1.0.5)
         let roomProxy = JoinedRoomProxyMock(.init(id: "!\(name.lowercased().replacingOccurrences(of: " ", with: "-")):spiral.md",
                                                   name: name,
+                                                  isDirect: dmPartner != nil,
                                                   hasOngoingCall: false,
-                                                  members: [.mockMe] + people.map { RoomMemberProxyMock(with: .init(userID: $0.id, displayName: $0.displayName, membership: .join)) }))
+                                                  members: [.mockMe] + (dmPartner.map { [$0] } ?? people).map { RoomMemberProxyMock(with: .init(userID: $0.id, displayName: $0.displayName, membership: .join)) }))
         roomProxy.typingMembersPublisher = CurrentValueSubject(typingMembers).asCurrentValuePublisher()
         let userSettings = UserSettings.mock()
         userSettings.app.threadsEnabled = true
+        // Release builds keep the jump to the read marker off; upstream turns it on for debug builds (26.12.3),
+        // and a static snapshot can't tell the marker is on screen.
+        userSettings.app.jumpToReadMarkerEnabled = false
         userSettings.account.sharePresence = !typingMembers.isEmpty // The timeline drops typing without it.
         let userSession = UserSessionMock(.init(userSettings: userSettings, contentScannerService: contentScannerService))
         
@@ -90,7 +95,7 @@ struct RoomScreenTimeline_Previews: PreviewProvider, TestablePreview, SpiralGate
                                                   appMediator: AppMediatorMock(.init()),
                                                   analyticsService: AnalyticsServiceMock(.init()),
                                                   emojiProvider: EmojiProvider(userSettings: userSettings),
-                                                  linkMetadataProvider: LinkMetadataProvider(),
+                                                  linkMetadataProvider: LinkMetadataProvider(userSession: userSession),
                                                   timelineControllerFactory: TimelineControllerFactoryMock(.init()))
         return .init(room: roomViewModel, timeline: timelineViewModel)
     }
@@ -313,8 +318,8 @@ struct RoomScreenTimeline_Previews: PreviewProvider, TestablePreview, SpiralGate
                                 isEditable: false,
                                 canBeRepliedTo: true,
                                 sender: sender,
-                                imageInfo: .mockImage,
-                                blurhash: "L%KUc%kqS$RP?Ks,WEf8OlrqaekW")
+                                source: .mockImage,
+                                imageInfo: .mockImage(withThumbnail: false, blurhash: "L%KUc%kqS$RP?Ks,WEf8OlrqaekW"))
     }
     
     static func text(_ id: String, _ body: String, from sender: TimelineItemSender, minute: Int,
@@ -339,9 +344,8 @@ struct RoomScreenTimeline_Previews: PreviewProvider, TestablePreview, SpiralGate
                               sender: sender,
                               content: .init(filename: "\(id).jpg",
                                              caption: caption,
-                                             imageInfo: .mockImage,
-                                             thumbnailInfo: .mockThumbnail,
-                                             blurhash: "L%KUc%kqS$RP?Ks,WEf8OlrqaekW",
+                                             source: .mockImage,
+                                             imageInfo: .mockImage(blurhash: "L%KUc%kqS$RP?Ks,WEf8OlrqaekW"),
                                              contentType: .jpeg),
                               properties: properties)
     }

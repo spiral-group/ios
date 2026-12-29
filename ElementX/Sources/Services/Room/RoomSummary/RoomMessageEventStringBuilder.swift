@@ -91,7 +91,7 @@ nonisolated struct RoomMessageEventStringBuilder {
         }
         
         if style == .senderPrefixed {
-            return prefix(message, with: isOutgoing ? L10n.commonYou : senderDisplayName)
+            return Self.prefix(message, with: isOutgoing ? L10n.commonYou : senderDisplayName)
         } else {
             return message
         }
@@ -104,7 +104,7 @@ nonisolated struct RoomMessageEventStringBuilder {
         }
         
         if style == .senderPrefixed {
-            return prefix(message, with: isOutgoing ? L10n.commonYou : senderDisplayName)
+            return Self.prefix(message, with: isOutgoing ? L10n.commonYou : senderDisplayName)
         } else {
             return message
         }
@@ -131,13 +131,14 @@ nonisolated struct RoomMessageEventStringBuilder {
         }
         
         if style == .typeBolded {
-            return prefix(AttributedString(caption), with: type)
+            return Self.prefix(AttributedString(caption), with: type)
         } else {
             return AttributedString("\(type) - \(caption)")
         }
     }
     
-    private func prefix(_ eventSummary: AttributedString, with textToBold: String) -> AttributedString {
+    // AGENT-PLATFORM: not private and static, so a post's move line is drawn by it too (`buildMoveAttributedString`).
+    static func prefix(_ eventSummary: AttributedString, with textToBold: String) -> AttributedString {
         let attributedEventSummary = AttributedString(eventSummary.string.trimmingCharacters(in: .whitespacesAndNewlines))
         
         var attributedPrefix = AttributedString(textToBold + ":")

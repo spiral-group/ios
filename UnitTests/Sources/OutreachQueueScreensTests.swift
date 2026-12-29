@@ -10,6 +10,7 @@ import Foundation
 import Testing
 
 @MainActor
+@Suite(.streamedStores)
 struct OutreachQueueListScreenViewModelTests {
     // MARK: - Loading paths
 
@@ -157,17 +158,20 @@ struct OutreachQueueListScreenViewModelTests {
     @Test
     func selectFilterNilAction_clearsFilterAndRefetches() async throws {
         let service = AgentPlatformServiceMock()
-        service.listOutreachQueueAgentIDStatusLimitReturnValue = .success([])
+        let sent = Self.entry(id: "row-1", status: .sent)
+        let queued = Self.entry(id: "row-2", status: .queued)
+        service.listOutreachQueueAgentIDStatusLimitClosure = { _, status, _ in .success(status == nil ? [queued, sent] : [sent]) }
 
         let viewModel = OutreachQueueListScreenViewModel(agentID: "agent-1",
                                                          store: AgentsStore.standalone(service: service),
                                                          initialFilter: .sent)
 
-        let deferred = deferFulfillment(viewModel.context.observe(\.viewState.statusFilter)) { $0 == nil }
+        // Only the read without a status answers with both rows.
+        let deferred = deferFulfillment(viewModel.context.observe(\.viewState.listState)) { $0 == .loaded([queued, sent]) }
         viewModel.context.send(viewAction: .selectFilter(nil))
         try await deferred.fulfill()
 
-        #expect(service.listOutreachQueueAgentIDStatusLimitReceivedArguments?.status == nil)
+        #expect(viewModel.context.viewState.statusFilter == nil)
     }
 
     // MARK: - Coordinator emission

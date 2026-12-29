@@ -21,6 +21,10 @@ nonisolated enum CallKitNotificationKey: String {
     /// When an incoming call is set to ring, there will be a `m.rtc.notification`event  (MSC4075).
     /// Keep the notification event id as it is needed to decline calls (MSC4310).
     case rtcNotifyEventID
+    /// AGENT-PLATFORM (1.0.5, ring end): the server timestamp of that `m.rtc.notification` event, in milliseconds.
+    /// Read against the caller's call membership in the room's state, it tells a call that already ended from one
+    /// whose state hasn't synced to this device yet.
+    case rtcNotifyTimestamp
     /// How long the incoming call should still ring, in seconds.
     ///
     /// A DURATION, not a deadline, and that is the whole point (audit
@@ -57,6 +61,7 @@ nonisolated enum CallKitVoIPPayload {
                      callerAvatarData: Data?,
                      remainingRingSeconds: Int,
                      rtcNotifyEventID: String,
+                     rtcNotifyTimestamp: UInt64,
                      isVoiceCall: Bool,
                      receiverID: String) -> [String: Any] {
         var payload: [String: Any] = [CallKitNotificationKey.isDM.rawValue: isDM,
@@ -66,6 +71,7 @@ nonisolated enum CallKitVoIPPayload {
                                       CallKitNotificationKey.callerDisplayName.rawValue: callerDisplayName ?? roomDisplayName,
                                       CallKitNotificationKey.remainingRingSeconds.rawValue: remainingRingSeconds,
                                       CallKitNotificationKey.rtcNotifyEventID.rawValue: rtcNotifyEventID,
+                                      CallKitNotificationKey.rtcNotifyTimestamp.rawValue: Int(clamping: rtcNotifyTimestamp),
                                       CallKitNotificationKey.isVoiceCall.rawValue: isVoiceCall,
                                       CallKitNotificationKey.receiverID.rawValue: receiverID]
         payload[CallKitNotificationKey.callerAvatarData.rawValue] = callerAvatarData
@@ -127,6 +133,11 @@ nonisolated struct CallKitRoomRouting {
         self.suiteName = suiteName
     }
 
+    /// AGENT-PLATFORM (1.0.5): the calls given the phone book's number, in the same defaults and gone with the same account.
+    var matchedCalls: MatchedCalls {
+        MatchedCalls(suiteName: suiteName)
+    }
+
     private var userDefaults: UserDefaults {
         suiteName.flatMap(UserDefaults.init(suiteName:)) ?? .standard
     }
@@ -178,6 +189,7 @@ nonisolated struct CallKitRoomRouting {
     /// redial after switching accounts routed into the PREVIOUS account's
     /// room mapping. An account's entries go when it is removed.
     func clear(userID: String) {
+        matchedCalls.end(of: userID) // AGENT-PLATFORM (1.0.5): the calls given a number too.
         // AGENT-PLATFORM (1.0.4): the table before 1.0.4 goes with its writer, adopted or not.
         if userDefaults.string(forKey: Self.unownedRoomIDsWriterKey) == userID {
             forgetUnownedEntries()
@@ -194,6 +206,7 @@ nonisolated struct CallKitRoomRouting {
     }
 
     func clearAll() {
+        matchedCalls.endAll() // AGENT-PLATFORM (1.0.5)
         userDefaults.removeObject(forKey: Self.roomIDsByAccountKey)
         forgetUnownedEntries()
     }

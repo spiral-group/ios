@@ -483,7 +483,7 @@
 			<string>%1$d de modificări ale instrumentelor</string>
 		</dict>
 	</dict>
-	<key>screen_agent_detail_verification_banner</key>
+	<key>screen_calls_delete_several_title</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
 		<string>%#@COUNT@</string>
@@ -494,11 +494,29 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>d</string>
 			<key>one</key>
-			<string>%1$d cerere de verificare vă așteaptă</string>
+			<string>Ștergi %1$d apel?</string>
 			<key>few</key>
-			<string>%1$d cereri de verificare vă așteaptă</string>
+			<string>Ștergi aceste %1$d apeluri?</string>
 			<key>other</key>
-			<string>%1$d de cereri de verificare vă așteaptă</string>
+			<string>Ștergi aceste %1$d de apeluri?</string>
+		</dict>
+	</dict>
+	<key>screen_invite_people_invited_total</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@COUNT@</string>
+		<key>COUNT</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>Ai invitat %1$d persoană</string>
+			<key>few</key>
+			<string>Ai invitat %1$d persoane</string>
+			<key>other</key>
+			<string>Ai invitat %1$d de persoane</string>
 		</dict>
 	</dict>
 </dict>

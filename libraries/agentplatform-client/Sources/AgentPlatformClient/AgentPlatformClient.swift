@@ -121,6 +121,47 @@ public struct AgentPlatformClient: Sendable {
         }
         return (response.status.code, data)
     }
+
+    /// Sends one request and returns its answer exactly as the server sent it, for a caller that reads it itself (the
+    /// call's Agent Center, whose rules are the Rust SDK's), with the same bearer token, transport and `Retry-After`
+    /// record as every typed call.
+    ///
+    /// - Parameters:
+    ///   - path: Absolute path under the server URL, its query included, already percent-encoded.
+    ///   - json: The JSON body, if any.
+    public func answer(to method: String, at path: String, json: String? = nil) async throws -> RawAnswer {
+        guard let method = HTTPRequest.Method(rawValue: method) else { throw URLError(.badURL) }
+        var request = HTTPRequest(method: method, scheme: nil, authority: nil, path: path)
+        request.headerFields[.accept] = "application/json, application/problem+json"
+        if json != nil {
+            request.headerFields[.contentType] = "application/json; charset=utf-8"
+        }
+        let operationID = "answer"
+        let retryAfter = RetryAfterMiddleware()
+
+        let (response, body) = try await authMiddleware.intercept(request, body: json.map { HTTPBody($0) }, baseURL: serverURL, operationID: operationID) { request, body, baseURL in
+            try await retryAfter.intercept(request, body: body, baseURL: baseURL, operationID: operationID) { request, body, baseURL in
+                try await transport.send(request, body: body, baseURL: baseURL, operationID: operationID)
+            }
+        }
+
+        let data = if let body {
+            try await Data(collecting: body, upTo: RereadableBodyMiddleware.bodyLimit)
+        } else {
+            Data()
+        }
+        return RawAnswer(status: response.status.code,
+                         body: data,
+                         retryAfterSeconds: response.headerFields[.retryAfter].flatMap { UInt64($0.trimmingCharacters(in: .whitespaces)) })
+    }
+
+    /// An answer exactly as the server sent it.
+    public struct RawAnswer: Sendable {
+        public let status: Int
+        public let body: Data
+        /// Its `Retry-After`; `nil` without one, or when it isn't whole seconds.
+        public let retryAfterSeconds: UInt64?
+    }
 }
 
 /// Inserts `Authorization: Bearer <token>` on every outgoing

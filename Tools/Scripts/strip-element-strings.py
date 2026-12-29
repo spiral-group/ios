@@ -43,6 +43,9 @@ STRIPPED = {
     "screen_change_server_error_element_pro_required_action_ios",
     "screen_change_server_error_element_pro_required_message",
     "screen_change_server_error_element_pro_required_title",
+    # No call site: Element X 26.12.3's Labs toggle for native calls; Spiral's calls are native, with no toggle
+    # (Brief 0067).
+    "screen_labs_enable_native_calls",
     # No call site: Element Classic's account import and its backup instructions
     # were removed (Brief 0083 L1b part 2).
     "screen_missing_key_backup_open_element_classic",

@@ -20,6 +20,7 @@ class ClientProxy: ClientProxyProtocol {
     /// AGENT-PLATFORM (1.0.4 R1): `logout()` has begun.
     private(set) var isSigningOut = false
     private let networkMonitor: NetworkMonitorProtocol
+    private let isOnHold: () -> Bool // AGENT-PLATFORM (1.0.5): see `resumeServices()`.
     private let userSettings: UserSettings
     private let analyticsService: AnalyticsServiceProtocol
     
@@ -36,7 +37,6 @@ class ClientProxy: ClientProxyProtocol {
     // periphery: ignore - only for retain
     private var syncServiceStateUpdateTaskHandle: TaskHandle?
     
-    // periphery:ignore - required for instance retention in the rust codebase
     private var userProfileListenerTaskHandle: TaskHandle?
     
     // periphery:ignore - required for instance retention in the rust codebase
@@ -67,6 +67,7 @@ class ClientProxy: ClientProxyProtocol {
     // can apply their own filtering and pagination
     private(set) var roomSummaryProvider: RoomSummaryProviderProtocol
     private(set) var alternateRoomSummaryProvider: RoomSummaryProviderProtocol
+    private(set) var globalSearchSummaryProvider: RoomSummaryProviderProtocol
     
     private(set) var staticRoomSummaryProvider: StaticRoomSummaryProviderProtocol
     
@@ -76,7 +77,11 @@ class ClientProxy: ClientProxyProtocol {
     
     private(set) var sessionVerificationController: SessionVerificationControllerProxyProtocol?
     
-    let spaceService: SpaceServiceProxyProtocol
+    private let spaceServiceProxy: SpaceServiceProxy
+    var spaceService: SpaceServiceProxyProtocol {
+        spaceServiceProxy
+    }
+    
     let searchService: SearchServiceProxyProtocol
     
     let capabilities: HomeserverCapabilitiesProxyProtocol
@@ -88,6 +93,10 @@ class ClientProxy: ClientProxyProtocol {
     var userProfilePublisher: CurrentValuePublisher<UserProfile, Never> {
         userProfileSubject.asCurrentValuePublisher()
     }
+    
+    private(set) var hasLoadedUserProfile = false // AGENT-PLATFORM (1.0.5, Q11)
+    /// AGENT-PLATFORM (1.0.5, Q11): the own-profile subscription delivered its first value, the store's.
+    private var hasReceivedStoredProfile = false
     
     // AGENT-PLATFORM: the SDK's first value is not the account's list after a relaunch.
     private let ignoredUsers = IgnoredUsersList()
@@ -158,8 +167,10 @@ class ClientProxy: ClientProxyProtocol {
     init(client: ClientProtocol,
          networkMonitor: NetworkMonitorProtocol,
          userSettings: UserSettings,
-         analyticsService: AnalyticsServiceProtocol) async throws {
+         analyticsService: AnalyticsServiceProtocol,
+         isOnHold: @escaping () -> Bool = { false }) async throws { // AGENT-PLATFORM (1.0.5)
         self.client = client
+        self.isOnHold = isOnHold // AGENT-PLATFORM (1.0.5)
         self.networkMonitor = networkMonitor
         self.userSettings = userSettings
         self.analyticsService = analyticsService
@@ -180,13 +191,15 @@ class ClientProxy: ClientProxyProtocol {
         
         secureBackupController = SecureBackupController(encryption: client.encryption())
         
-        spaceService = await SpaceServiceProxy(spaceService: client.spaceService())
+        spaceServiceProxy = await SpaceServiceProxy(spaceService: client.spaceService())
         
         let searchUserID = try client.userId()
         searchService = SearchServiceProxy(searchService: client.searchService(),
                                            timelineItemFactory: RoomTimelineItemFactory(userID: searchUserID,
                                                                                         attributedStringBuilder: AttributedStringBuilder(cacheKey: "search",
-                                                                                                                                         mentionBuilder: PlainMentionBuilder(), rendersEmoticonsAsImages: false),
+                                                                                                                                         mentionBuilder: PlainMentionBuilder(),
+                                                                                                                                         permalinkBuilder: PermalinkBuilder(userSettings: userSettings),
+                                                                                                                                         rendersEmoticonsAsImages: false),
                                                                                         stateEventStringBuilder: RoomStateEventStringBuilder(userID: searchUserID)))
         
         capabilities = HomeserverCapabilitiesProxy(underlyingCapabilities: client.homeserverCapabilities())
@@ -199,6 +212,7 @@ class ClientProxy: ClientProxyProtocol {
         roomListService = configuredAppService.roomListService
         roomSummaryProvider = configuredAppService.roomSummaryProvider
         alternateRoomSummaryProvider = configuredAppService.alternateRoomSummaryProvider
+        globalSearchSummaryProvider = configuredAppService.globalSearchSummaryProvider
         staticRoomSummaryProvider = configuredAppService.staticRoomSummaryProvider
         eventStringBuilder = configuredAppService.eventStringBuilder
         
@@ -373,6 +387,8 @@ class ClientProxy: ClientProxyProtocol {
     }
     
     func resumeServices() async {
+        // AGENT-PLATFORM (1.0.5): no sync on hold, whoever asks: the session manager, or the network coming back.
+        guard !isOnHold() else { return }
         MXLog.info("Resuming services")
         
         guard !hasEncounteredAuthError else {
@@ -630,8 +646,22 @@ class ClientProxy: ClientProxyProtocol {
         }
     }
     
+    func hasJoinedRoom(_ roomID: String) -> Bool {
+        do {
+            return try client.getRoom(roomId: roomID)?.membership() == .joined
+        } catch {
+            MXLog.error("Failed checking membership of room: \(roomID), with error: \(error)")
+            return false
+        }
+    }
+    
     func roomSummaryForIdentifier(_ identifier: String) -> RoomSummary? {
         staticRoomSummaryProvider.roomListPublisher.value.first { $0.id == identifier }
+    }
+    
+    func imagePackProvider(roomID: String) -> ImagePackProviderProtocol? {
+        guard let room = try? client.getRoom(roomId: roomID) else { return nil }
+        return ImagePackProvider(room: room, spaceService: spaceServiceProxy.spaceService)
     }
     
     func roomSummaryForAlias(_ alias: String) -> RoomSummary? {
@@ -665,6 +695,7 @@ class ClientProxy: ClientProxyProtocol {
                                                 avatarURL: avatarURLString.flatMap(URL.init),
                                                 status: userProfileSubject.value.status)
             loadCachedAvatarURLTask?.cancel()
+            hasLoadedUserProfile = true // AGENT-PLATFORM (1.0.5, Q11)
             userProfileSubject.send(profile)
             return .success(())
         } catch {
@@ -806,6 +837,24 @@ class ClientProxy: ClientProxyProtocol {
         }
     }
     
+    // AGENT-PLATFORM (1.0.5): one small request that needs the token, so an expired one is refreshed on the way.
+    func canReachServer() async -> Bool {
+        do {
+            _ = try await client.getUserPresence(userId: userID)
+            return true
+        } catch ClientError.MatrixApi {
+            return true // Refused, so it answered.
+        } catch {
+            MXLog.error("The server didn't answer before the sign-out: \(error)")
+            // A refused refresh fails a request with the same kind of error as no network does. The SDK reports it
+            // (`didReceiveAuthError`) just before the request returns, from its own thread, so it gets a moment.
+            for _ in 0..<5 where !hasEncounteredAuthError {
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            return hasEncounteredAuthError
+        }
+    }
+    
     func logout() async {
         // AGENT-PLATFORM (1.0.4 R1): the session ends here: nothing starts its platform sync again
         // (`PlatformSync.startAgainAfterAFailedSignOutRequest`), and the SDK requires the stop before the request.
@@ -883,20 +932,24 @@ class ClientProxy: ClientProxyProtocol {
         }
     }
     
+    func urlPreview(for url: URL) async -> Result<URLPreview, ClientProxyError> {
+        do {
+            guard let json = try await client.getUrlPreview(url: url.absoluteString, ts: nil) else {
+                return .failure(.urlPreviewUnavailable)
+            }
+            return try .success(JSONDecoder().decode(URLPreview.self, from: Data(json.utf8)))
+        } catch {
+            // The error isn't logged as it can contain the link, which may come from an encrypted room.
+            MXLog.info("Failed fetching URL preview")
+            return .failure(.sdkError(error))
+        }
+    }
+    
     func clearCaches() async -> Result<Void, ClientProxyError> {
         do {
             return try await .success(client.clearCaches(syncService: syncService))
         } catch {
             MXLog.error("Failed clearing client caches with error: \(error)")
-            return .failure(.sdkError(error))
-        }
-    }
-    
-    func optimizeStores() async -> Result<Void, ClientProxyError> {
-        do {
-            return try await .success(client.optimizeStores())
-        } catch {
-            MXLog.error("Failed optimizing client stores with error: \(error)")
             return .failure(.sdkError(error))
         }
     }
@@ -948,6 +1001,21 @@ class ClientProxy: ClientProxyProtocol {
         } catch {
             MXLog.error("Failed making the platform sync: \(error)")
             return nil
+        }
+    }
+    
+    func spiralCallHistory() -> SpiralCallHistoryProtocol? { // AGENT-PLATFORM (1.0.5, the Calls tab)
+        isSigningOut ? nil : client.spiralCallHistory()
+    }
+    
+    func spiralContactProfile(for userID: String) async -> SpiralContactProfileAnswer { // AGENT-PLATFORM (1.0.5, Brief 0088)
+        do {
+            _ = try await client.getProfile(userId: userID)
+            return .found
+        } catch ClientError.MatrixApi(_, let code, _, _) {
+            return .refused(errcode: code)
+        } catch {
+            return .noAnswer
         }
     }
     
@@ -1030,6 +1098,7 @@ class ClientProxy: ClientProxyProtocol {
         for roomID in roomIdentifiers {
             guard case let .joined(roomProxy) = await roomForIdentifier(roomID),
                   roomProxy.infoPublisher.value.isDirect,
+                  // Wait for the members to load given its a fresh room proxy.
                   let members = await roomProxy.members() else {
                 continue
             }
@@ -1065,6 +1134,18 @@ class ClientProxy: ClientProxyProtocol {
             return .success(())
         } catch {
             MXLog.error("Failed to set hide invite avatars: \(error)")
+            return .failure(.sdkError(error))
+        }
+    }
+    
+    // MARK: Retention
+    
+    func fetchRetentionConfiguration() async -> Result<Void, ClientProxyError> {
+        do {
+            _ = try await client.fetchRetentionConfiguration()
+            return .success(())
+        } catch {
+            MXLog.error("Failed fetching retention configuration with error: \(error)")
             return .failure(.sdkError(error))
         }
     }
@@ -1149,7 +1230,15 @@ class ClientProxy: ClientProxyProtocol {
         
         if canSubscribeToUserProfile {
             userProfileListenerTaskHandle = try? client.subscribeToOwnProfile(listener: SDKListener.onMainActor { [weak self] profile in
-                self?.userProfileSubject.send(.init(rustUserProfile: profile))
+                guard let self else { return }
+                // AGENT-PLATFORM (1.0.5, Q11): the first value is the store's, an empty default when it holds none yet
+                // (offline before the first sync): only a stored profile with something in it was the server's. Every
+                // later value is a sync's.
+                if hasReceivedStoredProfile || profile.displayName != nil || profile.avatarUrl != nil || profile.status != nil {
+                    hasLoadedUserProfile = true
+                }
+                hasReceivedStoredProfile = true
+                userProfileSubject.send(.init(rustUserProfile: profile))
             })
         }
         
@@ -1626,6 +1715,7 @@ private struct ClientProxyServices {
     let roomListService: RoomListService
     let roomSummaryProvider: RoomSummaryProviderProtocol
     let alternateRoomSummaryProvider: RoomSummaryProviderProtocol
+    let globalSearchSummaryProvider: RoomSummaryProviderProtocol
     let staticRoomSummaryProvider: StaticRoomSummaryProviderProtocol
     let eventStringBuilder: RoomEventStringBuilder
     
@@ -1641,7 +1731,9 @@ private struct ClientProxyServices {
         let roomListService = syncService.roomListService()
         
         let roomMessageEventStringBuilder = RoomMessageEventStringBuilder(attributedStringBuilder: AttributedStringBuilder(cacheKey: "roomList",
-                                                                                                                           mentionBuilder: PlainMentionBuilder(), rendersEmoticonsAsImages: false),
+                                                                                                                           mentionBuilder: PlainMentionBuilder(),
+                                                                                                                           permalinkBuilder: PermalinkBuilder(userSettings: userSettings),
+                                                                                                                           rendersEmoticonsAsImages: false),
                                                                           style: .senderPrefixed,
                                                                           ownUserID: try client.userId(), // AGENT-PLATFORM (1.0.4)
                                                                           templateTitle: RoomEventStringBuilder.readerLanguageTemplateTitle) // AGENT-PLATFORM
@@ -1666,6 +1758,14 @@ private struct ClientProxyServices {
                                                            notificationSettings: notificationSettings,
                                                            userSettings: userSettings)
         
+        // Separate from the alternate provider: global search holds its filter all session and would override the pickers' filters.
+        globalSearchSummaryProvider = RoomSummaryProvider(roomListService: roomListService,
+                                                          eventStringBuilder: eventStringBuilder,
+                                                          name: "GlobalSearchAllRooms",
+                                                          includesOnlyJoinedRooms: true,
+                                                          notificationSettings: notificationSettings,
+                                                          userSettings: userSettings)
+        
         staticRoomSummaryProvider = RoomSummaryProvider(roomListService: roomListService,
                                                         eventStringBuilder: eventStringBuilder,
                                                         name: "StaticAllRooms",
@@ -1674,22 +1774,15 @@ private struct ClientProxyServices {
                                                         userSettings: userSettings)
         
         // Setting a provider's room list will create summaries for every room so
-        // wait until the app is fully running for the alternate and static providers.
-        Task { [roomSummaryProvider, alternateRoomSummaryProvider, staticRoomSummaryProvider] in
+        // wait until the app is fully running for the alternate, search and static providers.
+        Task { [roomSummaryProvider, alternateRoomSummaryProvider, globalSearchSummaryProvider, staticRoomSummaryProvider] in
             // Wait for actual content (or a loaded-but-empty account) as the loading state
             // doesn't take into account the app having build and published any summaries.
-            for await rooms in roomSummaryProvider.roomListPublisher.values {
-                if !rooms.isEmpty {
-                    break
-                }
-                
-                if case .loaded(0) = roomSummaryProvider.statePublisher.value {
-                    break
-                }
-            }
+            await roomSummaryProvider.waitForRoomsOrNone() // AGENT-PLATFORM (1.0.5): also when the state comes last.
             
             do {
                 try await alternateRoomSummaryProvider.setRoomList(roomListService.allRooms())
+                try await globalSearchSummaryProvider.setRoomList(roomListService.allRooms())
                 try await staticRoomSummaryProvider.setRoomList(roomListService.allRooms())
             } catch {
                 fatalError("Failed setting up the deferred room summary providers: \(error)")

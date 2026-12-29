@@ -39,14 +39,8 @@ struct SpiralAgentProfile: Equatable {
         ownership = .own(ownCard)
     }
     
-    /// Not the person's own agent, nor one that may yet turn out to be. After a failed read it is offered:
-    /// a failed read must not hide what protects the person from someone else's agent.
-    var offersVerify: Bool {
-        ownCard == nil && !isReadingOwnership
-    }
-    
-    /// Only someone else's agent; one blocked before keeps its way back. Unlike Verify, a failed read hides it too
-    /// (1.0.4, AD63): blocking reaches the person's own agents, so blocking their own assistant would cut it off.
+    /// Only someone else's agent; one blocked before keeps its way back. A failed read hides it (1.0.4,
+    /// AD63): blocking reaches the person's own agents, so blocking their own assistant would cut it off.
     func offersBlock(isBlocked: Bool) -> Bool {
         SpiralBlockRule.offersBlock(userID: userID, ownership: ownership, isBlocked: isBlocked)
     }

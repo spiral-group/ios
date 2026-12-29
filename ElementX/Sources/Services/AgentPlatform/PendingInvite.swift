@@ -19,3 +19,18 @@ nonisolated struct PendingInvite: Codable, Hashable {
         SpiralInviteLink(token: token)
     }
 }
+
+/// AGENT-PLATFORM (1.0.5): an invitation the server answered can't be used. Only its own answer makes one: no network, or an
+/// answer the app can't read, never does. Kept in memory alone (`AppSettings.deadInvitation`), so a later start isn't told of it.
+nonisolated struct DeadInvitation: Codable, Hashable {
+    enum Reason: String, Codable, CaseIterable {
+        case expired
+        /// Everybody it allowed has joined.
+        case usedUp
+        /// The server knows no such invitation, or it was taken back.
+        case unknown
+    }
+    
+    let token: String
+    let reason: Reason
+}

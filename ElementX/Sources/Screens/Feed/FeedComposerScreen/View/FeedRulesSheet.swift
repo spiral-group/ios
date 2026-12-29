@@ -4,9 +4,9 @@
 // AGENT-PLATFORM: feed (Brief 0082). The feed rules as one friendly card
 // (decision 287), shown when the server answers a post or comment with `409
 // feed-rules-not-accepted`. Its one button agrees and sends the same text with
-// the same key; closing it sends nothing. The rules themselves are unchanged
-// (`FeedRules.version`): a draft for lane L (legal text, the operator's
-// sign-off) with the contact point (DSA Art. 11–12).
+// the same key; closing it sends nothing. The wording (`FeedRules.version`) is
+// legal text the operator approved on 2026-12-20, docs/legal/feed-rules.md § 2,
+// with the contact point (DSA Art. 11–12): change it there first.
 //
 
 import Compound
@@ -17,13 +17,14 @@ struct FeedRulesSheet: View {
     let acceptFailed: Bool
     let accept: () -> Void
     let decline: () -> Void
-    /// "Got it, post", or "Got it, comment" under a post (lane I3).
+    /// "Agree and post", or "Agree and comment" under a post (lane I3).
     var agreeTitle = UntranslatedL10n.screenFeedRulesAgree
 
     private static let rules: [(icon: KeyPath<CompoundIcons, Image>, text: String)] = [
         (\.reaction, UntranslatedL10n.screenFeedRulesKind),
         (\.block, UntranslatedL10n.screenFeedRulesNoHarm),
         (\.lock, UntranslatedL10n.screenFeedRulesPrivacy),
+        (\.warning, UntranslatedL10n.screenFeedRulesLaw),
         (\.link, UntranslatedL10n.screenFeedRulesNoScams),
         (\.image, UntranslatedL10n.screenFeedRulesOwnContent)
     ]

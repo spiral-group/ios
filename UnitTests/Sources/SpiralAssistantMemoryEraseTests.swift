@@ -284,7 +284,7 @@ nonisolated extension ContactErasure {
     /// An erasure with the given counts and zero for the rest.
     static func counts(memoryEntries: Int = 0, transcriptLines: Int = 0, toolScopesRewritten: Int = 0) -> ContactErasure {
         ContactErasure(memoryEntries: memoryEntries, relationships: 0, transcriptLines: transcriptLines, outreachTargets: 0,
-                       approvals: 0, keyRelayRows: 0, verifications: 0, actionLogEntriesScrubbed: 0,
+                       approvals: 0, keyRelayRows: 0, actionLogEntriesScrubbed: 0,
                        sessionControlsScrubbed: 0, inviteRedemptionsScrubbed: 0,
                        toolScopesRewritten: toolScopesRewritten, toolsTurnedOff: 0)
     }

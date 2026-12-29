@@ -31,8 +31,8 @@ private struct MediaViewerHarness: View {
                                          sender: .init(id: "@alex:example.org", displayName: "Alex Sample"),
                                          content: .init(filename: "Garden.jpeg",
                                                         caption: "First frost this morning.",
-                                                        imageInfo: .mockImage,
-                                                        thumbnailInfo: .mockThumbnail,
+                                                        source: .mockImage,
+                                                        imageInfo: .mockImage(),
                                                         contentType: .jpeg))
         let timelineKind = TimelineKind.media(.roomScreenLive)
         let timelineController = TimelineControllerMock(.init(timelineKind: timelineKind, timelineItems: [item]))

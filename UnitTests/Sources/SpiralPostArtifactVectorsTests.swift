@@ -13,7 +13,10 @@
 // - drafts and the generation thread: `publish_destination`,
 //   `request_content`, `seed_content`, `thread_text`, `request_room_name` and
 //   its round trip (spiral.30: the members in Rust's order and bound);
-//   `seed_check` (spiral.29) through `spiralPostSeedCheck`.
+//   `seed_check` (spiral.29) through `spiralPostSeedCheck`; since spiral.7 (large posts
+//   lane 1) `seed_pack`, `seed_file_check` and `draft_post` through `spiralPostSeedPack`,
+//   `spiralPostSeedFileCheck` and `spiralPostFromDraft`. `seed_ref` and `draft_ref`
+//   are the timeline's reads, which the crate runs; they are counted here.
 // - the bridge (P5, spiral.22): `bridge_request` through
 //   `spiralPostBridgeRequest`, `bridge_reply` through `spiralPostBridgeOk` and
 //   `spiralPostBridgeFailure`, `bridge_time` through `spiralPostTime`,
@@ -39,7 +42,8 @@ struct SpiralPostArtifactVectorsTests {
     @Test
     func theSectionsAreTheCratesCounts() throws {
         let counts = ["container": 170, "pack": 39, "manifest": 42, "grant": 27, "runtime": 19, "aspect": 30, "is_post": 69,
-                      "mount": 37, "template": 35, "content": 25, "marker": 28, "marker_content": 4, "live_post_newest": 26]
+                      "mount": 37, "template": 35, "content": 25, "marker": 28, "marker_content": 4, "live_post_newest": 26,
+                      "seed_ref": 104, "draft_ref": 100]
         for (name, count) in counts {
             #expect(try section(name).count == count, "\(name)")
         }
@@ -121,21 +125,106 @@ struct SpiralPostArtifactVectorsTests {
         }
     }
 
+    /// AGENT-PLATFORM (1.0.5, SDK spiral.7, large posts lane 1): a seed names its code's encrypted file, which is
+    /// checked on the sender's own server; the code itself is in the file.
     @Test
     func seedContentVectors() throws {
-        try each("seed_content", count: 23) { item in
+        try each("seed_content", count: 85) { item in
             let content = try spiralPostSeedContent(threadRoot: text(item["thread_root"]),
                                                     inReplyTo: text(item["in_reply_to"]),
                                                     body: text(item["body"]),
-                                                    title: text(item["title"]),
+                                                    title: String(decoding: bytes(item["title"]), as: UTF8.self),
                                                     aspect: text(item["aspect"]),
-                                                    source: String(decoding: bytes(item["source"]), as: UTF8.self),
+                                                    sha256: text(item["sha256"]),
+                                                    fileJson: String(decoding: bytes(item["file_json"]), as: UTF8.self),
+                                                    ownServer: text(item["own_server"]),
                                                     asks: optional(item["asks"]))
             try checkContent(content, wanted: dictionary(item["expect"]))
         }
-        let seed = try spiralPostSeedContent(threadRoot: "$r", inReplyTo: "$r", body: "x", title: "", aspect: "", source: "y", asks: nil)
+        let first = try section("seed_content")[0]
+        let seed = try spiralPostSeedContent(threadRoot: "$r", inReplyTo: "$r", body: "x", title: "", aspect: "",
+                                             sha256: text(first["sha256"]), fileJson: text(first["file_json"]),
+                                             ownServer: text(first["own_server"]), asks: nil)
             .orThrow("a seed was refused")
         #expect(seed.contains(#""body":"\#(spiralPostSeedBodyPrefix())x""#))
+    }
+
+    /// AGENT-PLATFORM (1.0.5, SDK spiral.7): the code packed into the seed's container, before it is uploaded.
+    @Test
+    func seedPackVectors() throws {
+        try each("seed_pack", count: 14) { item in
+            let wanted = try dictionary(item["expect"])
+            do {
+                let seed = try spiralPostSeedPack(source: String(decoding: bytes(item["source"]), as: UTF8.self))
+                try check("refusal", nil, wanted["refusal"] as? String)
+                try check("bytes", seed.packed.count, (wanted["bytes"] as? NSNumber)?.intValue)
+                try check("sha256", seed.sha256, text(wanted["sha256"]))
+                try check("digest", spiralPostDigest(packed: seed.packed), seed.sha256)
+                if let packed = wanted["packed"] as? String {
+                    try check("packed", seed.packed, Data(packed.utf8))
+                }
+            } catch SpiralSeedRefusal.NoCode {
+                try check("refusal", "no_code", wanted["refusal"] as? String)
+            } catch let SpiralSeedRefusal.SourceTooLarge(byteCount) {
+                try check("refusal", "source_too_large", wanted["refusal"] as? String)
+                try check("byte_count", byteCount, (wanted["byte_count"] as? NSNumber)?.uint64Value)
+            }
+        }
+        let limits = try dictionary(Self.vectors.get()["limits"])
+        #expect(spiralPostSeedSourceMaxBytes() == (limits["max_seed_source_bytes"] as? NSNumber)?.uint64Value)
+    }
+
+    /// AGENT-PLATFORM (1.0.5, SDK spiral.7): the uploaded file, checked on the sender's own server before the root.
+    @Test
+    func seedFileCheckVectors() throws {
+        try each("seed_file_check", count: 66) { item in
+            let refusal: String?
+            do {
+                try spiralPostSeedFileCheck(fileJson: String(decoding: bytes(item["file_json"]), as: UTF8.self),
+                                            ownServer: text(item["own_server"]))
+                refusal = nil
+            } catch SpiralSeedRefusal.BadFile {
+                refusal = "bad_file"
+            }
+            try check("refusal", refusal, dictionary(item["expect"])["refusal"] as? String)
+        }
+    }
+
+    /// AGENT-PLATFORM (1.0.5, SDK spiral.7): a fetched draft's container, published as it is (`SpiralAppPublisher`).
+    @Test
+    func draftPostVectors() throws {
+        try each("draft_post", count: 14) { item in
+            let packed = try bytes(item["packed"])
+            let wanted = try dictionary(item["expect"])
+            let claim = try (item["claim"] as? String) ?? text(item["sha256"])
+            do {
+                let post = try spiralPostFromDraft(packed: packed, claimedSha256: claim, title: text(item["title"]), aspect: "")
+                let expected = try dictionary(wanted["post"])
+                try check("sha256", post.sha256, text(expected["sha256"]))
+                try check("app_id", post.appId, text(expected["app_id"]))
+                try check("runtime", post.runtime, text(expected["runtime"]))
+                try check("title", post.title, text(expected["title"]))
+            } catch let refusal as SpiralArtifactRefusal {
+                let (name, reason): (String, String?) = switch refusal {
+                case .TooLarge: ("too_large", nil)
+                case .DigestMismatch: ("digest_mismatch", nil)
+                case let .NotAContainer(fault): ("not_a_container", Self.faultName(fault))
+                case .ManifestUnreadable: ("manifest_unreadable", nil)
+                }
+                try check("refused", name, wanted["refused"] as? String)
+                try check("reason", reason, wanted["reason"] as? String)
+            }
+        }
+    }
+
+    private static func faultName(_ fault: SpiralContainerFault) -> String {
+        String(describing: fault).unicodeScalars.reduce(into: "") { name, scalar in
+            if CharacterSet.uppercaseLetters.contains(scalar) {
+                name += "_" + String(scalar).lowercased()
+            } else {
+                name.unicodeScalars.append(scalar)
+            }
+        }
     }
 
     /// AGENT-PLATFORM (1.0.4, post budget): a new post's content from `spiralPostContentJson`, the Rust call
@@ -144,7 +233,10 @@ struct SpiralPostArtifactVectorsTests {
     func contentVectors() throws {
         try each("content", count: 25) { item in
             let post = try dictionary(item["post"])
-            let content = try spiralPostContentJson(post: InteractivePostContent(body: text(post["body"]),
+            // A refusal's reason is typed since spiral.34; the shared vectors say only that nothing is built.
+            let content: String?
+            do {
+                content = try spiralPostContentJson(post: InteractivePostContent(body: text(post["body"]),
                                                                                  appId: text(post["app_id"]),
                                                                                  runtime: text(post["runtime"]),
                                                                                  title: text(post["title"]),
@@ -154,26 +246,27 @@ struct SpiralPostArtifactVectorsTests {
                                                                                  url: optional(post["url"]),
                                                                                  fileJson: optional(post["file_json"])),
                                                     fileJson: text(item["file_json"]))
+            } catch is SpiralPostContentRefusal {
+                content = nil
+            }
             try checkContent(content, wanted: dictionary(item["expect"]))
         }
     }
 
-    /// AGENT-PLATFORM (1.0.4, SDK spiral.29): whether a seed is written on any root, asked before the root is sent.
+    /// AGENT-PLATFORM (1.0.4, SDK spiral.29; 1.0.5, spiral.7): whether a seed is written on any root, asked before
+    /// its file is uploaded; the code is no longer in it (`seedPackVectors`).
     @Test
     func seedCheckVectors() throws {
         try each("seed_check", count: 12) { item in
             let refusal: String?
             do {
                 try spiralPostSeedCheck(body: text(item["body"]),
-                                        title: text(item["title"]),
+                                        title: String(decoding: bytes(item["title"]), as: UTF8.self),
                                         aspect: text(item["aspect"]),
-                                        source: String(decoding: bytes(item["source"]), as: UTF8.self),
                                         asks: optional(item["asks"]))
                 refusal = nil
             } catch SpiralSeedRefusal.TooLarge {
                 refusal = "too_large"
-            } catch SpiralSeedRefusal.NoCode {
-                refusal = "no_code"
             }
             let wanted = try dictionary(item["expect"])
             try check("refusal", refusal, wanted["refusal"] as? String)
@@ -504,7 +597,7 @@ struct SpiralPostArtifactVectorsTests {
     // MARK: - Helpers
 
     /// `crates/spiral-app-artifact/tests/data/SHA256` of the SDK the components were built from.
-    private static let vectorsSHA256 = "d081818e0de9e12f7a7ca90e6f887e9dfcb7e62c71b813a9dfdf2676ecca9618"
+    private static let vectorsSHA256 = "e67f80b4d1ccf4938e9cbbd048cbcbe551901a7ab8082806e04db1b865ab12a0"
 
     private static let vectors: Result<[String: Any], Error> = Result {
         let url = try Bundle(for: PostArtifactVectorsBundleToken.self).url(forResource: "W9-post-artifact-vectors", withExtension: "json")

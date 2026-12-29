@@ -11,6 +11,11 @@
 // `push-append-taker-mismatch`) redoes the round once, then the app stops. Signing one account out takes only that
 // account off. The wire stub holds the backend's rule: an append whose taker's secret isn't the last take's is a 409.
 //
+// 1.0.5 (RELEASE-1.0.5 «The push round takes the key at every launch»): once the phone knows the key's taker, a round
+// keeps the key. The taker refreshes its row with `append` and its own secret as the taker's, the others append beside
+// it, and only a 409 takes the key. So a round cut short (the app suspended, the network gone) leaves every account's
+// row where it was. The stub keeps each key's rows to show it.
+//
 // The tests drive the app-wide `NotificationManager` with each account's real `NotificationService` and
 // `AgentPlatformService`, and read what reaches the wire.
 //
@@ -35,6 +40,8 @@ final class SpiralPushRegistrationRoundTests {
     private let pauses = PauseGate()
     /// Whether the app is in the foreground, for the paused retry.
     private var isAppActive = true
+    /// The secrets of the accounts signed in on the phone, as the keychain holds them for the manager.
+    private let keychain = TestKeychain()
     private var manager: NotificationManager!
 
     init() {
@@ -44,6 +51,7 @@ final class SpiralPushRegistrationRoundTests {
         manager = Self.makeManager(notificationCenter: notificationCenter,
                                    appSettings: appSettings,
                                    pauses: pauses,
+                                   keychain: keychain,
                                    didBecomeActive: didBecomeActive) { [weak self] in self?.isAppActive ?? false }
     }
 
@@ -146,6 +154,7 @@ final class SpiralPushRegistrationRoundTests {
             let manager = Self.makeManager(notificationCenter: notificationCenter,
                                            appSettings: appSettings,
                                            pauses: pauses,
+                                           keychain: keychain,
                                            didBecomeActive: didBecomeActive) { true }
             let accounts = try order.map { try makeAccount($0, scope: scope) }
             accounts.forEach { manager.add($0.service) }
@@ -173,12 +182,14 @@ final class SpiralPushRegistrationRoundTests {
 
         manager.add(bob.service)
         guard await waitUntil("Both accounts should register again", { Set(self.registrations.dropFirst(before).map(\.account)).count == 2 }) else { return }
+        try await settle() // Bob's answer.
 
         let round = Array(registrations.dropFirst(before).prefix(2))
-        #expect(round.map(\.appends) == [false, true], "a new round: one account takes the key, then the other appends")
+        #expect(round.map(\.appends) == [true, true], "a new round: the taker keeps the key, then the other appends")
         #expect(round.map(\.account) == [alice.userID, bob.userID])
-        #expect(round.map(\.takerClientSecret) == [nil, alice.secret], "the added account appends with the taker's secret")
+        #expect(round.map(\.takerClientSecret) == [alice.secret, alice.secret], "the added account appends with the taker's secret")
         #expect(!wire.wasRefused, "the platform refused an append")
+        #expect(wire.owners(of: Self.pushkey) == [alice.userID, bob.userID])
     }
 
     @Test
@@ -225,6 +236,9 @@ final class SpiralPushRegistrationRoundTests {
         #expect(next.account == staying.userID)
         #expect(!next.appends, "the account left takes the key")
         #expect(next.clientSecret == staying.secret)
+        #expect(!wire.wasRefused, "the account left tried to keep a key it didn't take")
+        #expect(wire.owners(of: Self.pushkey) == [staying.userID])
+        #expect(!appSettings.spiralPushTakers.values.contains { $0.userID == leaving.userID }, "the phone still names an account signed out")
     }
 
     // MARK: - Conflicts
@@ -380,13 +394,15 @@ final class SpiralPushRegistrationRoundTests {
         await manager.register(with: Self.deviceToken)
         guard await waitUntil("The refused round should pause", { self.registrations.count == 4 && self.pauses.waitingCount == 1 }) else { return }
 
+        // A retry starts with the taker keeping the key (refused), then takes it and appends (refused): three each.
         pauses.releaseOldest()
-        guard await waitUntil("The paused retry should run the round again", { self.registrations.count == 8 }) else { return }
-        await expectStill("one retry after the pause") { self.registrations.count == 8 && self.pauses.waitingCount == 0 }
+        guard await waitUntil("The paused retry should run the round again", { self.registrations.count == 7 }) else { return }
+        await expectStill("one retry after the pause") { self.registrations.count == 7 && self.pauses.waitingCount == 0 }
+        #expect(registrations[4...].map(\.appends) == [true, false, true])
 
         didBecomeActive.send()
-        guard await waitUntil("The activation should retry", { self.registrations.count == 12 }) else { return }
-        await expectStill("one retry per activation") { self.registrations.count == 12 }
+        guard await waitUntil("The activation should retry", { self.registrations.count == 10 }) else { return }
+        await expectStill("one retry per activation") { self.registrations.count == 10 }
     }
 
     #if DEBUG
@@ -403,9 +419,10 @@ final class SpiralPushRegistrationRoundTests {
         guard await waitUntil("Every account should register", { Set(self.registrations.map(\.account)).count == 4 }) else { return }
         try await settle()
 
-        #expect(registrations.map(\.account) == [alice.userID, bob.userID, carol.userID, dave.userID])
-        #expect(registrations.map(\.appends) == [false, false, true, true])
-        #expect(registrations.map(\.takerClientSecret) == [nil, nil, alice.secret, bob.secret])
+        // One registry after the other.
+        #expect(registrations.map(\.account) == [alice.userID, carol.userID, bob.userID, dave.userID])
+        #expect(registrations.map(\.appends) == [false, true, false, true])
+        #expect(registrations.map(\.takerClientSecret) == [nil, alice.secret, nil, bob.secret])
         #expect(!wire.wasRefused, "the platform refused an append")
     }
     #endif
@@ -463,8 +480,8 @@ final class SpiralPushRegistrationRoundTests {
 
         let round = Array(registrations.dropFirst(before))
         #expect(round.map(\.account) == [alice.userID, bob.userID])
-        #expect(round.map(\.appends) == [false, true])
-        #expect(round.map(\.takerClientSecret) == [nil, alice.secret])
+        #expect(round.map(\.appends) == [true, true], "the taker keeps the key")
+        #expect(round.map(\.takerClientSecret) == [alice.secret, alice.secret])
     }
 
     // MARK: - Retrying a failed round (review, 2026-11-29)
@@ -694,8 +711,8 @@ final class SpiralPushRegistrationRoundTests {
         wire.releaseAnswer()
     }
 
-    /// A secret the keychain couldn't read is a failure to retry: the next account takes the key meanwhile, and the
-    /// retry puts the order back.
+    /// A secret the keychain couldn't read is a failure to retry: the next account takes the key meanwhile, and keeps
+    /// it in the retry, which appends the other beside it.
     @Test
     func aRoundWithAnUnreadableSecretIsRetried() async throws {
         let reads = Mutex(0)
@@ -711,9 +728,12 @@ final class SpiralPushRegistrationRoundTests {
 
         didBecomeActive.send()
         guard await waitUntil("Both should register", { self.registrations.count == 3 }) else { return }
+        try await settle() // Aaron's answer.
 
-        #expect(registrations.dropFirst().map(\.account) == [aaron.userID, bob.userID])
-        #expect(registrations.dropFirst().map(\.appends) == [false, true])
+        #expect(registrations.dropFirst().map(\.account) == [bob.userID, aaron.userID])
+        #expect(registrations.dropFirst().map(\.appends) == [true, true])
+        #expect(registrations.dropFirst().map(\.takerClientSecret) == [bob.secret, bob.secret])
+        #expect(wire.owners(of: Self.pushkey) == [aaron.userID, bob.userID])
     }
 
     /// The platform refused the registration for good (400, 403, 422): the activation doesn't retry it.
@@ -763,6 +783,379 @@ final class SpiralPushRegistrationRoundTests {
         guard await waitUntil("Alice should register again", { self.registrations.count == 2 }) else { return }
     }
 
+    // MARK: - The known taker keeps the key (1.0.5)
+
+    /// At the next launch the account that took the key refreshes it with `append` and its own secret, and the others
+    /// append beside it: no row comes off, and nothing is refused.
+    @Test
+    func aRelaunchKeepsTheKeyWithTheKnownTaker() async throws {
+        try await registerEveryone(["alice", "bob", "carol"])
+        let before = registrations.count
+
+        let accounts = try await relaunch(["alice", "bob", "carol"])
+        guard await waitUntil("Every account should register again", { self.registrations.count == before + 3 }) else { return }
+        try await settle()
+
+        let round = Array(registrations.dropFirst(before))
+        #expect(round.map(\.account) == accounts.map(\.userID))
+        #expect(round.map(\.appends) == [true, true, true], "a launch took the key from the phone's other accounts")
+        #expect(round.map(\.takerClientSecret) == Array(repeating: accounts[0].secret, count: 3))
+        #expect(round.map(\.clientSecret) == accounts.map(\.secret))
+        #expect(!wire.wasRefused, "the platform refused an append")
+        #expect(wire.owners(of: Self.pushkey) == Set(accounts.map(\.userID)))
+    }
+
+    /// The app is suspended or goes offline right after the taker's registration: the other accounts keep their rows,
+    /// and a retry is left for the next activation.
+    @Test
+    func aRoundCutShortAfterTheTakerLeavesTheOtherAccountsOnTheKey() async throws {
+        try await registerEveryone(["alice", "bob", "carol"])
+        let before = registrations.count
+        wire.answerRegistrations(with: [.registry, .offline, .offline])
+
+        let accounts = try await relaunch(["alice", "bob", "carol"])
+        guard await waitUntil("Every account should try", { self.registrations.count == before + 3 }) else { return }
+        try await settle()
+
+        #expect(wire.owners(of: Self.pushkey) == Set(accounts.map(\.userID)), "a round cut short left accounts without a row")
+        #expect(manager.isSpiralPushRetryPending)
+
+        didBecomeActive.send()
+        guard await waitUntil("The activation should register them", { self.registrations.count == before + 6 }) else { return }
+        let retryAppends = registrations.suffix(3).allSatisfy(\.appends)
+        #expect(retryAppends)
+        #expect(!wire.wasRefused)
+    }
+
+    /// The known taker's own registration fails (a 5xx, the network): nobody takes the key in its place, so no row
+    /// comes off, and the round is retried.
+    @Test(arguments: ["5xx", "offline"])
+    func aKnownTakerThatFailsLeavesTheKeyAsItWas(failure: String) async throws {
+        try await registerEveryone(["alice", "bob", "carol"])
+        let before = registrations.count
+        wire.answerRegistrations(with: [failure == "offline" ? .offline : .status(503)])
+
+        let accounts = try await relaunch(["alice", "bob", "carol"])
+        guard await waitUntil("The taker should try", { self.manager.isSpiralPushRetryPending }) else { return }
+        try await settle()
+
+        #expect(registrations.dropFirst(before).map(\.account) == [accounts[0].userID], "another account took the key from the taker")
+        #expect(wire.owners(of: Self.pushkey) == Set(accounts.map(\.userID)))
+        #expect(manager.isSpiralPushRetryPending)
+
+        didBecomeActive.send()
+        guard await waitUntil("The activation should register them", { self.registrations.count == before + 4 }) else { return }
+        #expect(registrations.suffix(3).map(\.appends) == [true, true, true])
+        #expect(wire.owners(of: Self.pushkey) == Set(accounts.map(\.userID)))
+    }
+
+    /// A known taker that keeps failing doesn't hold its registry for good: at its third failure in a row the phone
+    /// forgets it and the next account takes the key, so an account added meanwhile is registered (review, 2026-12-19).
+    @Test
+    func aKnownTakerThatKeepsFailingLeavesTheKeyToTheNextAtItsThirdFailure() async throws {
+        let first = try await registerEveryone(["alice", "bob"])
+        let (alice, bob) = (first[0], first[1])
+        let before = registrations.count
+        wire.answerRegistrations(with: [.status(503), .status(503), .status(503)])
+
+        _ = try await relaunch(["alice", "bob"])
+        guard await waitUntil("Alice should fail once", { self.registrations.count == before + 1 && self.manager.isSpiralPushRetryPending }) else { return }
+        try await settle()
+        let carol = try makeAccount("carol")
+        manager.add(carol.service) // A second round: Alice fails again.
+        guard await waitUntil("Alice should fail twice", { self.registrations.count == before + 2 }) else { return }
+        try await settle()
+        #expect(registrations.dropFirst(before).map(\.account) == [alice.userID, alice.userID])
+
+        didBecomeActive.send() // A third: Alice fails again, Bob takes the key, Carol appends.
+        guard await waitUntil("Carol should register", { self.wire.owners(of: Self.pushkey).contains(carol.userID) }) else { return }
+        try await settle()
+
+        let third = Array(registrations.dropFirst(before + 2))
+        #expect(third.map(\.account) == [alice.userID, bob.userID, carol.userID])
+        #expect(third.map(\.appends) == [true, false, true])
+        #expect(third.map(\.takerClientSecret) == [alice.secret, nil, bob.secret])
+        #expect(appSettings.spiralPushTakers.values.map(\.userID) == [bob.userID])
+    }
+
+    /// The known taker's secret can't be read, so it can't prove it holds the key: the next account takes it, as
+    /// when no taker is known, and keeps it in the retry (review, 2026-12-19).
+    @Test
+    func aKnownTakerWhoseSecretIsUnreadableLeavesTheKeyToTheNext() async throws {
+        try await registerEveryone(["alice", "bob", "carol"])
+        let before = registrations.count
+        let aliceReads = Mutex(0)
+
+        let accounts = try await relaunch(["alice", "bob", "carol"]) { name in
+            // Alice's keychain refuses her secret once.
+            guard name == "alice" else { return true }
+            return aliceReads.withLock { $0 += 1; return $0 > 1 }
+        }
+        let (alice, bob, carol) = (accounts[0], accounts[1], accounts[2])
+        guard await waitUntil("Bob and Carol should register", { self.registrations.count == before + 2 }) else { return }
+        try await settle()
+        #expect(registrations.dropFirst(before).map(\.account) == [bob.userID, carol.userID])
+        #expect(registrations.dropFirst(before).map(\.appends) == [false, true])
+        #expect(manager.isSpiralPushRetryPending)
+
+        didBecomeActive.send()
+        guard await waitUntil("Every account should register", { self.registrations.count == before + 5 }) else { return }
+        try await settle()
+        #expect(registrations.suffix(3).map(\.account) == [bob.userID, alice.userID, carol.userID])
+        #expect(registrations.suffix(3).map(\.appends) == [true, true, true])
+        #expect(wire.owners(of: Self.pushkey) == Set(accounts.map(\.userID)))
+    }
+
+    /// Accounts are restored one at a time: a round can run while the known taker is signed in but not restored yet.
+    /// The others append with its secret from the keychain instead of taking the key from it, and its own round
+    /// follows when it is added (review, 2026-12-19).
+    @Test
+    func aRoundBeforeTheTakerIsRestoredAppendsBesideIt() async throws {
+        let first = try await registerEveryone(["alice", "bob", "carol"])
+        let alice = first[0]
+        let before = registrations.count
+
+        let restored = try await relaunch(["bob", "carol"]) // Alice is still restoring.
+        guard await waitUntil("Bob and Carol should register", { self.registrations.count == before + 2 }) else { return }
+        try await settle()
+
+        let round = Array(registrations.dropFirst(before))
+        #expect(round.map(\.account) == restored.map(\.userID))
+        #expect(round.map(\.appends) == [true, true], "a round took the key from the taker still restoring")
+        #expect(round.map(\.takerClientSecret) == [alice.secret, alice.secret])
+        #expect(!wire.wasRefused)
+        #expect(wire.owners(of: Self.pushkey) == Set(first.map(\.userID)))
+
+        let restoredAlice = try makeAccount("alice")
+        manager.add(restoredAlice.service)
+        guard await waitUntil("Alice's round should follow", { self.registrations.count == before + 5 }) else { return }
+        try await settle()
+        #expect(registrations.suffix(3).map(\.account) == first.map(\.userID))
+        #expect(registrations.suffix(3).map(\.appends) == [true, true, true])
+        #expect(!wire.wasRefused)
+        #expect(wire.owners(of: Self.pushkey) == Set(first.map(\.userID)))
+    }
+
+    /// The record names an account that isn't on the phone and has no secret in the keychain (its sign-out wasn't seen
+    /// by the manager): the round takes the key without asking the registry first (recheck, 2026-12-19).
+    @Test
+    func aTakerNoLongerSignedInLeavesTheKeyToTheNextWithoutA409() async throws {
+        let first = try await registerEveryone(["alice", "bob"])
+        keychain.remove(first[0].userID) // Signed out, unseen by the manager.
+        let before = registrations.count
+
+        let accounts = try await relaunch(["bob"])
+        guard await waitUntil("Bob should register", { self.registrations.count == before + 1 }) else { return }
+        try await settle()
+
+        #expect(registrations.dropFirst(before).map(\.appends) == [false], "Bob didn't take the key")
+        #expect(!wire.wasRefused, "the round appended beside an account no longer signed in")
+        #expect(appSettings.spiralPushTakers.values.map(\.userID) == [accounts[0].userID])
+    }
+
+    /// Beside a taker not restored yet, the append is refused (its row is gone): the phone forgets it, and the redo
+    /// takes the key; when that fails too, nobody is named the taker (recheck, 2026-12-19).
+    @Test
+    func aRefusedAppendBesideATakerNotRestoredForgetsIt() async throws {
+        let first = try await registerEveryone(["alice", "bob", "carol"])
+        let (bob, carol) = (first[1], first[2])
+        wire.takerRemovesTheKey(Self.pushkey)
+        wire.answerRegistrations(with: [.registry, .status(503), .status(503)])
+        let before = registrations.count
+
+        _ = try await relaunch(["bob", "carol"])
+        guard await waitUntil("The round and its redo", { self.registrations.count == before + 3 && self.manager.isSpiralPushRetryPending }) else { return }
+        try await settle()
+
+        let round = Array(registrations.dropFirst(before))
+        #expect(round.map(\.account) == [bob.userID, bob.userID, carol.userID])
+        #expect(round.map(\.appends) == [true, false, false])
+        #expect(wire.refusedAppends == 1)
+        #expect(appSettings.spiralPushTakers.isEmpty, "the phone still names a taker the registry refused")
+    }
+
+    /// The failures counted are in a row: a refresh that goes through between them starts the count again, so two
+    /// failures, a success and two more failures take nobody's key (recheck, 2026-12-19).
+    @Test
+    func aSuccessBetweenFailuresStartsTheCountAgain() async throws {
+        let first = try await registerEveryone(["alice", "bob"])
+        let (alice, bob) = (first[0], first[1])
+        wire.answerRegistrations(with: [.status(503), .status(503), .registry, .registry, .status(503), .status(503)])
+        let before = registrations.count
+
+        _ = try await relaunch(["alice", "bob"])
+        guard await waitUntil("A first failure", { self.registrations.count == before + 1 && self.manager.isSpiralPushRetryPending }) else { return }
+        try await settle()
+        didBecomeActive.send()
+        guard await waitUntil("A second failure", { self.registrations.count == before + 2 }) else { return }
+        try await settle()
+        didBecomeActive.send()
+        guard await waitUntil("A success", { self.registrations.count == before + 4 && !self.manager.isSpiralPushRetryPending }) else { return }
+        try await settle()
+        await manager.register(with: Self.deviceToken)
+        guard await waitUntil("A third failure", { self.registrations.count == before + 5 && self.manager.isSpiralPushRetryPending }) else { return }
+        try await settle()
+        didBecomeActive.send()
+        guard await waitUntil("A fourth failure", { self.registrations.count == before + 6 }) else { return }
+        try await settle()
+
+        let rounds = Array(registrations.dropFirst(before))
+        #expect(rounds.map(\.account) == [alice.userID, alice.userID, alice.userID, bob.userID, alice.userID, alice.userID])
+        let everyRegistrationAppends = rounds.allSatisfy(\.appends)
+        #expect(everyRegistrationAppends, "the key was taken from the taker after failures that weren't in a row")
+        #expect(appSettings.spiralPushTakers.values.map(\.userID) == [alice.userID])
+        #expect(wire.owners(of: Self.pushkey) == [alice.userID, bob.userID])
+    }
+
+    /// The taker's restore fails, so it is never added: its removal still drops it from the record, and the next round
+    /// takes the key without a 409 (recheck, 2026-12-19).
+    @Test
+    func aTakerWhoseRestoreFailsIsForgotten() async throws {
+        let first = try await registerEveryone(["alice", "bob"])
+        let alice = first[0]
+        let before = registrations.count
+        _ = try await relaunch(["bob"])
+        guard await waitUntil("Bob should register beside Alice", { self.registrations.count == before + 1 }) else { return }
+        try await settle()
+
+        // As `UserSessionManager.restoreUserSession(userID:)` when the store fails: its data and secret go.
+        keychain.remove(alice.userID)
+        manager.remove(userID: alice.userID)
+
+        #expect(!appSettings.spiralPushTakers.values.contains { $0.userID == alice.userID }, "the phone still names an account whose restore failed")
+        await manager.register(with: Self.deviceToken)
+        guard await waitUntil("Bob should take the key", { self.registrations.count == before + 2 }) else { return }
+        try await settle()
+        #expect(registrations.last?.appends == false)
+        #expect(!wire.wasRefused)
+    }
+
+    /// The known taker turned its notifications off, so its row came off: the round takes the key without asking the
+    /// registry first, the phone knows the new taker, and the old one appends beside it when it turns them on again
+    /// (review, 2026-12-19).
+    @Test
+    func aTakerWithItsNotificationsOffLeavesTheKeyToTheNext() async throws {
+        let first = try await registerEveryone(["alice", "bob"])
+        first[0].userSettings.account.enableNotifications = false
+        guard await waitUntil("Alice's row should come off", { self.wire.owners(of: Self.pushkey) == [first[1].userID] }) else { return }
+        try await settle()
+        #expect(appSettings.spiralPushTakers.values.map(\.userID) == [first[0].userID], "the phone forgot the taker")
+        let before = registrations.count
+
+        let accounts = try await relaunch(["alice", "bob"], turnedOff: ["alice"])
+        let (alice, bob) = (accounts[0], accounts[1])
+        guard await waitUntil("Bob should register", { self.registrations.count == before + 1 }) else { return }
+        try await settle()
+        #expect(registrations.dropFirst(before).map(\.account) == [bob.userID])
+        #expect(registrations.dropFirst(before).map(\.appends) == [false], "Bob didn't take the key")
+        #expect(!wire.wasRefused, "the round appended beside a taker whose row was gone")
+        #expect(appSettings.spiralPushTakers.values.map(\.userID) == [bob.userID])
+
+        alice.userSettings.account.enableNotifications = true
+        guard await waitUntil("Both should register", { self.registrations.count == before + 3 }) else { return }
+        try await settle()
+        #expect(registrations.suffix(2).map(\.account) == [bob.userID, alice.userID])
+        #expect(registrations.suffix(2).map(\.appends) == [true, true])
+        #expect(appSettings.spiralPushTakers.values.map(\.userID) == [bob.userID])
+        #expect(wire.owners(of: Self.pushkey) == [alice.userID, bob.userID])
+    }
+
+    /// The registry no longer has the phone's taker (its session ended and the sweep took its row, or another phone
+    /// took the key): its refresh is refused, so the round takes the key and appends the others.
+    @Test(arguments: [false, true])
+    func aStaleTakerTakesTheKeyAfterA409(strangerTookTheKey: Bool) async throws {
+        try await registerEveryone(["alice", "bob", "carol"])
+        let before = registrations.count
+        if strangerTookTheKey {
+            wire.strangerTakesTheKey(Self.pushkey)
+        } else {
+            wire.takerRemovesTheKey(Self.pushkey)
+        }
+
+        let accounts = try await relaunch(["alice", "bob", "carol"])
+        guard await waitUntil("The round should take the key and register everyone", { self.registrations.count == before + 4 }) else { return }
+        try await settle()
+
+        let round = Array(registrations.dropFirst(before))
+        let (alice, bob, carol) = (accounts[0], accounts[1], accounts[2])
+        #expect(round.map(\.account) == [alice.userID, alice.userID, bob.userID, carol.userID])
+        #expect(round.map(\.appends) == [true, false, true, true], "a refused refresh, then the take")
+        #expect(round.map(\.takerClientSecret) == [alice.secret, nil, alice.secret, alice.secret])
+        #expect(wire.refusedAppends == 1)
+        #expect(wire.owners(of: Self.pushkey) == Set(accounts.map(\.userID)), "the stranger's row stays, or an account has none")
+    }
+
+    /// Rounds asked for at once (a token, an account added) run one after another, and none takes the key.
+    @Test
+    func roundsAskedForAtOnceRunOneAfterAnotherAndKeepTheKey() async throws {
+        let accounts = try await registerEveryone(["alice", "bob"])
+        let before = registrations.count
+        let carol = try makeAccount("carol")
+
+        let token = Task { await manager.register(with: Self.deviceToken) }
+        manager.add(carol.service)
+        await token.value
+        guard await waitUntil("Carol should register", { self.wire.owners(of: Self.pushkey).contains(carol.userID) }) else { return }
+        try await settle()
+
+        let later = registrations.dropFirst(before)
+        let laterAppends = later.allSatisfy(\.appends)
+        let laterCarryTheTakersSecret = later.allSatisfy { $0.takerClientSecret == accounts[0].secret }
+        #expect(laterAppends, "a round took the key")
+        #expect(laterCarryTheTakersSecret)
+        #expect(!wire.wasRefused)
+        #expect(wire.owners(of: Self.pushkey) == Set((accounts + [carol]).map(\.userID)))
+        var outstanding = 0
+        for event in wire.events {
+            switch event {
+            case .started:
+                #expect(outstanding == 0, "a registration started while another was on its way: \(wire.events)")
+                outstanding += 1
+            case .answered:
+                outstanding -= 1
+            }
+        }
+    }
+
+    /// Signing out an account that isn't the taker: the taker keeps the key, and the others keep their rows.
+    @Test
+    func signingOutAnotherAccountKeepsTheKeyWithItsTaker() async throws {
+        let accounts = try await registerEveryone(["alice", "bob", "carol"])
+        let (alice, bob, carol) = (accounts[0], accounts[1], accounts[2])
+        let before = registrations.count
+
+        await signOut(bob)
+        guard await waitUntil("Alice and Carol should register again", { self.registrations.count == before + 2 }) else { return }
+        try await settle()
+
+        let round = Array(registrations.dropFirst(before))
+        #expect(round.map(\.account) == [alice.userID, carol.userID])
+        #expect(round.map(\.appends) == [true, true], "signing out an account took the key")
+        #expect(wire.owners(of: Self.pushkey) == [alice.userID, carol.userID])
+    }
+
+    /// The taker signs out: the next account takes the key, and the phone knows it as the taker from then on, so the
+    /// next launch keeps the key with it.
+    @Test
+    func theAccountThatTakesTheKeyAfterTheTakerSignsOutKeepsIt() async throws {
+        let accounts = try await registerEveryone(["alice", "bob", "carol"])
+        let (alice, bob, carol) = (accounts[0], accounts[1], accounts[2])
+        await signOut(alice)
+        guard await waitUntil("Bob and Carol should register", { self.wire.owners(of: Self.pushkey) == [bob.userID, carol.userID] && self.registrations.count == 5 }) else { return }
+        try await settle()
+        #expect(registrations.suffix(2).map(\.appends) == [false, true])
+        let before = registrations.count
+
+        _ = try await relaunch(["bob", "carol"])
+        guard await waitUntil("Bob and Carol should register again", { self.registrations.count == before + 2 }) else { return }
+        try await settle()
+
+        #expect(registrations.dropFirst(before).map(\.account) == [bob.userID, carol.userID])
+        #expect(registrations.dropFirst(before).map(\.appends) == [true, true])
+        #expect(!wire.wasRefused)
+        #expect(wire.owners(of: Self.pushkey) == [bob.userID, carol.userID])
+    }
+
     // MARK: - Sign-out
 
     /// Signing one account out calls `/remove` for that account only: the other stays on the key.
@@ -786,6 +1179,9 @@ final class SpiralPushRegistrationRoundTests {
     // MARK: - Helpers
 
     private static let deviceToken = Data("device-token".utf8)
+    private static let pushkey = deviceToken.base64EncodedString()
+
+    private struct NotRegistered: Error { }
 
     private struct Account {
         let userID: String
@@ -798,13 +1194,15 @@ final class SpiralPushRegistrationRoundTests {
     private static func makeManager(notificationCenter: UserNotificationCenterMock,
                                     appSettings: AppSettings,
                                     pauses: PauseGate,
+                                    keychain: TestKeychain,
                                     didBecomeActive: PassthroughSubject<Void, Never>,
                                     isApplicationActive: @escaping () -> Bool) -> NotificationManager {
         NotificationManager(notificationCenter: notificationCenter,
                             appSettings: appSettings,
                             spiralPushRetryPause: { await pauses.wait() },
                             didBecomeActive: didBecomeActive.eraseToAnyPublisher(),
-                            isApplicationActive: isApplicationActive)
+                            isApplicationActive: isApplicationActive,
+                            storedSpiralPushSecret: { keychain.secret(of: $0) })
     }
 
     /// An account whose platform requests reach the wire stub, told apart by headers. Without a secret, or when
@@ -825,6 +1223,9 @@ final class SpiralPushRegistrationRoundTests {
         let client = try AgentPlatformClient(serverURL: #require(URL(string: "https://platform.\(server).test")),
                                              authProvider: StaticAuthTokenProvider(token: "mat_\(name)"),
                                              urlSession: URLSession(configuration: configuration))
+        if let secret {
+            keychain.store(secret, of: userID) // Signed in.
+        }
         let userSettings = appSettings.userSettings(for: userID)
         userSettings.account.enableNotifications = isEnabled
         let service = NotificationService(clientProxy: ClientProxyMock(.init(userID: userID)),
@@ -834,9 +1235,40 @@ final class SpiralPushRegistrationRoundTests {
         return Account(userID: userID, secret: secret, userSettings: userSettings, service: service)
     }
 
+    /// Signs the accounts in and waits until each has its row on the key.
+    @discardableResult
+    private func registerEveryone(_ names: [String]) async throws -> [Account] {
+        let accounts = try names.map { try makeAccount($0) }
+        accounts.forEach { manager.add($0.service) }
+        await manager.register(with: Self.deviceToken)
+        guard await waitUntil("Every account should register", { self.wire.owners(of: Self.pushkey) == Set(accounts.map(\.userID)) }) else {
+            throw NotRegistered()
+        }
+        try await settle()
+        return accounts
+    }
+
+    /// As the next launch: a new manager and new services for the same accounts, with what the phone keeps (the
+    /// settings, the secrets) and the platform's registry as they were.
+    /// `names` are the accounts restored so far; `turnedOff` the ones with their notifications off.
+    private func relaunch(_ names: [String], turnedOff: Set<String> = [], readsSecret: ((String) -> Bool)? = nil) async throws -> [Account] {
+        manager = Self.makeManager(notificationCenter: notificationCenter,
+                                   appSettings: appSettings,
+                                   pauses: pauses,
+                                   keychain: keychain,
+                                   didBecomeActive: didBecomeActive) { [weak self] in self?.isAppActive ?? false }
+        let accounts = try names.map { name in
+            try makeAccount(name, isEnabled: !turnedOff.contains(name), readsSecret: readsSecret.map { reads in { reads(name) } })
+        }
+        accounts.forEach { manager.add($0.service) }
+        await manager.register(with: Self.deviceToken)
+        return accounts
+    }
+
     /// As `UserSessionManager.logout(userID:)`: the account's teardown, then its removal from the manager.
     private func signOut(_ account: Account) async {
         await account.service.tearDown()
+        keychain.remove(account.userID) // As `UserSessionStore.logout(userID:)`.
         manager.remove(userID: account.userID)
     }
 
@@ -863,15 +1295,15 @@ final class SpiralPushRegistrationRoundTests {
             if condition() {
                 return true
             }
-            try? await Task.sleep(for: .milliseconds(20))
+            try? await Task.sleep(for: .milliseconds(5))
         }
         Issue.record(comment)
         return false
     }
 
-    /// Checks `condition` holds for a whole second: something the manager would do happens within milliseconds.
+    /// Checks `condition` holds for a while: something the manager would do happens within milliseconds.
     private func expectStill(_ comment: Comment, _ condition: () -> Bool) async {
-        let deadline = ContinuousClock.now + .seconds(1)
+        let deadline = ContinuousClock.now + .milliseconds(300)
         while ContinuousClock.now < deadline {
             guard condition() else {
                 Issue.record(comment)
@@ -881,9 +1313,16 @@ final class SpiralPushRegistrationRoundTests {
         }
     }
 
-    /// Room for a request that shouldn't come.
+    /// Room for a request that shouldn't come: the wire has been quiet for a while, longer when an answer is still out
+    /// (on its way, or held by the test). A round's own requests follow each other within milliseconds.
     private func settle() async throws {
-        try await Task.sleep(for: .milliseconds(500))
+        var (events, quietSince) = (wire.events, ContinuousClock.now)
+        while ContinuousClock.now - quietSince < .milliseconds(events.count.isMultiple(of: 2) ? 150 : 500) {
+            try await Task.sleep(for: .milliseconds(10))
+            if wire.events != events {
+                (events, quietSince) = (wire.events, .now)
+            }
+        }
     }
 }
 
@@ -938,12 +1377,39 @@ private nonisolated struct RoundWire {
         RoundURLProtocol.state.withLock { $0[testID]?.answerGate = nil }
     }
 
-    /// The key's taker removed its row (turned off, signed out), on every registry: the key has no taker.
+    /// The key's taker's row is gone (turned off, signed out, its session ended), on every registry: the key has no
+    /// taker.
     func takerRemovesTheKey(_ pushkey: String) {
         RoundURLProtocol.state.withLock { state in
             guard var test = state[testID] else { return }
-            test.takers = test.takers.filter { !$0.key.hasSuffix("|\(pushkey)") }
+            for (key, taker) in test.takers where key.hasSuffix("|\(pushkey)") {
+                test.rows[key]?.remove(taker.account)
+                test.takers[key] = nil
+            }
             state[testID] = test
+        }
+    }
+    
+    /// Another phone takes the key now, on every registry the phone registered it with.
+    func strangerTakesTheKey(_ pushkey: String) {
+        RoundURLProtocol.state.withLock { state in
+            guard var test = state[testID] else { return }
+            for key in test.rows.keys where key.hasSuffix("|\(pushkey)") {
+                test.takeAsStranger(key)
+            }
+            state[testID] = test
+        }
+    }
+    
+    /// The answers the next registrations get, takes and appends alike; `.registry` for the registry's rule.
+    func answerRegistrations(with answers: [RoundURLProtocol.Answer]) {
+        RoundURLProtocol.state.withLock { $0[testID, default: .init()].registrationAnswers = answers }
+    }
+    
+    /// The accounts the platform pushes to on the key, on every registry.
+    func owners(of pushkey: String) -> Set<String> {
+        RoundURLProtocol.state.withLock { state in
+            (state[testID]?.rows ?? [:]).filter { $0.key.hasSuffix("|\(pushkey)") }.values.reduce(into: Set<String>()) { $0.formUnion($1) }
         }
     }
 
@@ -963,7 +1429,7 @@ private nonisolated struct RoundWire {
 }
 
 /// Records every request of a test, told apart by headers, and answers it: a 204, or the next queued answer for a
-/// registration with `append: true`. It holds each answer a moment (50 ms), so requests made at once overlap on the
+/// registration with `append: true`. It holds each answer a moment (20 ms), so requests made at once overlap on the
 /// record, or until the test releases it (`RoundWire.answerOnRelease()`). Like the backend, it remembers the key's
 /// taker (the last take answered 204, forgotten when that account removes the key) and refuses an append whose
 /// `taker_client_secret` isn't the taker's with `409 /errors/push-append-taker-mismatch`.
@@ -1005,6 +1471,10 @@ private nonisolated class RoundURLProtocol: URLProtocol {
     enum Answer {
         case status(Int)
         case conflict(String)
+        /// The connection drops: no answer reaches the app.
+        case offline
+        /// What the registry's rule answers (`TestState.answer`).
+        case registry
     }
 
     struct TestState {
@@ -1012,6 +1482,10 @@ private nonisolated class RoundURLProtocol: URLProtocol {
         var events: [Event] = []
         var appendAnswers: [Answer] = []
         var takeAnswers: [Answer] = []
+        /// The answers the next registrations get, takes and appends alike, before the two queues above.
+        var registrationAnswers: [Answer] = []
+        /// Each push key's rows, by registry and key: the accounts the platform pushes to.
+        var rows: [String: Set<String>] = [:]
         /// Set: each answer waits for the test to release it.
         var answerGate: DispatchSemaphore?
         /// Each push key's taker, by registry and key: its account and `client_secret`. A fresh key has none.
@@ -1019,33 +1493,70 @@ private nonisolated class RoundURLProtocol: URLProtocol {
         var strangerTakesLeft = 0
         var takerMismatches = 0
 
-        /// The backend's rule: a take makes its account the key's taker; an append is refused unless its
-        /// `taker_client_secret` (at least 32 characters) is the taker's; the taker removing the key leaves it none.
+        /// The backend's rule: a take makes its account the key's taker and deletes every other row of the key; an
+        /// append is refused unless its `taker_client_secret` (at least 32 characters) is the taker's, and keeps the
+        /// other rows (the taker refreshes its own row so); the taker removing its row leaves the key none.
         mutating func answer(_ request: Request, key: String) -> Answer {
-            let isAppend = request.registration?.appends == true
-            let isTake = request.registration?.appends == false
-            let answer: Answer = if isAppend, !appendAnswers.isEmpty {
-                appendAnswers.removeFirst()
-            } else if isTake, !takeAnswers.isEmpty {
-                takeAnswers.removeFirst()
-            } else if isAppend, !isTakers(request.registration?.takerClientSecret, of: key) {
-                .conflict(RoundURLProtocol.takerMismatch)
-            } else {
-                .status(204)
-            }
+            let answer = nextAnswer(for: request, key: key)
             if case .conflict(RoundURLProtocol.takerMismatch) = answer {
                 takerMismatches += 1
             }
-            if isTake, case .status(204) = answer {
-                takers[key] = (request.account, request.registration?.clientSecret)
-                if strangerTakesLeft > 0 {
-                    strangerTakesLeft -= 1
-                    takers[key] = ("@stranger:example.com", "stranger-spiral-push-secret-\(String(repeating: "x", count: 32))")
-                }
-            } else if request.isRemoval, takers[key]?.account == request.account {
-                takers[key] = nil
+            if case .status(204) = answer {
+                apply(request, key: key)
             }
             return answer
+        }
+        
+        /// The test's queued answer, else the registry's rule.
+        private mutating func nextAnswer(for request: Request, key: String) -> Answer {
+            let isAppend = request.registration?.appends == true
+            let isTake = request.registration?.appends == false
+            let queued: Answer? = if request.registration != nil, !registrationAnswers.isEmpty {
+                registrationAnswers.removeFirst()
+            } else if isAppend, !appendAnswers.isEmpty {
+                appendAnswers.removeFirst()
+            } else if isTake, !takeAnswers.isEmpty {
+                takeAnswers.removeFirst()
+            } else {
+                nil
+            }
+            if let queued, !isRegistry(queued) {
+                return queued
+            }
+            return isAppend && !isTakers(request.registration?.takerClientSecret, of: key) ? .conflict(RoundURLProtocol.takerMismatch) : .status(204)
+        }
+        
+        private func isRegistry(_ answer: Answer) -> Bool {
+            if case .registry = answer { true } else { false }
+        }
+        
+        /// A request the platform answered with a 204, applied to the key's rows and taker.
+        private mutating func apply(_ request: Request, key: String) {
+            guard let registration = request.registration else {
+                if request.isRemoval {
+                    rows[key]?.remove(request.account)
+                    if takers[key]?.account == request.account {
+                        takers[key] = nil
+                    }
+                }
+                return
+            }
+            guard !registration.appends else {
+                rows[key, default: []].insert(request.account)
+                return
+            }
+            takers[key] = (request.account, registration.clientSecret)
+            rows[key] = [request.account]
+            if strangerTakesLeft > 0 {
+                strangerTakesLeft -= 1
+                takeAsStranger(key)
+            }
+        }
+        
+        /// Another phone takes the key: its rows go, and the taker is the stranger.
+        mutating func takeAsStranger(_ key: String) {
+            takers[key] = (RoundURLProtocol.stranger, "stranger-spiral-push-secret-\(String(repeating: "x", count: 32))")
+            rows[key] = [RoundURLProtocol.stranger]
         }
 
         private func isTakers(_ secret: String?, of key: String) -> Bool {
@@ -1055,6 +1566,7 @@ private nonisolated class RoundURLProtocol: URLProtocol {
     }
 
     static let takerMismatch = "/errors/push-append-taker-mismatch"
+    static let stranger = "@stranger:example.com"
     static let testIDHeader = "X-Test-ID"
     static let accountHeader = "X-Test-Account"
     static let state = Mutex<[String: TestState]>([:])
@@ -1088,7 +1600,7 @@ private nonisolated class RoundURLProtocol: URLProtocol {
         if let gate {
             _ = gate.wait(timeout: .now() + 10)
         } else {
-            Thread.sleep(forTimeInterval: 0.05)
+            Thread.sleep(forTimeInterval: 0.02)
         }
 
         // Decided once the answer is let through, against the registry as it is then.
@@ -1099,11 +1611,16 @@ private nonisolated class RoundURLProtocol: URLProtocol {
             return answer
         }
 
-        let (status, body): (Int, Data) = switch answer {
-        case .status(let status):
-            (status, status == 204 ? Data() : Self.problem(type: "/errors/x", status: status))
+        let (status, body): (Int, Data)
+        switch answer {
+        case .status(let answered):
+            (status, body) = (answered, answered == 204 ? Data() : Self.problem(type: "/errors/x", status: answered))
         case .conflict(let type):
-            (409, Self.problem(type: type, status: 409))
+            (status, body) = (409, Self.problem(type: type, status: 409))
+        case .offline, .registry:
+            Self.state.withLock { $0[testID]?.events.append(.answered(index)) }
+            client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
+            return
         }
         var headers: [String: String] = [:]
         if !body.isEmpty {
@@ -1141,6 +1658,25 @@ private nonisolated class RoundURLProtocol: URLProtocol {
             data.append(buffer, count: read)
         }
         return data
+    }
+}
+
+// MARK: - The keychain
+
+/// The secrets of the accounts signed in on the phone, as the manager reads them (never making one).
+private final nonisolated class TestKeychain: Sendable {
+    private let secrets = Mutex<[String: String]>([:])
+
+    func store(_ secret: String, of userID: String) {
+        secrets.withLock { $0[userID] = secret }
+    }
+
+    func remove(_ userID: String) {
+        secrets.withLock { $0[userID] = nil }
+    }
+
+    func secret(of userID: String) -> String? {
+        secrets.withLock { $0[userID] }
     }
 }
 

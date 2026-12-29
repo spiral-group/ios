@@ -17,7 +17,6 @@ import SpiralComponents
 enum AgentDetailScreenViewModelAction {
     case selectRoom(AgentRoomEntry)
     case showEdit
-    case showVerification(id: String)
     case showActivity
     case showUsage
     case showQueue
@@ -54,9 +53,6 @@ struct AgentDetailScreenViewState: BindableState {
     var isArchiving = false
     var isAddingToChat = false
     var bindings = AgentDetailScreenViewStateBindings()
-    /// Pending cross-signing verification requests — drives the contextual
-    /// banner (rendered only while there are some).
-    var pendingVerifications: [VerificationSummary] = []
     /// The owner's DM with this agent, so its row reads as that.
     var ownerDMRoomID: String?
     /// The agent's chats' names on this device, by room id; a chat this device isn't in has none.
@@ -103,7 +99,7 @@ struct AgentDetailScreenViewState: BindableState {
             return UntranslatedL10n.screenAgentDetailKindPersonalAssistant
         }
         let parts = [card.localizedRole, selection.companyName].compactMap(\.self)
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+        return parts.isEmpty ? nil : parts.joined(separator: .listSeparator)
     }
 
     var displayName: String {
@@ -181,11 +177,28 @@ extension RoomSummary {
     /// Whether «В чат» offers this chat: one the owner is in that the agent
     /// would join usefully. Not a space, not a chat the agent is in (its own
     /// list, or a member the summary shows), and not a DM with one other
-    /// person — that conversation is theirs. A group the owner is in is fine.
+    /// person — that conversation is theirs. A group the owner is in is fine,
+    /// when its power levels let the owner invite (Rust's answer).
     func canTakeAgent(matrixUserID: String, agentRoomIDs: Set<String>) -> Bool {
+        guard isGroupChat, canOwnUserInvite else { return false }
+        return !agentRoomIDs.contains(id) && !heroes.contains { $0.id == matrixUserID }
+    }
+    
+    /// Whether this is a group chat the owner is in, whoever is in it and whatever the owner may do there.
+    var isGroupChat: Bool {
         guard joinRequestType == nil, !isSpace, !isTombstoned else { return false }
-        guard !agentRoomIDs.contains(id), !heroes.contains(where: { $0.id == matrixUserID }) else { return false }
         return !(isDirect && activeMembersCount <= 2)
+    }
+}
+
+extension SpiralChatPickerScreenEmptyState {
+    /// Why «В чат» offers nothing. The owner's group chats, none of which lets them invite, get their own line;
+    /// anything else, or a list that may hold more rooms than it has loaded, gets the line about which chats fit.
+    static func addToChat(rooms: [RoomSummary], mayHaveMoreRooms: Bool) -> Self {
+        let groups = rooms.filter(\.isGroupChat)
+        let noGroupLetsInvite = !mayHaveMoreRooms && !groups.isEmpty && !groups.contains(where: \.canOwnUserInvite)
+        return .init(title: UntranslatedL10n.screenAgentDetailAddToChatEmptyTitle,
+                     message: noGroupLetsInvite ? UntranslatedL10n.screenAgentDetailAddToChatEmptyNoInviteMessage : UntranslatedL10n.screenAgentDetailAddToChatEmptyMessage)
     }
 }
 
@@ -214,7 +227,6 @@ enum AgentDetailScreenViewAction: CustomStringConvertible {
     case edit
     case message
     case addToChat
-    case openVerification
     case openActivity
     case openUsage
     case openQueue
@@ -236,7 +248,6 @@ enum AgentDetailScreenViewAction: CustomStringConvertible {
         case .edit: "edit"
         case .message: "message"
         case .addToChat: "addToChat"
-        case .openVerification: "openVerification"
         case .openActivity: "openActivity"
         case .openUsage: "openUsage"
         case .openQueue: "openQueue"

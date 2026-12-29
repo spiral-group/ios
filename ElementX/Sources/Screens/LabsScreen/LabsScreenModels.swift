@@ -37,6 +37,7 @@ struct LabsScreenViewStateBindings {
 protocol LabsOptionsProtocol: AnyObject {
     var threadsEnabled: Bool { get set }
     var knockingEnabled: Bool { get set }
+    // AGENT-PLATFORM (Brief 0067): no `nativeCallEnabled`, Spiral's calls are always native (ADR-0079).
 }
 
 extension AppSettings: LabsOptionsProtocol { }

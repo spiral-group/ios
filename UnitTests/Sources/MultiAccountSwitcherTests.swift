@@ -41,10 +41,10 @@ struct MultiAccountSwitcherTests {
         userSessionManager.userIDs = [Self.alice, Self.bob]
         userSessionManager.sessionForClosure = { sessions[$0] }
         // As the manager does: the selected account becomes the active one, then the selection is announced.
-        userSessionManager.selectAccountUserIDClosure = { [userSessionManagerCallbacks] userID in
+        userSessionManager.selectAccountUserIDAnimatedClosure = { [userSessionManagerCallbacks] userID, _ in
             guard let selected = sessions[userID] else { return }
             userSessionManager.activeSession = selected
-            userSessionManagerCallbacks.send(.didSelectAccount(userID: userID))
+            userSessionManagerCallbacks.send(.didSelectAccount(userID: userID, animated: false))
         }
         self.userSessionManager = userSessionManager
 
@@ -72,7 +72,7 @@ struct MultiAccountSwitcherTests {
 
         rootFlowCoordinator.handleUserSessionFlowAction(.switchAccount(userID: Self.bob))
 
-        #expect(userSessionManager.selectAccountUserIDReceivedInvocations == [Self.bob])
+        #expect(userSessionManager.selectAccountUserIDAnimatedReceivedInvocations.map(\.userID) == [Self.bob])
         #expect(rootFlowCoordinator.shownUserID == Self.bob)
         #expect(!toastTitles.contains(Self.endCallToast))
     }
@@ -102,7 +102,7 @@ struct MultiAccountSwitcherTests {
         #expect(rootFlowCoordinator.shownUserID == Self.alice)
         #expect(navigationRootCoordinator.rootCoordinator !== stack, "the sign-in's stack is gone")
         #expect(!userSessionManager.logoutUserIDCalled)
-        #expect(!userSessionManager.selectAccountUserIDCalled)
+        #expect(!userSessionManager.selectAccountUserIDAnimatedCalled)
     }
 
     // MARK: - During a call
@@ -115,7 +115,7 @@ struct MultiAccountSwitcherTests {
 
         rootFlowCoordinator.handleUserSessionFlowAction(.switchAccount(userID: Self.bob))
 
-        #expect(!userSessionManager.selectAccountUserIDCalled, "a switch would end the call")
+        #expect(!userSessionManager.selectAccountUserIDAnimatedCalled, "a switch would end the call")
         #expect(navigationRootCoordinator.rootCoordinator === shownRoot)
         #expect(toastTitles.filter { $0 == Self.endCallToast }.count == 1)
     }
@@ -142,7 +142,7 @@ struct MultiAccountSwitcherTests {
         
         rootFlowCoordinator.handleUserSessionFlowAction(.switchAccount(userID: Self.bob))
         
-        #expect(!userSessionManager.selectAccountUserIDCalled, "the manager traps on an account without a live session")
+        #expect(!userSessionManager.selectAccountUserIDAnimatedCalled, "the manager traps on an account without a live session")
         #expect(navigationRootCoordinator.rootCoordinator === shownRoot)
         #expect(!toastTitles.contains(Self.endCallToast))
     }
@@ -155,7 +155,7 @@ struct MultiAccountSwitcherTests {
         
         rootFlowCoordinator.handleUserSessionFlowAction(.switchAccount(userID: Self.carol))
         
-        #expect(!userSessionManager.selectAccountUserIDCalled, "the manager traps on an account without a live session")
+        #expect(!userSessionManager.selectAccountUserIDAnimatedCalled, "the manager traps on an account without a live session")
         #expect(navigationRootCoordinator.rootCoordinator === shownRoot)
         #expect(!toastTitles.contains(Self.endCallToast), "it couldn't be switched to anyway")
     }
@@ -263,10 +263,10 @@ struct MultiAccountSwitcherRingTests {
                                                               callbacksPublisher: userSessionManagerCallbacks.eraseToAnyPublisher()))
         userSessionManager.userIDs = [Self.alice, Self.bob]
         userSessionManager.sessionForClosure = { sessions[$0] }
-        userSessionManager.selectAccountUserIDClosure = { [userSessionManagerCallbacks] userID in
+        userSessionManager.selectAccountUserIDAnimatedClosure = { [userSessionManagerCallbacks] userID, _ in
             guard let selected = sessions[userID] else { return }
             userSessionManager.activeSession = selected
-            userSessionManagerCallbacks.send(.didSelectAccount(userID: userID))
+            userSessionManagerCallbacks.send(.didSelectAccount(userID: userID, animated: false))
         }
         self.userSessionManager = userSessionManager
         callKitService = CallKitService(callProvider: callProvider, callController: RingCallController(), roomRouting: recents.routing)
@@ -296,7 +296,7 @@ struct MultiAccountSwitcherRingTests {
         
         rootFlowCoordinator.handleUserSessionFlowAction(.switchAccount(userID: Self.bob))
         
-        #expect(!userSessionManager.selectAccountUserIDCalled, "a switch would drop the ring")
+        #expect(!userSessionManager.selectAccountUserIDAnimatedCalled, "a switch would drop the ring")
         #expect(toastTitles.contains(Self.endCallToast))
     }
     
@@ -322,7 +322,7 @@ struct MultiAccountSwitcherRingTests {
         
         rootFlowCoordinator.handleUserSessionFlowAction(.switchAccount(userID: Self.bob))
         
-        #expect(!userSessionManager.selectAccountUserIDCalled, "a switch would drop the accepted call")
+        #expect(!userSessionManager.selectAccountUserIDAnimatedCalled, "a switch would drop the accepted call")
         #expect(toastTitles.contains(Self.endCallToast))
     }
     
@@ -337,7 +337,7 @@ struct MultiAccountSwitcherRingTests {
         
         rootFlowCoordinator.handleUserSessionFlowAction(.switchAccount(userID: Self.bob))
         
-        #expect(userSessionManager.selectAccountUserIDReceivedInvocations == [Self.bob])
+        #expect(userSessionManager.selectAccountUserIDAnimatedReceivedInvocations.map(\.userID) == [Self.bob])
         #expect(!toastTitles.contains(Self.endCallToast))
     }
     

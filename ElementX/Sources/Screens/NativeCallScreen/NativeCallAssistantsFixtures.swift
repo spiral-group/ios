@@ -6,6 +6,7 @@
 
 import Combine
 import Foundation
+import MatrixRustSDK
 
 enum NativeCallAssistantsLabState: String, CaseIterable, Identifiable {
     case empty = "1 Empty"
@@ -57,7 +58,7 @@ enum NativeCallAssistantsLabModel {
 
     /// `myLanguageStore`: a test that picks an assistant or a language passes its own, so the device's choice isn't
     /// left behind for the tests after it.
-    static func make(_ state: NativeCallAssistantsLabState, myLanguageStore: NativeCallMyLanguageStore = .standard) -> NativeCallScreenViewModel {
+    static func make(_ state: NativeCallAssistantsLabState, myLanguageStore: NativeCallMyLanguageStore = .onDevice(of: nil)) -> NativeCallScreenViewModel {
         let isPrivate = state == .pocketInterpreter
         let rtcSession = MatrixRTCSessionMock()
         rtcSession.underlyingOwnIdentity = "\(me):DEVICE"
@@ -65,13 +66,13 @@ enum NativeCallAssistantsLabModel {
         let viewModel = NativeCallScreenViewModel(session: NativeCallSession(rtcSession: rtcSession,
                                                                              isRoomEncrypted: true,
                                                                              notifyRoom: false,
-                                                                             configuration: .init(media: .audio, scope: isPrivate ? .assistant : .group),
+                                                                             configuration: .init(media: .audio, scope: isPrivate ? .assistant : .group,
+                                                                                                  chat: .init(joined: [me, myAgent], hinted: [])),
                                                                              transport: NativeCallScreen_Previews.makePreviewTransport()),
                                                   callKitService: CallKitServiceMock(.init()),
                                                   agentCenter: NativeAgentCenterController(agentPlatformService: nil,
                                                                                            roomID: "!lab:example.org",
-                                                                                           roomMemberMxids: { [] },
-                                                                                           inviteAgent: { _ in false }),
+                                                                                           room: .none),
                                                   appMediator: AppMediatorMock(.init()),
                                                   audioRouting: .inert,
                                                   isVideoCall: false,
@@ -87,7 +88,7 @@ enum NativeCallAssistantsLabModel {
                                     myAgent: .init(displayName: "Alex Sample · assistant"),
                                     person: .init(displayName: "Mira Testova"),
                                     personAgent: .init(displayName: "Mira Testova · assistant")]
-        viewState.agentClaims.documents = documents(state)
+        viewState.setAgents(documents(state), languages: languages(state))
         if state == .nothingToTranslate {
             viewState.bindings.assistantConfirmation = .nothingToTranslate
         }
@@ -107,96 +108,91 @@ enum NativeCallAssistantsLabModel {
 
     // MARK: - Pieces
 
-    private static let catalog: [VoiceControlsCatalogLanguage] = [.init(code: "en", label: "English"),
-                                                                  .init(code: "fr", label: "French"),
-                                                                  .init(code: "uk", label: "Ukrainian")]
+    private static let catalog: [SpiralCatalogLanguage] = [.init(code: "en", displayName: "English"),
+                                                                  .init(code: "fr", displayName: "French"),
+                                                                  .init(code: "uk", displayName: "Ukrainian")]
 
-    private static let candidate = NativeAgentCenterCandidate(id: candidateID,
-                                                              mxid: myAgent,
-                                                              displayName: "Alex Sample · assistant",
-                                                              avatarURL: nil,
-                                                              isRoomMember: true)
-
+    /// The Agent Center in that state, reached through Rust's own steps.
     private static func snapshot(_ state: NativeCallAssistantsLabState) -> NativeAgentCenterSnapshot {
-        var snapshot = NativeAgentCenterSnapshot(isConfigured: true, isAvailable: true,
-                                                 isLoading: false,
-                                                 sessions: [],
-                                                 candidates: [candidate],
-                                                 availableLanguages: catalog)
-        snapshot.ownAgentMxids = [myAgent]
+        let fixture = NativeAgentCenterFixture()
+        if state == .stillJoining {
+            // Added 25 s ago. From the first read on: Rust's clock never goes back.
+            fixture.now -= 25000
+        }
+        fixture.catalog = catalog
+        fixture.ownAgents = [.init(id: candidateID, mxid: myAgent, displayName: "Alex Sample · assistant", avatarMxc: nil,
+                                   lifecycleState: state == .paused ? "suspended" : "active")]
+        fixture.canKick = state == .moderator || state == .removalRefused
+        fixture.isReachable = state != .unavailable
+        fixture.sessions = session(state).map { [$0] } ?? []
+        fixture.joinCheck = switch state {
+        case .consentOwner: "ai_consent_owner"
+        case .consentRoom: "ai_consent_room"
+        case .askToJoin: "ask_to_join"
+        case .budget: "budget_reached"
+        case .categoryPaused: "category_paused"
+        default: "ok"
+        }
+        fixture.load()
+        fixture.check()
         switch state {
-        case .empty, .moderator, .alone:
-            break
         case .removalRefused:
-            snapshot.lastError = .unavailable("kick refused")
-            snapshot.lastErrorScope = .foreign(personAgent)
-        case .delivered:
-            snapshot.sessions = [NativeAgentCenterSession(sessionID: sessionID, agentMxid: myAgent, canControl: true, isEnding: false,
-                                                          recording: .init(isEnabled: true, revision: 2, delivery: .delivered(target: "owner_dm"), isStopped: true),
-                                                          summary: .init(isEnabled: true, revision: 2, delivery: .failed, isStopped: false),
-                                                          translation: .unknown,
-                                                          conversation: .init(isAvailable: true, revision: 0))]
-        case .listeningNotesRecording:
-            snapshot.sessions = [session(recording: true, summary: true)]
-        case .talks:
-            snapshot.sessions = [session(conversation: .init(isAvailable: true, revision: 1))]
-        case .translatingYou, .languagePicked:
-            snapshot.sessions = [session(translation: translation(.init(source: "override", style: "simultaneous", forLanguage: "en",
-                                                                        lanes: [.init(speaker: person, language: "en")])))]
-        case .twoAssistants:
-            snapshot.sessions = [session()]
-        case .paused:
-            snapshot.candidates = [NativeAgentCenterCandidate(id: candidateID, mxid: myAgent, displayName: candidate.displayName,
-                                                              avatarURL: nil, isRoomMember: true, isPaused: true)]
-        case .consentOwner:
-            snapshot.joinChecks = [candidateID: .aiConsentOwner]
-        case .consentRoom:
-            snapshot.joinChecks = [candidateID: .aiConsentRoom]
-        case .askToJoin:
-            snapshot.joinChecks = [candidateID: .askToJoin]
-        case .budget:
-            snapshot.joinChecks = [candidateID: .budgetReached]
-        case .categoryPaused:
-            snapshot.joinChecks = [candidateID: .categoryPaused(.untilChanged)]
-        case .translationPaused:
-            var paused = NativeAgentCenterTranslation.unknown
-            paused.effective.forLanguage = "en"
-            paused.effective.stoppedReason = .translationPaused
-            paused.effective.pause = .untilChanged
-            snapshot.sessions = [session(summary: true, translation: paused)]
-        case .joining:
-            // No start time: «Joining…» then never turns into «Still joining…» 20 s after the fixture was made, however
-            // late a snapshot renders it.
-            snapshot.sessions = [session()]
+            fixture.run(fixture.center.removeFromChat(agentMxid: personAgent, nowMs: fixture.now))
         case .stillJoining:
-            snapshot.sessions = [session()]
-            snapshot.joinStartedAt = [sessionID: Date(timeIntervalSinceNow: -25)]
+            fixture.sessions = [session(id: sessionID, state: "pending_join")]
+            fixture.run(fixture.center.attach(agentId: candidateID, params: SpiralAssistantJob.summary.attachParams(translation: nil), job: nil, nowMs: fixture.now))
+            fixture.now += 25000
         case .joinFailed:
-            snapshot.joinFailures = [candidateID: .failed]
-        case .standby:
-            snapshot.sessions = [session(translation: translation(.init(source: "room_tool", style: "simultaneous", forLanguage: "en", isStandby: true)))]
-        case .startTranslation, .notesAsked:
-            snapshot.translationFacts.languages = [person: "fr"]
-        case .nothingToTranslate:
-            // Mira speaks English too: «Translate into English» would translate nobody.
-            snapshot.translationFacts.languages = [person: "en"]
-        case .syncing:
-            snapshot.sessions = [session(translation: translation(.init(source: "override", style: "simultaneous", forLanguage: "en", isSyncing: true)))]
-        case .ownerLeft:
+            fixture.sessions = [session(id: sessionID, state: "pending_join")]
+            fixture.run(fixture.center.attach(agentId: candidateID, params: SpiralAssistantJob.summary.attachParams(translation: nil), job: nil, nowMs: fixture.now))
+            fixture.sessions = []
+            fixture.endReason = "error"
+            fixture.look(after: 2000)
+        default:
             break
+        }
+        return fixture.snapshot()
+    }
+
+    /// Your assistant's session, in the states that have one read.
+    private static func session(_ state: NativeCallAssistantsLabState) -> NativeAgentCenterFixture.Session? {
+        var session = session(id: sessionID)
+        switch state {
+        case .delivered:
+            session.recording = .init(isEnabled: true, isStopped: true, revision: 2, delivery: "delivered", target: "owner_dm")
+            session.summary = .init(isEnabled: true, revision: 2, delivery: "failed")
+        case .listeningNotesRecording:
+            session.recording.isEnabled = true
+            session.recording.delivery = "pending"
+            session.summary.isEnabled = true
+        case .translatingYou, .languagePicked:
+            session.translation = NativeAgentCenterFixture.Session.translation(into: "en", lanes: [person])
+        case .translationPaused:
+            session.summary.isEnabled = true
+            session.translation = NativeAgentCenterFixture.Session.translation(into: "en", isPaused: true)
+        case .standby:
+            session.translation = NativeAgentCenterFixture.Session.translation(into: "en", source: "room_tool", isStandby: true)
+        case .syncing:
+            session.translation = NativeAgentCenterFixture.Session.translation(into: "en", isSyncing: true)
         case .pocketInterpreter:
-            snapshot.sessions = [session(translation: translation(.init(source: "override", style: "consecutive", pocket: ["en", "fr"],
-                                                                        lanes: [.init(speaker: me, language: "en"), .init(speaker: me, language: "fr")])))]
-        case .lateSessionList:
-            snapshot.sessions = []
-        case .unavailable:
-            snapshot = NativeAgentCenterSnapshot(isConfigured: true, isAvailable: false, isLoading: false)
-            snapshot.lastError = .unavailable("lab")
+            session.translation = NativeAgentCenterFixture.Session.interpreter(["en", "fr"], of: me)
+        case .joining:
+            // Added on another device: this one doesn't know when, so «Joining…» never turns into «Still joining…» 20 s
+            // after the fixture was made, however late a snapshot renders it.
+            session.state = "pending_join"
+        case .talks, .twoAssistants:
+            break
+        default:
+            return nil
         }
-        if state == .moderator || state == .removalRefused {
-            snapshot.canRemoveOthersFromChat = true
-        }
-        return snapshot
+        // Talking and translating exclude each other (ADR-0094 D11); a paused translation runs no more.
+        session.isTalkAvailable = session.translation["source"] as? String == "off" || state == .translationPaused
+        return session
+    }
+
+    private static func session(id: String, state: String = "active") -> NativeAgentCenterFixture.Session {
+        NativeAgentCenterFixture.Session(id: id, agent: myAgent, state: state,
+                                         recording: .init(revision: 1), summary: .init(revision: 1), translationRevision: 1, talkRevision: 1)
     }
 
     private static func participants(_ state: NativeCallAssistantsLabState) -> [NativeCallParticipant] {
@@ -218,7 +214,7 @@ enum NativeCallAssistantsLabModel {
         return people
     }
 
-    private static func documents(_ state: NativeCallAssistantsLabState) -> [String: SpiralAgentStateReader.AgentClaim] {
+    private static func documents(_ state: NativeCallAssistantsLabState) -> [String: SpiralAgentState] {
         switch state {
         case .listeningNotesRecording: [myAgent: .make(recording: true, summaryArmed: true)]
         case .talks: [myAgent: .make(conversation: true)]
@@ -227,9 +223,8 @@ enum NativeCallAssistantsLabModel {
         case .standby: [myAgent: .make(translation: standby(for: "en", owner: me))]
         case .syncing: [myAgent: .make(translation: standby(for: "en", owner: me))]
         case .pocketInterpreter:
-            [myAgent: .make(translation: .init(isActive: true, style: .consecutive, source: .override, forLanguage: nil, pocket: ["en", "fr"],
-                                               owner: me, lanes: [.init(speaker: me, language: "en"), .init(speaker: me, language: "fr")],
-                                               stoppedReason: nil))]
+            [myAgent: .make(translation: .make(isActive: true, style: .consecutive, source: .override, pocket: ["en", "fr"],
+                                               owner: me, lanes: [.init(speaker: me, language: "en"), .init(speaker: me, language: "fr")]))]
         case .twoAssistants:
             [myAgent: .make(),
              personAgent: .make(translation: live(for: "en", owner: person, lanes: [.init(speaker: me, language: "en")]), recording: true)]
@@ -237,42 +232,34 @@ enum NativeCallAssistantsLabModel {
             // Translates you into English: a lane Mira hears.
             [personAgent: .make(translation: live(for: "en", owner: person, lanes: [.init(speaker: me, language: "en")]), recording: true)]
         case .ownerLeft:
-            [personAgent: .make(translation: .init(isActive: false, style: nil, source: .override, forLanguage: "en", pocket: nil,
+            [personAgent: .make(translation: .make(isActive: false, source: .override, forLanguage: "en",
                                                    owner: person, lanes: [], stoppedReason: .ownerLeft),
                                 recording: true)]
         case .lateSessionList: [myAgent: .make()]
         case .translationPaused:
-            [myAgent: .make(translation: .init(isActive: false, style: nil, source: .override, forLanguage: "en", pocket: nil,
+            [myAgent: .make(translation: .make(isActive: false, source: .override, forLanguage: "en",
                                                owner: me, lanes: [], stoppedReason: .translationPaused),
                             summaryArmed: true)]
         default: [:]
         }
     }
 
-    private static func live(for language: String, owner: String, lanes: [VoiceTranslationLane]) -> SpiralAgentStateReader.TranslationClaim {
-        .init(isActive: true, style: .simultaneous, source: .override, forLanguage: language, pocket: nil, owner: owner, lanes: lanes, stoppedReason: nil)
+    /// What the people in the call publish as theirs.
+    private static func languages(_ state: NativeCallAssistantsLabState) -> [String: String] {
+        switch state {
+        case .startTranslation, .notesAsked: [person: "fr"]
+        // Mira speaks English too: «Translate into English» would translate nobody.
+        case .nothingToTranslate: [person: "en"]
+        default: [:]
+        }
     }
 
-    private static func standby(for language: String, owner: String) -> SpiralAgentStateReader.TranslationClaim {
-        .init(isActive: false, style: .simultaneous, source: .roomTool, forLanguage: language, pocket: nil, owner: owner, lanes: [], stoppedReason: nil)
+    private static func live(for language: String, owner: String, lanes: [SpiralTranslationLane]) -> SpiralAgentTranslation {
+        .make(isActive: true, style: .simultaneous, source: .override, forLanguage: language, owner: owner, lanes: lanes)
     }
 
-    private static func session(recording: Bool = false,
-                                summary: Bool = false,
-                                translation: NativeAgentCenterTranslation = .unknown,
-                                conversation: NativeAgentCenterConversation = .init(isAvailable: true, revision: 0)) -> NativeAgentCenterSession {
-        NativeAgentCenterSession(sessionID: sessionID,
-                                 agentMxid: myAgent,
-                                 canControl: true,
-                                 isEnding: false,
-                                 recording: .init(isEnabled: recording, revision: 1, delivery: recording ? .pending : .notArmed, isStopped: false),
-                                 summary: .init(isEnabled: summary, revision: 1, delivery: .notArmed, isStopped: false),
-                                 translation: translation,
-                                 conversation: translation.isOn ? .init(isAvailable: false, revision: conversation.revision) : conversation)
-    }
-
-    private static func translation(_ effective: VoiceControlsEffective) -> NativeAgentCenterTranslation {
-        NativeAgentCenterTranslation(effective: effective, revision: 1)
+    private static func standby(for language: String, owner: String) -> SpiralAgentTranslation {
+        .make(isActive: false, style: .simultaneous, source: .roomTool, forLanguage: language, owner: owner)
     }
 
     private static func participant(_ userID: String,

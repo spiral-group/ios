@@ -136,9 +136,9 @@ final class RoomMembersFlowCoordinator: FlowCoordinatorProtocol {
              .userProfile, .call, .settings, .chatBackupSettings,
              .share, .transferOwnership, .thread, .search:
             break
-        case .approvalDetail, .verificationDetail, .publicProfile:
+        case .approvalDetail, .publicProfile:
             break // AGENT-PLATFORM: handled by AgentsTabFlowCoordinator.
-        case .aiConsentSettings:
+        case .aiConsentSettings, .phoneNumberSettings, .refusedCall:
             break // AGENT-PLATFORM (decision 150): handled by the settings flow.
         case .catalogTemplate:
             break // AGENT-PLATFORM (decision 111): handled by ChatsTabFlowCoordinator.

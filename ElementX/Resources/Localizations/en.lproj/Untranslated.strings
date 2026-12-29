@@ -109,7 +109,6 @@
 "screen_notifications_hub_empty_title" = "You're all caught up";
 "screen_notifications_hub_empty_subtitle" = "Approvals, consent requests and your agents' activity will appear here.";
 "screen_notifications_hub_kind_approval" = "Approval";
-"screen_notifications_hub_kind_verification" = "Verification";
 
 /* AGENT-PLATFORM (Brief 0063 Slice 4): personal listening. */
 /* Brief 0062 parity — the two-tier booth editor. */
@@ -249,9 +248,8 @@
 
 /* AGENT-PLATFORM: short user-friendly notification bodies (S171 NSE polish).
  * NSE replaces the bot's raw markdown-flavoured DM body with one of
- * these whenever it stamps a Category.approval /
- * verification — so the lock-screen banner reads naturally instead
- * of starting with "📝 Approval requested for agent ...". */
+ * these whenever it stamps a Category.approval, so the lock-screen banner
+ * reads naturally instead of starting with "📝 Approval requested for agent ...". */
 "notification_approval_body" = "Your agent is waiting for your OK on a message. Tap to review.";
 /* AGENT-PLATFORM (Brief 0078): the approval push by escalation; the line above when the NSE cannot read the approval. */
 "notification_approval_body_first_contact" = "Someone new wrote to your agent. Review its reply before it goes out.";
@@ -259,33 +257,8 @@
 "notification_approval_body_rule_match" = "A message matched one of your agent's rules, so it needs your OK to reply. Tap to review.";
 /* AGENT-PLATFORM (decision 38): a block request — the agent asks before it blocks the sender of a message. */
 "notification_approval_body_block_sender" = "Your agent wants to block someone. Tap to review.";
-"notification_verification_body" = "Someone wants to verify your agent. Tap to compare emojis.";
 /* AGENT-PLATFORM (decision 96): a Spiral push of a kind this build does not know. */
 "notification_spiral_needs_update_body" = "Update the app to see this.";
-
-/* AGENT-PLATFORM: dashboard row that opens the verifications list (S156). */
-
-/* AGENT-PLATFORM: strings for the Verifications list screen (S156). */
-
-/* AGENT-PLATFORM: strings for the Verification detail screen (S156). */
-"screen_verification_detail_title" = "Verify";
-"screen_verification_detail_loading_title" = "Loading verification";
-"screen_verification_detail_loading_subtitle" = "Fetching the latest state from your agent.";
-"screen_verification_detail_waiting_title" = "Waiting for emojis";
-"screen_verification_detail_waiting_subtitle" = "Your agent and the requester are still exchanging keys. Pull down to refresh once they're ready.";
-"screen_verification_detail_compare_title" = "Compare emojis";
-"screen_verification_detail_compare_subtitle" = "These seven emojis should match what the requester sees, in the same order.";
-"screen_verification_detail_warning" = "Do not rely on Matrix to confirm the match. Compare with the requester through a different trusted channel — phone, in person, or Signal — before tapping They match. Rubber-stamping defeats the point.";
-"screen_verification_detail_action_match" = "They match";
-"screen_verification_detail_action_mismatch" = "They don't match";
-"screen_verification_detail_awaiting_title" = "Almost done";
-"screen_verification_detail_awaiting_subtitle" = "You confirmed. Now waiting for the other side to send their confirmation.";
-"screen_verification_detail_confirmed_title" = "Verified";
-"screen_verification_detail_confirmed_subtitle" = "Your agent and the requester have completed cross-signing.";
-"screen_verification_detail_cancelled_title" = "Verification cancelled";
-"screen_verification_detail_cancelled_subtitle" = "This verification was cancelled. You can ask the requester to try again from their side.";
-"screen_verification_detail_cancelled_remote_subtitle" = "The other side cancelled the verification, or it timed out before a decision was made.";
-"screen_verification_detail_rejected_subtitle" = "You rejected the verification. The requester has been notified.";
 
 /* AGENT-PLATFORM: dashboard row that opens the activity timeline (Phase R3.5 E1). */
 
@@ -621,6 +594,12 @@
 "screen_native_call_failure_connect" = "Could not connect to the call.";
 "screen_native_call_failure_audio_reset" = "The call audio was reset by the system.";
 "screen_native_call_failure_disconnected" = "The call disconnected.";
+"screen_native_call_ring_refused_identity" = "%1$@'s verified identity was reset, so the call wasn't placed. If you call, their verification will be withdrawn in all chats.";
+"screen_native_call_ring_refused_device" = "%1$@ has a device that isn't verified, so the call wasn't placed. If you call, you'll keep accepting that device, in all chats.";
+"screen_native_call_ring_refused_own_device" = "One of your devices isn't verified, so the call wasn't placed. If it's yours, open Spiral on it and verify it there. If it isn't, remove it in Settings → Security → Devices & sessions.";
+"screen_native_call_ring_refused_keys" = "Couldn't secure the call. Try again, and check that this device is verified.";
+"screen_native_call_ring_refused_withdraw_and_call" = "Withdraw verification and call";
+"screen_native_call_ring_refused_call_anyway" = "Call anyway";
 "screen_native_call_participant_connecting" = "Connecting…";
 "screen_native_call_participant_waiting_for_keys" = "Waiting for encryption…";
 
@@ -716,6 +695,7 @@
 
 /* Phase 6 (G11, G12) — ended call tiles (`17 · Call tiles in chat`). */
 "screen_native_call_tile_missed" = "Missed call";
+"screen_native_call_tile_missed_group" = "Missed group call";
 "screen_native_call_tile_call_back" = "Tap to call back";
 "screen_native_call_tile_outgoing" = "Outgoing call";
 "screen_native_call_tile_incoming" = "Incoming call";
@@ -725,6 +705,11 @@
 "screen_native_call_tile_cancelled" = "Cancelled call";
 "screen_native_call_tile_group" = "Group call";
 "screen_native_call_tile_not_joined" = "You didn't join";
+
+/* The list separator: joins the items of every short inline list in Spiral's own screens («4 chats · 2 tools»,
+   a call's title and length, a date and a position). Named for its first use, a call's length; one string with
+   Android. Arabic-script languages use «، » — beside Persian digits a «·» reads as a zero. */
+"common_call_length_separator" = " · ";
 
 /* Brief 0066 / ADR-0007 — Interactive Posts.
 
@@ -746,6 +731,10 @@
 "screen_room_interactive_draft_publishing" = "Publishing…";
 "screen_room_interactive_draft_published" = "Published";
 "screen_room_interactive_draft_bad_digest" = "This draft cannot be published: its code and its digest do not agree.";
+/* AGENT-PLATFORM (1.0.5, large posts): a draft whose code file the server no longer has (operator 2026-12-21). */
+"screen_room_interactive_draft_file_gone" = "This draft can't be opened anymore";
+/* AGENT-PLATFORM (1.0.5, D10): a published post whose file the server no longer has (operator 2026-12-21). */
+"screen_room_interactive_post_file_gone" = "This post can't be opened.";
 "screen_room_interactive_draft_by_agent" = "Generated by your agent";
 "screen_room_attachment_interactive_post" = "Interactive post";
 "screen_room_interactive_post_pick_agent_title" = "Who should build it?";
@@ -810,6 +799,7 @@
 "screen_post_failed_to_start" = "Couldn't start this post";
 "screen_post_tap_to_open" = "Tap to open";
 "screen_post_try_again_later" = "Couldn't open this post right now. Try again";
+"screen_post_not_opened_unencrypted" = "Unencrypted post not opened.";
 /* AGENT-PLATFORM (1.0.4, lane CD; operator 2026-12-06, «Повтор, інакше підказка»): the person's own move in a post lost its place to someone else's and was not sent again (W9 own_write, refused). Shown as a short toast over the post. */
 "screen_interactive_post_move_not_counted" = "Someone moved first, so your move didn't count.";
 "screen_room_interactive_generating_hint" = "Usually under a minute";
@@ -892,6 +882,10 @@
 "screen_start_invited_by" = "%1$@ invited you to Spiral";
 "screen_start_invited" = "You were invited to Spiral";
 "screen_start_invited_hint" = "Create an account to join.";
+/* AGENT-PLATFORM (1.0.5): an invitation link that can't be used. The words are the sign-in page's, letter for letter (identity-login, `invite.state.*`): change both. */
+"screen_start_invitation_expired" = "This invitation is no longer valid. Ask for a new one.";
+"screen_start_invitation_used_up" = "Everyone this invite allowed has already joined. Ask another person in Spiral for an invite.";
+"screen_start_invitation_unknown" = "There is no such invitation.";
 "invite_link_opened_while_signed_in" = "That is an invitation to join Spiral — you already have.";
 "screen_invite_people_share_message" = "Join me on Spiral — %1$@";
 "screen_invite_people_share_message_with_clip" = "Join me on Spiral — %1$@\nOn iPhone: %2$@";
@@ -905,6 +899,9 @@
 "screen_invite_people_seat_taken" = "Taken";
 "screen_invite_people_chain_footer" = "One link for %1$d people, and it doesn't renew. Tap a person to open their profile.";
 "screen_invite_people_all_used" = "All invitations used";
+"screen_invite_people_nobody_yet" = "Nobody invited yet";
+"screen_invite_people_everyone" = "Everyone you invited";
+"screen_invite_people_unlimited_footer" = "One link for any number of people. Tap a person to open their profile.";
 // Brief 0073 — client-rendered notices (com.spiral.notice).
 // Localazy: change %1$@ -> %1$s
 "notice_referral_joined" = "%1$@ joined Spiral through your invitation.";
@@ -975,6 +972,9 @@
 /* AGENT-PLATFORM (Brief 0079): notices the server used to write in English. Localazy: change %1$@ -> %1$s */
 "notice_reply_failed_title" = "Couldn't answer";
 "notice_reply_failed_body" = "Something went wrong on my side. Please send it again.";
+/* AGENT-PLATFORM (1.0.5, DECISIONS 2026-12-19): the reply failed after the agent made the change asked for, so sending again would make it twice. The operator's words. */
+"notice_action_done_reply_failed_title" = "Done, no reply";
+"notice_action_done_reply_failed_body" = "Done, but I couldn't reply. No need to send it again.";
 /* AGENT-PLATFORM (coverage walk F7): the content check held the agent's reply back. No "send it again": a resend meets the same check. */
 "notice_reply_withheld_title" = "Reply held back";
 "notice_reply_withheld_body" = "My reply was held back by the automatic content check, so I didn't send it.";
@@ -1173,7 +1173,13 @@
 "screen_signout_preference_item_spiral" = "Sign out";
 "screen_signout_confirmation_dialog_title_spiral" = "Sign out?";
 "screen_signout_confirmation_dialog_content_spiral" = "This device will be signed out of Spiral. You'll need to sign in again to use your account here.";
+"screen_signed_out_title_spiral" = "Signed out on this device";
+"screen_signed_out_content_spiral" = "Your account was signed out here, from another device or the web, or the account was deleted. To keep using Spiral, sign in or create an account.";
 "screen_signout_confirmation_dialog_submit_spiral" = "Sign out";
+"screen_signout_server_unreachable_title_spiral" = "Can't reach the server";
+"screen_signout_server_unreachable_content_spiral" = "If you sign out now, this device stays in your account's list of devices. You can remove it there later, or stay signed in and try again when you're online.";
+"screen_signout_server_unreachable_only_device_spiral" = "If this is your only device, you'll need your recovery key to restore your encrypted chats.";
+"screen_signout_server_unreachable_submit_spiral" = "Sign out anyway";
 "screen_agent_room_tool_audience_anyone" = "for everyone";
 "screen_agent_room_tool_audience_others" = "for everyone but me";
 "screen_agent_room_tool_audience_owner" = "only for me";
@@ -1188,6 +1194,7 @@
 "screen_agent_detail_already_in_chat" = "The agent is already in this chat";
 "screen_agent_detail_add_to_chat_empty_title" = "No chats to add it to";
 "screen_agent_detail_add_to_chat_empty_message" = "An agent joins a group chat you're in. It can't be added to a chat with one other person, or to a chat it's already in. Start a group chat, then come back here.";
+"screen_agent_detail_add_to_chat_empty_no_invite_message" = "Your group chats don't let you invite people. Ask a chat's admin to let you, or start a group chat of your own.";
 "screen_agent_detail_chats_section" = "Chats";
 "screen_agent_edit_tone_friendly" = "Friendly";
 "screen_agent_edit_tone_business" = "Businesslike";
@@ -1195,7 +1202,7 @@
 "screen_agent_edit_tone_brief" = "Brief and to the point";
 "screen_agent_edit_tone_custom" = "Your own";
 "screen_agent_edit_voice_language" = "Call and summary language";
-"screen_agent_edit_voice_language_footer" = "The assistant always answers in the language you speak. This sets how it hears calls and the language of call summaries.";
+"screen_agent_edit_voice_language_footer" = "The assistant starts calls in this language and switches if you ask or start speaking another. Call summaries are in this language too.";
 "screen_agents_paused" = "Paused";
 "screen_agents_action_edit" = "Edit";
 "screen_agent_detail_pause" = "Pause";
@@ -1251,9 +1258,10 @@
 "notification_approval_action_not_sent_no_account_body" = "Open the request in Spiral to decide.";
 /* AGENT-PLATFORM (1.0.4, multi-account): a tapped push of another account that wasn't opened, said as a toast. The first while a call is live (a switch would end it); the wait for the account's session ending is said below. */
 "screen_account_route_end_call_to_switch" = "End the call to switch accounts.";
-/* AGENT-PLATFORM (1.0.4, multi-account iOS-3): a call back from Recents that opens nothing, said as a toast. The first when the entry's account isn't signed in, the second for an entry from before 1.0.4 that more than one account has. */
+/* AGENT-PLATFORM (1.0.4, multi-account iOS-3): a call back from Recents that opens nothing, said as a toast. The first when the entry's account isn't signed in, the second for an entry from before 1.0.4 that more than one account has. `person_not_found_ios` (1.0.5, EN and UK approved by the operator 2026-12-23): Spiral was tapped on the card of a contact in the iPhone's Contacts who isn't found by their number. */
 "screen_call_back_sign_in_to_account" = "Sign in to that account to call back.";
 "screen_call_back_open_chat" = "Open the chat to call back.";
+"screen_call_back_person_not_found_ios" = "Spiral can't find this person by their number.";
 /* AGENT-PLATFORM (1.0.4, multi-account): a tapped push of another account whose 10 s wait for the account's session ended, said as a toast. The first when the account came up just then (the switcher offers it), the second while it is still restoring (the switcher doesn't list it yet; trying again means switching to it in a moment — the push is spent). */
 "screen_account_route_not_opened" = "Switch to that account to see it.";
 "screen_account_route_still_loading" = "That account is still loading. Try again in a moment.";
@@ -1346,15 +1354,16 @@
 "screen_feed_composer_error_not_accepted_message" = "A post needs some text and at most 5,000 characters.";
 "screen_feed_composer_error_unsupported_message" = "The feed can't take this kind of post yet.";
 "screen_feed_composer_error_server_message" = "Something went wrong on Spiral's side. Try again; trying again won't post it twice.";
-"screen_feed_rules_title" = "A few simple rules";
-"screen_feed_rules_intro" = "The feed is for everyone on Spiral. To keep it a good place:";
-"screen_feed_rules_kind" = "Be kind. No hate, harassment or threats.";
-"screen_feed_rules_no_harm" = "Nothing that harms people, and never sexual content involving minors.";
+"screen_feed_rules_title" = "Feed rules";
+"screen_feed_rules_intro" = "Everyone on Spiral can read the feed. Before your first post or comment, please read its rules.";
+"screen_feed_rules_kind" = "Be kind: no hate, harassment or threats.";
+"screen_feed_rules_no_harm" = "No sexual content, and never anything that sexualises or endangers a child.";
 "screen_feed_rules_privacy" = "Don't share other people's private information.";
-"screen_feed_rules_no_scams" = "No scams, spam or links to harmful sites.";
+"screen_feed_rules_law" = "Nothing illegal — no drugs or weapons for sale, and no positions of troops or places of strikes.";
+"screen_feed_rules_no_scams" = "No spam, scams or links to harmful sites.";
 "screen_feed_rules_own_content" = "Post only what you have the right to share.";
-"screen_feed_rules_moderation" = "Posts are public to everyone on Spiral. A moderator reviews reports, usually within 24 hours, and may remove posts or suspend posting for breaking these rules. Questions: support@spiral.md";
-"screen_feed_rules_agree" = "Got it, post";
+"screen_feed_rules_moderation" = "Your posts and comments are public to every Spiral account. Some are held for review before they appear, and a moderator acts on reports, usually within 24 hours. Breaking these rules can get your post removed or your posting suspended. The full rules are in the Terms of Use, section 6. Questions and appeals: support@spiral.md";
+"screen_feed_rules_agree" = "Agree and post";
 "screen_feed_rules_accept_failed" = "Couldn't save your answer. Try again.";
 "screen_feed_own_posts" = "Your posts";
 "screen_feed_post_delete" = "Delete post";
@@ -1432,7 +1441,7 @@
 "screen_feed_comments_turned_off" = "Comments turned off";
 "screen_feed_comments_turned_on" = "Comments turned on";
 "screen_feed_comments_toggle_failed" = "Couldn't change the comments";
-"screen_feed_rules_agree_comment" = "Got it, comment";
+"screen_feed_rules_agree_comment" = "Agree and comment";
 "screen_feed_comment_update_required_message" = "The feed rules have changed. Update Spiral to read the new rules, then comment. Your text is kept.";
 "screen_feed_comment_read_only_message" = "You can still read the feed. Try again later.";
 "screen_feed_comment_error_link_refused_message" = "A link in your comment leads to a site that is blocked on Spiral. Remove it to send.";
@@ -1653,6 +1662,8 @@
 "common_verification_failed_spiral" = "Couldn't confirm";
 "screen_session_verification_failed_subtitle_spiral" = "The request timed out, was declined, or the emoji didn't match.";
 "a11y_session_verification_time_limited_action_required_spiral" = "You have one minute to confirm.";
+/* AGENT-PLATFORM (1.0.5; EN and UK approved by the operator 2026-12-22): verifying somebody while one of your own devices isn't verified. The two sentences after the first are those of screen_native_call_ring_refused_own_device. Both have the button screen_settings_devices_title, and name that page's place. */
+"screen_session_verification_own_device_not_verified" = "One of your devices isn't verified, so you can't verify other people yet. If it's yours, open Spiral on it and verify it there. If it isn't, remove it in Settings → Security → Devices & sessions.";
 "banner_set_up_recovery_title_spiral" = "Keep access to your messages";
 "banner_set_up_recovery_content_spiral" = "Your messages are backed up automatically. If you lose all your devices, a recovery key brings back your message history, so you don't have to start over.";
 "banner_set_up_recovery_submit_spiral" = "Create recovery key";
@@ -1762,7 +1773,7 @@
 "screen_native_call_assistants_reason_consent_room_detail" = "Assistants can join when everyone has";
 "screen_native_call_assistants_learn_more" = "Learn more";
 "screen_native_call_assistants_consent_room_explainer" = "AI in a call starts only when everyone in this chat has allowed it. Each person decides for themselves in Settings, and you can change your own choice there too.";
-"screen_native_call_assistants_reason_ask_to_join" = "Only admins can add members to this chat";
+"screen_native_call_assistants_reason_cannot_add_members" = "You can't add members to this chat";
 "screen_native_call_assistants_reason_ask_to_join_detail" = "Ask an admin to add your assistant";
 "screen_native_call_assistants_copy_id" = "Copy assistant's ID";
 "screen_native_call_assistants_reason_budget" = "Weekly limit reached";
@@ -1904,7 +1915,8 @@
 "screen_native_call_capsule_stopped_owner_left" = "%1$@ · left the call";
 "screen_native_call_assistants_status_starting" = "Starting translation…";
 "screen_native_call_translation_tool_fallback_detail" = "Uses your AI limit";
-"screen_native_call_translation_tool_footer_shared" = "You hear this chat's calls in the language you pick. If your assistant translates, everyone in the chat sees the tool.";
+"screen_native_call_translation_tool_no_assistant" = "You have no assistant in this chat.";
+"screen_native_call_translation_tool_footer_shared" = "When this is on and someone's assistant translates a call here, you hear it in the language you pick. If your assistant translates, everyone in the chat sees the tool.";
 // Localazy: change %1$@ -> %1$s
 "screen_native_call_capsule_translating_you" = "Translating you from %1$@";
 "screen_native_call_capsule_change" = "Change";
@@ -1941,7 +1953,7 @@
 
 // AGENT-PLATFORM (1.0.3 onboarding): the start screen's stories, the notifications prompt and the invited welcome.
 "screen_start_slide_privacy_title" = "Your conversations are yours";
-"screen_start_slide_privacy_subtitle" = "End-to-end encryption. No phone number, and your assistant only with your permission";
+"screen_start_slide_privacy_subtitle" = "End-to-end encryption. No phone number needed, and your assistant only with your permission";
 "screen_start_slide_calls_title" = "Calls with translation";
 "screen_start_slide_calls_subtitle" = "Your assistant joins and translates live";
 "screen_start_slide_assistant_title" = "Your assistant, close at hand";
@@ -1987,9 +1999,114 @@
 "screen_room_agents_remove_from_chat_message" = "Removes %1$@ from this chat. Its tools in this chat stop. Its owner can add it again.";
 /* AGENT-PLATFORM (1.0.4, lane AU): a quiet line under a message an agent's translation Tool skipped (the «Not translated» marker). No reason, no tap target. */
 "screen_room_timeline_not_translated" = "Not translated";
+/* The quiet line under an assistant's answer that says a machine wrote it. Small and grey, beside the time. The operator approved the Ukrainian, English and Russian words (2026-12-28). */
+"screen_room_timeline_ai_notice" = "This is AI, not a person";
 /* AGENT-PLATFORM (1.0.4): the only button of the banner shown when a contact resets their digital identity; it accepts the new identity and hides the banner (Element's «Dismiss» reads as «reject» in some languages). */
 "crypto_identity_change_pin_violation_got_it_spiral" = "Got it";
-/* AGENT-PLATFORM (1.0.4): a toast over the join screen when a post's agent DM is still an invite: the post's request wasn't sent, the person accepts the invite and makes the post again. */
-"screen_room_interactive_post_accept_invite_first" = "Accept your assistant's invite, then make the post again.";
 /* AGENT-PLATFORM (operator 2026-12-12): the room header's line while sync isn't live, so presence and typing can't be trusted. */
 "screen_room_header_connecting" = "Connecting…";
+/* AGENT-PLATFORM (1.0.5): a law on app stores applies and the App Store says the person is under 18: the app is closed, with what they can still do. */
+"screen_age_check_closed_title" = "Spiral is for adults here";
+"screen_age_check_closed_message" = "A law on app stores applies to you, and there Spiral is only for people aged 18 and over. The App Store says you are under 18.";
+"screen_age_check_again" = "Check again";
+/* A link under «Check again», and the title of the sheet it opens. */
+"screen_age_check_source_title" = "Where this comes from";
+/* «Spiral Support» stays as it is in every language: it is a link. */
+"screen_age_check_source_message" = "The App Store provides the age range from your Apple Account. Spiral can't change it. If you think it's a mistake, contact Apple or write to Spiral Support.";
+"screen_age_check_delete_account" = "Delete account";
+"screen_age_check_account_kept" = "Your account isn't deleted.";
+"screen_age_check_sign_in" = "Sign in to export or delete";
+/* The person didn't share their age range with the app. */
+"screen_age_check_share_title" = "Share your age range";
+"screen_age_check_share_message" = "A law on app stores asks Spiral to check that you are 18 or over. Spiral sees only a range, not your birth date, and doesn't keep it.";
+"screen_age_check_data_and_account" = "Data and account";
+"screen_age_check_failed" = "We couldn't check your age. Check your connection and try again.";
+"screen_age_check_try_again" = "Try again";
+
+/* AGENT-PLATFORM (1.0.5, operator 2026-12-18/19): «Report a problem» without a rageshake server mails the logs to support. The operator's words. */
+"screen_report_problem_mail_subject" = "Spiral: a problem report";
+"screen_report_problem_mail_body" = "Please describe what happened and what you expected. The app's logs are attached.";
+
+/* AGENT-PLATFORM (1.0.5, operator Q15 2026-12-20): «People in Spiral» under the chats in Chats' search. Wording approved by the operator 2026-12-20; every shipped locale carries it. */
+"screen_search_people_title" = "People in Spiral";
+"screen_search_people_has_chat" = "you have a chat";
+"screen_search_people_new_chat" = "New chat";
+
+/* AGENT-PLATFORM (1.0.5, Q9 group 5): upstream's gesture banner teaches Spiral's long press on the Settings tab; Spiral has no avatar to swipe. Wording approved by the operator 2026-12-21; every shipped locale carries it. */
+"banner_swipe_avatar_title" = "Hold your avatar to switch accounts";
+"banner_swipe_avatar_content" = "Touch and hold your avatar on the Settings tab to switch between your accounts without opening Settings.";
+
+/* AGENT-PLATFORM (1.0.5, the Calls tab, Contacts and the phone number; EN and UK approved by the operator 2026-12-22). The Calls tab. «Calls» is also the screen's title and its first part. The two «history» texts belong to deleting one row and a row «(2)». */
+"screen_home_tab_calls" = "Calls";
+"screen_calls_filter_all" = "All calls";
+"screen_calls_filter_missed" = "Missed";
+"screen_calls_delete_title" = "Delete this call?";
+"screen_calls_delete_message" = "It goes from the history on all your devices. The chat still shows the call.";
+"screen_calls_delete_several_message" = "They go from the history on all your devices. The chat still shows them.";
+"screen_calls_delete_failed" = "Couldn't delete it. Try again.";
+"screen_calls_loading_older" = "Loading older calls…";
+"screen_calls_empty_title" = "No calls yet";
+"screen_calls_empty_message" = "Calls from all your chats will show up here.";
+"screen_calls_empty_action" = "Find someone to call";
+"screen_calls_empty_missed_title" = "No missed calls";
+
+/* AGENT-PLATFORM (1.0.5): a call started while the person is in another one asks first. %1$@: whom or which chat they call. EN and UK approved by the operator 2026-12-23. */
+"screen_calls_end_current_title" = "End the current call?";
+"screen_calls_end_current_message" = "Calling %1$@ ends the call you're in.";
+"screen_calls_end_current_action" = "End and call";
+/* AGENT-PLATFORM (1.0.5; EN and UK approved by the operator 2026-12-23): a notification: a second call started with the app off the screen (Siri, CarPlay) during another call doesn't start. %1$@ is a person or a group. */
+"notification_call_not_started_title" = "Call not started";
+"notification_call_not_started_message" = "You're already in a call. End it to call %1$@.";
+
+/* The Calls tab's second part, Contacts. «Only codes…» is a privacy promise: a translation says no more and no less. `_android`: Android's Contacts app; `_ios`: iOS's limited access. `call_after_invite` is in the question before a new chat that a call button asked for; EN and UK approved by the operator 2026-12-22, `find_message` on 2026-12-23. */
+"screen_contacts_title" = "Contacts";
+"screen_contacts_section_on_spiral" = "Already on Spiral";
+"screen_contacts_section_chats" = "People you chat with";
+"screen_contacts_section_assistants" = "Assistants";
+"screen_contacts_add_number_title" = "See who you know here";
+"screen_contacts_add_number_message" = "Add your phone number to see who from your contacts is on Spiral.";
+"screen_contacts_find_title" = "Find people you know";
+"screen_contacts_find_message" = "See who from your contacts is already on Spiral. Only codes made from the numbers (hashes) are sent, no names.";
+"screen_contacts_find_privacy" = "Only codes made from the numbers (hashes) are sent. Names and numbers stay on your phone, and the server doesn't keep the codes.";
+"screen_contacts_find_buttons_android" = "Spiral also adds its call and message buttons to these people in your Contacts app.";
+"screen_contacts_denied_title" = "No access to your contacts";
+"screen_contacts_denied_message" = "To see who is on Spiral, allow access to contacts in Settings.";
+"screen_contacts_limited_title_ios" = "Spiral sees only the contacts you chose";
+"screen_contacts_limited_message_ios" = "To add more, tap Contacts in Settings.";
+"screen_contacts_limited_action_ios" = "Choose more contacts";
+"screen_contacts_nobody_found_title" = "Nobody from your contacts yet";
+"screen_contacts_nobody_found_message" = "Some people may have chosen not to be found by number.";
+"screen_contacts_check_failed_title" = "Couldn't check your contacts";
+"screen_contacts_check_failed_message" = "Check your connection and try again.";
+"screen_contacts_limit_reached" = "The rest of your contacts will be checked tomorrow.";
+"screen_contacts_empty_title" = "No contacts yet";
+"screen_contacts_empty_message" = "People you know and people you chat with will show up here.";
+"screen_contacts_call_after_invite" = "You can call once they accept the invitation.";
+
+/* Settings → Phone number. The title is the Settings row's too, and the number's words are those of the page on id.spiral.md. «Spiral doesn't keep…» is a privacy promise and names all that is kept (approved 2026-12-23). */
+"screen_phone_number_title" = "Phone number";
+"screen_phone_number_add" = "Add your phone number";
+"screen_phone_number_empty_title" = "So friends can find you";
+"screen_phone_number_empty_message" = "Friends who have your number can find you on Spiral, and you can see who from your contacts is here.";
+"screen_phone_number_empty_footer" = "The code comes in Telegram, so use a number that has Telegram.";
+"screen_phone_number_confirmed" = "Confirmed in Telegram";
+"screen_phone_number_footer" = "Spiral doesn't keep the whole number: only a code made from it (a hash), the country, the last two digits and how many digits it has.";
+"screen_phone_number_findable_title" = "Let people find me by my number";
+"screen_phone_number_findable_on_footer" = "People who have your number in their contacts can find you on Spiral.";
+"screen_phone_number_findable_off_footer" = "People can't find you by your number. You still see who from your contacts is here.";
+"screen_phone_number_change" = "Change number";
+"screen_phone_number_remove" = "Remove number";
+"screen_phone_number_remove_title" = "Remove your phone number?";
+"screen_phone_number_remove_message" = "People won't find you by it, and you won't see who from your contacts is on Spiral. You can add it again later.";
+"screen_phone_number_save_failed" = "Couldn't save this. Try again.";
+"screen_phone_number_link_other_account" = "This link was started on another account, so your number wasn't added. Start again in Settings → Phone number.";
+"screen_phone_number_link_expired" = "The link has expired. Start again.";
+"screen_phone_number_taken" = "This number was added to another Spiral account less than 7 days ago, so it can't move here yet. Try again later.";
+
+/* The assistant's card when the person's number was confirmed on another account (`phone_number_moved`, ADR-0100). The body names the Settings row above. */
+"notice_phone_number_moved_title" = "Your phone number moved";
+"notice_phone_number_moved_body" = "Your phone number was confirmed on another Spiral account, so it was removed from yours. People won't find you by it any more. If it's still your number, you can add it back in Settings → Phone number in 7 days.";
+
+/* A chat that nobody else is in: whoever left or never came, whatever their gender (approved 2026-12-23). */
+"common_empty_chat" = "Empty chat";
+"common_empty_chat_was" = "%1$@ (not in chat)";

@@ -12,6 +12,7 @@ import SwiftUI
 struct SendInviteConfirmationView: View {
     let userToInvite: UserToInvite
     let mediaProvider: MediaProviderProtocol?
+    var note: String? // AGENT-PLATFORM (1.0.5): one more sentence, for a new chat asked for by a call button.
     let onInvite: () -> Void
     
     @Environment(\.dismiss) private var dismiss
@@ -74,6 +75,12 @@ struct SendInviteConfirmationView: View {
                     .multilineTextAlignment(.center)
                     .font(.compound.bodyMD)
                     .foregroundStyle(.compound.textSecondary)
+                if let note { // AGENT-PLATFORM (1.0.5)
+                    Text(note)
+                        .multilineTextAlignment(.center)
+                        .font(.compound.bodyMD)
+                        .foregroundStyle(.compound.textSecondary)
+                }
             }
         }
         .padding(.horizontal, 24)
@@ -112,6 +119,12 @@ struct SendInviteConfirmationView_Previews: PreviewProvider, TestablePreview {
         SendInviteConfirmationView(userToInvite: .mockUnknownBob,
                                    mediaProvider: nil) { }
             .previewDisplayName("With Unknown Identity")
+        
+        // AGENT-PLATFORM (1.0.5)
+        SendInviteConfirmationView(userToInvite: .mockKnownBob,
+                                   mediaProvider: nil,
+                                   note: UntranslatedL10n.screenContactsCallAfterInvite) { }
+            .previewDisplayName("After A Call Button")
     }
 }
 

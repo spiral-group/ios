@@ -20,7 +20,6 @@ struct UserSessionMigrator: UserSessionMigratorProtocol {
     let newVersion: Version
     let oldAppVersion: Version?
     let appSettings: AppSettings
-    let appMediator: AppMediatorProtocol
     
     // swiftlint:disable:next cyclomatic_complexity function_body_length
     func migrate(_ userSession: UserSessionProtocol) async {
@@ -32,7 +31,7 @@ struct UserSessionMigrator: UserSessionMigratorProtocol {
         
         // AGENT-PLATFORM (1.0.3): the thresholds below are Element X releases, so they compare the account's
         // `UpstreamMigrationBaseline` marker, never our 1.0.x; `lastVersionMigrated` (our app version) only says
-        // whether the account has been through this build yet, for the store optimisations.
+        // whether the account has been through this build yet.
         let accountBaseline = UpstreamMigrationBaseline.Account(marker: userSession.userSettings.account.upstreamMigrationsVersion,
                                                                 fallback: appSettings.upstreamAccountMigrationsFallback)
         let isAppUpdate = userSession.userSettings.account.lastVersionMigrated.flatMap(Version.init).map { $0 < newVersion } ?? false
@@ -40,13 +39,6 @@ struct UserSessionMigrator: UserSessionMigratorProtocol {
         let oldVersion = accountBaseline.appliedRelease
         
         MXLog.info("Migrating user session from \(oldVersion)")
-        
-        // Vacuuming can outlast a background task, getting the app killed before the migrations below run.
-        if appMediator.appState != .background {
-            MXLog.info("Performing client store optimizations.")
-            await userSession.clientProxy.optimizeStores()
-            MXLog.info("Finished optimizing client stores.")
-        }
         
         if oldVersion < Version(1, 6, 0) {
             MXLog.info("Migrating to v1.6.0, marking identity confirmation onboarding as ran.")

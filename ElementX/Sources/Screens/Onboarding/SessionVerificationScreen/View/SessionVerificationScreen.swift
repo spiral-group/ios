@@ -86,10 +86,12 @@ struct SessionVerificationScreen: View {
             switch context.viewState.flow {
             case .deviceResponder(let details):
                 SessionVerificationRequestDetailsView(details: details,
+                                                      account: context.viewState.account, // AGENT-PLATFORM (1.0.5, Q9)
                                                       isUserVerification: false,
                                                       mediaProvider: context.mediaProvider)
             case .userResponder(let details):
                 SessionVerificationRequestDetailsView(details: details,
+                                                      account: context.viewState.account, // AGENT-PLATFORM (1.0.5, Q9)
                                                       isUserVerification: true,
                                                       mediaProvider: context.mediaProvider)
             case .userInitiator:
@@ -146,6 +148,19 @@ struct SessionVerificationScreen: View {
                     .disabled(context.viewState.isWaiting)
                 }
             }
+        // AGENT-PLATFORM (1.0.5): nothing goes on until that device is confirmed or removed, so its page comes first.
+        case .cancelled where context.viewState.isStoppedByOwnDevice:
+            VStack(spacing: CompoundDesignTokens.space4X) {
+                Button(UntranslatedL10n.screenSettingsDevicesTitle) {
+                    context.send(viewAction: .showDevices)
+                }
+                .buttonStyle(.compound(.primary))
+                
+                Button(context.viewState.flow.isResponder ? L10n.actionDone : L10n.actionRetry) {
+                    context.send(viewAction: context.viewState.flow.isResponder ? .done : .restart)
+                }
+                .buttonStyle(.compound(.secondary))
+            }
         case .cancelled:
             switch context.viewState.flow {
             case .deviceInitiator, .userInitiator:
@@ -160,21 +175,15 @@ struct SessionVerificationScreen: View {
                 .buttonStyle(.compound(.primary))
             }
             
-        case .showingChallenge:
+        case .showingChallenge, .acceptingChallenge, .decliningChallenge:
             // AGENT-PLATFORM (Brief 0083, decisions 313 and 314): the two answers as a primary and a quiet secondary,
             // Spiral's copy.
             VStack(spacing: CompoundDesignTokens.space4X) {
-                Button(UntranslatedL10n.screenSessionVerificationTheyMatchSpiral) {
-                    context.send(viewAction: .accept)
-                }
-                .buttonStyle(.compound(.primary))
-                .accessibilityIdentifier(A11yIdentifiers.sessionVerificationScreen.acceptChallenge)
+                acceptChallengeButton
                 
-                Button(UntranslatedL10n.screenSessionVerificationTheyDontMatchSpiral) {
-                    context.send(viewAction: .decline)
-                }
-                .buttonStyle(.compound(.secondary))
-                .accessibilityIdentifier(A11yIdentifiers.sessionVerificationScreen.declineChallenge)
+                declineChallengeButton
+                    .opacity(context.viewState.isWaiting ? 0 : 1) // Keeps the space so the accept button doesn't move.
+                    .disabled(context.viewState.isWaiting)
             }
             
         default:
@@ -212,6 +221,32 @@ struct SessionVerificationScreen: View {
         case .deviceResponder, .userResponder:
             A11yIdentifiers.sessionVerificationScreen.acceptVerificationRequest
         }
+    }
+    
+    private var acceptChallengeButton: some View {
+        Button {
+            context.send(viewAction: .accept)
+        } label: {
+            Label {
+                Text(context.viewState.isWaiting ? L10n.screenSessionVerificationPositiveButtonVerifyingOngoing : UntranslatedL10n.screenSessionVerificationTheyMatchSpiral)
+            } icon: {
+                if context.viewState.isWaiting {
+                    ProgressView()
+                        .tint(.compound.iconOnSolidPrimary)
+                }
+            }
+        }
+        .buttonStyle(.compound(.primary))
+        .disabled(context.viewState.isWaiting)
+        .accessibilityIdentifier(A11yIdentifiers.sessionVerificationScreen.acceptChallenge)
+    }
+    
+    private var declineChallengeButton: some View {
+        Button(UntranslatedL10n.screenSessionVerificationTheyDontMatchSpiral) {
+            context.send(viewAction: .decline)
+        }
+        .buttonStyle(.compound(.secondary))
+        .accessibilityIdentifier(A11yIdentifiers.sessionVerificationScreen.declineChallenge)
     }
     
     struct EmojiView: View {
@@ -292,14 +327,21 @@ struct SessionVerification_Previews: PreviewProvider, TestablePreview, SpiralGat
         
         sessionVerificationScreen(state: .cancelled)
             .previewDisplayName("Cancelled")
+        // AGENT-PLATFORM (1.0.5)
+        sessionVerificationScreen(state: .cancelled, flow: .userInitiator(userID: "@bob:matrix.org"), isStoppedByOwnDevice: true)
+            .previewDisplayName("Cancelled - Own Device")
     }
     
     static func sessionVerificationScreen(state: SessionVerificationScreenStateMachine.State,
-                                          flow: SessionVerificationScreenFlow = .deviceInitiator) -> some View {
+                                          flow: SessionVerificationScreenFlow = .deviceInitiator,
+                                          isStoppedByOwnDevice: Bool = false) -> some View { // AGENT-PLATFORM (1.0.5)
+        // AGENT-PLATFORM (1.0.5, Q9): the account a request names, as the sign-out sheet's preview names it.
+        let userSession = UserSessionMock(.init(clientProxy: ClientProxyMock(.init(userID: "@alice:spiral.md", displayName: "Alice Liddell"))))
         let viewModel = SessionVerificationScreenViewModel(sessionVerificationControllerProxy: SessionVerificationControllerProxyMock.configureMock(),
                                                            flow: flow,
-                                                           userSession: UserSessionMock(.init()),
+                                                           userSession: userSession,
                                                            verificationState: state)
+        viewModel.state.isStoppedByOwnDevice = isStoppedByOwnDevice // AGENT-PLATFORM (1.0.5)
         
         return SessionVerificationScreen(context: viewModel.context)
     }

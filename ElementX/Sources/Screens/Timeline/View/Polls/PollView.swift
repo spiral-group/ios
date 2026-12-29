@@ -46,6 +46,8 @@ struct PollView: View {
     let poll: Poll
     let state: PollViewState
     let sender: TimelineItemSender
+    /// AGENT-PLATFORM (1.0.5): the person's end is on its way; it can't be sent again.
+    var isEnding = false
     let actionHandler: (PollViewAction) -> Void
     
     var body: some View {
@@ -168,6 +170,7 @@ struct PollView: View {
                     }
             }
             .padding(.top, 8)
+            .disabled(isEnding) // AGENT-PLATFORM (1.0.5)
         }
     }
     

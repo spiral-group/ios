@@ -237,13 +237,31 @@ struct SecureBackupRecoveryKeyScreenViewModelTests {
     
     @Test
     func incorrectKeyIsFlaggedAndDoesNotComplete() async throws {
-        let (viewModel, _) = makeViewModel(isCheckingKey: true, checkResult: .failure(.failedConfirmingRecoveryKey))
+        let (viewModel, _) = makeViewModel(isCheckingKey: true, checkResult: .failure(.recoveryKeyRefused))
         
         let deferred = deferFulfillment(viewModel.context.observe(\.viewState.keyValidity)) { $0 == .invalid }
         viewModel.context.confirmationRecoveryKey = "Not the key"
         viewModel.context.send(viewAction: .submitCheckedKey)
         try await deferred.fulfill()
         
+        #expect(!viewModel.context.viewState.isCompleted)
+    }
+    
+    // AGENT-PLATFORM (1.0.5)
+    @Test("A check that didn't go through says so, not that the key is wrong, and keeps it")
+    func checkWithoutAnAnswer() async throws {
+        let (viewModel, _) = makeViewModel(isCheckingKey: true, checkResult: .failure(.recoveryNotDone))
+        
+        let deferred = deferFulfillment(viewModel.context.observe(\.viewState.bindings.alertInfo)) { $0 != nil }
+        viewModel.context.confirmationRecoveryKey = recoveryKey
+        viewModel.context.send(viewAction: .submitCheckedKey)
+        #expect(viewModel.context.viewState.keyValidity == .checking)
+        try await deferred.fulfill()
+        
+        #expect(viewModel.context.alertInfo?.title == "Something went wrong")
+        #expect(viewModel.context.alertInfo?.message == "Check your connection and try again.")
+        #expect(viewModel.context.viewState.keyValidity == .unchecked)
+        #expect(viewModel.context.confirmationRecoveryKey == recoveryKey)
         #expect(!viewModel.context.viewState.isCompleted)
     }
     
@@ -265,7 +283,7 @@ struct SecureBackupRecoveryKeyScreenViewModelTests {
     
     @Test
     func clearingTheKeyRemovesTheVerdict() async throws {
-        let (viewModel, _) = makeViewModel(isCheckingKey: true, checkResult: .failure(.failedConfirmingRecoveryKey))
+        let (viewModel, _) = makeViewModel(isCheckingKey: true, checkResult: .failure(.recoveryKeyRefused))
         
         let invalid = deferFulfillment(viewModel.context.observe(\.viewState.keyValidity)) { $0 == .invalid }
         viewModel.context.confirmationRecoveryKey = "Not the key"

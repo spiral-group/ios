@@ -88,7 +88,11 @@ struct JoinedRoomProxyRoomInfoTests {
         
         let result = await proxy.invite(userID: "@assistant-me:spiral.md")
         
-        #expect(throws: RoomProxyError.self) { try result.get() }
+        // Its own error (1.0.5): adding an agent stops on it, where a refused invite may go on to one standing.
+        guard case .failure(.spiralAgentGrantFailed) = result else {
+            Issue.record("A failed grant should answer .spiralAgentGrantFailed, got \(result)")
+            return
+        }
         #expect(room.inviteUserByIdUserIdCallsCount == 0)
     }
     
@@ -163,7 +167,7 @@ struct JoinedRoomProxyRoomInfoTests {
     
     private func makeProxy(room: RoomSDKMock) async throws -> JoinedRoomProxy {
         let stateEventStringBuilder = RoomStateEventStringBuilder(userID: "@me:spiral.md")
-        let attributedStringBuilder = AttributedStringBuilder(mentionBuilder: MentionBuilder())
+        let attributedStringBuilder = AttributedStringBuilder(mentionBuilder: MentionBuilder(), permalinkBuilder: .mock)
         let eventStringBuilder = RoomEventStringBuilder(stateEventStringBuilder: stateEventStringBuilder,
                                                         messageEventStringBuilder: RoomMessageEventStringBuilder(attributedStringBuilder: attributedStringBuilder,
                                                                                                                  style: .senderPrefixed,
@@ -187,6 +191,6 @@ private func roomInfo(isDirect: Bool, joinedMembersCount: UInt64) -> RoomInfo {
              joinedMembersCount: joinedMembersCount, activeServiceMembersCount: 0, serviceMembers: [], highlightCount: 0,
              notificationCount: 0, cachedUserDefinedNotificationMode: nil, hasRoomCall: false, activeRoomCallParticipants: [],
              activeRoomCallConsensusIntent: .none, isMarkedUnread: false, numUnreadMessages: 0, numUnreadNotifications: 0,
-             numUnreadMentions: 0, fullyReadEventId: nil, pinnedEventIds: [], joinRule: nil, historyVisibility: .shared,
+             numUnreadMentions: 0, pinnedEventIds: [], joinRule: nil, historyVisibility: .shared,
              powerLevels: nil, roomVersion: nil, privilegedCreatorsRole: false)
 }

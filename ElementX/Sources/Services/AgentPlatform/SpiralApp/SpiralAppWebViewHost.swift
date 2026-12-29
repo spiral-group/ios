@@ -104,8 +104,6 @@ enum SpiralAppHostError: Error {
     case shellUnavailable
     /// The host was given back while a mount waited for it. Not a broken app.
     case unmountedWhileWaiting
-    /// The artifact's manifest asks for a runtime this build does not carry.
-    case newerRuntime
 }
 
 @MainActor
@@ -433,8 +431,8 @@ final class SpiralAppWebViewHost: NSObject, SpiralAppHostProtocol {
         var request: [String: Any] = [
             "instanceId": mount.instanceID,
             "documentUrl": mount.documentURL.absoluteString,
-            "capabilities": mount.capabilities.map(\.rawValue),
-            "runtimeVersion": mount.artifact.runtimeVersion,
+            "capabilities": mount.capabilities,
+            "runtimeVersion": mount.runtime,
             "viewerId": mount.viewerID,
             "language": mount.language
         ]
@@ -450,12 +448,9 @@ final class SpiralAppWebViewHost: NSObject, SpiralAppHostProtocol {
     /// The previous app's frame is destroyed by the shell before the new one
     /// is created, so two artifacts never share a realm.
     func mount(_ mount: SpiralAppMount) async throws {
-        // The event's `runtime` is checked before a row mounts, but the
-        // artifact says its own, and code written for a newer runtime must
-        // not run under this one (corpus F6, decision 96).
-        guard SpiralAppPost.supportedRuntimes.contains(mount.artifact.runtimeVersion) else {
-            throw SpiralAppHostError.newerRuntime
-        }
+        // AGENT-PLATFORM (1.0.5): the event's and the artifact's runtimes were decided before this mount was built, by
+        // Rust's verdict (`spiralPostMountVerdict`): code written for a newer runtime never gets here (corpus F6,
+        // decision 96).
         let unmountsBefore = unmounts
         try await waitUntilReady()
         await waitUntilInWindow()
@@ -1240,20 +1235,51 @@ final class SpiralAppConsoleRelay: NSObject, WKScriptMessageHandler {
         guard let body = message.body as? [String: Any],
               let rawText = body["text"] as? String else { return }
 
-        let origin = message.frameInfo.isMainFrame ? "shell" : "app"
-        let text = rawText.count > Self.maxLength
-            ? String(rawText.prefix(Self.maxLength)) + "… (truncated)"
-            : rawText
+        let line = Self.logLine(rawText, isMainFrame: message.frameInfo.isMainFrame)
         let level = body["level"] as? String ?? "log"
 
         switch level {
         case "error":
-            MXLog.error("[SpiralApp/\(origin)] \(text)")
+            MXLog.error(line)
         case "warn":
-            MXLog.warning("[SpiralApp/\(origin)] \(text)")
+            MXLog.warning(line)
         default:
-            MXLog.info("[SpiralApp/\(origin)] \(text)")
+            MXLog.info(line)
         }
+    }
+    
+    /// AGENT-PLATFORM (1.0.5, operator 2026-12-19): whether a post's own console text reaches the log. Only Debug builds:
+    /// the logs leave the phone with «Report a problem», and a post may print anything a person typed into it.
+    #if DEBUG
+    static let logsPostText = true
+    #else
+    static let logsPostText = false
+    #endif
+    
+    /// Main-frame lines whose rest is a post's words, as the injected hook joins them (arguments, one space). The shell
+    /// relays a post's console as `[spiral-app] …`, and prints a post's fatal error (`[spiral-shell] [<stage>] …`; the
+    /// message is the post's own, a thrown error or a forged `runtime-error`) and a method it named that doesn't exist
+    /// (spiral-app-shell `src/shell/runtime.ts` `onAppMessage` / `onBootMessage`, `src/shell/main.ts` `reportError`).
+    /// The catch-all `[spiral-shell] [` comes last, so a stage added later is covered too.
+    static let postTextPrefixes = ["[spiral-app] ", "[spiral-shell] malformed request: unknown method: "]
+        + ["load", "compile", "import", "render", "live", "unknown"].map { "[spiral-shell] [\($0)] " }
+        + ["[spiral-shell] ["]
+    
+    /// The log line for one console message: the shell's (ours) with its text, a post's with its text in Debug only and
+    /// otherwise only its length. A post's words relayed by the shell keep the shell's tag and lose the rest.
+    static func logLine(_ rawText: String, isMainFrame: Bool, logsPostText: Bool = SpiralAppConsoleRelay.logsPostText) -> String {
+        if !logsPostText {
+            guard isMainFrame else {
+                return "[SpiralApp/app] console message, \(rawText.count) characters"
+            }
+            if let prefix = postTextPrefixes.first(where: { rawText.hasPrefix($0) }) {
+                return "[SpiralApp/shell] \(prefix)… \(rawText.count - prefix.count) characters"
+            }
+        }
+        let text = rawText.count > maxLength
+            ? String(rawText.prefix(maxLength)) + "… (truncated)"
+            : rawText
+        return "[SpiralApp/\(isMainFrame ? "shell" : "app")] \(text)"
     }
 }
 

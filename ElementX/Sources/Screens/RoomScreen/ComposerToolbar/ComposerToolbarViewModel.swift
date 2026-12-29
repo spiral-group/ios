@@ -22,6 +22,7 @@ final class ComposerToolbarViewModel: ComposerToolbarViewModelType, ComposerTool
     private let roomProxy: JoinedRoomProxyProtocol
     private let analyticsService: AnalyticsServiceProtocol
     private let draftService: ComposerDraftServiceProtocol
+    private let permalinkBuilder: PermalinkBuilder
     private var identityPinningViolations = [String: RoomMemberProxyProtocol]()
     
     private let mentionBuilder: MentionBuilderProtocol
@@ -43,7 +44,9 @@ final class ComposerToolbarViewModel: ComposerToolbarViewModelType, ComposerTool
     private var currentLinkData: WysiwygLinkData?
     
     private struct ComposerContent: Equatable {
+        // periphery:ignore - used via the synthesized Equatable conformance
         let plain: String
+        // periphery:ignore - used via the synthesized Equatable conformance
         let html: String?
     }
     
@@ -67,16 +70,18 @@ final class ComposerToolbarViewModel: ComposerToolbarViewModelType, ComposerTool
          mentionDisplayHelper: MentionDisplayHelper,
          userSettings: UserSettings,
          analyticsService: AnalyticsServiceProtocol,
-         composerDraftService: ComposerDraftServiceProtocol) {
+         composerDraftService: ComposerDraftServiceProtocol,
+         imagePackProvider: ImagePackProviderProtocol? = nil) {
         self.initialText = initialText
         self.wysiwygViewModel = wysiwygViewModel
         self.completionSuggestionService = completionSuggestionService
         self.analyticsService = analyticsService
         self.roomProxy = roomProxy
         draftService = composerDraftService
+        permalinkBuilder = PermalinkBuilder(userSettings: userSettings)
         
         mentionBuilder = MentionBuilder()
-        attributedStringBuilder = AttributedStringBuilder(cacheKey: "Composer", mentionBuilder: mentionBuilder)
+        attributedStringBuilder = AttributedStringBuilder(cacheKey: "Composer", mentionBuilder: mentionBuilder, permalinkBuilder: permalinkBuilder)
         
         super.init(initialViewState: ComposerToolbarViewState(wysiwygViewModel: wysiwygViewModel,
                                                               isRoomEncrypted: roomProxy.infoPublisher.value.isEncrypted,
@@ -89,6 +94,13 @@ final class ComposerToolbarViewModel: ComposerToolbarViewModelType, ComposerTool
                 self?.process(viewAction: .sendMessage)
             }
         ]
+        
+        if let imagePackProvider {
+            Task { [weak self] in
+                guard case let .success(packs) = await imagePackProvider.imagePacks() else { return }
+                self?.state.hasStickerPacks = packs.contains { $0.isStickerPack && !$0.images.isEmpty }
+            }
+        }
         
         roomProxy.infoPublisher
             .map(\.isEncrypted)
@@ -552,7 +564,7 @@ final class ComposerToolbarViewModel: ComposerToolbarViewModelType, ComposerTool
     private func handleSuggestion(_ suggestion: SuggestionItem) {
         switch suggestion.suggestionType {
         case let .user(user):
-            guard let url = try? URL(string: matrixToUserPermalink(userId: user.id)) else {
+            guard let url = permalinkBuilder.fromUserID(user.id) else {
                 MXLog.error("Could not build user permalink")
                 return
             }
@@ -579,7 +591,7 @@ final class ComposerToolbarViewModel: ComposerToolbarViewModelType, ComposerTool
                                                        length: 0)
             }
         case let .room(room):
-            guard let url = try? URL(string: matrixToRoomAliasPermalink(roomAlias: room.canonicalAlias)) else {
+            guard let url = permalinkBuilder.fromRoomAlias(room.canonicalAlias) else {
                 MXLog.error("Could not build alias permalink")
                 return
             }
@@ -711,7 +723,7 @@ final class ComposerToolbarViewModel: ComposerToolbarViewModelType, ComposerTool
     
     private func parseUserMentionsMarkdown(_ text: String, callback: (NSRange, URL) -> Void) {
         // Define the regex pattern
-        let pattern = "\\[(.*?)\\]\\(https://matrix\\.to/#/(@.*?)\\)"
+        let pattern = "\\[(.*?)\\]\\((https://matrix\\.to/#/@.*?|matrix:u/.*?)\\)"
         
         // Create the regex
         guard let regex = try? NSRegularExpression(pattern: pattern, options: []) else {
@@ -724,16 +736,15 @@ final class ComposerToolbarViewModel: ComposerToolbarViewModelType, ComposerTool
         
         // Process each match
         for match in matches.sorted(by: { $0.range.length > $1.range.length }) {
-            // Extract the display name, user ID, and full URL
+            // Extract the full range and URL
             guard match.numberOfRanges == 3 else { continue }
             
-            let userIDRange = match.range(at: 2)
+            let urlRange = match.range(at: 2)
             let fullRange = match.range(at: 0)
             
-            let userID = nsText.substring(with: userIDRange)
-            let fullURLString = "https://matrix.to/#/\(userID)"
+            let urlString = nsText.substring(with: urlRange)
             
-            if let url = URL(string: fullURLString) {
+            if let url = URL(string: urlString) {
                 callback(fullRange, url)
             }
         }

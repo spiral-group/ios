@@ -171,7 +171,7 @@ struct RoomMemberDetailsScreen: View {
             .buttonStyle(.spiralProfileAction)
         }
         
-        if let permalink = context.viewState.memberDetails?.permalink {
+        if let permalink = context.viewState.permalink {
             ShareLink(item: permalink) {
                 SpiralProfileActionLabel(title: L10n.actionShare, icon: \.shareIos)
             }
@@ -351,7 +351,7 @@ struct RoomMemberDetailsScreen_Previews: PreviewProvider, TestablePreview, Spira
             .previewLayout(.sizeThatFits)
             .frame(height: 1100)
         
-        // A failed read: the safe page, with Verify and without Block: it may be the person's own (1.0.4, AD63).
+        // A failed read: the safe page, without Block: it may be the person's own (1.0.4, AD63).
         ElementNavigationStack { RoomMemberDetailsScreen(context: failedAgentViewModel.context) }
             .snapshotPreferences(expect: failedAgentViewModel.context.$viewState.map { $0.verificationState != nil && $0.agentOwnership == .unknown(isReading: false) })
             .previewDisplayName("Agent Failed Ownership")

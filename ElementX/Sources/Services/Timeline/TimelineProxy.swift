@@ -14,6 +14,17 @@ final class TimelineProxy: TimelineProxyProtocol {
     private let timeline: Timeline
     
     private var backPaginationStateObservationToken: TaskHandle?
+    private var fullyReadEventIDObservationToken: TaskHandle?
+    
+    private let fullyReadEventIDSubject = PassthroughSubject<String?, Never>()
+    
+    var fullyReadEventID: String? {
+        timeline.fullyReadEventId()
+    }
+    
+    var fullyReadEventIDPublisher: AnyPublisher<String?, Never> {
+        fullyReadEventIDSubject.eraseToAnyPublisher()
+    }
     
     // The default values shouldn't matter here as they will be updated when calling subscribeToPagination
     // but empirically we randomly see the timeline start virtual item when we shouldn't.
@@ -33,6 +44,7 @@ final class TimelineProxy: TimelineProxyProtocol {
     deinit {
         backPaginationStatusContinuation.finish()
         backPaginationStateObservationToken?.cancel()
+        fullyReadEventIDObservationToken?.cancel()
     }
     
     /// Bridge from the SDK's synchronous callback into Swift Concurrency. Yielding is safe from any
@@ -71,6 +83,10 @@ final class TimelineProxy: TimelineProxyProtocol {
             .eraseToAnyPublisher()
         
         await subscribeToPagination()
+        
+        fullyReadEventIDObservationToken = timeline.subscribeToFullyReadEventId(listener: SDKListener.onMainActor { [weak self] eventID in
+            self?.fullyReadEventIDSubject.send(eventID)
+        })
         
         let provider = TimelineItemProvider(timeline: timeline, kind: kind, paginationStatePublisher: paginationStatePublisher)
         
@@ -338,7 +354,7 @@ final class TimelineProxy: TimelineProxyProtocol {
                                                               mentions: nil,
                                                               inReplyTo: nil),
                                                 thumbnailSource: .file(filename: thumbnailURL.path(percentEncoded: false)),
-                                                imageInfo: imageInfo)
+                                                imageInfo: imageInfo.rustValue)
             
             requestHandle(handle)
             
@@ -546,6 +562,19 @@ final class TimelineProxy: TimelineProxyProtocol {
     
     // MARK: - Polls
     
+    func sendSticker(_ image: ImagePack.Image) async -> Result<Void, TimelineProxyError> {
+        MXLog.info("Sending sticker")
+        
+        do {
+            _ = try await timeline.sendSticker(body: image.body, url: image.mediaSource.url.absoluteString, info: image.info?.rustValue)
+            MXLog.info("Finished sending sticker")
+            return .success(())
+        } catch {
+            MXLog.error("Failed sending sticker with error: \(error)")
+            return .failure(.sdkError(error))
+        }
+    }
+    
     func createPoll(question: String, answers: [String], maxSelections: Int,
                     pollKind: Poll.Kind) async -> Result<Void, TimelineProxyError> {
         MXLog.info("Creating poll")
@@ -590,33 +619,39 @@ final class TimelineProxy: TimelineProxyProtocol {
         }
     }
     
-    func endPoll(pollStartID: String, text: String) async -> Result<Void, TimelineProxyError> {
+    // AGENT-PLATFORM (1.0.5): Spiral's direct sends. Element's queued end and vote, refused by encryption, wedged at
+    // the head of the room's send queue and held every later message.
+    func endPoll(pollStartID: String, text: String) async -> Result<Void, SpiralDirectSendFailure> {
         MXLog.info("Ending poll with eventID: \(pollStartID)")
         
         do {
-            try await timeline.endPoll(pollStartEventId: pollStartID, text: text)
+            try await timeline.spiralEndPoll(pollStartEventId: pollStartID, text: text)
             
             MXLog.info("Finished ending poll with eventID: \(pollStartID)")
             
             return .success(())
         } catch {
-            MXLog.error("Failed ending poll with eventID: \(pollStartID) with error: \(error)")
-            return .failure(.sdkError(error))
+            // By kind only: the SDK's error names users and devices.
+            let failure = SpiralDirectSendFailure(sdkError: error)
+            MXLog.error("Failed ending poll with eventID: \(pollStartID): \(failure.logDescription)")
+            return .failure(failure)
         }
     }
     
-    func sendPollResponse(pollStartID: String, answers: [String]) async -> Result<Void, TimelineProxyError> {
+    func sendPollResponse(pollStartID: String, answers: [String]) async -> Result<Void, SpiralDirectSendFailure> {
         MXLog.info("Sending response for poll with eventID: \(pollStartID)")
         
         do {
-            try await timeline.sendPollResponse(pollStartEventId: pollStartID, answers: answers)
+            try await timeline.spiralSendPollResponse(pollStartEventId: pollStartID, answers: answers)
             
             MXLog.info("Finished sending response for poll with eventID: \(pollStartID)")
             
             return .success(())
         } catch {
-            MXLog.error("Failed sending response for poll with eventID: \(pollStartID) with error: \(error)")
-            return .failure(.sdkError(error))
+            // By kind only: the SDK's error names users and devices.
+            let failure = SpiralDirectSendFailure(sdkError: error)
+            MXLog.error("Failed sending response for poll with eventID: \(pollStartID): \(failure.logDescription)")
+            return .failure(failure)
         }
     }
     

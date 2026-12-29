@@ -27,6 +27,7 @@ class AuthenticationFlowCoordinator: FlowCoordinatorProtocol {
     private let appSettings: AppSettings
     private let appHooks: AppHooks
     private let userIndicatorController: UserIndicatorControllerProtocol
+    private let ageCheckService: AgeCheckService? // AGENT-PLATFORM (1.0.5)
     
     enum State: StateType {
         /// The state machine hasn't started.
@@ -110,7 +111,8 @@ class AuthenticationFlowCoordinator: FlowCoordinatorProtocol {
          appMediator: AppMediatorProtocol,
          appSettings: AppSettings,
          appHooks: AppHooks,
-         userIndicatorController: UserIndicatorControllerProtocol) {
+         userIndicatorController: UserIndicatorControllerProtocol,
+         ageCheckService: AgeCheckService? = nil) { // AGENT-PLATFORM (1.0.5)
         self.authenticationService = authenticationService
         self.isAddingAccount = isAddingAccount
         homeserverHistoryManager = HomeserverHistoryManager(appSettings: appSettings)
@@ -120,6 +122,7 @@ class AuthenticationFlowCoordinator: FlowCoordinatorProtocol {
         self.appSettings = appSettings
         self.appHooks = appHooks
         self.userIndicatorController = userIndicatorController
+        self.ageCheckService = ageCheckService // AGENT-PLATFORM (1.0.5)
         
         stateMachine = .init(state: .initial)
         configureStateMachine()
@@ -270,7 +273,8 @@ class AuthenticationFlowCoordinator: FlowCoordinatorProtocol {
         let parameters = AuthenticationStartScreenParameters(authenticationService: authenticationService,
                                                              isAddingAccount: isAddingAccount,
                                                              appSettings: appSettings,
-                                                             userIndicatorController: userIndicatorController)
+                                                             userIndicatorController: userIndicatorController,
+                                                             ageCheckService: ageCheckService) // AGENT-PLATFORM (1.0.5)
         let coordinator = AuthenticationStartScreenCoordinator(parameters: parameters)
         
         coordinator.actions

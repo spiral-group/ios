@@ -38,12 +38,47 @@ extension TimelineViewModel {
             return
         }
         let draft = item.draft
+        // AGENT-PLATFORM (1.0.5, posts in clear): refused in the action too, as new as well: a draft sent in the clear,
+        // or in a room whose encryption isn't known yet, would go out as the reader's own post.
+        guard state.postOpening(cameInClear: item.cameInClear) == .opens else {
+            MXLog.warning("[SpiralApp] a draft that isn't to be opened is not published")
+            return
+        }
 
-        guard let packed = draft.packed, draft.artifact != nil else {
-            MXLog.error("[SpiralApp] draft \(draft.version) of \(draft.title) does not pack to its own digest")
-            userIndicatorController.submitIndicator(.init(id: "spiral-draft-digest",
-                                                          type: .toast,
-                                                          title: UntranslatedL10n.screenRoomInteractiveDraftBadDigest))
+        // AGENT-PLATFORM (1.0.5): Rust packs the draft and writes its post, as on Android (`SpiralAppPublisher.pack(draft:)`):
+        // the runtime is the manifest's, `1.1` when it imports a name the runtime gained later, so an older app shows its
+        // card with «update the app» instead of a blank row (§ 5.75). Refused before anything is read or encrypted when
+        // no reader would open it, when the manifest names no `app_id`, `runtime` or `capabilities` (no fallback is
+        // published), and when the bytes aren't the agent's digest.
+        // AGENT-PLATFORM (1.0.5, large posts): a draft whose code is a file publishes the bytes its file was read as,
+        // the ones its card previewed (`spiralPostFromDraft`), never packed anew.
+        var read: Data?
+        if case .file(let fileJSON) = draft.code {
+            switch await state.spiralDraftFiles?.packed(fileJSON: fileJSON, sha256: draft.sha256) {
+            case .success(let packed):
+                read = packed
+            case .failure(.tooLarge):
+                userIndicatorController.submitIndicator(.init(id: "spiral-draft-upload", type: .toast, title: SpiralAppPublisher.tooLargeMessage))
+                return
+            case .failure(.refused):
+                showSpiralDraftBadDigest()
+                return
+            case .failure, nil:
+                userIndicatorController.submitIndicator(.init(id: "spiral-draft-upload", type: .toast, title: L10n.errorUnknown))
+                return
+            }
+        }
+        let packed: Data
+        let post: InteractivePostContent
+        switch SpiralAppPublisher.pack(draft: draft, read: read) {
+        case .success(let draftPost):
+            packed = draftPost.packed
+            post = draftPost.post
+        case .failure(.tooLarge):
+            userIndicatorController.submitIndicator(.init(id: "spiral-draft-upload", type: .toast, title: SpiralAppPublisher.tooLargeMessage))
+            return
+        case .failure:
+            showSpiralDraftBadDigest()
             return
         }
         // AGENT-PLATFORM (1.0.4, spiral.21): «Send» asks the server for the thread's live post first. «Publish as new»
@@ -56,33 +91,6 @@ extension TimelineViewModel {
 
         showSpiralDraftPublishing()
         defer { userIndicatorController.retractIndicatorWithId("spiral-draft-publish") }
-
-        // Refused before anything is encrypted when no reader would open it.
-        let upload: EncryptedUpload
-        switch await SpiralAppPublisher.upload(packed, clientProxy: userSession.clientProxy) {
-        case .success(let uploaded):
-            upload = uploaded
-        case .failure(.tooLarge):
-            userIndicatorController.submitIndicator(.init(id: "spiral-draft-upload", type: .toast, title: SpiralAppPublisher.tooLargeMessage))
-            return
-        case .failure:
-            userIndicatorController.submitIndicator(.init(id: "spiral-draft-upload", type: .toast, title: L10n.errorUnknown))
-            return
-        }
-
-        // The runtime the post asks for is the manifest's: `1.1` when it
-        // imports a name the runtime gained later, so an older app shows
-        // its card with «update the app» instead of a blank row (§ 5.75).
-        let manifest = SpiralAppManifest(json: Data(draft.manifestJSON.utf8))
-        let post = InteractivePostContent(body: draft.title,
-                                          appId: manifest?.appID ?? "generated",
-                                          runtime: manifest?.runtime ?? "1",
-                                          title: draft.title,
-                                          aspect: draft.aspect,
-                                          stateChannel: "matrix",
-                                          sha256: draft.sha256,
-                                          url: nil,
-                                          fileJson: upload.fileJson)
 
         // Into the room the request named (the modal flow), else into this
         // one. The target is resolved here rather than remembered: a room
@@ -101,22 +109,41 @@ extension TimelineViewModel {
         guard let destination = await joinedDraftDestination(destinationID) else { return }
         let roomName = live?.roomName ?? userSession.clientProxy.roomSummaryForIdentifier(destinationID)?.name ?? destinationID
 
+        // AGENT-PLATFORM (1.0.5, SDK spiral.34): a post, or an edit, that Rust refuses is told before the upload.
         if let live {
-            await updateLivePost(live, with: post, fileJSON: upload.fileJson, in: destination, draft: draft, roomName: roomName)
+            if case .failure(let refusal) = await destination.spiralPostEditCheck(post: post, eventID: live.eventID) {
+                await refuseUpdate(of: live, refusal, draft: item)
+                return
+            }
+        } else if case .contentRefused(let refusal) = SpiralAppPublisher.contentRefusal(of: post) {
+            showRefusedContent(refusal)
+            return
+        }
+        guard case .success(let upload) = await SpiralAppPublisher.upload(packed, clientProxy: userSession.clientProxy) else {
+            userIndicatorController.submitIndicator(.init(id: "spiral-draft-upload", type: .toast, title: L10n.errorUnknown))
+            return
+        }
+
+        if let live {
+            await updateLivePost(live, with: post, fileJSON: upload.fileJson, in: destination, draft: item, roomName: roomName)
             return
         }
 
         // A new post goes out raw, for its event id: the thread is told which
         // post it now edits, and a timeline send does not say.
-        // AGENT-PLATFORM (1.0.4, post budget): its content is Rust's, refused past the encrypted budget. The upload
-        // has gone by then, as the content carries its file; nothing is sent.
-        guard let raw = SpiralAppPublisher.content(of: post, fileJSON: upload.fileJson) else {
-            userIndicatorController.submitIndicator(.init(id: "spiral-draft-send", type: .toast, title: SpiralAppPublisher.contentTooLargeMessage))
+        // AGENT-PLATFORM (1.0.4, post budget): its content is Rust's. One at the very bound is refused only here, once
+        // the upload's file is known; nothing is sent.
+        let raw: String
+        switch SpiralAppPublisher.content(of: post, fileJSON: upload.fileJson) {
+        case .success(let content):
+            raw = content
+        case .failure(let refusal):
+            showRefusedContent(refusal)
             return
         }
         switch await sendSpiralPostRaw(raw, into: destination) {
         case .sent(let eventID):
-            MXLog.info("[SpiralApp] published draft v\(draft.version) of \(draft.title) — \(draft.sha256.prefix(12)) into \(destinationID) as \(eventID)")
+            MXLog.info("[SpiralApp] published draft v\(draft.version) — \(draft.sha256.prefix(12)) into \(destinationID) as \(eventID)")
             let published = SpiralLivePost(roomID: destinationID, eventID: eventID, roomName: roomName)
             await noteInThread(published, action: "published", body: UntranslatedL10n.screenRoomInteractivePostMarkerPublished(roomName))
             // The thread's drafts now update this post, as the publish itself says: no read for it.
@@ -149,15 +176,15 @@ extension TimelineViewModel {
                                 with post: InteractivePostContent,
                                 fileJSON: String,
                                 in destination: JoinedRoomProxyProtocol,
-                                draft: SpiralAppDraft,
+                                draft item: InteractiveDraftRoomTimelineItem,
                                 roomName: String) async {
+        let draft = item.draft
         let edit: String
         switch await destination.spiralPostEditContent(post: post, fileJSON: fileJSON, eventID: live.eventID) {
         case .success(let content):
             edit = content
         case .failure(let refusal):
-            MXLog.error("[SpiralApp] the update of \(live.eventID) was refused before sending: \(refusal)")
-            userIndicatorController.submitIndicator(.init(id: "spiral-draft-send", type: .toast, title: refusal.updateMessage))
+            await refuseUpdate(of: live, refusal, draft: item)
             return
         }
         switch await sendSpiralPostRaw(edit, into: destination) {
@@ -173,6 +200,28 @@ extension TimelineViewModel {
             MXLog.error("[SpiralApp] updating the post failed: \(error)")
             userIndicatorController.submitIndicator(.init(id: "spiral-draft-send", type: .toast, title: L10n.errorUnknown))
         }
+    }
+
+    /// AGENT-PLATFORM (1.0.5, posts parity with Android): the refusal told, and when it says that the post can't be updated
+    /// the thread's live post read again, as reopening the thread would. The read the cards offer «Update the post» from is
+    /// older than the refusal: the post may have been deleted since, or its room turned encrypted, and Rust's read then no
+    /// longer names it.
+    private func refuseUpdate(of live: SpiralLivePost, _ refusal: SpiralPostEditRefusal, draft item: InteractiveDraftRoomTimelineItem) async {
+        MXLog.error("[SpiralApp] the update of \(live.eventID) was refused before sending: \(refusal)")
+        userIndicatorController.submitIndicator(.init(id: "spiral-draft-send", type: .toast, title: refusal.updateMessage))
+        guard refusal.readsThePostAgain, !hasStopped else { return }
+        // The card says it is checking meanwhile; «Publishing…» would sit over it for the whole read.
+        userIndicatorController.retractIndicatorWithId("spiral-draft-publish")
+        await checkSpiralLivePost(for: item)
+    }
+
+    /// AGENT-PLATFORM (1.0.5): each refusal in its own words (`SpiralAppPublisher.message(for:)`).
+    private func showRefusedContent(_ refusal: SpiralPostContentRefusal) {
+        userIndicatorController.submitIndicator(.init(id: "spiral-draft-send", type: .toast, title: SpiralAppPublisher.message(for: refusal)))
+    }
+
+    private func showSpiralDraftBadDigest() {
+        userIndicatorController.submitIndicator(.init(id: "spiral-draft-digest", type: .toast, title: UntranslatedL10n.screenRoomInteractiveDraftBadDigest))
     }
 
     /// A post, or its edit, sent raw (§ 5.87): a refusal for a verified user's devices or identity asks the user
@@ -215,21 +264,16 @@ extension TimelineViewModel {
         state.spiralPublishRoom = room
     }
 
-    /// The people of a room as `members.basic.read` answers them, for a
-    /// draft that previews with the room it is FOR (nil: this room).
-    func installSpiralMembersResolver() {
-        state.spiralMembersResolver = { [weak self] roomID in
-            guard let self else { return ["members": []] }
-            let room: JoinedRoomProxyProtocol
-            if let roomID, roomID != roomProxy.id {
-                guard case .joined(let target) = await userSession.clientProxy.roomForIdentifier(roomID) else {
-                    return ["members": []]
-                }
-                room = target
-            } else {
-                room = roomProxy
+    /// The people of a room, for a draft that previews with the room it is
+    /// FOR (nil: this room).
+    func installSpiralPreviewPeopleResolver() {
+        state.spiralPreviewPeopleResolver = { [weak self] roomID in
+            SpiralAppPreviewPeople(mediaProvider: self?.userSession.mediaProvider) { [weak self] in
+                guard let self else { return nil }
+                guard let roomID, roomID != roomProxy.id else { return roomProxy }
+                guard case .joined(let target) = await userSession.clientProxy.roomForIdentifier(roomID) else { return nil }
+                return target
             }
-            return await SpiralAppPostSession.membersPayload(room.members() ?? [], ownUserID: room.ownUserID, mediaProvider: userSession.mediaProvider)
         }
     }
 
@@ -246,18 +290,6 @@ extension TimelineViewModel {
             }
             names.byUserID[userID] = name
             return name
-        }
-    }
-
-    /// Whether the reader allowed third-party AI, for the notice that asks them
-    /// to (decision 150). Read each time: they may just have changed it.
-    func installSpiralAIConsentResolver() {
-        state.spiralAIConsentResolver = { [weak self] in
-            guard let service = self?.userSession.agentPlatformService,
-                  case .success(let consent) = await service.fetchAIConsent() else {
-                return nil
-            }
-            return consent.isGranted && !consent.needsDecision
         }
     }
 
@@ -320,7 +352,7 @@ extension TimelineViewModel {
             state.spiralDraftLivePost = .couldNotCheck
             return true
         }
-        let read = SpiralLivePostRead(isRetry: state.spiralDraftLivePost == .couldNotCheck)
+        let read = SpiralLivePostRead(isRetry: state.spiralDraftLivePost == .couldNotCheck, keeping: state.spiralDraftLivePost.livePost)
         state.spiralDraftLivePost = .checking(read)
         let answer = await roomProxy.spiralPostLivePost(threadRoot: rootEventID, draftEventID: draftEventID)
         guard !hasStopped, state.spiralDraftLivePost == .checking(read) else {
@@ -356,9 +388,16 @@ enum SpiralDraftLivePost: Equatable {
     /// The read failed, whichever way: «Couldn't check», with Retry and «Publish as new», never «Send».
     case couldNotCheck
 
+    /// The post the thread's drafts update: the one read, or the one a read again keeps until its answer.
     var livePost: SpiralLivePost? {
-        guard case .live(let post) = self else { return nil }
-        return post
+        switch self {
+        case .live(let post):
+            post
+        case .checking(let read):
+            read.keeping
+        case .unread, .couldNotCheck:
+            nil
+        }
     }
 
     var isChecking: Bool {
@@ -372,6 +411,9 @@ struct SpiralLivePostRead: Equatable {
     let id = UUID()
     /// A Retry after «Couldn't check»: the card keeps «Publish as new» where it was, off, so it doesn't change height.
     let isRetry: Bool
+    /// The live post a read again keeps until its answer (1.0.5, after a refused update): the card keeps its room, so a
+    /// running preview isn't restarted, and «Publish as new» stays, off. Nil for a first read and a Retry.
+    var keeping: SpiralLivePost?
 }
 
 /// AGENT-PLATFORM (1.0.4, spiral.21): what a draft's card offers.
@@ -380,7 +422,8 @@ enum SpiralDraftOffer: Equatable {
     case send
     /// A progress state in the primary button while the thread's live post is read.
     case checking
-    /// The same, after Retry: «Publish as new» stays under it, off, where «Couldn't check» had it.
+    /// The same, after Retry or while a refused update reads its post again: «Publish as new» stays under it, off,
+    /// where «Couldn't check» or «Update the post» had it.
     case rechecking
     /// «Update the post», and «Publish as new» beside it.
     case update
@@ -454,6 +497,18 @@ extension SpiralPostEditRefusal {
             UntranslatedL10n.screenRoomInteractivePostUpdateNotPossible
         case .ReadFailed:
             L10n.commonSomethingWentWrongMessage
+        }
+    }
+
+    /// Whether the thread's live post is read again after this refusal (1.0.5): Rust's read goes by the rule that refused
+    /// the edit and names no post that can't be updated, a deleted one among them. After the other two it would name the
+    /// same post: one says nothing of it, the other is about the new content.
+    var readsThePostAgain: Bool {
+        switch self {
+        case .Redacted, .NotFound, .NotAuthor, .NotAPost, .NotEditable, .InvalidEventId:
+            true
+        case .TooLarge, .ReadFailed:
+            false
         }
     }
 }

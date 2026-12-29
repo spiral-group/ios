@@ -482,7 +482,10 @@ private struct InteractivePostCatalogPostActions: View {
         .help(UntranslatedL10n.screenInteractiveCatalogChangeWithAgent)
         .contextMenu {
             Button { context.send(viewAction: .changeTemplate(template)) } label: {
-                Label { Text(UntranslatedL10n.screenInteractiveCatalogChangeWithAgent) } icon: { Image(asset: Asset.spiralPeekFill) }
+                Label { Text(UntranslatedL10n.screenInteractiveCatalogChangeWithAgent) } icon: {
+                    // The menu's row is read by its icon's label.
+                    Image(asset: Asset.spiralPeekFill).accessibilityLabel(UntranslatedL10n.screenInteractiveCatalogChangeWithAgent)
+                }
             }
         }
         .accessibilityLabel(UntranslatedL10n.screenInteractiveCatalogChangeWithAgent)

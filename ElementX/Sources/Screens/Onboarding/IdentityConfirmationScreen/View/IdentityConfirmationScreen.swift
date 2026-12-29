@@ -75,6 +75,13 @@ struct IdentityConfirmationScreen: View {
             }
             .buttonStyle(.spiralLink)
             .padding(.top, CompoundDesignTokens.space1X)
+            
+            // AGENT-PLATFORM (1.0.5, Q9): Element X 26.12.3's account info card under the header, as Spiral's account
+            // row in the screens' card: the account being confirmed, always, as upstream and Android show it.
+            SpiralCard {
+                SpiralAccountRow(account: context.viewState.account, mediaProvider: context.mediaProvider)
+            }
+            .padding(.top, CompoundDesignTokens.space6X)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -231,7 +238,8 @@ struct IdentityConfirmationScreen_Previews: PreviewProvider, TestablePreview, Sp
     }
     
     static func makeViewModel(recoveryState: SecureBackupRecoveryState = .enabled, hasOtherDevices: Bool = true) -> IdentityConfirmationScreenViewModel {
-        let clientProxy = ClientProxyMock(.init())
+        // AGENT-PLATFORM (1.0.5, Q9): the account the card names, as the sign-out sheet's preview names it.
+        let clientProxy = ClientProxyMock(.init(userID: "@alice:spiral.md", displayName: "Alice Liddell"))
         clientProxy.hasDevicesToVerifyAgainstReturnValue = .success(hasOtherDevices) // AGENT-PLATFORM (Brief 0083)
         let userSession = UserSessionMock(.init(clientProxy: clientProxy))
         userSession.sessionSecurityStatePublisher = CurrentValuePublisher<SessionSecurityState, Never>(.init(verificationState: .unverified, recoveryState: recoveryState))

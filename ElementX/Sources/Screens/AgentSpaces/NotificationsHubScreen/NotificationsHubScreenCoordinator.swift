@@ -22,7 +22,6 @@ struct NotificationsHubScreenCoordinatorParameters {
 
 enum NotificationsHubScreenCoordinatorAction {
     case presentApprovalDetail(id: String)
-    case presentVerificationDetail(id: String)
     case openRoom(roomID: String)
     case presentVisitorSettings(agent: AgentSpaceAgentCard)
 }
@@ -52,8 +51,6 @@ final class NotificationsHubScreenCoordinator: CoordinatorProtocol {
                 switch action {
                 case .selectApproval(let id):
                     self?.actionsSubject.send(.presentApprovalDetail(id: id))
-                case .selectVerification(let id):
-                    self?.actionsSubject.send(.presentVerificationDetail(id: id))
                 case .openRoom(let roomID):
                     self?.actionsSubject.send(.openRoom(roomID: roomID))
                 case .showVisitorSettings(let agent):

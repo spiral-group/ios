@@ -130,6 +130,8 @@ targets:
         NSCameraUsageDescription: To make video calls, and to take pictures or videos and send them as a message, $(APP_DISPLAY_NAME) needs access to the camera.
         NSMicrophoneUsageDescription: To make calls, and to record and send messages with audio, $(APP_DISPLAY_NAME) needs to access the microphone.
         NSPhotoLibraryAddUsageDescription: This lets you save images and videos to your photo library.
+        # AGENT-PLATFORM (1.0.5, Brief 0088): the operator's words of 2026-12-22, in every language in InfoPlist.strings.
+        NSContactsUsageDescription: Spiral shows who from your contacts is here. It sends only hashes of their numbers, never names or the numbers themselves.
         # AGENT-PLATFORM: App Review F1 (decision 252): no location purpose strings.
         # Spiral ships without location sharing and its binary references no
         # CoreLocation request API (`SpiralNoLocationManager`, no MapLibre).
@@ -184,6 +186,8 @@ targets:
         # AGENT-PLATFORM (Brief 0086): the app names its App Clip (App Store Connect asks for it at upload).
         com.apple.developer.associated-appclip-app-identifiers:
         - $(AppIdentifierPrefix)$(APP_CLIP_BUNDLE_IDENTIFIER)
+        # AGENT-PLATFORM (1.0.5): the store's age check. A signed build needs the capability on the App ID.
+        com.apple.developer.declared-age-range: true
         com.apple.developer.usernotifications.communication: true
         com.apple.security.app-sandbox: true
         com.apple.security.application-groups:
@@ -214,8 +218,7 @@ targets:
         SWIFT_VERSION: 6
         SWIFT_APPROACHABLE_CONCURRENCY: YES
         SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
-        OTHER_SWIFT_FLAGS:
-        - "-DIS_MAIN_APP"
+        OTHER_SWIFT_FLAGS: "-DIS_MAIN_APP"
       configs:
         # AGENT-PLATFORM: Xcode compilation caching, Debug (the test
         # configuration) only; Release/archive builds stay uncached.
@@ -317,6 +320,25 @@ targets:
             echo "warning: Staging build $MARKETING_VERSION talks to staging.spiral.md: internal TestFlight only, never App Review."
         fi
 
+    # AGENT-PLATFORM (1.0.5): project.yml names one local version of the components by its path. A project not generated
+    # since would still build another, and bindings beside another framework build and then crash at the first SDK call
+    # (UniFFI checksum): both refuse the build, and so does a version cut again under the same number, by its framework's
+    # checksum. What each version holds: docs/project/CODEBASE/04-rust-sdk-layer.md.
+    # Does nothing once the pin is the published exactVersion.
+    - name: 🔗 Local SDK is the pinned version
+      runOnlyWhenInstalling: false
+      basedOnDependencyAnalysis: false
+      shell: /bin/sh
+      script: |
+        components=$(sed -n 's|^    path: \(\.\./matrix-rust-components-swift.*\)$|\1|p' "$SRCROOT/project.yml")
+        if [ -n "$components" ]; then
+            if ! grep -qF "\"path\": \"$components\"" "$PROJECT_FILE_PATH/project.xcproj"; then
+                echo "error: project.yml names $components, the generated project another SDK. Run xcodegen."
+                exit 1
+            fi
+            "$SRCROOT/Tools/Scripts/check-pinned-sdk.sh" || exit 1
+        fi
+
     dependencies:
     - target: NSE
     - target: ShareExtension
@@ -358,6 +380,7 @@ targets:
     # native calls); calls are Spiral's native MatrixRTC (ADR-0079).
     # AGENT-PLATFORM (Brief 0078): no PostHog and no Sentry — Spiral collects no
     # analytics or crash data, and their manifests would contradict the label.
+    - package: PhoneNumberKit # AGENT-PLATFORM (1.0.5, Brief 0088)
     - package: SwiftState
     - package: GZIP
     - package: Version

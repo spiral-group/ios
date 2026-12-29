@@ -115,9 +115,10 @@ protocol CallKitServiceProtocol {
     /// CallKit call the screen registered, which is what it tears down by, or
     /// `nil` when the call it was opened for is gone: then it registers
     /// nothing. AGENT-PLATFORM (1.0.4, multi-account iOS-3): `userID` is the
-    /// screen's account, which a call placed here is for.
+    /// screen's account, which a call placed here is for. AGENT-PLATFORM (1.0.5): `personID` is the other person of a direct
+    /// chat, whom CallKit is told of as the phone book has them, if it does; `nil` with a group or an assistant.
     @discardableResult
-    func setupCallSession(roomID: String, roomDisplayName: String, isVoiceCall: Bool, callKitID: UUID?, userID: String?) async -> UUID?
+    func setupCallSession(roomID: String, roomDisplayName: String, isVoiceCall: Bool, callKitID: UUID?, userID: String?, personID: String?) async -> UUID?
 
     /// The CallKit call a call screen for `roomID` is opened for: the room's
     /// live or held call, else the in-app ring the user accepted for it.

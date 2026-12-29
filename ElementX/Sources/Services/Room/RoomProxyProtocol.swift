@@ -30,6 +30,9 @@ enum RoomProxyError: Error {
     /// AGENT-PLATFORM (1.0.4, SDK spiral.28): encryption refused a raw send until this session is verified
     /// (`RawSendError::CrossVerificationRequired`). Nothing to send anyway: the person verifies this session.
     case spiralCrossVerificationRequired
+    /// AGENT-PLATFORM (1.0.5): an agent's invite stopped at its state-row grant (§ 5.88), before any invite was sent:
+    /// told apart from a refused invite, after which an invite already standing may still be accepted.
+    case spiralAgentGrantFailed(Error)
 }
 
 /// An enum that describes the relationship between the current user and the room, and contains a reference to the specific implementation of the `RoomProxy`.
@@ -166,6 +169,9 @@ protocol JoinedRoomProxyProtocol: RoomProxyProtocol {
     /// out through `sendSpiralRawEventReturningEventID`, whose refusals reach the person. Every failure is Rust's
     /// `SpiralPostEditRefusal`; one the SDK gives untyped is `.ReadFailed`, never an answer about the post.
     func spiralPostEditContent(post: InteractivePostContent, fileJSON: String, eventID: String) async -> Result<String, SpiralPostEditRefusal>
+    /// AGENT-PLATFORM (1.0.5, SDK spiral.34): whether `spiralPostEditContent` would refuse to replace `eventID` with
+    /// `post`, asked before the new artifact is uploaded (`Room.spiralPostEditCheck`): the same refusals.
+    func spiralPostEditCheck(post: InteractivePostContent, eventID: String) async -> Result<Void, SpiralPostEditRefusal>
     /// AGENT-PLATFORM (1.0.4, SDK spiral.25): a post's action (`com.spiral.app.action`), every try under
     /// `transactionID`. A write's send (`spiral-write-`) is bounded at 29 s from `start`, the host's start on it
     /// (`SpiralWriteStart`, the touches' clock; nil: the call's own start), and fails with `.spiralMaybeSent` when it may
@@ -176,7 +182,8 @@ protocol JoinedRoomProxyProtocol: RoomProxyProtocol {
     func sendSpiralPostAction(content: String, transactionID: String, start: SpiralWriteStart?, mayHaveSent: Bool) async -> Result<String, RoomProxyError>
     /// AGENT-PLATFORM (1.0.4, spiral.21): the newest live-post marker of the generation thread `threadRoot`, read from
     /// the server when the person taps the draft `draftEventID` (`Room.spiralPostLivePost`, ordered in Rust): the post
-    /// «Update the post» replaces, nil when the thread holds none. Every failure is a `SpiralThreadReadError`, never nil.
+    /// «Update the post» replaces, nil when the thread holds none, or one that can't be updated, a deleted one too. Every
+    /// failure is a `SpiralThreadReadError`, never nil.
     func spiralPostLivePost(threadRoot: String, draftEventID: String) async -> Result<SpiralLivePostMarker?, SpiralThreadReadError>
     /// AGENT-PLATFORM (1.0.4, SDK spiral.27): the SDK's raw JSON of `eventID` in this room, decrypted when this device
     /// could, from the event cache or else the server (`Room.spiralLoadOrFetchEventWithRelations`): what Rust's
@@ -194,6 +201,9 @@ protocol JoinedRoomProxyProtocol: RoomProxyProtocol {
     /// after all, or stop holding these users to their old identity. The
     /// queue's `…AndResend` without the resend.
     func ignoreDeviceTrust(devices: [String: [String]]) async -> Result<Void, RoomProxyError>
+    /// AGENT-PLATFORM (1.0.5): the room's encryption state, asked of the server when it isn't known yet; `.unknown`
+    /// when the server couldn't say.
+    func resolveEncryptionState() async -> EncryptionState
     func withdrawVerification(userIDs: [String]) async -> Result<Void, RoomProxyError>
     
     func messageFilteredTimeline(focus: TimelineFocus,
@@ -214,6 +224,9 @@ protocol JoinedRoomProxyProtocol: RoomProxyProtocol {
     @discardableResult func updateMembers() async -> Result<Void, RoomProxyError>
     
     func getMember(userID: String) async -> Result<RoomMemberProxyProtocol, RoomProxyError>
+    
+    /// AGENT-PLATFORM (1.0.5): the member from the room's store as last synced, never the member list read earlier.
+    func getUpdatedMember(userID: String) async -> Result<RoomMemberProxyProtocol, RoomProxyError>
     
     func invite(userID: String) async -> Result<Void, RoomProxyError>
     
@@ -270,18 +283,27 @@ protocol JoinedRoomProxyProtocol: RoomProxyProtocol {
     func banUser(_ userID: String, reason: String?) async -> Result<Void, RoomProxyError>
     func unbanUser(_ userID: String) async -> Result<Void, RoomProxyError>
     
+    // MARK: - Retention
+    
+    var effectiveRetentionMaxLifetimePublisher: CurrentValuePublisher<Duration?, Never> { get }
+    
     // MARK: - Calls
     
     // AGENT-PLATFORM (Brief 0063/0067): the native MatrixRTC session is the
     // only call surface; the Element Call widget driver is gone (ADR-0079).
     func matrixRTCSession() -> Result<MatrixRTCSessionProtocol, RoomProxyError>
-    func declineCall(notificationID: String) async -> Result<Void, RoomProxyError>
+    /// AGENT-PLATFORM (1.0.5): sent directly, never through the room's send queue (`SpiralDirectSend`).
+    func declineCall(notificationID: String) async -> Result<Void, SpiralDirectSendFailure>
     func subscribeToCallDeclineEvents(rtcNotificationEventID: String, listener: CallDeclineListener) -> Result<TaskHandle, RoomProxyError>
+    /// AGENT-PLATFORM (1.0.5, ring end): what the call a ring from `callerID`, sent at `ringTimestamp` (server ms) as
+    /// `ringEventID` when known, rang for amounts to now: live, over, or not synced to this device yet. Read from the
+    /// store, no request; a store that can't answer is «not synced yet».
+    func ringCallState(callerID: String, ringTimestamp: UInt64, ringEventID: String?) async -> RingCallState
     
     // MARK: - Permalinks
     
-    func matrixToPermalink() async -> Result<URL, RoomProxyError>
-    func matrixToEventPermalink(_ eventID: String) async -> Result<URL, RoomProxyError>
+    func permalink() async -> Result<URL, RoomProxyError>
+    func eventPermalink(_ eventID: String) async -> Result<URL, RoomProxyError>
     
     // MARK: - Drafts
     
@@ -322,16 +344,17 @@ extension JoinedRoomProxyProtocol {
     }
     
     /// AGENT-PLATFORM (bug S2): removes `userID` from the room. One already out of it, by an earlier removal or
-    /// someone else's, counts as removed: the server refuses to kick a user who is not in the room.
+    /// someone else's, counts as removed: the server refuses to kick a user who is not in the room. The rule is Rust's
+    /// for a call (`SpiralAgentCenterAnswer.kick`); this one is the chat's Agents page, which no Rust object serves.
     func removeFromRoom(_ userID: String) async -> Result<Void, RoomProxyError> {
         let result = await kickUser(userID, reason: nil)
         guard case .failure = result, let membership = await membership(of: userID) else { return result }
         switch membership {
-        case .join, .invite, .knock:
-            return result
-        default:
+        case .leave, .ban:
             MXLog.info("\(userID) is already out of \(id); the removal stands")
             return .success(())
+        case .join, .invite, .knock, .custom:
+            return result
         }
     }
     

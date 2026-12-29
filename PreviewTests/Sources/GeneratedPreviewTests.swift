@@ -26,6 +26,20 @@ extension PreviewTests {
     }
 
     @Test
+    func accountInfoCardView() async throws {
+        for (index, preview) in AccountInfoCardView_Previews._allPreviews.enumerated() {
+            try await assertSnapshots(matching: preview, step: index)
+        }
+    }
+
+    @Test
+    func accountPicker() async throws {
+        for (index, preview) in AccountPicker_Previews._allPreviews.enumerated() {
+            try await assertSnapshots(matching: preview, step: index)
+        }
+    }
+
+    @Test
     func accountSwitcherScreen() async throws {
         for (index, preview) in AccountSwitcherScreen_Previews._allPreviews.enumerated() {
             try await assertSnapshots(matching: preview, step: index)
@@ -154,6 +168,13 @@ extension PreviewTests {
     @Test
     func analyticsSettingsScreen() async throws {
         for (index, preview) in AnalyticsSettingsScreen_Previews._allPreviews.enumerated() {
+            try await assertSnapshots(matching: preview, step: index)
+        }
+    }
+
+    @Test
+    func announcementView() async throws {
+        for (index, preview) in AnnouncementView_Previews._allPreviews.enumerated() {
             try await assertSnapshots(matching: preview, step: index)
         }
     }
@@ -292,6 +313,20 @@ extension PreviewTests {
     }
 
     @Test
+    func callsScreen() async throws {
+        for (index, preview) in CallsScreen_Previews._allPreviews.enumerated() {
+            try await assertSnapshots(matching: preview, step: index)
+        }
+    }
+
+    @Test
+    func callsSearchList() async throws {
+        for (index, preview) in CallsSearchList_Previews._allPreviews.enumerated() {
+            try await assertSnapshots(matching: preview, step: index)
+        }
+    }
+
+    @Test
     func chatsSpaceFilterCell() async throws {
         for (index, preview) in ChatsSpaceFilterCell_Previews._allPreviews.enumerated() {
             try await assertSnapshots(matching: preview, step: index)
@@ -329,6 +364,13 @@ extension PreviewTests {
     @Test
     func composerToolbar() async throws {
         for (index, preview) in ComposerToolbar_Previews._allPreviews.enumerated() {
+            try await assertSnapshots(matching: preview, step: index)
+        }
+    }
+
+    @Test
+    func contactsScreen() async throws {
+        for (index, preview) in ContactsScreen_Previews._allPreviews.enumerated() {
             try await assertSnapshots(matching: preview, step: index)
         }
     }
@@ -383,6 +425,13 @@ extension PreviewTests {
     }
 
     @Test
+    func deadInvitationNote() async throws {
+        for (index, preview) in DeadInvitationNote_Previews._allPreviews.enumerated() {
+            try await assertSnapshots(matching: preview, step: index)
+        }
+    }
+
+    @Test
     func declineAndBlockScreen() async throws {
         for (index, preview) in DeclineAndBlockScreen_Previews._allPreviews.enumerated() {
             try await assertSnapshots(matching: preview, step: index)
@@ -392,20 +441,6 @@ extension PreviewTests {
     @Test
     func editRoomAddressScreen() async throws {
         for (index, preview) in EditRoomAddressScreen_Previews._allPreviews.enumerated() {
-            try await assertSnapshots(matching: preview, step: index)
-        }
-    }
-
-    @Test
-    func emojiPickerScreenHeaderView() async throws {
-        for (index, preview) in EmojiPickerScreenHeaderView_Previews._allPreviews.enumerated() {
-            try await assertSnapshots(matching: preview, step: index)
-        }
-    }
-
-    @Test
-    func emojiPickerScreen() async throws {
-        for (index, preview) in EmojiPickerScreen_Previews._allPreviews.enumerated() {
             try await assertSnapshots(matching: preview, step: index)
         }
     }
@@ -441,6 +476,20 @@ extension PreviewTests {
     @Test
     func estimatedWaveformView() async throws {
         for (index, preview) in EstimatedWaveformView_Previews._allPreviews.enumerated() {
+            try await assertSnapshots(matching: preview, step: index)
+        }
+    }
+
+    @Test
+    func expressionPickerScreenHeaderView() async throws {
+        for (index, preview) in ExpressionPickerScreenHeaderView_Previews._allPreviews.enumerated() {
+            try await assertSnapshots(matching: preview, step: index)
+        }
+    }
+
+    @Test
+    func expressionPickerScreen() async throws {
+        for (index, preview) in ExpressionPickerScreen_Previews._allPreviews.enumerated() {
             try await assertSnapshots(matching: preview, step: index)
         }
     }
@@ -614,6 +663,13 @@ extension PreviewTests {
     }
 
     @Test
+    func homeScreenMultiAccountGestureBanner() async throws {
+        for (index, preview) in HomeScreenMultiAccountGestureBanner_Previews._allPreviews.enumerated() {
+            try await assertSnapshots(matching: preview, step: index)
+        }
+    }
+
+    @Test
     func homeScreenNewSoundBanner() async throws {
         for (index, preview) in HomeScreenNewSoundBanner_Previews._allPreviews.enumerated() {
             try await assertSnapshots(matching: preview, step: index)
@@ -623,6 +679,13 @@ extension PreviewTests {
     @Test
     func homeScreenRecoveryKeyConfirmationBanner() async throws {
         for (index, preview) in HomeScreenRecoveryKeyConfirmationBanner_Previews._allPreviews.enumerated() {
+            try await assertSnapshots(matching: preview, step: index)
+        }
+    }
+
+    @Test
+    func homeScreenRoomCellCalls() async throws {
+        for (index, preview) in HomeScreenRoomCellCalls_Previews._allPreviews.enumerated() {
             try await assertSnapshots(matching: preview, step: index)
         }
     }
@@ -665,6 +728,13 @@ extension PreviewTests {
     @Test
     func imageMediaEventsTimelineView() async throws {
         for (index, preview) in ImageMediaEventsTimelineView_Previews._allPreviews.enumerated() {
+            try await assertSnapshots(matching: preview, step: index)
+        }
+    }
+
+    @Test
+    func imagePackScreen() async throws {
+        for (index, preview) in ImagePackScreen_Previews._allPreviews.enumerated() {
             try await assertSnapshots(matching: preview, step: index)
         }
     }
@@ -719,6 +789,20 @@ extension PreviewTests {
     }
 
     @Test
+    func invitePeopleScreenLow() async throws {
+        for (index, preview) in InvitePeopleScreenLow_Previews._allPreviews.enumerated() {
+            try await assertSnapshots(matching: preview, step: index)
+        }
+    }
+
+    @Test
+    func invitePeopleScreenUnlimited() async throws {
+        for (index, preview) in InvitePeopleScreenUnlimited_Previews._allPreviews.enumerated() {
+            try await assertSnapshots(matching: preview, step: index)
+        }
+    }
+
+    @Test
     func invitePeopleScreen() async throws {
         for (index, preview) in InvitePeopleScreen_Previews._allPreviews.enumerated() {
             try await assertSnapshots(matching: preview, step: index)
@@ -733,13 +817,6 @@ extension PreviewTests {
     }
 
     @Test
-    func inviteUsersScreenSelectedItem() async throws {
-        for (index, preview) in InviteUsersScreenSelectedItem_Previews._allPreviews.enumerated() {
-            try await assertSnapshots(matching: preview, step: index)
-        }
-    }
-
-    @Test
     func inviteUsersScreen() async throws {
         for (index, preview) in InviteUsersScreen_Previews._allPreviews.enumerated() {
             try await assertSnapshots(matching: preview, step: index)
@@ -749,6 +826,13 @@ extension PreviewTests {
     @Test
     func inviteWelcomeScreen() async throws {
         for (index, preview) in InviteWelcomeScreen_Previews._allPreviews.enumerated() {
+            try await assertSnapshots(matching: preview, step: index)
+        }
+    }
+
+    @Test
+    func invitedPeopleScreen() async throws {
+        for (index, preview) in InvitedPeopleScreen_Previews._allPreviews.enumerated() {
             try await assertSnapshots(matching: preview, step: index)
         }
     }
@@ -855,6 +939,13 @@ extension PreviewTests {
     @Test
     func linkNewDeviceScreen() async throws {
         for (index, preview) in LinkNewDeviceScreen_Previews._allPreviews.enumerated() {
+            try await assertSnapshots(matching: preview, step: index)
+        }
+    }
+
+    @Test
+    func linkPreviewView() async throws {
+        for (index, preview) in LinkPreviewView_Previews._allPreviews.enumerated() {
             try await assertSnapshots(matching: preview, step: index)
         }
     }
@@ -1084,6 +1175,13 @@ extension PreviewTests {
     }
 
     @Test
+    func nativeCallWindowCard() async throws {
+        for (index, preview) in NativeCallWindowCard_Previews._allPreviews.enumerated() {
+            try await assertSnapshots(matching: preview, step: index)
+        }
+    }
+
+    @Test
     func noticeRoomTimelineView() async throws {
         for (index, preview) in NoticeRoomTimelineView_Previews._allPreviews.enumerated() {
             try await assertSnapshots(matching: preview, step: index)
@@ -1163,6 +1261,20 @@ extension PreviewTests {
     @Test
     func peekAvatarImage() async throws {
         for (index, preview) in PeekAvatarImage_Previews._allPreviews.enumerated() {
+            try await assertSnapshots(matching: preview, step: index)
+        }
+    }
+
+    @Test
+    func permalinkAccountSelectionScreen() async throws {
+        for (index, preview) in PermalinkAccountSelectionScreen_Previews._allPreviews.enumerated() {
+            try await assertSnapshots(matching: preview, step: index)
+        }
+    }
+
+    @Test
+    func phoneNumberScreen() async throws {
+        for (index, preview) in PhoneNumberScreen_Previews._allPreviews.enumerated() {
             try await assertSnapshots(matching: preview, step: index)
         }
     }
@@ -1315,6 +1427,13 @@ extension PreviewTests {
     }
 
     @Test
+    func remoteLogoutScreen() async throws {
+        for (index, preview) in RemoteLogoutScreen_Previews._allPreviews.enumerated() {
+            try await assertSnapshots(matching: preview, step: index)
+        }
+    }
+
+    @Test
     func reportContentScreen() async throws {
         for (index, preview) in ReportContentScreen_Previews._allPreviews.enumerated() {
             try await assertSnapshots(matching: preview, step: index)
@@ -1371,13 +1490,6 @@ extension PreviewTests {
     }
 
     @Test
-    func roomChangeRolesScreenSelectedItem() async throws {
-        for (index, preview) in RoomChangeRolesScreenSelectedItem_Previews._allPreviews.enumerated() {
-            try await assertSnapshots(matching: preview, step: index)
-        }
-    }
-
-    @Test
     func roomChangeRolesScreen() async throws {
         for (index, preview) in RoomChangeRolesScreen_Previews._allPreviews.enumerated() {
             try await assertSnapshots(matching: preview, step: index)
@@ -1415,6 +1527,13 @@ extension PreviewTests {
     @Test
     func roomHeaderView() async throws {
         for (index, preview) in RoomHeaderView_Previews._allPreviews.enumerated() {
+            try await assertSnapshots(matching: preview, step: index)
+        }
+    }
+
+    @Test
+    func roomImagePacksScreen() async throws {
+        for (index, preview) in RoomImagePacksScreen_Previews._allPreviews.enumerated() {
             try await assertSnapshots(matching: preview, step: index)
         }
     }
@@ -1574,6 +1693,13 @@ extension PreviewTests {
     }
 
     @Test
+    func searchScreenPeopleSection() async throws {
+        for (index, preview) in SearchScreenPeopleSection_Previews._allPreviews.enumerated() {
+            try await assertSnapshots(matching: preview, step: index)
+        }
+    }
+
+    @Test
     func searchScreen() async throws {
         for (index, preview) in SearchScreen_Previews._allPreviews.enumerated() {
             try await assertSnapshots(matching: preview, step: index)
@@ -1619,6 +1745,13 @@ extension PreviewTests {
     @Test
     func securitySettingsScreen() async throws {
         for (index, preview) in SecuritySettingsScreen_Previews._allPreviews.enumerated() {
+            try await assertSnapshots(matching: preview, step: index)
+        }
+    }
+
+    @Test
+    func selectedItemsCarousel() async throws {
+        for (index, preview) in SelectedItemsCarousel_Previews._allPreviews.enumerated() {
             try await assertSnapshots(matching: preview, step: index)
         }
     }
@@ -1694,13 +1827,6 @@ extension PreviewTests {
         }
     }
 
-    @Test
-    func spaceAddRoomsScreenSelectedItem() async throws {
-        for (index, preview) in SpaceAddRoomsScreenSelectedItem_Previews._allPreviews.enumerated() {
-            try await assertSnapshots(matching: preview, step: index)
-        }
-    }
-
     @available(iOS 26.0, *)
     @Test
     func spaceAddRoomsScreen() async throws {
@@ -1760,6 +1886,13 @@ extension PreviewTests {
     }
 
     @Test
+    func spiralAINotice() async throws {
+        for (index, preview) in SpiralAINotice_Previews._allPreviews.enumerated() {
+            try await assertSnapshots(matching: preview, step: index)
+        }
+    }
+
+    @Test
     func spiralAppPostFrame() async throws {
         for (index, preview) in SpiralAppPostFrame_Previews._allPreviews.enumerated() {
             try await assertSnapshots(matching: preview, step: index)
@@ -1769,6 +1902,13 @@ extension PreviewTests {
     @Test
     func spiralCard() async throws {
         for (index, preview) in SpiralCard_Previews._allPreviews.enumerated() {
+            try await assertSnapshots(matching: preview, step: index)
+        }
+    }
+
+    @Test
+    func spiralChatPickerScreen() async throws {
+        for (index, preview) in SpiralChatPickerScreen_Previews._allPreviews.enumerated() {
             try await assertSnapshots(matching: preview, step: index)
         }
     }
@@ -1809,8 +1949,29 @@ extension PreviewTests {
     }
 
     @Test
+    func spiralNoticeAccountsScreen() async throws {
+        for (index, preview) in SpiralNoticeAccountsScreen_Previews._allPreviews.enumerated() {
+            try await assertSnapshots(matching: preview, step: index)
+        }
+    }
+
+    @Test
     func spiralNoticeRoomTimelineView() async throws {
         for (index, preview) in SpiralNoticeRoomTimelineView_Previews._allPreviews.enumerated() {
+            try await assertSnapshots(matching: preview, step: index)
+        }
+    }
+
+    @Test
+    func spiralNoticeScreen() async throws {
+        for (index, preview) in SpiralNoticeScreen_Previews._allPreviews.enumerated() {
+            try await assertSnapshots(matching: preview, step: index)
+        }
+    }
+
+    @Test
+    func spiralNoticeSourceSheet() async throws {
+        for (index, preview) in SpiralNoticeSourceSheet_Previews._allPreviews.enumerated() {
             try await assertSnapshots(matching: preview, step: index)
         }
     }
@@ -2092,13 +2253,6 @@ extension PreviewTests {
     @Test
     func verificationBadge() async throws {
         for (index, preview) in VerificationBadge_Previews._allPreviews.enumerated() {
-            try await assertSnapshots(matching: preview, step: index)
-        }
-    }
-
-    @Test
-    func verificationDetailScreen() async throws {
-        for (index, preview) in VerificationDetailScreen_Previews._allPreviews.enumerated() {
             try await assertSnapshots(matching: preview, step: index)
         }
     }

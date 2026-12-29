@@ -182,10 +182,11 @@ final class PresenceObserverService: PresenceObserverServiceProtocol {
     private var pollable: Set<String> {
         let observed = Set(observers.keys).union(scopes.values.reduce(into: Set<String>()) { $0.formUnion($1) })
         let ownUserID = clientProxy.userID
+        let ownServerName = SpiralServiceAccount.serverName(of: ownUserID) ?? "" // AGENT-PLATFORM (1.0.5)
         let now = now()
         return observed.filter { userID in
             userID != ownUserID
-                && SpiralPresencePolicy.hasPresence(userID)
+                && SpiralPresencePolicy.hasPresence(userID, ownServerName: ownServerName)
                 && (forbiddenUntil[userID].map { $0 <= now } ?? true)
         }
     }

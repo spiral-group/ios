@@ -124,7 +124,7 @@ class DevE2ETestCase: XCTestCase {
     // attachments or screen recordings for the same reason.
     override func tearDownWithError() throws {
         let png = MainActor.assumeIsolated { () -> Data? in
-            let phrase = XCUIApplication(bundleIdentifier: "com.apple.SafariViewService").staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Write these 12 words'"))
+            let phrase = XCUIApplication(bundleIdentifier: "com.apple.SafariViewService").staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Write down your 12 words'"))
             return phrase.firstMatch.exists ? nil : XCUIScreen.main.screenshot().pngRepresentation
         }
         if let png {
@@ -148,7 +148,10 @@ class DevE2ETestCase: XCTestCase {
     func launchApp(arguments: [String] = []) async throws -> XCUIApplication {
         let app = XCUIApplication(bundleIdentifier: Self.bundleID)
         app.launchEnvironment["SPIRAL_DEV_STACK"] = "1"
-        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"] + arguments
+        // Every simulator answers that a law on app stores applies and shares no age, so the app would close on «Share
+        // your age range» (1.0.5): the made-up answer of Developer options (`MadeUpAgeStore`) stands in for the store.
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+                               "-SpiralMadeUpStoreAnswer", "No law applies"] + arguments
         app.launch()
         self.app = app
         try await helper.sim("check-dev")

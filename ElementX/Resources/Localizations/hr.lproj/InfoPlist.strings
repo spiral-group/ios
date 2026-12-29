@@ -1,4 +1,5 @@
 "NSCameraUsageDescription" = "Spiral treba pristup kameri kako biste mogli upućivati videopozive te fotografirati i snimati videozapise i slati ih kao poruke.";
+"NSContactsUsageDescription" = "Spiral pokazuje tko je od vaših kontakata ovdje. Šalje samo hasheve njihovih brojeva, nikad imena ni same brojeve.";
 "NSFaceIDUsageDescription" = "Face ID se koristi za zaštitu pristupa vašem računu.";
 "NSMicrophoneUsageDescription" = "Spiral treba pristup mikrofonu kako biste mogli upućivati pozive te snimati i slati poruke sa zvukom.";
 "NSPhotoLibraryUsageDescription" = "To vam omogućuje spremanje slika i videozapisa u fotogaleriju.";

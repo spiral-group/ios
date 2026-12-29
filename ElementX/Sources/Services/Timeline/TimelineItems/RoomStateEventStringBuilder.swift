@@ -273,7 +273,7 @@ nonisolated struct RoomStateEventStringBuilder {
             case .snapshot(let tools):
                 tools.isEmpty
                     ? UntranslatedL10n.stateEventSpiralToolsOff(agentName)
-                    : UntranslatedL10n.stateEventSpiralToolsActive(agentName, tools.map(\.title).joined(separator: " · "))
+                    : UntranslatedL10n.stateEventSpiralToolsActive(agentName, tools.map(\.title).joined(separator: .listSeparator))
             case .updated:
                 UntranslatedL10n.stateEventSpiralToolsUpdated(agentName)
             }

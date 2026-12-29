@@ -67,6 +67,16 @@ class Signposter {
         case migrations = "Migrations"
         case calls = "Calls"
         case restore = "Session restore"
+        case tabs = "Tabs" // AGENT-PLATFORM (1.0.5)
+        case firstRooms = "First rooms" // AGENT-PLATFORM (1.0.5)
+    }
+    
+    /// AGENT-PLATFORM (1.0.5): the moments of a cold launch a person sees.
+    enum LaunchMoment: String {
+        /// The chats list has its rooms and the main thread draws on time again.
+        case chatsShown = "Chats shown"
+        /// The launch logo has handed off to the first root.
+        case launchScreenGone = "Launch screen gone"
     }
     
     struct LaunchInterval {
@@ -82,6 +92,11 @@ class Signposter {
     /// AGENT-PLATFORM (1.0.4 cold start): starts measuring a step of a cold launch, until `end()`.
     static func beginLaunchStep(_ step: LaunchStep) -> LaunchInterval {
         LaunchInterval(state: launchSignposter.beginInterval("Launch", id: launchSignposter.makeSignpostID(), "\(step.rawValue, privacy: .public)"))
+    }
+    
+    /// AGENT-PLATFORM (1.0.5): marks a moment of a cold launch.
+    static func markLaunchMoment(_ moment: LaunchMoment) {
+        launchSignposter.emitEvent("Launch moment", id: launchSignposter.makeSignpostID(), "\(moment.rawValue, privacy: .public)")
     }
     
     // MARK: - Transactions

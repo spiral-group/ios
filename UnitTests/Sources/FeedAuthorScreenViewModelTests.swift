@@ -11,6 +11,7 @@ import Foundation
 import Testing
 
 @MainActor
+@Suite(.streamedStores)
 struct FeedAuthorScreenViewModelTests {
     private let service = FeedServiceMock()
     private let clientProxy = ClientProxyMock(.init(userID: "@me:spiral.md"))

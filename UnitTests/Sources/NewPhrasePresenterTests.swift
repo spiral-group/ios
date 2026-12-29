@@ -829,21 +829,22 @@ struct NewPhrasePresenterTests {
     
     /// A Settings flow for `@me:spiral.md`, the account on screen.
     @MainActor
-    private static func makeSettingsFlow() -> (SettingsFlowCoordinator, UserIndicatorControllerMock) {
+    static func makeSettingsFlow(phoneLinkReturned: @escaping @MainActor (PhoneLinkReturn) -> Void = { _ in }) -> (SettingsFlowCoordinator, UserIndicatorControllerMock) {
         let userSession = UserSessionMock(.init(clientProxy: ClientProxyMock(.init(userID: "@me:spiral.md"))))
         userSession.userSettings = .mock(userID: "@me:spiral.md")
         let indicators = UserIndicatorControllerMock()
-        let flowParameters = CommonFlowParameters(userSession: userSession,
+        var flowParameters = CommonFlowParameters(userSession: userSession,
                                                   availableSessionsPublisher: .init([.init(userSession: userSession)]),
                                                   bugReportService: BugReportServiceMock(.init()),
                                                   callKitService: CallKitServiceMock(.init()),
                                                   timelineControllerFactory: TimelineControllerFactoryMock(.init()),
                                                   emojiProvider: EmojiProvider(userSettings: userSession.userSettings),
-                                                  linkMetadataProvider: LinkMetadataProvider(),
+                                                  linkMetadataProvider: LinkMetadataProvider(userSession: userSession),
                                                   appMediator: AppMediatorMock(.init()),
                                                   analytics: AnalyticsServiceMock(.init()),
                                                   userIndicatorController: indicators,
                                                   stateMachineFactory: StateMachineFactory()) { _ in }
+        flowParameters.phoneLinkReturned = phoneLinkReturned
         let coordinator = SettingsFlowCoordinator(appLockService: AppLockServiceMock(),
                                                   isInSecondaryWindow: false,
                                                   navigationStackCoordinator: NavigationStackCoordinator(),

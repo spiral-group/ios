@@ -15,11 +15,8 @@ import Foundation
 
 /// Top-level state of the activity timeline.
 ///
-/// Diverges from `VerificationsListState` / `ApprovalsListState`
-/// in one structural way: `.loaded` carries both the accumulated
-/// items AND the load-more state for the bottom sentinel. The
-/// sibling list screens model "all items already in hand" — this
-/// screen accumulates pages via the cursor.
+/// `.loaded` carries both the items accumulated page by page via the
+/// cursor AND the load-more state for the bottom sentinel.
 enum AgentActivityListState: Equatable {
     /// First-page fetch in flight (or filter just changed and we
     /// cleared accumulated items).

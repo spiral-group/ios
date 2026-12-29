@@ -143,6 +143,63 @@ final class NotificationManagerTests {
         #expect(!authorizationStatusWasGranted)
     }
     
+    /// AGENT-PLATFORM (1.0.5): allowed in the system's settings, which tells the app nothing.
+    @Test
+    func comingBackWithThePermissionGivenRegistersWithoutAToken() async throws {
+        let didBecomeActive = PassthroughSubject<Void, Never>()
+        notificationCenter.authorizationStatusReturnValue = .denied
+        notificationManager = NotificationManager(notificationCenter: notificationCenter,
+                                                  appSettings: appSettings,
+                                                  didBecomeActive: didBecomeActive.eraseToAnyPublisher())
+        notificationManager.delegate = self
+        notificationManager.add(makeService("@alice:example.com").service)
+        try await Task.sleep(for: .seconds(1)) // The account's own look at the permission, denied still.
+        #expect(!authorizationStatusWasGranted, "precondition: denied, nothing registered")
+        
+        await waitForConfirmation("registerForRemoteNotifications should be called", timeout: .seconds(10)) { confirm in
+            registerForRemoteNotificationsDelegateCalled = { confirm() }
+            notificationCenter.authorizationStatusReturnValue = .authorized
+            didBecomeActive.send()
+        }
+    }
+    
+    /// AGENT-PLATFORM (1.0.5)
+    @Test
+    func comingBackWithATokenOrStillDeniedDoesNotRegister() async throws {
+        let didBecomeActive = PassthroughSubject<Void, Never>()
+        notificationCenter.authorizationStatusReturnValue = .denied
+        notificationManager = NotificationManager(notificationCenter: notificationCenter,
+                                                  appSettings: appSettings,
+                                                  didBecomeActive: didBecomeActive.eraseToAnyPublisher())
+        notificationManager.delegate = self
+        notificationManager.add(makeService("@alice:example.com").service)
+        
+        didBecomeActive.send()
+        try await Task.sleep(for: .seconds(1))
+        #expect(!authorizationStatusWasGranted, "Still denied.")
+        
+        await notificationManager.register(with: Data("1234".utf8))
+        notificationCenter.authorizationStatusReturnValue = .authorized
+        didBecomeActive.send()
+        try await Task.sleep(for: .seconds(1))
+        #expect(!authorizationStatusWasGranted, "The token is here already.")
+    }
+    
+    /// AGENT-PLATFORM (1.0.5)
+    @Test
+    func comingBackWithNobodySignedInDoesNotRegister() async throws {
+        let didBecomeActive = PassthroughSubject<Void, Never>()
+        notificationCenter.authorizationStatusReturnValue = .authorized
+        notificationManager = NotificationManager(notificationCenter: notificationCenter,
+                                                  appSettings: appSettings,
+                                                  didBecomeActive: didBecomeActive.eraseToAnyPublisher())
+        notificationManager.delegate = self
+        
+        didBecomeActive.send()
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(!authorizationStatusWasGranted)
+    }
+    
     @Test
     func anAccountAskingForPermissionRequestsAuthorization() async {
         let alice = makeService("@alice:example.com")
@@ -292,9 +349,6 @@ final class NotificationManagerTests {
             .sorted() ?? []
         #expect(identifiers == [
             NotificationConstants.Category.approval,
-            // AGENT-PLATFORM: verification joined in S157.a; the list is the
-            // canonical registration contract, so every category counts.
-            NotificationConstants.Category.verification,
             // Operator question 88: a block request is tap-only.
             NotificationConstants.Category.blockRequest,
             // Defect 8 a, d (AD48, AD49): what a lock-screen decision left behind — tap-only, no Retry.

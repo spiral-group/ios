@@ -12,7 +12,7 @@ import UIKit
 enum TimelineInteractionHandlerAction {
     case composer(action: TimelineComposerAction)
     
-    case displayEmojiPicker(selectedEmojis: Set<String>, continuation: EmojiPickerScreenContinuation)
+    case displayExpressionPicker(selectedEmojis: Set<String>, continuation: ExpressionPickerScreenContinuation)
     case willAddReaction(key: String, itemID: TimelineItemIdentifier)
     case displayReportContent(itemID: TimelineItemIdentifier, senderID: String)
     case displayMessageForwarding(itemID: TimelineItemIdentifier)
@@ -28,6 +28,10 @@ enum TimelineInteractionHandlerAction {
     
     case displayAudioRecorderPermissionError
     case displayErrorToast(String)
+    /// AGENT-PLATFORM (1.0.5): a poll's vote or end, sent directly, that a verified user's devices or identity refused.
+    case displayResolveSendFailure(failure: TimelineItemSendFailure.VerifiedUser, resolver: VerifiedUserSendFailureResolver)
+    /// AGENT-PLATFORM (1.0.5): the menu's «End poll», for the view model, which knows whether an end is on its way.
+    case endPoll(pollStartID: String)
     
     case viewInRoomTimeline(eventID: String)
     case displayThread(itemID: TimelineItemIdentifier)
@@ -51,6 +55,9 @@ class TimelineInteractionHandler {
     private let timelineControllerFactory: TimelineControllerFactoryProtocol
     private let pollInteractionHandler: PollInteractionHandlerProtocol
     
+    /// AGENT-PLATFORM (1.0.5, large posts): where a draft's code comes from when the agent uploaded it as a file.
+    var spiralDraftFiles: SpiralAppDraftFiles?
+    
     private let actionsSubject: PassthroughSubject<TimelineInteractionHandlerAction, Never> = .init()
     var actions: AnyPublisher<TimelineInteractionHandlerAction, Never> {
         actionsSubject.eraseToAnyPublisher()
@@ -73,7 +80,7 @@ class TimelineInteractionHandler {
     private var voiceMessagePlayback: VoiceMessagePlayback?
     private var audioPlayerActionsCancellable: AnyCancellable?
     
-    private var emojiPickerCancellable: AnyCancellable?
+    private var expressionPickerCancellable: AnyCancellable?
     
     init(roomProxy: JoinedRoomProxyProtocol,
          timelineController: TimelineControllerProtocol,
@@ -100,7 +107,8 @@ class TimelineInteractionHandler {
         self.timelineControllerFactory = timelineControllerFactory
         
         pollInteractionHandler = PollInteractionHandler(analyticsService: analyticsService,
-                                                        timelineController: timelineController)
+                                                        timelineController: timelineController,
+                                                        votes: .of(roomProxy)) // AGENT-PLATFORM (1.0.5): one order for every screen.
     }
     
     // MARK: Timeline Item Action Menu
@@ -222,11 +230,11 @@ class TimelineInteractionHandler {
         case .report:
             actionsSubject.send(.displayReportContent(itemID: itemID, senderID: eventTimelineItem.sender.id))
         case .react:
-            displayEmojiPicker(for: itemID)
+            displayExpressionPicker(for: itemID)
         case .toggleReaction(let key):
             Task { await toggleReaction(key, on: itemID) }
         case .endPoll(let pollStartID):
-            endPoll(pollStartID: pollStartID)
+            actionsSubject.send(.endPoll(pollStartID: pollStartID)) // AGENT-PLATFORM (1.0.5)
         case .pin:
             analyticsService.trackPinUnpinEvent(.init(from: timelineController.timelineKind == .pinned ? .MessagePinningList : .Timeline,
                                                       kind: .Pin))
@@ -299,30 +307,25 @@ class TimelineInteractionHandler {
     
     // MARK: Polls
     
-    func sendPollResponse(pollStartID: String, answerIDs: [String]) {
-        Task {
-            let sendPollResponseResult = await pollInteractionHandler.sendPollResponse(pollStartID: pollStartID, answerIDs: answerIDs)
-            
-            switch sendPollResponseResult {
-            case .success:
-                break
-            case .failure:
-                actionsSubject.send(.displayErrorToast(L10n.errorUnknown))
-            }
-        }
+    // AGENT-PLATFORM (1.0.5): a vote and a poll's end are sent directly. A verified user's refusal asks through
+    // Element's resolve sheet and sends again on the person's word; other failures say why in the toast. The outcome
+    // tells the caller whether the person's choice stays on screen.
+    func sendPollResponse(pollStartID: String, answerIDs: [String]) async -> SpiralDirectSendOutcome {
+        await sendDirectly { await pollInteractionHandler.sendPollResponse(pollStartID: pollStartID, answerIDs: answerIDs) }
     }
     
-    func endPoll(pollStartID: String) {
-        Task {
-            let endPollResult = await pollInteractionHandler.endPoll(pollStartID: pollStartID)
-            
-            switch endPollResult {
-            case .success:
-                break
-            case .failure:
-                actionsSubject.send(.displayErrorToast(L10n.errorUnknown))
-            }
+    func endPoll(pollStartID: String) async -> SpiralDirectSendOutcome {
+        await sendDirectly { await pollInteractionHandler.endPoll(pollStartID: pollStartID) }
+    }
+    
+    private func sendDirectly(_ attempt: () async -> Result<Void, SpiralDirectSendFailure>) async -> SpiralDirectSendOutcome {
+        let outcome = await SpiralDirectSendResolution.send(roomProxy: roomProxy,
+                                                            present: { actionsSubject.send(.displayResolveSendFailure(failure: $0, resolver: $1)) },
+                                                            attempt: attempt)
+        if case .failed(let message) = outcome {
+            actionsSubject.send(.displayErrorToast(message))
         }
+        return outcome
     }
     
     // MARK: Pasting and dropping
@@ -614,7 +617,7 @@ class TimelineInteractionHandler {
     
     // MARK: Other
     
-    func displayEmojiPicker(for itemID: TimelineItemIdentifier) {
+    func displayExpressionPicker(for itemID: TimelineItemIdentifier) {
         guard let timelineItem = timelineController.timelineItems.firstUsingStableID(itemID),
               timelineItem.isReactable,
               let eventTimelineItem = timelineItem as? EventBasedTimelineItemProtocol,
@@ -623,12 +626,12 @@ class TimelineInteractionHandler {
         }
         let selectedEmojis = Set(eventTimelineItem.properties.reactions.compactMap { $0.isHighlighted ? $0.key : nil })
         
-        let (stream, continuation) = AsyncStream<String>.makeStream()
-        actionsSubject.send(.displayEmojiPicker(selectedEmojis: selectedEmojis, continuation: continuation))
+        let (stream, continuation) = AsyncStream<ExpressionPickerItem>.makeStream()
+        actionsSubject.send(.displayExpressionPicker(selectedEmojis: selectedEmojis, continuation: continuation))
         
-        emojiPickerCancellable = Task { [weak self] in
-            for await emoji in stream {
-                await self?.toggleReaction(emoji, on: itemID)
+        expressionPickerCancellable = Task { [weak self] in
+            for await item in stream {
+                await self?.toggleReaction(item.key, on: itemID)
             }
         }
         .asCancellable()
@@ -727,7 +730,8 @@ class TimelineInteractionHandler {
         
         if let newTimelineFocus, let newTimelinePresentation {
             let timelineItemFactory = RoomTimelineItemFactory(userID: roomProxy.ownUserID,
-                                                              attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder()),
+                                                              attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder(),
+                                                                                                               permalinkBuilder: PermalinkBuilder(userSettings: userSession.userSettings)),
                                                               stateEventStringBuilder: RoomStateEventStringBuilder(userID: roomProxy.ownUserID))
             
             guard case let .success(timelineController) = await timelineControllerFactory.buildMessageFilteredTimelineController(focus: newTimelineFocus,
@@ -779,7 +783,7 @@ extension TimelineInteractionHandler {
         switch action {
         case .viewDraftCode:
             if let draft = item as? InteractiveDraftRoomTimelineItem {
-                actionsSubject.send(.showDraftCode(.init(title: draft.draft.title, source: draft.draft.source)))
+                showDraftCode(of: draft.draft)
             }
         case .editInteractivePost:
             if let post = item as? InteractivePostRoomTimelineItem, let eventID = post.id.eventID {
@@ -787,6 +791,25 @@ extension TimelineInteractionHandler {
             }
         default:
             break
+        }
+    }
+
+    /// A draft's code to read. AGENT-PLATFORM (1.0.5, large posts): a draft whose code is a file shows the source of
+    /// the container its file was read as, the one its card previews and Send publishes; read now when it isn't yet.
+    private func showDraftCode(of draft: SpiralAppDraft) {
+        switch draft.code {
+        case .inline(_, let source):
+            actionsSubject.send(.showDraftCode(.init(title: draft.title, source: source)))
+        case .file(let fileJSON):
+            guard let files = spiralDraftFiles else { return }
+            Task {
+                guard case .success(let packed) = await files.packed(fileJSON: fileJSON, sha256: draft.sha256),
+                      case .success(let artifact) = SpiralAppArtifact.open(packed: packed, claimedDigest: draft.sha256) else {
+                    userIndicatorController.submitIndicator(.init(id: "spiral-draft-code", type: .toast, title: L10n.errorUnknown))
+                    return
+                }
+                actionsSubject.send(.showDraftCode(.init(title: draft.title, source: String(decoding: artifact.source, as: UTF8.self))))
+            }
         }
     }
 }

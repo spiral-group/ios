@@ -34,10 +34,11 @@ enum SpiralProfilePicture {
 /// with a `SpiralProfileHero`. The bar's title stays empty until the hero has scrolled under it, unless the screen
 /// keeps its own title in the bar, as Settings does (decision 357).
 struct SpiralProfilePage<Content: View>: View {
-    let picture: SpiralProfilePicture
+    /// Whose page it is; `nil` for a page about nobody, whose field is Spiral's own blue.
+    let picture: SpiralProfilePicture?
     /// What the bar says once the hero has scrolled away. `nil` leaves the bar to the screen's `navigationTitle`.
     var title: String?
-    let mediaProvider: MediaProviderProtocol?
+    var mediaProvider: MediaProviderProtocol?
     @ViewBuilder let content: () -> Content
 
     @State private var fieldEdge = CGFloat.zero
@@ -67,7 +68,8 @@ struct SpiralProfilePage<Content: View>: View {
         } action: { _, offset in
             scrollOffset = offset
         }
-        .background(alignment: .top) { field }
+        // To both edges of the screen or the column: only what is read and tapped stays in the safe area.
+        .background(alignment: .top) { field.ignoresSafeArea(edges: .horizontal) }
         .spiralGroupedList()
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(isBarShown ? .automatic : .hidden, for: .navigationBar)
@@ -87,7 +89,7 @@ struct SpiralProfilePage<Content: View>: View {
     /// The field runs on past the hero and fades out under the first card.
     private var field: some View {
         GeometryReader { proxy in
-            NativeCallBackdrop(photoURL: picture.url, contentID: picture.contentID, mediaProvider: mediaProvider, tone: .wash)
+            wash
                 .mask {
                     LinearGradient(stops: [.init(color: .black, location: 0),
                                            .init(color: .black, location: 0.7),
@@ -98,6 +100,17 @@ struct SpiralProfilePage<Content: View>: View {
                 .frame(width: proxy.size.width, height: fieldEdge + CompoundDesignTokens.space16X + max(0, -scrollOffset))
                 .clipped()
                 .offset(y: -proxy.safeAreaInsets.top - max(0, scrollOffset))
+        }
+    }
+
+    @ViewBuilder
+    private var wash: some View {
+        if let picture {
+            NativeCallBackdrop(photoURL: picture.url, contentID: picture.contentID, mediaProvider: mediaProvider, tone: .wash)
+        } else {
+            // As light as a picture's wash, so that every page's head reads as one family.
+            Color.compound.bgAccentRest.opacity(0.32)
+                .background(.compound.bgCanvasDefault)
         }
     }
 }

@@ -15,8 +15,9 @@ import Synchronization
 import Testing
 
 @MainActor
+// swiftlint:disable:next type_body_length
 final class RoomScreenViewModelTests {
-    @Test
+    @Test("The pinned events banner loads, counts pins and follows timeline updates and scrolling")
     func pinnedEventsBanner() async throws {
         var configuration = JoinedRoomProxyMockConfiguration()
         let (stream, continuation) = AsyncStream.makeStream(of: TimelineProxyProtocol.self)
@@ -97,7 +98,7 @@ final class RoomScreenViewModelTests {
         #expect(viewModel.context.viewState.shouldShowPinnedEventsBanner)
     }
     
-    @Test
+    @Test("Tapping the pinned events banner focuses the shown pin and moves to the previous one")
     func pinnedEventsBannerSelection() async throws {
         let roomProxyMock = JoinedRoomProxyMock(.init())
         roomProxyMock.loadOrFetchEventDetailsForReturnValue = .success(TimelineEventSDKMock())
@@ -149,7 +150,7 @@ final class RoomScreenViewModelTests {
         try await deferred.fulfill()
     }
     
-    @Test
+    @Test("Tapping a pin from a thread focuses the thread root and opens the thread on that pin")
     func pinnedEventsBannerThreadedSelection() async throws {
         let userSettings = UserSettings.mock()
         userSettings.app.threadsEnabled = true
@@ -210,7 +211,7 @@ final class RoomScreenViewModelTests {
         try await deferredAction2.fulfill()
     }
     
-    @Test
+    @Test("The room title, avatar and call state follow room info updates")
     func roomInfoUpdate() async throws {
         var configuration = JoinedRoomProxyMockConfiguration(id: "TestID", name: "StartingName", avatarURL: nil, hasOngoingCall: false)
         let roomProxyMock = JoinedRoomProxyMock(configuration)
@@ -252,7 +253,7 @@ final class RoomScreenViewModelTests {
         try await deferred.fulfill()
     }
     
-    @Test
+    @Test("The call button hides only while a call is ongoing in this room")
     func callButtonVisibility() async throws {
         // Given a room screen with no ongoing call.
         let ongoingCallRoomIDSubject = CurrentValueSubject<String?, Never>(nil)
@@ -406,9 +407,49 @@ final class RoomScreenViewModelTests {
         #expect(!roomProxyMock.markAsReadReceiptTypeCalled)
     }
     
+    @Test("Stopping the room closes its open media preview at once")
+    func stop() async throws {
+        let roomProxyMock = JoinedRoomProxyMock(.init(id: "MyRoomID"))
+        roomProxyMock.markAsReadReceiptTypeReturnValue = .success(())
+        let viewModel = RoomScreenViewModel(userSession: UserSessionMock(.init()),
+                                            roomProxy: roomProxyMock,
+                                            initialSelectedPinnedEventID: nil,
+                                            ongoingCallRoomIDPublisher: .init(.init(nil)),
+                                            analyticsService: AnalyticsServiceMock(.init()),
+                                            userIndicatorController: UserIndicatorControllerMock())
+        
+        let item = FileRoomTimelineItem(id: .randomEvent,
+                                        timestamp: .mock,
+                                        isOutgoing: false,
+                                        isEditable: false,
+                                        canBeRepliedTo: true,
+                                        sender: .init(id: ""),
+                                        content: .init(filename: "Important file.pdf",
+                                                       source: try? .init(url: .mockMXCFile, mimeType: "document/pdf"),
+                                                       fileSize: 2453,
+                                                       thumbnailSource: nil,
+                                                       contentType: .pdf))
+        let timelineController = TimelineControllerMock(.init(timelineKind: .media(.mediaFilesScreen), timelineItems: [item]))
+        let mediaPreviewViewModel = TimelineMediaPreviewViewModel(initialItem: item,
+                                                                  timelineViewModel: TimelineViewModel.mock(timelineKind: timelineController.timelineKind,
+                                                                                                            timelineController: timelineController),
+                                                                  mediaProvider: MediaProviderMock(.init()),
+                                                                  photoLibraryManager: PhotoLibraryManagerMock(.init()),
+                                                                  userIndicatorController: UserIndicatorControllerMock(),
+                                                                  appMediator: AppMediatorMock())
+        viewModel.displayMediaPreview(mediaPreviewViewModel)
+        
+        // AGENT-PLATFORM: Spiral's own media viewer closes on the preview's immediate dismissal, not QuickLook's driver.
+        let deferred = deferFulfillment(mediaPreviewViewModel.immediateDismissalPublisher) { _ in true }
+        viewModel.stop()
+        try await deferred.fulfill()
+        
+        #expect(viewModel.context.mediaPreviewViewModel == nil)
+    }
+    
     // MARK: - Knock Requests
     
-    @Test
+    @Test("The knock requests banner shows unseen requests and hides once they are handled")
     func knockRequestBanner() async throws {
         let roomProxyMock = JoinedRoomProxyMock(.init(knockRequestsState: .loaded([KnockRequestProxyMock(.init(eventID: "1", userID: "@alice:matrix.org", displayName: "Alice", reason: "Hello World!")),
                                                                                    // This one should be filtered
@@ -439,7 +480,7 @@ final class RoomScreenViewModelTests {
         try await deferred.fulfill()
     }
     
-    @Test
+    @Test("Dismissing the knock requests banner marks all its requests as seen")
     func knockRequestBannerMarkAsSeen() async throws {
         let roomProxyMock = JoinedRoomProxyMock(.init(knockRequestsState: .loaded([KnockRequestProxyMock(.init(eventID: "1", userID: "@alice:matrix.org", displayName: "Alice", reason: "Hello World!")),
                                                                                    // This one should be filtered
@@ -467,7 +508,7 @@ final class RoomScreenViewModelTests {
         try await deferred.fulfill()
     }
     
-    @Test
+    @Test("The knock requests banner stays hidden while the requests are loading")
     func loadingKnockRequests() async throws {
         let roomProxyMock = JoinedRoomProxyMock(.init(knockRequestsState: .loading,
                                                       joinRule: .knock))
@@ -483,7 +524,7 @@ final class RoomScreenViewModelTests {
         try await deferred.fulfill()
     }
     
-    @Test
+    @Test("The knock requests banner stays hidden when the user can't invite")
     func knockRequestsBannerDoesNotAppearIfUserHasNoPermission() async throws {
         let roomProxyMock = JoinedRoomProxyMock(.init(knockRequestsState: .loaded([KnockRequestProxyMock(.init(eventID: "1", userID: "@alice:matrix.org", displayName: "Alice", reason: "Hello World!"))]),
                                                       joinRule: .knock,
@@ -502,7 +543,7 @@ final class RoomScreenViewModelTests {
         try await deferred.fulfill()
     }
     
-    @Test(arguments: [true, false])
+    @Test("The permission to send messages checks the encrypted event type in encrypted rooms", arguments: [true, false])
     func canSendMessageUsesEncryptedEventTypeInEncryptedRooms(isEncrypted: Bool) {
         let roomProxyMock = JoinedRoomProxyMock(.init(isEncrypted: isEncrypted))
         let powerLevelsMock = RoomPowerLevelsProxyMock(.init())
@@ -524,7 +565,7 @@ final class RoomScreenViewModelTests {
     
     // MARK: - History Sharing
     
-    @Test
+    @Test("The shared history badge shows only in encrypted rooms with shared or world readable history")
     func roomWithSharedHistoryDisplaysBadge() async throws {
         var configuration = JoinedRoomProxyMockConfiguration(isEncrypted: false, historyVisibility: .joined)
         let infoSubject = CurrentValueSubject<RoomInfoProxyProtocol, Never>(RoomInfoProxyMock(configuration))
@@ -706,7 +747,8 @@ final class RoomScreenViewModelTests {
     private func makeToolsSeedHarness(items: [TimelineItemProxy],
                                       script: ScriptedRoomTools,
                                       memberState: [String: String] = [:],
-                                      retryWait: Duration = .milliseconds(10)) -> ToolsSeedHarness {
+                                      retryWait: Duration = .milliseconds(10),
+                                      reaskSleep: @escaping @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) }) -> ToolsSeedHarness {
         let provider = TimelineItemProviderMock()
         provider.kind = .live
         provider.paginationState = .init(backward: .idle, forward: .endReached)
@@ -729,7 +771,10 @@ final class RoomScreenViewModelTests {
                                             initialSelectedPinnedEventID: nil,
                                             ongoingCallRoomIDPublisher: .init(.init(nil)),
                                             analyticsService: AnalyticsServiceMock(.init()),
-                                            userIndicatorController: UserIndicatorControllerMock()) { await sleeps.sleep($0) }
+                                            userIndicatorController: UserIndicatorControllerMock(),
+                                            restSeedRetrySleep: { await sleeps.sleep($0) },
+                                            toolsReaskSleep: reaskSleep,
+                                            toolsDebounce: .milliseconds(50))
         return ToolsSeedHarness(viewModel: viewModel, roomProxy: roomProxy, service: service, provider: provider, updates: updates, sleeps: sleeps)
     }
     
@@ -744,9 +789,9 @@ final class RoomScreenViewModelTests {
         }
     }
     
-    /// Past the timeline's 300 ms debounce, so a read that was going to start has started.
+    /// Past the harness's 50 ms debounce of the timeline, so a read that was going to start has started.
     private func settle() async throws {
-        try await Task.sleep(for: .milliseconds(600))
+        try await Task.sleep(for: .milliseconds(200))
     }
     
     @Test
@@ -836,7 +881,7 @@ final class RoomScreenViewModelTests {
     func aRetryStampsItsOwnStart() async throws {
         let script = ScriptedRoomTools([.reply(.failure(.serverError(status: 503))),
                                         .reply(Self.roomTools(["t1"], agent: Self.remoteAgent))])
-        let harness = makeToolsSeedHarness(items: Self.openedWindow, script: script, retryWait: .milliseconds(1500))
+        let harness = makeToolsSeedHarness(items: Self.openedWindow, script: script, retryWait: .milliseconds(700))
         try await waitUntil("the first read fails and waits") { harness.sleeps.delays.count == 1 }
         
         // The agent is kicked and re-added after the first attempt started and before the retry does. The retry's
@@ -857,7 +902,7 @@ final class RoomScreenViewModelTests {
         let script = ScriptedRoomTools([.reply(.failure(.serverError(status: 503))),
                                         .reply(Self.roomTools(["t1"])),
                                         .reply(Self.roomTools([]))])
-        let harness = makeToolsSeedHarness(items: Self.openedWindow, script: script, retryWait: .milliseconds(1500))
+        let harness = makeToolsSeedHarness(items: Self.openedWindow, script: script, retryWait: .milliseconds(700))
         try await waitUntil("the first read fails and waits") { harness.sleeps.delays.count == 1 }
         
         // A newer message arrives while the retry waits; the floor stays at the opened window's newest event.
@@ -875,14 +920,14 @@ final class RoomScreenViewModelTests {
     @Test("A re-join's read replaces the first seed read's retries")
     func rejoinReplacesFirstReadRetries() async throws {
         let script = ScriptedRoomTools([.reply(.failure(.serverError(status: 503))), .reply(Self.roomTools(["t2"]))])
-        let harness = makeToolsSeedHarness(items: Self.openedWindow, script: script, retryWait: .milliseconds(1500))
+        let harness = makeToolsSeedHarness(items: Self.openedWindow, script: script, retryWait: .milliseconds(700))
         try await waitUntil("the first read fails and waits") { harness.sleeps.delays.count == 1 }
         
         harness.send(Self.openedWindow + Self.kickAndReAdd(1, ts: 2000))
         try await waitUntil("the re-join's read lands") { harness.bannerIDs == ["\(Self.toolsAgent)#t2"] }
         #expect(harness.fetchCount == 2)
         // Past the replaced retry's wait: it never reads.
-        try await Task.sleep(for: .milliseconds(1500))
+        try await Task.sleep(for: .milliseconds(700))
         #expect(harness.fetchCount == 2)
         #expect(harness.sleeps.delays == [.seconds(2)])
         #expect(harness.bannerIDs == ["\(Self.toolsAgent)#t2"])
@@ -891,11 +936,11 @@ final class RoomScreenViewModelTests {
     @Test("Closing the room cancels the first seed read's retries")
     func closingCancelsFirstReadRetries() async throws {
         let script = ScriptedRoomTools([.reply(.failure(.serverError(status: 503))), .reply(Self.roomTools(["t1"]))])
-        let harness = makeToolsSeedHarness(items: Self.openedWindow, script: script, retryWait: .milliseconds(1500))
+        let harness = makeToolsSeedHarness(items: Self.openedWindow, script: script, retryWait: .milliseconds(700))
         try await waitUntil("the first read fails and waits") { harness.sleeps.delays.count == 1 }
         
         harness.viewModel.stop()
-        try await Task.sleep(for: .milliseconds(2000))
+        try await Task.sleep(for: .milliseconds(900))
         #expect(harness.fetchCount == 1)
         #expect(harness.sleeps.delays == [.seconds(2)])
         #expect(harness.bannerIDs.isEmpty)
@@ -906,7 +951,7 @@ final class RoomScreenViewModelTests {
         let script = ScriptedRoomTools([.reply(Self.roomTools(["t1"])),
                                         .reply(.failure(.serverError(status: 500))),
                                         .reply(Self.roomTools([]))])
-        let harness = makeToolsSeedHarness(items: Self.openedWindow, script: script, retryWait: .milliseconds(1500))
+        let harness = makeToolsSeedHarness(items: Self.openedWindow, script: script, retryWait: .milliseconds(700))
         try await waitUntil("the first seed lands") { harness.bannerIDs == ["\(Self.toolsAgent)#t1"] }
         
         let rejoined = Self.openedWindow + Self.kickAndReAdd(1, ts: 2000)
@@ -1226,5 +1271,56 @@ final class RoomScreenViewModelTests {
             Issue.record("Element's identity banner didn't come back once ours closed")
             return
         }
+    }
+}
+
+// AGENT-PLATFORM (1.0.5): out of the suite's body, which is at its length limit.
+extension RoomScreenViewModelTests {
+    /// AGENT-PLATFORM (1.0.5): the same unread leave in a room that then goes quiet: no diff comes, so the window asks
+    /// the room once more by itself after a few seconds, and the departed agent's tools leave the banner.
+    @Test
+    func aRedactedLeaveTheStoreCantReadIsAskedAgainInAQuietRoom() async throws {
+        let leftAt = Date.mock.timeIntervalSince1970 * 1000
+        let leaveState = #"{"type":"m.room.member","state_key":"\#(Self.toolsAgent)","sender":"\#(Self.toolsAgent)","event_id":"$leave","#
+            + #""origin_server_ts":\#(Int64(leftAt)),"content":{"membership":"leave"},"unsigned":{"redacted_because":{}}}"#
+        let script = ScriptedRoomTools([.reply(.failure(.notFound))])
+        let reaskSleeps = HeldSleeps()
+        let harness = makeToolsSeedHarness(items: [Self.message("$opened", ts: leftAt - 3000)], script: script) { await reaskSleeps.sleep($0) }
+        let reads = FailingRoomReads(failures: 1, ownUserID: harness.roomProxy.ownUserID, memberState: [Self.toolsAgent: leaveState])
+        harness.roomProxy.spiralToolsRedactedMembershipEventIDUserIDOriginServerTimestampClosure = { reads.read($0, $1, $2) }
+        try await waitUntil("the seed is read") { harness.fetchCount == 1 }
+        let withTools = [Self.message("$opened", ts: leftAt - 3000), Self.agentMember("$join", "join", previous: nil, ts: leftAt - 2000),
+                         Self.toolsEvent("$tools1", ["t2"], ts: leftAt - 1000)]
+        let content = TimelineItemContent.roomMembership(userId: Self.toolsAgent, userDisplayName: nil, change: nil, reason: nil)
+        let redactedLeave = TimelineItemProxy.event(.init(item: EventTimelineItem(configuration: .init(eventID: "$leave", content: content)),
+                                                          uniqueID: .init("$leave")))
+        
+        harness.send(withTools + [redactedLeave])
+        await reaskSleeps.untilAsked(1)
+        #expect(reads.readCount == 1)
+        #expect(harness.bannerIDs == ["\(Self.toolsAgent)#t2"], "a store that can't be read is no leave")
+        
+        reaskSleeps.releaseAll()
+        try await waitUntil("the tools leave the banner") { harness.bannerIDs.isEmpty }
+        #expect(reads.readCount == 2)
+    }
+    
+    /// AGENT-PLATFORM (1.0.5): no re-ask outlives the room.
+    @Test
+    func closingTheRoomCancelsTheToolsReask() async throws {
+        let script = ScriptedRoomTools([.reply(.failure(.notFound))])
+        let reaskSleeps = HeldSleeps()
+        let harness = makeToolsSeedHarness(items: [], script: script) { await reaskSleeps.sleep($0) }
+        let reads = FailingRoomReads(failures: 1, ownUserID: harness.roomProxy.ownUserID, memberState: [:])
+        harness.roomProxy.spiralToolsRedactedMembershipEventIDUserIDOriginServerTimestampClosure = { reads.read($0, $1, $2) }
+        try await waitUntil("the seed is read") { harness.fetchCount == 1 }
+        let content = TimelineItemContent.roomMembership(userId: Self.toolsAgent, userDisplayName: nil, change: nil, reason: nil)
+        harness.send([.event(.init(item: EventTimelineItem(configuration: .init(eventID: "$leave", content: content)), uniqueID: .init("$leave")))])
+        await reaskSleeps.untilAsked(1)
+        
+        harness.viewModel.stop()
+        
+        #expect(reaskSleeps.cancelled == 1)
+        #expect(reads.readCount == 1)
     }
 }

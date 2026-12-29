@@ -10,7 +10,7 @@
 // The Spiral feature is built on Element's `TemplateScreenModels.swift`.
 // Brief 0041 D3 (ADR-0054) — the notifications hub replaces the
 // ApprovalsInbox: one screen with a pinned "Needs action" section
-// (pending approvals + verifications) above a
+// (pending approvals) above a
 // chronological activity feed (terminal `agent_action_log` rows).
 
 import Foundation
@@ -20,8 +20,6 @@ import Foundation
 enum NotificationsHubScreenViewModelAction {
     /// Route to the approve/reject screen.
     case selectApproval(id: String)
-    /// Route to the SAS verification decide screen.
-    case selectVerification(id: String)
     /// A visitor's entry, when this device has the chat: open it.
     case openRoom(roomID: String)
     /// A visitor's entry otherwise: the assistant's «Общение с людьми».
@@ -31,27 +29,16 @@ enum NotificationsHubScreenViewModelAction {
 // MARK: - View ↔ ViewModel state
 
 /// Display DTO for one pinned needs-action row. Mapped from
-/// `NeedsActionItem` (the service-layer union) so the view never
-/// imports `AgentPlatformClient`.
+/// `ApprovalSummary` so the view never imports `AgentPlatformClient`.
 struct NeedsActionListItem: Identifiable, Equatable {
-    enum Kind: Equatable {
-        case approval
-        case verification
-    }
-
-    /// Family-prefixed (`NeedsActionItem.id`) so ids never collide
-    /// across families in one `ForEach`.
+    /// The approval's id, used for detail routing.
     let id: String
-    let kind: Kind
-    /// Raw family id used for detail routing.
-    let subjectID: String
-    /// Primary preview line (draft body / requester MXID),
-    /// truncated at mapping time to keep cells two lines.
+    /// The draft body, truncated at mapping time to keep cells short.
     let preview: String
-    /// Optional secondary context (the target room by name / device id).
+    /// Whom it is about, else the target room by name.
     let detail: String?
     let createdAt: Date
-    /// Which agent asks; `nil` until the names are read, or for a verification.
+    /// Which agent asks; `nil` until the names are read.
     var agentName: String?
 }
 

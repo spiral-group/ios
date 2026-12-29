@@ -9,8 +9,8 @@
 import Combine
 import Foundation
 import MatrixRustSDK
-import SwiftUI
 @testable import Spiral
+import SwiftUI
 import Testing
 
 @MainActor
@@ -331,7 +331,7 @@ final class TimelineViewModelTests {
                                           appMediator: AppMediatorMock(.init()),
                                           analyticsService: AnalyticsServiceMock(.init()),
                                           emojiProvider: EmojiProvider(userSettings: .mock()),
-                                          linkMetadataProvider: LinkMetadataProvider(),
+                                          linkMetadataProvider: LinkMetadataProvider(userSession: UserSessionMock(.init())),
                                           timelineControllerFactory: TimelineControllerFactoryMock(.init()))
         return (viewModel, roomProxy, timelineProxy, timelineController)
     }
@@ -356,7 +356,7 @@ final class TimelineViewModelTests {
                                           appMediator: AppMediatorMock(.init()),
                                           analyticsService: AnalyticsServiceMock(.init()),
                                           emojiProvider: EmojiProvider(userSettings: .mock()),
-                                          linkMetadataProvider: LinkMetadataProvider(),
+                                          linkMetadataProvider: LinkMetadataProvider(userSession: UserSessionMock(.init())),
                                           timelineControllerFactory: TimelineControllerFactoryMock(.init()))
         
         let deferred = deferFulfillment(viewModel.context.$viewState) { value in
@@ -380,7 +380,7 @@ final class TimelineViewModelTests {
                                           appMediator: AppMediatorMock(.init()),
                                           analyticsService: AnalyticsServiceMock(.init()),
                                           emojiProvider: EmojiProvider(userSettings: .mock()),
-                                          linkMetadataProvider: LinkMetadataProvider(),
+                                          linkMetadataProvider: LinkMetadataProvider(userSession: UserSessionMock(.init())),
                                           timelineControllerFactory: TimelineControllerFactoryMock(.init()))
         let callsBefore = roomProxy.updateMembersCallsCount
         
@@ -407,7 +407,7 @@ final class TimelineViewModelTests {
                                           appMediator: AppMediatorMock(.init()),
                                           analyticsService: AnalyticsServiceMock(.init()),
                                           emojiProvider: EmojiProvider(userSettings: .mock()),
-                                          linkMetadataProvider: LinkMetadataProvider(),
+                                          linkMetadataProvider: LinkMetadataProvider(userSession: UserSessionMock(.init())),
                                           timelineControllerFactory: TimelineControllerFactoryMock(.init()))
         
         var deferred = deferFulfillment(viewModel.context.$viewState) { value in
@@ -443,7 +443,7 @@ final class TimelineViewModelTests {
                                           appMediator: AppMediatorMock(.init()),
                                           analyticsService: AnalyticsServiceMock(.init()),
                                           emojiProvider: EmojiProvider(userSettings: .mock()),
-                                          linkMetadataProvider: LinkMetadataProvider(),
+                                          linkMetadataProvider: LinkMetadataProvider(userSession: UserSessionMock(.init())),
                                           timelineControllerFactory: TimelineControllerFactoryMock(.init()))
         
         var deferredState = deferFulfillment(viewModel.context.$viewState) { value in
@@ -479,7 +479,7 @@ final class TimelineViewModelTests {
                                           appMediator: AppMediatorMock(.init()),
                                           analyticsService: AnalyticsServiceMock(.init()),
                                           emojiProvider: EmojiProvider(userSettings: .mock()),
-                                          linkMetadataProvider: LinkMetadataProvider(),
+                                          linkMetadataProvider: LinkMetadataProvider(userSession: UserSessionMock(.init())),
                                           timelineControllerFactory: TimelineControllerFactoryMock(.init()))
         
         var deferredState = deferFulfillment(viewModel.context.$viewState) { value in
@@ -521,7 +521,7 @@ final class TimelineViewModelTests {
                                           appMediator: AppMediatorMock(.init()),
                                           analyticsService: AnalyticsServiceMock(.init()),
                                           emojiProvider: EmojiProvider(userSettings: .mock()),
-                                          linkMetadataProvider: LinkMetadataProvider(),
+                                          linkMetadataProvider: LinkMetadataProvider(userSession: UserSessionMock(.init())),
                                           timelineControllerFactory: TimelineControllerFactoryMock(.init()))
         #expect(configuration.pinnedEventIDs == viewModel.context.viewState.pinnedEventIDs)
         
@@ -549,7 +549,7 @@ final class TimelineViewModelTests {
                                           appMediator: AppMediatorMock(.init()),
                                           analyticsService: AnalyticsServiceMock(.init()),
                                           emojiProvider: EmojiProvider(userSettings: .mock()),
-                                          linkMetadataProvider: LinkMetadataProvider(),
+                                          linkMetadataProvider: LinkMetadataProvider(userSession: UserSessionMock(.init())),
                                           timelineControllerFactory: TimelineControllerFactoryMock(.init()))
         
         var deferred = deferFulfillment(viewModel.context.$viewState) { value in
@@ -628,7 +628,8 @@ final class TimelineViewModelTests {
         #expect(viewModel.state.bindings.alertInfo?.message == "M_TOO_LARGE")
         #expect(viewModel.state.bindings.alertInfo?.verticalButtons == nil)
     }
-    
+
+
     // MARK: - Redaction
     
     @Test
@@ -966,16 +967,41 @@ final class TimelineViewModelTests {
         #expect(userIndicatorController.submitIndicatorDelayReceivedArguments?.indicator.title == L10n.errorCameraUnavailable)
     }
     
+    @Test("A sticker picked from the sticker picker is sent to the timeline")
+    func sendSticker() async throws {
+        let sticker = try ImagePack.Image(shortcode: "cat", body: "A cat",
+                                          mediaSource: MediaSourceProxy(url: #require(URL(string: "mxc://example.org/cat")), mimeType: nil))
+        let timelineController = TimelineControllerMock(.init())
+        let viewModel = makeViewModel(timelineController: timelineController)
+        
+        let deferred = deferFulfillment(viewModel.actions) { action in
+            guard case .displayExpressionPicker(mode: .sticker, _, _) = action else { return false }
+            return true
+        }
+        viewModel.process(composerAction: .attach(.sticker))
+        guard case let .displayExpressionPicker(_, _, continuation) = try await deferred.fulfill() else { return }
+        
+        await waitForConfirmation("The sticker is sent") { confirmation in
+            timelineController.sendStickerClosure = { image in
+                #expect(image == sticker)
+                confirmation()
+                return .success(())
+            }
+            continuation.yield(.customImage(sticker))
+        }
+    }
+    
     // MARK: - Reaction effects
     
     @Test("Adding a celebration reaction plays its effect from the reaction",
           arguments: [("🎉", ParticleEmitterType.confetti), ("🎉\u{FE0F}", .confetti), ("🎊", .confetti), ("🥳", .confetti),
                       ("❤️", .hearts(colors: [.systemRed, .systemPink])), ("❤", .hearts(colors: [.systemRed, .systemPink])),
-                      ("♥️", .hearts(colors: [.systemRed, .systemPink])), ("💖", .hearts(colors: [.systemPink])),
+                      ("♥️", .hearts(colors: [.systemRed, .systemPink])),
+                      ("❤️\u{200D}🩹", .hearts(colors: [.systemRed, .systemPink])), ("😍", .hearts(colors: [.systemRed, .systemPink])), ("💖", .hearts(colors: [.systemPink])),
                       ("💙", .hearts(colors: [.systemBlue])), ("🖤", .hearts(colors: [.black, .darkGray])),
-                      ("❄️", .snowfall), ("🌧️", .rainfall), ("⛈️", .rainfall), ("🌦️", .rainfall), ("☔️", .rainfall),
+                      ("❄️", .snowfall), ("☃️", .snowfall), ("🌧️", .rainfall), ("⛈️", .rainfall), ("🌦️", .rainfall), ("☔️", .rainfall),
                       ("🔥", .fire),
-                      ("✨️", .sparkles), ("✨", .sparkles), ("❇️", .sparkles), ("🌟", .sparkles), ("🎆", .fireworks), ("🎇", .fireworks), ("🧨", .fireworks)])
+                      ("✨️", .sparkles), ("✨", .sparkles), ("❇️", .sparkles), ("🌟", .sparkles), ("💫", .sparkles), ("🎆", .fireworks), ("🎇", .fireworks), ("🧨", .fireworks)])
     func playEffectForAddedReaction(key: String, type: ParticleEmitterType) async throws {
         // Given a message the user hasn't reacted to.
         let item = TextRoomTimelineItem(text: "Message", sender: "bob")
@@ -995,21 +1021,6 @@ final class TimelineViewModelTests {
         
         #expect(viewModel.state.pendingReactionEffect == nil)
         #expect(viewModel.state.particleEffect?.origin == CGPoint(x: 10, y: 20))
-    }
-    
-    @Test
-    func skipReactionEffectWhenDisabled() async throws {
-        let item = TextRoomTimelineItem(text: "Message", sender: "bob")
-        let userSettings = UserSettings.mock()
-        userSettings.app.reactionCelebrationsEnabled = false
-        let viewModel = makeViewModel(timelineController: TimelineControllerMock(.init(timelineItems: [item])), userSettings: userSettings)
-        
-        // When adding a tada reaction without the feature flag.
-        let deferred = deferFailure(viewModel.context.$viewState, timeout: .milliseconds(300)) { $0.pendingReactionEffect != nil }
-        viewModel.process(viewAction: .toggleReaction(key: "🎉", itemID: item.id))
-        
-        // Then no effect plays.
-        try await deferred.fulfill()
     }
     
     @Test
@@ -1213,7 +1224,7 @@ final class TimelineViewModelTests {
                                           appMediator: AppMediatorMock(.init()),
                                           analyticsService: AnalyticsServiceMock(.init()),
                                           emojiProvider: EmojiProvider(userSettings: .mock()),
-                                          linkMetadataProvider: LinkMetadataProvider(),
+                                          linkMetadataProvider: LinkMetadataProvider(userSession: UserSessionMock(.init())),
                                           timelineControllerFactory: TimelineControllerFactoryMock(.init()))
         let registry = try #require(viewModel.context.viewState.spiralAppHosts)
         var paused: [SpiralMovesPaused] = []
@@ -1231,6 +1242,56 @@ final class TimelineViewModelTests {
         #expect(Set(notices.map(\.id)).count == 1, "a new notice doesn't replace the one up")
     }
 
+    
+    // MARK: - Direct chats
+    
+    @Test("Inviting the other person back into a DM they left invites them")
+    func inviteOtherDMUserBack() async throws {
+        let otherPerson = RoomMemberProxyMock(with: .init(userID: "@bob:matrix.org", displayName: "Bob", membership: .leave))
+        let roomProxy = JoinedRoomProxyMock(.init(isDirect: true, members: [.mockMe, otherPerson]))
+        let invitedUserIDs = PassthroughSubject<String, Never>()
+        roomProxy.inviteUserIDClosure = { userID in
+            invitedUserIDs.send(userID)
+            return .success(())
+        }
+        let viewModel = makeViewModel(roomProxy: roomProxy, timelineController: TimelineControllerMock(.init()))
+        
+        // Given the invite again alert shown when focussing the composer.
+        viewModel.process(composerAction: .composerFocusedChanged(isFocused: true))
+        let alertInfo = try #require(viewModel.state.bindings.alertInfo)
+        #expect(alertInfo.id == .inviteAgain)
+        
+        // When accepting it.
+        let deferred = deferFulfillment(invitedUserIDs) { $0 == otherPerson.userID }
+        alertInfo.primaryButton.action?()
+        
+        // Then the other person is invited back.
+        try await deferred.fulfill()
+    }
+    
+    // MARK: - Link previews
+    
+    @Test("A room's link previews stay off until its encryption state is known")
+    func linkPreviewsModeWaitsForEncryptionState() {
+        let userSettings = UserSettings.mock()
+        userSettings.app.unencryptedRoomsLinkPreviewsEnabled = true
+        userSettings.app.encryptedRoomsLinkPreviewsMode = .apple
+        
+        let unencryptedViewModel = makeViewModel(roomProxy: JoinedRoomProxyMock(.init(name: "", isEncrypted: false)),
+                                                 timelineController: TimelineControllerMock(.init(timelineItems: [])),
+                                                 userSettings: userSettings)
+        let encryptedViewModel = makeViewModel(roomProxy: JoinedRoomProxyMock(.init(name: "", isEncrypted: true)),
+                                               timelineController: TimelineControllerMock(.init(timelineItems: [])),
+                                               userSettings: userSettings)
+        let unknownViewModel = makeViewModel(roomProxy: JoinedRoomProxyMock(.init(name: "", isEncryptionStateKnown: false)),
+                                             timelineController: TimelineControllerMock(.init(timelineItems: [])),
+                                             userSettings: userSettings)
+        
+        #expect(unencryptedViewModel.context.viewState.linkPreviewsMode == .homeserver)
+        #expect(encryptedViewModel.context.viewState.linkPreviewsMode == .apple)
+        #expect(unknownViewModel.context.viewState.linkPreviewsMode == .off)
+    }
+    
     // MARK: - Helpers
     
     private func makeViewModel(items: [RoomTimelineItemProtocol],
@@ -1254,19 +1315,348 @@ final class TimelineViewModelTests {
                           appMediator: appMediator,
                           analyticsService: AnalyticsServiceMock(.init()),
                           emojiProvider: EmojiProvider(userSettings: .mock()),
-                          linkMetadataProvider: LinkMetadataProvider(),
+                          linkMetadataProvider: LinkMetadataProvider(userSession: UserSessionMock(.init())),
                           timelineControllerFactory: TimelineControllerFactoryMock(.init()))
     }
     
     private func makeReactionEffectsViewModel(item: RoomTimelineItemProtocol, timelineController: TimelineControllerMock? = nil) -> TimelineViewModel {
-        let userSettings = UserSettings.mock()
-        userSettings.app.reactionCelebrationsEnabled = true
-        return makeViewModel(timelineController: timelineController ?? TimelineControllerMock(.init(timelineItems: [item])), userSettings: userSettings)
+        makeViewModel(timelineController: timelineController ?? TimelineControllerMock(.init(timelineItems: [item])))
     }
     
     /// Starts a selection the way the app does, by choosing Forward on the item.
     private func startSelection(_ itemID: TimelineItemIdentifier, in viewModel: TimelineViewModel) {
         viewModel.process(viewAction: .handleTimelineItemMenuAction(itemID: itemID, action: .forward(itemID: itemID)))
+    }
+}
+
+// MARK: - AGENT-PLATFORM (1.0.5, posts in clear): a post or a draft that doesn't open is neither selected nor forwarded
+
+extension TimelineViewModelTests {
+    /// The mock room is encrypted, so a post or a draft that came in the clear doesn't open.
+    @Test
+    func aPostOrADraftSentInTheClearIsNotSelected() {
+        let text = TextRoomTimelineItem(eventID: "$1")
+        let post = Self.postSentInTheClear(eventID: "$2")
+        let draft = Self.draftSentInTheClear(eventID: "$3")
+        let viewModel = makeViewModel(items: [text, post, draft])
+
+        startSelection(post.id, in: viewModel)
+        startSelection(draft.id, in: viewModel)
+        #expect(!viewModel.state.messageSelection.isActive, "Forward on either starts no selection")
+
+        startSelection(text.id, in: viewModel)
+        viewModel.process(viewAction: .toggleMessageSelection(itemID: post.id))
+        viewModel.process(viewAction: .toggleMessageSelection(itemID: draft.id))
+        #expect(viewModel.state.messageSelection.selectedEventIDs == ["$1"])
+    }
+
+    /// Selected while it opened, then the room turned encrypted: the forward leaves it out.
+    @Test
+    func aPostSelectedBeforeTheAnswerTurnedIsLeftOutOfTheForward() async throws {
+        let text = TextRoomTimelineItem(eventID: "$1")
+        let post = Self.postSentInTheClear(eventID: "$2")
+        let room = JoinedRoomProxyMock(.init(name: "", isEncrypted: false))
+        let roomInfo = CurrentValueSubject<RoomInfoProxyProtocol, Never>(room.infoPublisher.value)
+        room.infoPublisher = roomInfo.asCurrentValuePublisher()
+        let viewModel = makeViewModel(roomProxy: room, timelineController: TimelineControllerMock(.init(timelineItems: [text, post])))
+        startSelection(text.id, in: viewModel)
+        viewModel.process(viewAction: .toggleMessageSelection(itemID: post.id))
+        #expect(viewModel.state.messageSelection.selectedEventIDs == ["$1", "$2"], "a room without encryption opens it")
+
+        let turned = deferFulfillment(viewModel.context.$viewState) { $0.roomEncryption == .encrypted }
+        roomInfo.send(RoomInfoProxyMock(.init(name: "", isEncrypted: true)))
+        try await turned.fulfill()
+
+        let forwarded = deferFulfillment(viewModel.actions) { action in
+            if case .displayMessageForwarding = action {
+                return true
+            }
+            return false
+        }
+        viewModel.process(viewAction: .forwardMessageSelection)
+        guard case .displayMessageForwarding(let payload) = try await forwarded.fulfill() else {
+            Issue.record("Expected a forward")
+            return
+        }
+        #expect(payload.ids == [text.id])
+    }
+
+    private static func postSentInTheClear(eventID: String) -> InteractivePostRoomTimelineItem {
+        var post = InteractivePostRoomTimelineItem(id: .event(uniqueID: .init(UUID().uuidString), eventOrTransactionID: .eventID(eventID)),
+                                                   body: "a counter",
+                                                   timestamp: .mock,
+                                                   isOutgoing: false,
+                                                   isEditable: false,
+                                                   canBeRepliedTo: true,
+                                                   sender: .init(id: "@a:spiral.md"),
+                                                   post: SpiralAppPost(.init(body: "a counter", appId: "counter", runtime: "1",
+                                                                             title: "a counter", aspect: "4:3", stateChannel: "matrix",
+                                                                             sha256: String(repeating: "a", count: 64),
+                                                                             url: "mxc://spiral.md/abc", fileJson: nil)))
+        post.cameInClear = true
+        return post
+    }
+
+    private static func draftSentInTheClear(eventID: String) -> InteractiveDraftRoomTimelineItem {
+        let content = InteractiveDraftContent(body: "a counter", title: "a counter", aspect: "1:1",
+                                              source: .inline(manifestJson: #"{"app_id":"gen-abc","runtime":"1","entry":"app.jsx","capabilities":[]}"#, source: "export default () => null;", sha256: String(repeating: "a", count: 64)),
+                                              version: 1, generatedByAgentId: nil, targetRoomId: nil)
+        var draft = InteractiveDraftRoomTimelineItem(id: .event(uniqueID: .init(UUID().uuidString), eventOrTransactionID: .eventID(eventID)),
+                                                     body: "a counter",
+                                                     timestamp: .mock,
+                                                     isOutgoing: false,
+                                                     isEditable: false,
+                                                     canBeRepliedTo: false,
+                                                     sender: .init(id: "@assistant-aria:spiral.md"),
+                                                     draft: SpiralAppDraft(content))
+        draft.cameInClear = true
+        return draft
+    }
+}
+
+// MARK: - Refused sends (1.0.5)
+
+extension TimelineViewModelTests {
+    // AGENT-PLATFORM (1.0.5): a reaction, edit or removal refused for a verified user's devices or identity blocks
+    // the room's queue, and the message it belongs to has gone out, so it has no send handle. Its red mark used to
+    // open nothing, and everything sent after it waited for ever.
+
+    @Test
+    func tapSendInfoVerifiedUserFailureOfAMessageOffersTheResolveScreen() async throws {
+        // Given a message of ours that encryption refused, still in the send queue
+        let failure = TimelineItemSendFailure.VerifiedUser.changedIdentity(users: ["@bob:matrix.org"])
+        let items = [TextRoomTimelineItem(eventID: "t1", sendFailure: .verifiedUser(failure))]
+        let timelineController = TimelineControllerMock(.init(timelineItems: items))
+        timelineController.sendHandleForReturnValue = .mock
+        timelineController.pendingSendTargetForReturnValue = .event
+        let roomProxy = JoinedRoomProxyMock(.init(name: ""))
+        let viewModel = makeViewModel(roomProxy: roomProxy, timelineController: timelineController)
+
+        // When tapping its mark
+        let resolver = try await resolverOffered(by: viewModel, tapping: items[0].id, for: failure)
+
+        // Then upstream's resolution runs: withdraw and resend through its send handle
+        _ = await resolver.resolve(failure, failure, true)
+        #expect(roomProxy.withdrawVerificationAndResendUserIDsSendHandleCalled)
+        #expect(!timelineController.retrySendTargetCalled)
+    }
+
+    @Test
+    func tapSendInfoVerifiedUserFailureOfAReactionOffersTheResolveScreen() async throws {
+        // Given a sent message whose reaction encryption refused for someone's unsigned device
+        let failure = TimelineItemSendFailure.VerifiedUser.hasUnsignedDevice(devices: ["@bob:matrix.org": ["BOBPHONE"]])
+        let items = [TextRoomTimelineItem(eventID: "t1", sendFailure: .verifiedUser(failure))]
+        let timelineController = TimelineControllerMock(.init(timelineItems: items))
+        timelineController.pendingSendTargetForReturnValue = .reaction(key: "👍")
+        let roomProxy = JoinedRoomProxyMock(.init(name: ""))
+        let viewModel = makeViewModel(roomProxy: roomProxy, timelineController: timelineController)
+
+        // When tapping its mark
+        let resolver = try await resolverOffered(by: viewModel, tapping: items[0].id, for: failure)
+
+        // Then sending anyway trusts the device and sends the reaction again
+        _ = await resolver.resolve(failure, failure, true)
+        #expect(roomProxy.ignoreDeviceTrustDevicesReceivedDevices == ["@bob:matrix.org": ["BOBPHONE"]])
+        #expect(timelineController.retrySendTargetReceivedArguments?.itemID == items[0].id)
+        #expect(timelineController.retrySendTargetReceivedArguments?.target == .reaction(key: "👍"))
+        #expect(!roomProxy.ignoreDeviceTrustAndResendDevicesSendHandleCalled)
+    }
+
+    @Test
+    func tapSendInfoVerifiedUserFailureOfAnEditResolvesEachUserThenRetriesOnce() async throws {
+        // Given a sent message whose edit encryption refused for two people's new identities
+        let failure = TimelineItemSendFailure.VerifiedUser.changedIdentity(users: ["@bob:matrix.org", "@carol:matrix.org"])
+        let items = [TextRoomTimelineItem(eventID: "t1", sendFailure: .verifiedUser(failure))]
+        let timelineController = TimelineControllerMock(.init(timelineItems: items))
+        timelineController.pendingSendTargetForReturnValue = .edit
+        let roomProxy = JoinedRoomProxyMock(.init(name: ""))
+        let viewModel = makeViewModel(roomProxy: roomProxy, timelineController: timelineController)
+        let resolver = try await resolverOffered(by: viewModel, tapping: items[0].id, for: failure)
+
+        // When agreeing for the first person, then for the last
+        _ = await resolver.resolve(.changedIdentity(users: ["@bob:matrix.org"]), failure, false)
+        #expect(roomProxy.withdrawVerificationUserIDsReceivedUserIDs == ["@bob:matrix.org"])
+        #expect(!timelineController.retrySendTargetCalled, "nothing is sent before the last answer")
+        _ = await resolver.resolve(.changedIdentity(users: ["@carol:matrix.org"]), failure, true)
+
+        // Then each answer withdraws only its own person, and the edit goes again once
+        #expect(roomProxy.withdrawVerificationUserIDsReceivedUserIDs == ["@carol:matrix.org"])
+        #expect(timelineController.retrySendTargetCallsCount == 1)
+        #expect(timelineController.retrySendTargetReceivedArguments?.target == .edit)
+
+        // And «Retry» sends it again too
+        _ = await resolver.resend()
+        #expect(timelineController.retrySendTargetCallsCount == 2)
+    }
+    
+    @Test
+    func tapSendInfoVerifiedUserFailureOfARemovalRetriesTheRemoval() async throws {
+        // Given a sent message whose removal encryption refused
+        let failure = TimelineItemSendFailure.VerifiedUser.changedIdentity(users: ["@bob:matrix.org"])
+        let items = [TextRoomTimelineItem(eventID: "t1", sendFailure: .verifiedUser(failure))]
+        let timelineController = TimelineControllerMock(.init(timelineItems: items))
+        timelineController.pendingSendTargetForReturnValue = .redaction
+        let viewModel = makeViewModel(timelineController: timelineController)
+        let resolver = try await resolverOffered(by: viewModel, tapping: items[0].id, for: failure)
+        
+        // When withdrawing and sending
+        _ = await resolver.resolve(failure, failure, true)
+        
+        // Then the removal goes again
+        #expect(timelineController.retrySendTargetReceivedArguments?.target == .redaction)
+    }
+    
+    @Test
+    func tapSendInfoVerifiedUserFailureWithNothingPendingOffersNothing() async throws {
+        // Given a failed mark whose item has neither a send handle nor anything pending any more
+        let failure = TimelineItemSendFailure.VerifiedUser.changedIdentity(users: ["@bob:matrix.org"])
+        let items = [TextRoomTimelineItem(eventID: "t1", sendFailure: .verifiedUser(failure))]
+        let viewModel = makeViewModel(timelineController: TimelineControllerMock(.init(timelineItems: items)))
+        
+        // When tapping it, then no sheet is asked for
+        let deferred = deferFailure(viewModel.actions, timeout: .milliseconds(300)) { action in
+            if case .displayResolveSendFailure = action { true } else { false }
+        }
+        viewModel.process(viewAction: .itemSendInfoTapped(itemID: items[0].id))
+        try await deferred.fulfill()
+    }
+    
+    @Test
+    func tapSendInfoVerifiedUserFailureNamingNoOneShowsTheAlertInstead() async throws {
+        // Given a refusal that names nobody, which Element's resolve screen can't be built for
+        let items = [TextRoomTimelineItem(eventID: "t1", sendFailure: .verifiedUser(.hasUnsignedDevice(devices: [:])))]
+        let timelineController = TimelineControllerMock(.init(timelineItems: items))
+        timelineController.pendingSendTargetForReturnValue = .reaction(key: "👍")
+        let viewModel = makeViewModel(timelineController: timelineController)
+        
+        // When tapping its mark
+        let deferred = deferFailure(viewModel.actions, timeout: .milliseconds(300)) { action in
+            if case .displayResolveSendFailure = action { true } else { false }
+        }
+        viewModel.process(viewAction: .itemSendInfoTapped(itemID: items[0].id))
+        try await deferred.fulfill()
+        
+        // Then the plain alert offers its way out instead of a sheet that would stop the app
+        #expect(viewModel.state.bindings.alertInfo?.title == L10n.commonSendingFailed)
+        #expect(viewModel.state.bindings.alertInfo?.verticalButtons?.count == 2)
+    }
+    
+    @Test
+    func aRefusedReactionCanBeDiscardedFromTheResolveScreen() async throws {
+        // Given the resolve screen for a sent message's refused reaction
+        let failure = TimelineItemSendFailure.VerifiedUser.changedIdentity(users: ["@bob:matrix.org"])
+        let items = [TextRoomTimelineItem(eventID: "t1", sendFailure: .verifiedUser(failure))]
+        let timelineController = TimelineControllerMock(.init(timelineItems: items))
+        timelineController.pendingSendTargetForReturnValue = .reaction(key: "👍")
+        let roomProxy = JoinedRoomProxyMock(.init(name: ""))
+        let viewModel = makeViewModel(roomProxy: roomProxy, timelineController: timelineController)
+        let resolver = try await resolverOffered(by: viewModel, tapping: items[0].id, for: failure)
+        let screen = ResolveVerifiedUserSendFailureScreenViewModel(failure: failure, resolver: resolver, userIndicatorController: UserIndicatorControllerMock())
+        #expect(screen.context.viewState.discardButtonTitle == L10n.actionDiscard)
+        
+        // When discarding it
+        let deferred = deferFulfillment(screen.actionsPublisher) { $0 == .dismiss }
+        screen.context.send(viewAction: .discard)
+        try await deferred.fulfill()
+        
+        // Then the reaction is dropped, nobody's trust is touched and nothing is sent
+        #expect(timelineController.abortSendTargetReceivedArguments?.itemID == items[0].id)
+        #expect(timelineController.abortSendTargetReceivedArguments?.target == .reaction(key: "👍"))
+        #expect(!roomProxy.withdrawVerificationUserIDsCalled)
+        #expect(!timelineController.retrySendTargetCalled)
+    }
+    
+    @Test
+    func aRetryThatFindsNothingToSendClosesTheSheetWithoutAnError() async throws {
+        // Given the resolve screen for a refused edit
+        let failure = TimelineItemSendFailure.VerifiedUser.changedIdentity(users: ["@bob:matrix.org"])
+        let items = [TextRoomTimelineItem(eventID: "t1", sendFailure: .verifiedUser(failure))]
+        let timelineController = TimelineControllerMock(.init(timelineItems: items))
+        timelineController.pendingSendTargetForReturnValue = .edit
+        let viewModel = makeViewModel(timelineController: timelineController)
+        let resolver = try await resolverOffered(by: viewModel, tapping: items[0].id, for: failure)
+        
+        // When the retry fails, then each answer says so, for the screen to show it
+        timelineController.retrySendTargetReturnValue = .failure(.generic)
+        let failed = await resolver.resend()
+        let resolvedThenFailed = await resolver.resolve(failure, failure, true)
+        #expect(throws: (any Error).self) { try failed.get() }
+        #expect(throws: (any Error).self) { try resolvedThenFailed.get() }
+        
+        // When the retry finds nothing left to send, it already went: the sheet closes with no error
+        timelineController.retrySendTargetReturnValue = .success(false)
+        let indicators = UserIndicatorControllerMock()
+        let screen = ResolveVerifiedUserSendFailureScreenViewModel(failure: failure, resolver: resolver, userIndicatorController: indicators)
+        let deferred = deferFulfillment(screen.actionsPublisher) { $0 == .dismiss }
+        screen.context.send(viewAction: .resend)
+        try await deferred.fulfill()
+        #expect(!indicators.submitIndicatorDelayCalled)
+    }
+    
+    @Test(arguments: [true, false])
+    func aFailedRetryOrRemovalFromTheAlertSaysSo(retrying: Bool) async throws {
+        // Given the plain alert for a refusal that names no one
+        let items = [TextRoomTimelineItem(eventID: "t1", sendFailure: .verifiedUser(.hasUnsignedDevice(devices: [:])))]
+        let timelineController = TimelineControllerMock(.init(timelineItems: items))
+        timelineController.pendingSendTargetForReturnValue = .reaction(key: "👍")
+        timelineController.retrySendTargetReturnValue = .failure(.generic)
+        timelineController.abortSendTargetReturnValue = .failure(.generic)
+        let indicators = UserIndicatorControllerMock()
+        let viewModel = makeViewModel(timelineController: timelineController, userIndicatorController: indicators)
+        viewModel.process(viewAction: .itemSendInfoTapped(itemID: items[0].id))
+        let buttons = try #require(viewModel.state.bindings.alertInfo?.verticalButtons)
+        
+        // When its Retry or its Discard fails
+        let tap = try #require(buttons[retrying ? 0 : 1].action)
+        tap()
+        for _ in 0..<500 where !indicators.submitIndicatorDelayCalled {
+            await Task.yield()
+        }
+        
+        // Then the person is told
+        #expect(indicators.submitIndicatorDelayReceivedArguments?.indicator.title == L10n.errorUnknown)
+    }
+    
+    @Test
+    func thePinsOfferTheResolveScreenToo() async throws {
+        // Given a pin whose reaction encryption refused
+        let failure = TimelineItemSendFailure.VerifiedUser.changedIdentity(users: ["@bob:matrix.org"])
+        let items = [TextRoomTimelineItem(eventID: "t1", sendFailure: .verifiedUser(failure))]
+        let timelineController = TimelineControllerMock(.init(timelineKind: .pinned, timelineItems: items))
+        timelineController.pendingSendTargetForReturnValue = .reaction(key: "👍")
+        let coordinator = PinnedEventsTimelineScreenCoordinator(parameters: .init(roomProxy: JoinedRoomProxyMock(.init(name: "")),
+                                                                                  timelineController: timelineController,
+                                                                                  userSession: UserSessionMock(.init()),
+                                                                                  mediaPlayerProvider: MediaPlayerProviderMock(),
+                                                                                  appMediator: AppMediatorMock(.init()),
+                                                                                  analytics: AnalyticsServiceMock(.init()),
+                                                                                  emojiProvider: EmojiProvider(userSettings: .mock()),
+                                                                                  linkMetadataProvider: LinkMetadataProvider(userSession: UserSessionMock(.init())),
+                                                                                  timelineControllerFactory: TimelineControllerFactoryMock(.init()),
+                                                                                  userIndicatorController: UserIndicatorControllerMock()))
+        coordinator.start()
+        
+        // When tapping its mark, then the pins' flow is asked for the sheet
+        let deferred = deferFulfillment(coordinator.actions, timeout: .seconds(1)) { action in
+            if case .displayResolveSendFailure(failure, _) = action { true } else { false }
+        }
+        coordinator.timelineViewModel.context.send(viewAction: .itemSendInfoTapped(itemID: items[0].id))
+        try await deferred.fulfill()
+    }
+    
+    /// Taps the send info of `itemID` and returns the resolver of the resolve screen it asks for, for `failure`.
+    private func resolverOffered(by viewModel: TimelineViewModel,
+                                 tapping itemID: TimelineItemIdentifier,
+                                 for failure: TimelineItemSendFailure.VerifiedUser) async throws -> VerifiedUserSendFailureResolver {
+        var offered: VerifiedUserSendFailureResolver?
+        let deferred = deferFulfillment(viewModel.actions, timeout: .seconds(1)) { action in
+            guard case let .displayResolveSendFailure(actionFailure, resolver) = action, actionFailure == failure else { return false }
+            offered = resolver
+            return true
+        }
+        viewModel.process(viewAction: .itemSendInfoTapped(itemID: itemID))
+        try await deferred.fulfill()
+        return try #require(offered)
     }
 }
 

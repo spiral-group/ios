@@ -38,6 +38,12 @@ class TimelineMediaPreviewViewModel: TimelineMediaPreviewViewModelType {
         actionsSubject.eraseToAnyPublisher()
     }
     
+    /// AGENT-PLATFORM (Element X 26.12.3 sync): Element's `dismissPreview` driver action, for Spiral's viewer.
+    private let immediateDismissalSubject = PassthroughSubject<Void, Never>()
+    var immediateDismissalPublisher: AnyPublisher<Void, Never> {
+        immediateDismissalSubject.eraseToAnyPublisher()
+    }
+    
     /// Initialises a preview spanning the whole timeline's media, staying in sync with it as it paginates.
     init(initialItem: EventBasedMessageTimelineItemProtocol,
          timelineViewModel: TimelineViewModelProtocol,
@@ -205,6 +211,11 @@ class TimelineMediaPreviewViewModel: TimelineMediaPreviewViewModelType {
         }
         
         Task { await updateCurrentItem(previewItem) }
+    }
+    
+    /// Closes the preview at once, without animation, for when the screen showing it goes away.
+    func dismissImmediately() {
+        immediateDismissalSubject.send()
     }
     
     private func forwardItem(itemID: TimelineItemIdentifier) async {

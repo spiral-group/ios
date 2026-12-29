@@ -46,6 +46,15 @@ final nonisolated class AccountSettings: @unchecked Sendable {
     @UserPreference(defaultValue: Set<String>())
     var seenInvites: Set<String>
     
+    /// A snapshot of the rooms this account has joined, which tells the notification extension when another account shares a notification's room.
+    @UserPreference(defaultValue: Set<String>())
+    var nseJoinedRoomIDsSnapshot: Set<String>
+    
+    /// AGENT-PLATFORM (1.0.5, Q11): the account's display name as last loaded, for the extension's two-account prefix,
+    /// «(Olena)», without a profile request that would slow the notification. Cleared with the account.
+    @UserPreference(key: "spiralNSEDisplayNameSnapshot")
+    var nseDisplayNameSnapshot: String?
+    
     /// The rooms this account is sharing its live location in.
     @UserPreference(key: "liveLocationSharingTimeoutDatesByRoomID", defaultValue: [String: LiveLocationSession]())
     var liveLocationSharingSessionsByRoomID: [String: LiveLocationSession]
@@ -68,6 +77,37 @@ final nonisolated class AccountSettings: @unchecked Sendable {
     /// Notifications decides on the first frame whether its feed section is there. Cleared with the account.
     @UserPreference(key: "spiralFeedIsOn")
     var feedIsOn: Bool?
+
+    /// AGENT-PLATFORM (1.0.5): the version of the AI consent's text the person said «Not now» to over a chat's call
+    /// translation, which records nothing on the server: it isn't asked there again until the text changes. Cleared with
+    /// the account.
+    @UserPreference(key: "spiralCallTranslationNotNowVersion")
+    var callTranslationNotNowVersion: String?
+    
+    /// AGENT-PLATFORM (1.0.5): the Matrix IDs of the person's own agents, as the platform's list last had them; `nil` until it was
+    /// read. A call has to know whom it is with before the list is read again (`OwnAgentIDs`). Cleared with the account.
+    @UserPreference(key: "spiralOwnAgentIDs")
+    var ownAgentIDs: [String]?
+    
+    /// AGENT-PLATFORM (1.0.5): the removals of the person's own assistants from calls that the server never answered, as Rust
+    /// keeps them (`OwedAssistantRemovals`): session IDs and times. Cleared with the account.
+    @UserPreference(key: "spiralOwedAssistantRemovals")
+    var owedAssistantRemovals: String?
+    
+    // AGENT-PLATFORM (1.0.5): what this account's calls remember about languages (`NativeCallMyLanguageStore`), cleared with the
+    // account. One's own language stays the device's.
+    
+    /// The language of the person beside this one, for the pocket interpreter.
+    @UserPreference(key: "spiralCallNeighbourLanguage")
+    var callNeighbourLanguage: String?
+    
+    /// The language each chat's calls are heard in, by the room's ID.
+    @UserPreference(key: "spiralCallListenLanguages", defaultValue: [String: String]())
+    var callListenLanguages: [String: String]
+    
+    /// The person's own assistant picked for each chat's calls, by the room's ID.
+    @UserPreference(key: "spiralCallAssistants", defaultValue: [String: String]())
+    var callAssistants: [String: String]
     
     // MARK: Visible Preferences
     

@@ -192,8 +192,23 @@ private struct MediaViewerTitleCapsule: View {
     private var subtitle: String? {
         guard let mediaItem = item.mediaItem else { return nil }
         let date = "\(mediaItem.timestamp.formattedViewerDay()), \(mediaItem.timestamp.formattedTime())"
+        return MediaViewerText.subtitle(date: date, position: position)
+    }
+}
+
+/// The viewer's lines that join several facts, by the language's list separator.
+enum MediaViewerText {
+    /// «12 Dec, 14:03 · 3 of 12»: when it was sent, and where it is among the room's media.
+    static func subtitle(date: String, position: TimelineMediaPreviewPosition?) -> String {
         guard let position else { return date }
-        return "\(date) · \(UntranslatedL10n.screenMediaViewerPosition(position.number, position.count))"
+        return [date, UntranslatedL10n.screenMediaViewerPosition(position.number, position.count)].joined(separator: .listSeparator)
+    }
+
+    /// «PDF · 2.4 MB»: the file's type and size, for the file card.
+    static func fileDetails(contentType: String?, fileSize: UInt?) -> String? {
+        let size = fileSize.map { $0.formatted(.byteCount(style: .file)) }
+        let parts = [contentType, size].compactMap(\.self)
+        return parts.isEmpty ? nil : parts.joined(separator: .listSeparator)
     }
 }
 

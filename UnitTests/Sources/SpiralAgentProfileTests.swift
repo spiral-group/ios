@@ -29,7 +29,6 @@ struct SpiralAgentProfileTests {
     func theOwnersAgentHasItsCard() throws {
         let profile = try #require(SpiralAgentProfile(userID: Self.assistant.matrixUserID, ownership: .own(Self.assistant)))
         #expect(profile.ownCard == Self.assistant)
-        #expect(!profile.offersVerify)
         #expect(!profile.offersBlock(isBlocked: false))
     }
     
@@ -37,7 +36,6 @@ struct SpiralAgentProfileTests {
     func someoneElsesAgentHasNoCard() throws {
         let profile = try #require(SpiralAgentProfile(userID: Self.othersID, ownership: .someoneElses))
         #expect(profile.ownCard == nil)
-        #expect(profile.offersVerify)
         #expect(profile.offersBlock(isBlocked: false))
     }
     
@@ -47,7 +45,6 @@ struct SpiralAgentProfileTests {
         let profile = try #require(SpiralAgentProfile(userID: Self.assistant.matrixUserID, ownership: .unknown(isReading: true)))
         #expect(profile.isReadingOwnership)
         #expect(profile.ownCard == nil)
-        #expect(!profile.offersVerify)
         #expect(!profile.offersBlock(isBlocked: false))
         #expect(!profile.offersLeave, "this may be the person's own assistant")
         #expect(profile.roleLine == UntranslatedL10n.screenProfileAgentKindAssistant)
@@ -56,14 +53,13 @@ struct SpiralAgentProfileTests {
         #expect(roleAgent.offersLeave, "no agent of this kind loses Leave")
     }
     
-    /// A failed read offers no owner's rows and keeps Verify; but it may be the person's own agent, so neither Block
+    /// A failed read offers no owner's rows; and it may be the person's own agent, so neither Block
     /// (1.0.4, AD63) nor, for an assistant, Leave (AD62) is offered.
     @Test
-    func aFailedReadKeepsVerifyButOffersNoBlockOrLeaveForAnAssistant() throws {
+    func aFailedReadOffersNoBlockOrLeaveForAnAssistant() throws {
         let profile = try #require(SpiralAgentProfile(userID: Self.assistant.matrixUserID, ownership: .unknown(isReading: false)))
         #expect(!profile.isReadingOwnership)
         #expect(profile.ownCard == nil)
-        #expect(profile.offersVerify)
         #expect(!profile.offersBlock(isBlocked: false), "it may be the person's own assistant")
         #expect(!profile.offersLeave, "it may be the person's own assistant")
     }
@@ -199,7 +195,7 @@ struct SpiralAgentProfileTests {
                                                    analyticsService: AnalyticsServiceMock(.init()),
                                                    userIndicatorController: UserIndicatorControllerMock(),
                                                    notificationSettingsProxy: NotificationSettingsProxyMock(with: .init()),
-                                                   attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder()))
+                                                   attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder(), permalinkBuilder: .mock))
         
         #expect(!viewModel.context.viewState.showsAgentSettings)
         #expect(viewModel.context.viewState.showsAgentsRow)
@@ -275,7 +271,7 @@ struct SpiralAgentProfileTests {
                                                  analyticsService: AnalyticsServiceMock(.init()),
                                                  userIndicatorController: UserIndicatorControllerMock(),
                                                  notificationSettingsProxy: NotificationSettingsProxyMock(with: .init()),
-                                                 attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder()))
+                                                 attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder(), permalinkBuilder: .mock))
         try await deferFulfillment(details.context.observe(\.viewState)) { $0.dmRecipientInfo != nil }.fulfill()
         #expect(details.context.viewState.showsBlockRow)
         #expect(details.context.viewState.showsLeaveRow)
@@ -311,7 +307,7 @@ struct SpiralAgentProfileTests {
                                                    analyticsService: AnalyticsServiceMock(.init()),
                                                    userIndicatorController: UserIndicatorControllerMock(),
                                                    notificationSettingsProxy: NotificationSettingsProxyMock(with: .init()),
-                                                   attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder()))
+                                                   attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder(), permalinkBuilder: .mock))
         try await deferFulfillment(viewModel.context.observe(\.viewState)) { $0.dmRecipientInfo != nil && $0.ownAgentCard == Self.assistant }.fulfill()
         
         viewModel.context.send(viewAction: .confirmLeave)
@@ -415,7 +411,7 @@ struct SpiralAgentProfileTests {
     // MARK: - The profile pages
     
     @Test
-    func theMemberPageDropsVerifyAndBlockForTheOwnAgent() async throws {
+    func theMemberPageOffersNoVerifyOrBlockForTheOwnAgent() async throws {
         let viewModel = await makeMemberDetails(member: AgentProfileMock.member(Self.assistant))
         let found = deferFulfillment(viewModel.context.$viewState) { $0.agentProfile?.ownCard == Self.assistant && $0.verificationState != nil }
         try await found.fulfill()
@@ -425,15 +421,26 @@ struct SpiralAgentProfileTests {
         #expect(!viewModel.context.viewState.showEraseAssistantMemorySection)
     }
     
+    /// 1.0.5: an agent isn't verified, whosever it is.
     @Test
-    func theMemberPageKeepsVerifyBlockAndTheEraseForSomeoneElsesAgent() async throws {
+    func theMemberPageKeepsBlockAndTheEraseButNoVerifyForSomeoneElsesAgent() async throws {
         let viewModel = await makeMemberDetails(member: AgentProfileMock.othersAgent)
         let read = deferFulfillment(viewModel.context.$viewState) { $0.agentOwnership == .someoneElses && $0.memberDetails != nil && $0.verificationState != nil }
         try await read.fulfill()
         
-        #expect(viewModel.context.viewState.showVerifyIdentitySection)
+        #expect(!viewModel.context.viewState.showVerifyIdentitySection)
         #expect(viewModel.context.viewState.showBlockUserSection)
         #expect(viewModel.context.viewState.showEraseAssistantMemorySection)
+    }
+    
+    /// 1.0.5: a person keeps Verify, with agents about or not.
+    @Test
+    func theMemberPageKeepsVerifyForAPerson() async throws {
+        let viewModel = await makeMemberDetails(member: .mockAlice)
+        let loaded = deferFulfillment(viewModel.context.$viewState) { $0.memberDetails != nil && $0.verificationState == .notVerified }
+        try await loaded.fulfill()
+        
+        #expect(viewModel.context.viewState.showVerifyIdentitySection)
     }
     
     /// Own agent on a warm store: no Verify or Block ever, not even for a frame.
@@ -472,10 +479,10 @@ struct SpiralAgentProfileTests {
         #expect(!state.showEraseAssistantMemorySection)
     }
     
-    /// After a failed read Verify stays; Block doesn't (1.0.4, AD63: it may be the person's own assistant), nor the
-    /// erase, which needs an answer.
+    /// After a failed read the page offers no Block (1.0.4, AD63: it may be the person's own assistant), nor the
+    /// erase, which needs an answer; nor Verify (1.0.5), which no agent has.
     @Test
-    func theMemberPageKeepsVerifyButOffersNoBlockAfterAFailedRead() async throws {
+    func theMemberPageOffersNothingAfterAFailedRead() async throws {
         let viewModel = await makeMemberDetails(member: AgentProfileMock.member(Self.assistant), spacesRead: .fails)
         let loaded = deferFulfillment(viewModel.context.$viewState) {
             $0.memberDetails != nil && $0.verificationState != nil && $0.agentOwnership == .unknown(isReading: false)
@@ -484,7 +491,7 @@ struct SpiralAgentProfileTests {
         
         let state = viewModel.context.viewState
         #expect(state.agentProfile?.ownCard == nil)
-        #expect(state.showVerifyIdentitySection)
+        #expect(!state.showVerifyIdentitySection)
         #expect(!state.showBlockUserSection)
         #expect(!state.showEraseAssistantMemorySection)
     }
@@ -544,7 +551,7 @@ struct SpiralAgentProfileTests {
                                           analyticsService: AnalyticsServiceMock(.init()),
                                           userIndicatorController: UserIndicatorControllerMock(),
                                           notificationSettingsProxy: NotificationSettingsProxyMock(with: .init()),
-                                          attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder()))
+                                          attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder(), permalinkBuilder: .mock))
     }
     
     private static func waitUntil(_ condition: () -> Bool) async throws {
@@ -689,7 +696,6 @@ struct AgentRowFlowCoordinatorTests {
         let service = AgentProfileMock.configure(userSession)
         service.fetchAgentReadModelAgentIDReturnValue = .failure(.serverError(status: 503))
         service.fetchAgentRoomsAgentIDReturnValue = .success([])
-        service.listVerificationsForAgentAgentIDReturnValue = .success([])
         service.fetchAgentUsageAgentIDReturnValue = .failure(.serverError(status: 503))
         service.listAgentActivityAgentIDFilterCursorLimitReturnValue = .failure(.serverError(status: 503))
         // The agent's own screen, for Settings (question 391).
@@ -710,7 +716,7 @@ struct AgentRowFlowCoordinatorTests {
                              callKitService: CallKitServiceMock(.init()),
                              timelineControllerFactory: TimelineControllerFactoryMock(.init()),
                              emojiProvider: EmojiProvider(userSettings: userSession.userSettings),
-                             linkMetadataProvider: LinkMetadataProvider(),
+                             linkMetadataProvider: LinkMetadataProvider(userSession: userSession),
                              appMediator: AppMediatorMock(.init()),
                              analytics: AnalyticsServiceMock(.init()),
                              userIndicatorController: UserIndicatorControllerMock(),
@@ -726,7 +732,6 @@ struct AgentChatsScreenViewModelTests {
     private static let rooms = [AgentRoomEntry(roomID: "!a:spiral.md", displayName: "Alice", kind: "dm", activeTools: [])]
     
     init() {
-        service.listVerificationsForAgentAgentIDReturnValue = .success([])
         service.fetchAgentReadModelAgentIDReturnValue = .success(.init(agentID: "agent-1", matrixUserID: AgentProfileMock.assistant.matrixUserID, displayName: "Anna",
                                                                        avatarMXC: nil, kind: "personal_assistant", visibility: "private", lifecycleState: "active",
                                                                        organizationID: "org-1", roomCount: 1, activeToolCount: 0, configVersionNumber: 1, persona: nil,

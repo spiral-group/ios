@@ -78,6 +78,50 @@ struct RoomDetailsEditScreenViewModelTests {
         #expect(!context.viewState.canSave)
     }
     
+    // AGENT-PLATFORM (1.0.5)
+    @Test("A group nobody named begins with its people's names, and leaving them saves no name")
+    mutating func unnamedGroup() async throws {
+        let roomProxy = setupViewModel(roomProxyConfiguration: .init(name: "Olena, Taras", members: [.mockMeAdmin]))
+        #expect(context.name == "Olena, Taras")
+        #expect(!context.viewState.canSave)
+        
+        context.topic = "topic"
+        roomProxy.setTopicReturnValue = .success(())
+        let deferred = deferFulfillment(viewModel.actions) { $0 == .saveFinished }
+        context.send(viewAction: .save)
+        try await deferred.fulfill()
+        
+        #expect(roomProxy.setTopicReceivedTopic == "topic")
+        #expect(!roomProxy.setNameCalled)
+        
+        context.name = ""
+        #expect(!context.viewState.canSave)
+    }
+    
+    // AGENT-PLATFORM (1.0.5)
+    @Test("The words the app shows for an emptied chat are never saved as its name, and its topic and picture still are")
+    mutating func emptiedChat() async throws {
+        let roomProxy = setupViewModel(roomProxyConfiguration: .init(name: "Olena (not in chat)", isEmptied: true, avatarURL: .mockMXCAvatar, members: [.mockMeAdmin]))
+        #expect(context.name.isEmpty)
+        #expect(context.viewState.displayName == "Olena (not in chat)")
+        #expect(context.viewState.nameRowTitle == "Olena (not in chat)")
+        #expect(!context.viewState.canSave)
+        
+        context.topic = "topic"
+        context.send(viewAction: .removeImage)
+        #expect(context.viewState.canSave)
+        
+        roomProxy.setTopicReturnValue = .success(())
+        roomProxy.removeAvatarReturnValue = .success(())
+        let deferred = deferFulfillment(viewModel.actions) { $0 == .saveFinished }
+        context.send(viewAction: .save)
+        try await deferred.fulfill()
+        
+        #expect(roomProxy.setTopicReceivedTopic == "topic")
+        #expect(roomProxy.removeAvatarCalled)
+        #expect(!roomProxy.setNameCalled)
+    }
+    
     @Test
     mutating func avatarPickerShowsSheet() {
         setupViewModel(roomProxyConfiguration: .init(name: "Some room", members: [.mockMeAdmin]))
@@ -185,13 +229,16 @@ struct RoomDetailsEditScreenViewModelTests {
     
     // MARK: - Private
     
-    private mutating func setupViewModel(roomProxyConfiguration: JoinedRoomProxyMockConfiguration) {
+    @discardableResult
+    private mutating func setupViewModel(roomProxyConfiguration: JoinedRoomProxyMockConfiguration) -> JoinedRoomProxyMock {
+        let roomProxy = JoinedRoomProxyMock(roomProxyConfiguration)
         userIndicatorController = UserIndicatorControllerMock()
         appMediator = AppMediatorMock(.init())
-        viewModel = .init(roomProxy: JoinedRoomProxyMock(roomProxyConfiguration),
+        viewModel = .init(roomProxy: roomProxy,
                           userSession: UserSessionMock(.init()),
                           mediaUploadingPreprocessor: MediaUploadingPreprocessor(userSettings: .mock()),
                           appMediator: appMediator,
                           userIndicatorController: userIndicatorController)
+        return roomProxy
     }
 }

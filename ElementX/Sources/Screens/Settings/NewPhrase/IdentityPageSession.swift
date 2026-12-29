@@ -12,6 +12,7 @@
 // The page returns to `spiral://<host>?result=…&nonce=…`; each presenter reads
 // its own host and results from the callback this hands back, through the
 // flow's `IdentityPageReturnGate` (1.0.4, lane AR).
+// The page that confirms a phone number (1.0.5) returns to an `https` address of ours instead (`PhoneLinkReturn`).
 //
 
 import AuthenticationServices
@@ -55,10 +56,11 @@ final class IdentityPageSession: NSObject, IdentityPageOpening {
 
     private let presentationAnchor: UIWindow
     private let logName: String
-    private let prefersEphemeralSession: Bool
+    let prefersEphemeralSession: Bool
     // AGENT-PLATFORM (1.0.4, multi-account): Add Apple / Google sends `X-Spiral-Link-Client`, which a hyperlink can't.
     /// Headers on the page's first load; `nil` sends none.
     let additionalHeaderFields: [String: String]?
+    private let callback: ASWebAuthenticationSession.Callback
     private var session: IdentityWebSession?
     private let makeWebSession: WebSessionFactory?
     private var backgroundObserver: NSObjectProtocol?
@@ -68,16 +70,19 @@ final class IdentityPageSession: NSObject, IdentityPageOpening {
     ///   - logName: names the flow in the log, e.g. "New phrase".
     ///   - prefersEphemeralSession: share nothing with Safari's session.
     ///   - additionalHeaderFields: headers on the page's first load.
+    ///   - callback: the address the page returns to; `spiral://` by default.
     ///   - makeWebSession: the web session, for tests; `ASWebAuthenticationSession` by default.
     init(presentationAnchor: UIWindow,
          logName: String,
          prefersEphemeralSession: Bool,
          additionalHeaderFields: [String: String]? = nil,
+         callback: ASWebAuthenticationSession.Callback = .customScheme(IdentityPageSession.callbackScheme),
          makeWebSession: WebSessionFactory? = nil) {
         self.presentationAnchor = presentationAnchor
         self.logName = logName
         self.prefersEphemeralSession = prefersEphemeralSession
         self.additionalHeaderFields = additionalHeaderFields
+        self.callback = callback
         self.makeWebSession = makeWebSession
         super.init()
     }
@@ -158,8 +163,10 @@ final class IdentityPageSession: NSObject, IdentityPageOpening {
 
     /// What a web session that ended with `error` means: the person's cancel, or a failure before or after the page
     /// opened (`start()` returned true). A refused `start()` can report its error before it returns, so that is «before».
+    /// iOS's own refusal has the cancel's code too, with a reason: a phone that couldn't check yet that the app belongs to the
+    /// callback's domain, say.
     static func outcome(forSessionError error: Error, pageOpened: Bool) -> Outcome {
-        if (error as? ASWebAuthenticationSessionError)?.code == .canceledLogin {
+        if error.isOAuthUserCancellation {
             return .cancelled
         }
         return pageOpened ? .interrupted : .failed
@@ -231,7 +238,7 @@ final class IdentityPageSession: NSObject, IdentityPageOpening {
     
     /// The `ASWebAuthenticationSession` a page runs in when no `makeWebSession` was given.
     func makeAuthenticationSession(url: URL, completion: @escaping (URL?, Error?) -> Void) -> IdentityWebSession {
-        let session = ASWebAuthenticationSession(url: url, callbackURLScheme: Self.callbackScheme, completionHandler: completion)
+        let session = ASWebAuthenticationSession(url: url, callback: callback, completionHandler: completion)
         session.prefersEphemeralWebBrowserSession = prefersEphemeralSession
         session.additionalHeaderFields = additionalHeaderFields
         session.presentationContextProvider = self

@@ -13,6 +13,7 @@ extension SecureBackupControllerMock {
     struct Configuration {
         var recoveryState: SecureBackupRecoveryState = .enabled
         var keyBackupState: SecureBackupKeyBackupState = .enabled
+        var isConfirmingRecoveryKey = CurrentValueSubject<Bool, Never>(false) // AGENT-PLATFORM (1.0.5)
     }
     
     convenience init(_ configuration: Configuration) {
@@ -23,6 +24,7 @@ extension SecureBackupControllerMock {
         
         let keyBackupStateSubject = CurrentValueSubject<SecureBackupKeyBackupState, Never>(configuration.keyBackupState)
         keyBackupState = .init(keyBackupStateSubject)
+        isConfirmingRecoveryKey = configuration.isConfirmingRecoveryKey.asCurrentValuePublisher() // AGENT-PLATFORM (1.0.5)
         
         disableClosure = {
             recoveryStateSubject.send(.disabled)

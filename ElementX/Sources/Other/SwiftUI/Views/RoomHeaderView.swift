@@ -202,7 +202,7 @@ struct RoomHeaderView: View {
                 // AGENT-PLATFORM (operator 2026-12-12): 10, not 16, so an iPhone SE's status line gets the room it needs;
                 // the text still clears the capsule's round end.
                 .padding(.trailing, 10)
-                .glassEffect(.regular.interactive())
+                .glassEffect(.roomCapsule(in: colorScheme)) // AGENT-PLATFORM (1.0.5, operator 2026-12-29)
                 .roomHeaderAction(action)
                 .roomHeaderLargeContent(roomName)
         } else {

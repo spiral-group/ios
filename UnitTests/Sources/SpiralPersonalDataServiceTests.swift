@@ -73,10 +73,10 @@ struct SpiralPersonalDataServiceTests {
 
     // MARK: - Account deletion
 
-    /// The six feed counters are optional on the wire (backend f4ca9664): a
-    /// receipt from a server without them is still a deleted account.
+    /// The feed's counters (backend f4ca9664) and the phone number's are optional on
+    /// the wire: a receipt from a server without them is still a deleted account.
     @Test
-    func accountDeletionReadsAReceiptWithoutTheFeedCounters() async {
+    func accountDeletionReadsAReceiptWithoutTheNewerCounters() async {
         stub(status: 200, body: Data(#"""
         {"status":"purged","counts":{"agents":1,"voice_sessions":0,"voice_transcripts":0,"voice_summaries":0,
          "voice_consent_log":0,"approvals":0,"mas_deactivated":true,"agents_deactivated":1,"recordings_queued":0,
@@ -85,13 +85,13 @@ struct SpiralPersonalDataServiceTests {
          "organization_memberships":0,"queue_jobs_erased":0,"action_log_entries":0,"gdpr_audit_rows":0,
          "as_contact":{"memory_entries":0,"relationships":0,"transcript_lines":0,"outreach_targets":0,
                        "approvals":0,"key_relay_rows":0,"action_log_entries_scrubbed":0,"session_controls_scrubbed":0,
-                       "invite_redemptions_scrubbed":0,"verifications":0,"tool_scopes_rewritten":0,"tools_turned_off":0}}}
+                       "invite_redemptions_scrubbed":0,"tool_scopes_rewritten":0,"tools_turned_off":0}}}
         """#.utf8))
 
         let result = await service.deleteAccount()
 
         guard case .success = result else {
-            Issue.record("A receipt without the feed counters should be a deleted account, got \(result)")
+            Issue.record("A receipt without the newer counters should be a deleted account, got \(result)")
             return
         }
         #expect(lastRequest?.httpMethod == "DELETE")
@@ -176,16 +176,29 @@ struct SpiralPersonalDataServiceTests {
         {"status":"purged","contact_mxid":"@bob:spiral.md","deleted_count":1,
          "erased":{"memory_entries":1,"relationships":2,"transcript_lines":3,"outreach_targets":4,"approvals":5,
                    "key_relay_rows":6,"action_log_entries_scrubbed":7,"session_controls_scrubbed":8,
-                   "invite_redemptions_scrubbed":9,"verifications":10,"tool_scopes_rewritten":11,"tools_turned_off":12}}
+                   "invite_redemptions_scrubbed":9,"tool_scopes_rewritten":10,"tools_turned_off":11}}
         """#.utf8))
 
         let erased = try await service.eraseAssistantMemory(aboutContact: "@bob:spiral.md").get()
 
         #expect(erased == ContactErasure(memoryEntries: 1, relationships: 2, transcriptLines: 3, outreachTargets: 4,
-                                         approvals: 5, keyRelayRows: 6, verifications: 10, actionLogEntriesScrubbed: 7,
+                                         approvals: 5, keyRelayRows: 6, actionLogEntriesScrubbed: 7,
                                          sessionControlsScrubbed: 8, inviteRedemptionsScrubbed: 9,
-                                         toolScopesRewritten: 11, toolsTurnedOff: 12))
+                                         toolScopesRewritten: 10, toolsTurnedOff: 11))
         #expect(erased.erasedAnything)
+    }
+
+    /// 1.0.5: a server from before the feature went counts `verifications` too.
+    @Test
+    func anErasureReadsWithTheCountThatIsGone() async throws {
+        stub(status: 200, body: Data(#"""
+        {"status":"purged","contact_mxid":"@bob:spiral.md","deleted_count":1,
+         "erased":{"memory_entries":1,"relationships":0,"transcript_lines":0,"outreach_targets":0,"approvals":0,
+                   "key_relay_rows":0,"action_log_entries_scrubbed":0,"session_controls_scrubbed":0,
+                   "invite_redemptions_scrubbed":0,"verifications":3,"tool_scopes_rewritten":0,"tools_turned_off":0}}
+        """#.utf8))
+
+        #expect(try await service.eraseAssistantMemory(aboutContact: "@bob:spiral.md").get() == .counts(memoryEntries: 1))
     }
 
     /// The person or their own agent is not a contact; the profile never
@@ -283,7 +296,7 @@ struct SpiralPersonalDataServiceTests {
         {"status":"purged","contact_mxid":"@bob:spiral.md","deleted_count":\#(memoryEntries),
          "erased":{"memory_entries":\#(memoryEntries),"relationships":0,"transcript_lines":0,"outreach_targets":0,
                    "approvals":0,"key_relay_rows":0,"action_log_entries_scrubbed":0,"session_controls_scrubbed":0,
-                   "invite_redemptions_scrubbed":0,"verifications":0,"tool_scopes_rewritten":0,"tools_turned_off":0}}
+                   "invite_redemptions_scrubbed":0,"tool_scopes_rewritten":0,"tools_turned_off":0}}
         """#.utf8)
     }
 

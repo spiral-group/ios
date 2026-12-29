@@ -93,7 +93,7 @@ struct SpiralAccountDeletionTests {
         let viewModel = DeactivateAccountScreenViewModel(clientProxy: ClientProxyMock(.init(userID: "@andrii:spiral.md", displayName: "  ")),
                                                          userIndicatorController: UserIndicatorControllerMock(),
                                                          spiralDeletion: .init(agentPlatformService: service, accountDeleted: { }, authenticator: authenticator))
-        #expect(viewModel.context.viewState.accountDisplayName == nil)
+        #expect(SpiralAccountRow(account: viewModel.context.viewState.account, mediaProvider: nil).name == nil)
 
         let asked = deferFulfillment(viewModel.context.observe(\.viewState.bindings.alertInfo)) { $0 != nil }
         viewModel.context.send(viewAction: .deactivate)
@@ -110,7 +110,7 @@ struct SpiralAccountDeletionTests {
                                                          spiralDeletion: .init(agentPlatformService: service, accountDeleted: { }, authenticator: authenticator))
 
         #expect(viewModel.context.viewState.account.id == clientProxy.userID)
-        #expect(viewModel.context.viewState.accountDisplayName == "Andrii")
+        #expect(SpiralAccountRow(account: viewModel.context.viewState.account, mediaProvider: nil).name == "Andrii")
     }
 
     /// Bidi controls in a name can't reach past it: «(@id)» after it reads as written, even when the name tries to close
@@ -176,7 +176,7 @@ struct SpiralAccountDeletionTests {
         service.deleteAccountReturnValue = .failure(.notFound)
         let confirm = try await confirmationAction()
         let deferred = deferFulfillment(context.observe(\.viewState.bindings.alertInfo)) { $0?.id == .deactivationFailed }
-        let noLogout = deferFailure(signOuts.subject, timeout: .seconds(1)) { _ in true }
+        let noLogout = deferFailure(signOuts.subject, timeout: .milliseconds(300)) { _ in true }
         confirm()
         try await deferred.fulfill()
         try await noLogout.fulfill()
@@ -189,7 +189,7 @@ struct SpiralAccountDeletionTests {
         service.deleteAccountReturnValue = .failure(.serverError(status: 503))
         let confirm = try await confirmationAction()
         let deferred = deferFulfillment(context.observe(\.viewState.bindings.alertInfo)) { $0?.id == .deactivationFailed }
-        let noLogout = deferFailure(signOuts.subject, timeout: .seconds(1)) { _ in true }
+        let noLogout = deferFailure(signOuts.subject, timeout: .milliseconds(300)) { _ in true }
         confirm()
         try await deferred.fulfill()
         try await noLogout.fulfill()
@@ -201,7 +201,7 @@ struct SpiralAccountDeletionTests {
     func cancelledFaceIDDeletesNothing() async throws {
         authenticator.authenticateReasonReturnValue = .cancelled
         let confirm = try await confirmationAction()
-        let noLogout = deferFailure(signOuts.subject, timeout: .seconds(1)) { _ in true }
+        let noLogout = deferFailure(signOuts.subject, timeout: .milliseconds(300)) { _ in true }
         confirm()
         try await noLogout.fulfill()
 

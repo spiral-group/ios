@@ -43,6 +43,14 @@ struct CommonFlowParameters {
     /// ID, through the session manager. Held by the root, so it outlives the flow that asked (replaced by an account
     /// switch) and the session object (rebuilt by clearing the caches) while `DELETE /me` is out.
     let signOutDeletedAccount: @MainActor (_ userID: String) -> Void
+    /// AGENT-PLATFORM (1.0.5, Q9 review): marks an account's deletion as on its way, or failed, through the session
+    /// manager (`setRemovalExpected`), so the server ending its session first isn't told as «Device removed».
+    var setRemovalExpected: @MainActor (_ expected: Bool, _ userID: String) -> Void = { _, _ in }
+    /// AGENT-PLATFORM (1.0.5): whether the phone holds several accounts, so that a sign-out says which one it signs out.
+    /// It asks for the stored ones: right after a launch `availableSessionsPublisher` misses those not restored yet.
+    var hasSeveralAccounts: @MainActor () -> Bool = { false }
+    /// AGENT-PLATFORM (1.0.5, Brief 0088): takes the way back from the page that confirms a phone number to the account it is for.
+    var phoneLinkReturned: @MainActor (PhoneLinkReturn) -> Void = { _ in }
     
     var windowManager: WindowManagerProtocol {
         appMediator.windowManager

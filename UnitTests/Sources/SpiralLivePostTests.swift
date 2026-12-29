@@ -15,17 +15,17 @@ struct SpiralLivePostTests {
     @Test
     func aManifestNamesTheThreadItWasMadeIn() throws {
         let json = #"{"app_id":"gen-abc","runtime":"1","entry":"app.jsx","aspect":"1:1","state_channel":"matrix","capabilities":[],"limits":{"max_state_bytes":16384},"origin":{"room_id":"!dm:spiral.md","thread_root":"$root"}}"#
-        let manifest = try #require(SpiralAppManifest(json: Data(json.utf8)))
+        let artifact = try #require(SpiralAppArtifact.packedHere(manifestJSON: json, source: "")?.artifact)
 
-        #expect(manifest.origin == SpiralAppOrigin(roomID: "!dm:spiral.md", threadRootEventID: "$root"))
+        #expect(artifact.origin == SpiralAppOrigin(roomID: "!dm:spiral.md", threadRootEventID: "$root"))
     }
 
     @Test
     func aManifestFromBeforeHasNoOrigin() throws {
         let json = #"{"app_id":"gen-abc","runtime":"1","entry":"app.jsx","capabilities":[]}"#
-        let manifest = try #require(SpiralAppManifest(json: Data(json.utf8)))
+        let artifact = try #require(SpiralAppArtifact.packedHere(manifestJSON: json, source: "")?.artifact)
 
-        #expect(manifest.origin == nil)
+        #expect(artifact.origin == nil)
     }
 
     /// The note the client writes, read back as Rust reads a thread's markers (spiral.21: from the server, by
@@ -53,22 +53,32 @@ struct SpiralLivePostTests {
 @MainActor
 struct SpiralAppCatalogTests {
     /// The seed the agent answers with Draft v1: code outside the text, in
-    /// the thread, under the key the orchestrator reads.
+    /// the thread, under the key the orchestrator reads. AGENT-PLATFORM (1.0.5, SDK spiral.7, large posts): the code
+    /// is packed into its own encrypted file, uploaded before the root; the seed names that file.
     @Test
-    func aSeedGoesIntoTheThreadWithItsCode() throws {
+    func aSeedGoesIntoTheThreadWithItsCodesFile() throws {
         let seed = RoomFlowCoordinator.InteractiveSeed(title: "Табло", aspect: "4:3", source: "export default () => null;")
-        let content = try #require(RoomFlowCoordinator.seedContent(seed, threadRootEventID: "$root"))
+        let packed = try RoomFlowCoordinator.packSeed(seed).get()
+        #expect(packed.sha256 == spiralPostDigest(packed: packed.packed))
+        let file = try #require(RoomFlowCoordinator.seedFile(sha256: packed.sha256, fileJSON: Self.fileJSON, ownServer: "spiral.md"))
+        let content = try #require(RoomFlowCoordinator.seedContent(seed, file: file, threadRootEventID: "$root"))
         let object = try #require(try JSONSerialization.jsonObject(with: Data(content.utf8)) as? [String: Any])
 
         #expect((object["m.relates_to"] as? [String: Any])?["event_id"] as? String == "$root")
         let carried = try #require(object["com.spiral.seed"] as? [String: Any])
-        #expect(carried["source"] as? String == "export default () => null;")
+        #expect(carried["source"] == nil, "the code is in the file")
+        #expect(carried["sha256"] as? String == packed.sha256)
+        #expect((carried["file"] as? [String: Any])?["url"] as? String == "mxc://spiral.md/wYxZvUtSrQpOnMlKjIhGfEdC")
         #expect(carried["aspect"] as? String == "4:3")
         #expect(carried["asks"] == nil, "a template that needs nothing asks nothing")
 
         #expect((object["body"] as? String)?.hasPrefix(spiralPostSeedBodyPrefix()) == true)
-        #expect(RoomFlowCoordinator.seedContent(.init(title: "Табло", aspect: "4:3", source: "  "), threadRootEventID: "$root") == nil,
-                "no code, no seed")
+        #expect(RoomFlowCoordinator.packSeed(.init(title: "Табло", aspect: "4:3", source: "  ")) == .failure(.notSent), "no code, no seed")
+        #expect(RoomFlowCoordinator.packSeed(.init(title: "Табло", aspect: "4:3", source: String(repeating: "x", count: 65537))) == .failure(.tooLarge),
+                "past what a seed's file carries")
+        #expect(RoomFlowCoordinator.seedFile(sha256: packed.sha256, fileJSON: Self.fileJSON, ownServer: "elsewhere.org") == nil,
+                "a file on another server than the sender's is refused before the root")
+        #expect(RoomFlowCoordinator.seedFile(sha256: packed.sha256, fileJSON: "{}", ownServer: "spiral.md") == nil)
         #expect(!RoomFlowCoordinator.isThreadPostSent(sent: true, seed: seed, seedContent: nil), "a refused seed is code that didn't go")
         #expect(RoomFlowCoordinator.isThreadPostSent(sent: true, seed: nil, seedContent: nil), "no seed asked, none missing")
         #expect(RoomFlowCoordinator.isThreadPostSent(sent: true, seed: seed, seedContent: content))
@@ -76,10 +86,13 @@ struct SpiralAppCatalogTests {
 
         var asking = seed
         asking.asks = "Яке питання й які варіанти?"
-        let withAsk = try #require(RoomFlowCoordinator.seedContent(asking, threadRootEventID: "$root"))
+        let withAsk = try #require(RoomFlowCoordinator.seedContent(asking, file: file, threadRootEventID: "$root"))
         let askObject = try #require(try JSONSerialization.jsonObject(with: Data(withAsk.utf8)) as? [String: Any])
         #expect((askObject["com.spiral.seed"] as? [String: Any])?["asks"] as? String == "Яке питання й які варіанти?")
     }
+
+    /// An encrypted file as the upload answers it (the posts vectors' `seed_content` file), on `spiral.md`.
+    private static let fileJSON = #"{"v":"v2","url":"mxc://spiral.md/wYxZvUtSrQpOnMlKjIhGfEdC","key":{"kty":"oct","alg":"A256CTR","ext":true,"k":"yMnKy8zNzs_Q0dLT1NXW19jZ2tvc3d7f4OHi4-Tl5uc","key_ops":["encrypt","decrypt"]},"iv":"8PHy8/T19vcAAAAAAAAAAA","hashes":{"sha256":"MFUx3MUOvKMc8dWzHp/HbtUfZrO23VoDDGU5rmUy+Xk"}}"#
 
     /// The root says the app's language, for the words that do not (§ 5.60).
     @Test

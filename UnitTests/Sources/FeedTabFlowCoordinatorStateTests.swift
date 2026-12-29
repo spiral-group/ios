@@ -60,12 +60,12 @@ struct FeedTabFlowCoordinatorSheetTests {
         feed.postIdReturnValue = .success(post)
     }
 
-    private func startedFlow() async throws -> (FeedTabFlowCoordinator, FeedScreenViewModel) {
+    private func startedFlow(posts: Int = 1) async throws -> (FeedTabFlowCoordinator, FeedScreenViewModel) {
         let flowCoordinator = FeedTabFlowCoordinator(navigationSplitCoordinator: splitCoordinator, flowParameters: flowParameters())
         flowCoordinator.start(animated: false)
         let stack = try #require(splitCoordinator.sidebarCoordinator as? NavigationStackCoordinator)
         let latest = try #require((stack.rootCoordinator as? FeedScreenCoordinator)?.viewModel as? FeedScreenViewModel)
-        let loaded = deferFulfillment(latest.context.observe(\.viewState.visibleItems.count)) { $0 == 1 }
+        let loaded = deferFulfillment(latest.context.observe(\.viewState.visibleItems.count)) { $0 == posts }
         try await loaded.fulfill()
         return (flowCoordinator, latest)
     }
@@ -112,8 +112,7 @@ struct FeedTabFlowCoordinatorSheetTests {
 
         splitCoordinator.setSheetCoordinator(nil)
         latest.context.send(viewAction: .card(postID: post.id, .openPost))
-        let stack = try #require(splitCoordinator.sidebarCoordinator as? NavigationStackCoordinator)
-        let opened = try #require((stack.stackCoordinators.last as? FeedPostScreenCoordinator)?.viewModel as? FeedPostScreenViewModel)
+        let opened = try #require((splitCoordinator.compactLayoutStackCoordinators.last as? FeedPostScreenCoordinator)?.viewModel as? FeedPostScreenViewModel)
         opened.context.send(viewAction: .card(.openAuthor))
         let postsAuthor = try #require(splitCoordinator.sheetCoordinator as? NavigationStackCoordinator)
         opened.context.send(viewAction: .card(.openAuthor))
@@ -191,13 +190,12 @@ struct FeedTabFlowCoordinatorSheetTests {
     @Test
     func theNoticesRouteOpensTheNoticesOnce() async throws {
         let (flowCoordinator, _) = try await startedFlow()
-        let stack = try #require(splitCoordinator.sidebarCoordinator as? NavigationStackCoordinator)
 
         flowCoordinator.handleAppRoute(.feedNotices, animated: false)
         flowCoordinator.handleAppRoute(.feedNotices, animated: false)
 
-        #expect(stack.stackCoordinators.count == 1)
-        #expect(stack.stackCoordinators.first is FeedNoticesScreenCoordinator)
+        #expect(splitCoordinator.compactLayoutStackCoordinators.count == 1)
+        #expect(splitCoordinator.compactLayoutStackCoordinators.first is FeedNoticesScreenCoordinator)
     }
 
     // MARK: - Activity and who liked (lane I5)
@@ -207,24 +205,205 @@ struct FeedTabFlowCoordinatorSheetTests {
     func theBellOpensActivityAndItsWayToTheNoticesAndThePost() async throws {
         feed.activityCursorLimitReturnValue = .success(FeedActivityPage(items: FeedPreviewData.activity, nextCursor: nil, unread: 0))
         let (flowCoordinator, latest) = try await startedFlow()
-        let stack = try #require(splitCoordinator.sidebarCoordinator as? NavigationStackCoordinator)
 
         latest.context.send(viewAction: .openActivity)
         latest.context.send(viewAction: .openActivity)
-        #expect(stack.stackCoordinators.count == 1)
-        let activity = try #require((stack.stackCoordinators.first as? FeedActivityScreenCoordinator)?.viewModel as? FeedActivityScreenViewModel)
+        #expect(splitCoordinator.compactLayoutStackCoordinators.count == 1)
+        let activity = try #require((splitCoordinator.compactLayoutStackCoordinators.first as? FeedActivityScreenCoordinator)?.viewModel as? FeedActivityScreenViewModel)
 
         activity.context.send(viewAction: .openNotices)
-        #expect(stack.stackCoordinators.last is FeedNoticesScreenCoordinator)
+        #expect(splitCoordinator.compactLayoutStackCoordinators.last is FeedNoticesScreenCoordinator)
 
         let loaded = deferFulfillment(activity.context.observe(\.viewState.items.count)) { $0 > 0 }
         try await loaded.fulfill()
         let reply = try #require(FeedPreviewData.activity.first { $0.kind == .reply })
         activity.context.send(viewAction: .open(entryID: reply.id))
-        let post = try #require((stack.stackCoordinators.last as? FeedPostScreenCoordinator)?.viewModel as? FeedPostScreenViewModel)
+        let post = try #require((splitCoordinator.compactLayoutStackCoordinators.last as? FeedPostScreenCoordinator)?.viewModel as? FeedPostScreenViewModel)
         #expect(post.context.viewState.postID == reply.postID)
         #expect(post.context.viewState.focusedCommentID == reply.commentID)
         withExtendedLifetime(flowCoordinator) { }
+    }
+
+    // MARK: - Two columns (1.0.5)
+
+    /// The pages on the right, the first one at the start; in one column the same are over Latest.
+    private var pages: [any CoordinatorProtocol] {
+        guard let stack = splitCoordinator.detailCoordinator as? NavigationStackCoordinator else { return [] }
+        return (stack.rootCoordinator.map { [$0] } ?? []) + stack.stackCoordinators
+    }
+
+    private var isLatestAlone: Bool {
+        let stack = splitCoordinator.sidebarCoordinator as? NavigationStackCoordinator
+        return stack?.rootCoordinator is FeedScreenCoordinator && stack?.stackCoordinators.isEmpty == true
+    }
+
+    private func postIDs() -> [String?] {
+        pages.map { ($0 as? FeedPostScreenCoordinator)?.postID }
+    }
+
+    /// Latest stays on the left: a tap there replaces the whole right, a tap in a page goes over it.
+    @Test
+    func thePagesOpenOnTheRightByWhereTheyAreOpenedFrom() async throws {
+        let second = FeedPreviewData.officialPost
+        feed.latestCursorLimitReturnValue = .success(FeedPage(items: [post, second], nextCursor: nil, pinned: nil))
+        feed.activityCursorLimitReturnValue = .success(FeedActivityPage(items: FeedPreviewData.activity, nextCursor: nil, unread: 0))
+        let (flowCoordinator, latest) = try await startedFlow(posts: 2)
+        #expect(pages.isEmpty)
+
+        latest.context.send(viewAction: .card(postID: post.id, .openPost))
+        #expect(postIDs() == [post.id])
+        latest.context.send(viewAction: .card(postID: second.id, .openPost))
+        #expect(postIDs() == [second.id])
+
+        latest.context.send(viewAction: .openActivity)
+        let activity = try #require((pages.first as? FeedActivityScreenCoordinator)?.viewModel as? FeedActivityScreenViewModel)
+        let loaded = deferFulfillment(activity.context.observe(\.viewState.items.count)) { $0 > 0 }
+        try await loaded.fulfill()
+        let reply = try #require(FeedPreviewData.activity.first { $0.kind == .reply })
+        activity.context.send(viewAction: .open(entryID: reply.id))
+        #expect(postIDs() == [nil, reply.postID])
+
+        latest.context.send(viewAction: .card(postID: post.id, .openPost))
+        #expect(postIDs() == [post.id], "a tap in the list takes everything on the right with it")
+        #expect(isLatestAlone)
+        withExtendedLifetime(flowCoordinator) { }
+    }
+
+    /// Beside two columns Latest marks the post it opened, and nothing for one opened from Activity.
+    @Test
+    func latestMarksThePostItOpened() async throws {
+        feed.activityCursorLimitReturnValue = .success(FeedActivityPage(items: FeedPreviewData.activity, nextCursor: nil, unread: 0))
+        splitCoordinator.isCompact = false
+        let (flowCoordinator, latest) = try await startedFlow()
+
+        let isMarked = deferFulfillment(latest.context.observe(\.viewState.openPostID)) { $0 == post.id }
+        latest.context.send(viewAction: .card(postID: post.id, .openPost))
+        try await isMarked.fulfill()
+
+        let isCleared = deferFulfillment(latest.context.observe(\.viewState.openPostID)) { $0 == nil }
+        latest.context.send(viewAction: .openActivity)
+        try await isCleared.fulfill()
+        let activity = try #require((pages.first as? FeedActivityScreenCoordinator)?.viewModel as? FeedActivityScreenViewModel)
+        let loaded = deferFulfillment(activity.context.observe(\.viewState.items.count)) { $0 > 0 }
+        try await loaded.fulfill()
+        try activity.context.send(viewAction: .open(entryID: #require(FeedPreviewData.activity.first { $0.kind == .reply }).id))
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(pages.count == 2)
+        #expect(latest.context.viewState.openPostID == nil)
+        withExtendedLifetime(flowCoordinator) { }
+    }
+
+    /// Another post takes the place of one with a comment begun; back on it, the comment is there.
+    @Test
+    func aCommentBegunWaitsUnderItsPost() async throws {
+        let second = FeedPreviewData.officialPost
+        feed.latestCursorLimitReturnValue = .success(FeedPage(items: [post, second], nextCursor: nil, pinned: nil))
+        let (flowCoordinator, latest) = try await startedFlow(posts: 2)
+        func openPost(_ id: String) throws -> FeedPostScreenViewModel.Context {
+            latest.context.send(viewAction: .card(postID: id, .openPost))
+            return try #require((pages.last as? FeedPostScreenCoordinator)?.viewModel.context)
+        }
+
+        let context = try openPost(post.id)
+        context.commentText = "Not yet"
+        context.send(viewAction: .unsentCommentChanged)
+        #expect(try openPost(second.id).commentText.isEmpty)
+        #expect(try openPost(post.id).commentText == "Not yet")
+        withExtendedLifetime(flowCoordinator) { }
+    }
+
+    /// An author's sheet is over a screen: its post opens as from that screen.
+    @Test(arguments: [true, false])
+    func aPostOfAnAuthorsSheetOpensAsFromUnderTheSheet(isFromLatest: Bool) async throws {
+        let shown = FeedPreviewData.officialPost
+        feed.latestCursorLimitReturnValue = .success(FeedPage(items: [post, shown], nextCursor: nil, pinned: nil))
+        feed.authorPostsUserIDCursorLimitReturnValue = .success(FeedPage(items: [post], nextCursor: nil, pinned: nil))
+        let (flowCoordinator, latest) = try await startedFlow(posts: 2)
+        latest.context.send(viewAction: .card(postID: shown.id, .openPost))
+        if isFromLatest {
+            latest.context.send(viewAction: .card(postID: post.id, .openAuthor))
+        } else {
+            let page = try #require((pages.first as? FeedPostScreenCoordinator)?.viewModel as? FeedPostScreenViewModel)
+            page.context.send(viewAction: .card(.openAuthor))
+        }
+        let sheet = try #require(splitCoordinator.sheetCoordinator as? NavigationStackCoordinator)
+        let author = try #require((sheet.rootCoordinator as? FeedAuthorScreenCoordinator)?.viewModel as? FeedAuthorScreenViewModel)
+        let loaded = deferFulfillment(author.context.observe(\.viewState.postsState)) { $0 != .loading }
+        try await loaded.fulfill()
+
+        author.context.send(viewAction: .card(postID: post.id, .openPost))
+
+        #expect(splitCoordinator.sheetCoordinator == nil)
+        #expect(postIDs() == (isFromLatest ? [post.id] : [shown.id, post.id]))
+        withExtendedLifetime(flowCoordinator) { }
+    }
+
+    /// A link or a push takes the place of whatever was open; leaving the route leaves Latest and the placeholder.
+    @Test
+    func aRouteReplacesWhatIsOpenAndClearingClosesIt() async throws {
+        let (flowCoordinator, latest) = try await startedFlow()
+        latest.context.send(viewAction: .openActivity)
+
+        flowCoordinator.handleAppRoute(.feedPost(postID: post.id, commentID: nil), animated: false)
+        #expect(postIDs() == [post.id])
+
+        flowCoordinator.clearRoute(animated: false)
+        #expect(splitCoordinator.detailCoordinator == nil)
+        #expect(isLatestAlone)
+    }
+
+    /// A post held for a check comes by itself once it is published: over what is read meanwhile.
+    @Test
+    func aPublishedPostOpensOverThePage() async throws {
+        feed.createPostTextIdempotencyKeyReturnValue = .success(FeedPreviewData.post(id: "held", author: FeedPreviewData.ann, minutesAgo: 0, text: "Mine",
+                                                                                     state: .held, isAuthor: true))
+        let (flowCoordinator, latest) = try await startedFlow()
+        latest.context.send(viewAction: .card(postID: post.id, .openPost))
+        latest.context.send(viewAction: .compose)
+        let sheet = try #require(splitCoordinator.sheetCoordinator as? NavigationStackCoordinator)
+        let composer = try #require((sheet.rootCoordinator as? FeedComposerScreenCoordinator)?.viewModel as? FeedComposerScreenViewModel)
+        composer.context.text = "Mine"
+        await composer.post()
+        for _ in 0..<100 where pages.count < 2 {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+
+        #expect(postIDs() == [post.id, "held"])
+        #expect(splitCoordinator.sheetCoordinator == nil)
+        withExtendedLifetime(flowCoordinator) { }
+    }
+
+    /// A deleted post closes itself alone: back to where it was opened from, and nothing if another took its place meanwhile.
+    @Test(arguments: ["alone", "over the notices", "replaced meanwhile"])
+    func aDeletedPostCloses(where place: String) async throws {
+        let (own, other) = (FeedPreviewData.post(id: "own", author: FeedPreviewData.ann, minutesAgo: 1, text: "Mine", isAuthor: true), FeedPreviewData.officialPost)
+        feed.latestCursorLimitReturnValue = .success(FeedPage(items: [own, other], nextCursor: nil, pinned: nil))
+        feed.postIdReturnValue = .success(own)
+        feed.deletePostIdReturnValue = .success(())
+        let (flowCoordinator, latest) = try await startedFlow(posts: 2)
+        if place == "over the notices" {
+            flowCoordinator.handleAppRoute(.feedNotices, animated: false)
+            let screen = try #require(pages.first as? FeedNoticesScreenCoordinator)
+            let notices = try #require(Mirror(reflecting: screen).descendant("viewModel") as? FeedNoticesScreenViewModel)
+            notices.context.send(viewAction: .openPost(postID: own.id))
+        } else {
+            latest.context.send(viewAction: .card(postID: own.id, .openPost))
+        }
+        let page = try #require((pages.last as? FeedPostScreenCoordinator)?.viewModel as? FeedPostScreenViewModel)
+        if place == "replaced meanwhile" {
+            latest.context.send(viewAction: .card(postID: other.id, .openPost))
+        }
+
+        await page.deletePost()
+
+        switch place {
+        case "alone": #expect(splitCoordinator.detailCoordinator == nil)
+        case "over the notices":
+            #expect(pages.count == 1)
+            #expect(pages.first is FeedNoticesScreenCoordinator)
+        default: #expect(postIDs() == [other.id])
+        }
+        #expect(isLatestAlone)
     }
 
     /// The count opens who liked as one sheet; a person opens in it.
@@ -285,7 +464,7 @@ struct FeedTabFlowCoordinatorSheetTests {
                                     callKitService: CallKitServiceMock(.init()),
                                     timelineControllerFactory: TimelineControllerFactoryMock(.init()),
                                     emojiProvider: EmojiProvider(userSettings: userSession.userSettings),
-                                    linkMetadataProvider: LinkMetadataProvider(),
+                                    linkMetadataProvider: LinkMetadataProvider(userSession: userSession),
                                     appMediator: AppMediatorMock(.init()),
                                     analytics: AnalyticsServiceMock(.init()),
                                     userIndicatorController: indicators,

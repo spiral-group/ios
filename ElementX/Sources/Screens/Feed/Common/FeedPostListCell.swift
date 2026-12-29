@@ -25,6 +25,36 @@ struct FeedPostListCell<Content: View>: View {
     }
 }
 
+extension EnvironmentValues {
+    /// The post is the one open beside the list.
+    @Entry var isFeedPostOpenBeside = false
+}
+
+extension View {
+    /// The list's mark on the post open beside it, as Chats marks the open room: the whole cell in grey, and «selected» for
+    /// VoiceOver, which the card says.
+    func feedPostOpenBeside(_ isOpen: Bool) -> some View {
+        environment(\.isFeedPostOpenBeside, isOpen)
+            .background(isOpen ? Color.compound.bgSubtleSecondary : .clear)
+    }
+}
+
+/// The fill of a box within a post: its own grey, or the canvas's where the post's cell is that grey.
+private struct FeedBoxBackground: ViewModifier {
+    @Environment(\.isFeedPostOpenBeside) private var isOpen
+
+    func body(content: Content) -> some View {
+        content
+            .background(isOpen ? Color.compound.bgCanvasDefault : .compound.bgSubtleSecondary, in: .rect(cornerRadius: SpiralRadius.block))
+    }
+}
+
+extension View {
+    func feedBoxBackground() -> some View {
+        modifier(FeedBoxBackground())
+    }
+}
+
 /// A line above a post that says where it stands: one of the person's own posts under review or removed.
 /// Its glyph sits in the avatar's column, as X marks a pinned post.
 struct FeedPostMarker: View {

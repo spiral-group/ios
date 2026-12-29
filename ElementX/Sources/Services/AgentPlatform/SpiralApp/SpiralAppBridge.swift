@@ -128,12 +128,4 @@ final class SpiralAppBridge: NSObject, WKScriptMessageHandlerWithReply {
         let wallMS = Int64(exactly: wall) ?? (wall > 0 ? .max : 0)
         return spiralPostTime(wallMs: wallMS, floorMs: Int64(clamping: floor))
     }
-
-    /// The mount's grant as Rust names the capabilities: each of the nine
-    /// by its wire name. DEBUG's `spike.report` is no capability of a post's,
-    /// and Rust doesn't know it.
-    static func granted(_ capabilities: [SpiralAppCapability]) -> [SpiralPostCapability] {
-        let names = Set(capabilities.map(\.rawValue))
-        return spiralPostCapabilities().filter { names.contains(spiralPostCapabilityName(capability: $0)) }
-    }
 }

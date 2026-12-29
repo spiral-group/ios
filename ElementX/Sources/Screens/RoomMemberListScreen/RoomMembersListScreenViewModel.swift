@@ -120,14 +120,6 @@ class RoomMembersListScreenViewModel: RoomMembersListScreenViewModelType, RoomMe
                 self?.updateState(members: members)
             }
             .store(in: &cancellables)
-        
-        roomProxy.infoPublisher
-            .map(\.powerLevels)
-            .removeDuplicates { $0?.userPowerLevels == $1?.userPowerLevels }
-            .sink { [weak self] _ in
-                Task { await self?.updateMembers() } // AGENT-PLATFORM (1.0.3 B14): records the outcome.
-            }
-            .store(in: &cancellables)
     }
     
     private func loadMembers() {

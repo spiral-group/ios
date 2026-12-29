@@ -14,7 +14,7 @@ struct TimelineItemsSelectionTests {
     func selectedItemsFollowTheTimelineNotTheSelection() {
         let items: [RoomTimelineItemProtocol] = (1...5).map { makeTextItem(eventID: "$\($0)") }
         
-        let ordered = items.selectedItems(["$5", "$1", "$3"])
+        let ordered = items.selectedItems(["$5", "$1", "$3"], roomEncryption: .encrypted) // AGENT-PLATFORM (1.0.5)
         
         #expect(ordered.map(\.id) == [items[0].id, items[2].id, items[4].id])
     }
@@ -33,7 +33,7 @@ struct TimelineItemsSelectionTests {
         
         let items: [RoomTimelineItemProtocol] = [separator, redacted, text]
         
-        let ordered = items.selectedItems(["$1", "$2", "$missing"])
+        let ordered = items.selectedItems(["$1", "$2", "$missing"], roomEncryption: .encrypted) // AGENT-PLATFORM (1.0.5)
         
         #expect(ordered.map(\.id) == [text.id])
     }

@@ -15,7 +15,7 @@ import Testing
 
 @MainActor
 struct TimelineControllerUpdateTests {
-    private static let ownUserID = "@alice:matrix.org"
+    static let ownUserID = "@alice:matrix.org"
     private static let peerID = "@bob:matrix.org"
 
     @Test
@@ -118,7 +118,112 @@ struct TimelineControllerUpdateTests {
         #expect(Self.bodies(controller.timelineItems) == 2)
     }
 
+    // MARK: AGENT-PLATFORM (1.0.5, own ring): the tile's timer, on a clock the test moves
+
+    @Test
+    func myOwnRingIsReadAgainOnceWhenItStops() async throws {
+        let ring = try await RingFixture(showing: Self.ownRing(at: .now))
+        await ring.appear()
+        try await waitUntil { !ring.clock.requested.isEmpty }
+        #expect(ring.clock.requested == [ring.window()])
+
+        ring.clock.advance(to: ring.window())
+        try await waitUntil { ring.builds == 1 }
+        ring.clock.advance(to: ring.window().addingTimeInterval(60))
+        try await ring.settle()
+
+        #expect(ring.builds == 1)
+        #expect(ring.clock.requested.count == 1)
+    }
+
+    @Test
+    func aRingsTimerGoesWithItsTile() async throws {
+        let ring = try await RingFixture(showing: Self.ownRing(at: .now))
+        await ring.appear()
+        try await waitUntil { !ring.clock.requested.isEmpty }
+        ring.disappear()
+
+        ring.clock.advance(to: ring.window().addingTimeInterval(60))
+        try await ring.settle()
+
+        #expect(ring.builds == 0)
+    }
+
+    @Test
+    func aTileThatComesBackGetsItsTimerAgain() async throws {
+        let ring = try await RingFixture(showing: Self.ownRing(at: .now))
+        await ring.appear()
+        ring.disappear()
+        await ring.appear()
+        try await waitUntil { ring.clock.requested.count == 2 }
+        #expect(ring.clock.requested.count == 2)
+
+        ring.clock.advance(to: ring.window())
+        try await waitUntil { ring.builds == 1 }
+        try await ring.settle()
+
+        #expect(ring.builds == 1)
+    }
+
+    @Test
+    func theRemoteEchosLaterWindowReplacesTheLocalOnes() async throws {
+        let rang = Date.now
+        let ring = try await RingFixture(showing: Self.ownRing(at: rang))
+        await ring.appear()
+        let localWindow = ring.window()
+
+        try await ring.show(Self.ownRing(at: rang.addingTimeInterval(5)))
+        try await waitUntil { ring.clock.requested.count == 2 }
+        let remoteWindow = ring.window()
+        #expect(remoteWindow > localWindow)
+        #expect(ring.clock.requested.last == remoteWindow)
+        let buildsBefore = ring.builds
+
+        ring.clock.advance(to: localWindow.addingTimeInterval(1))
+        try await ring.settle()
+        #expect(ring.builds == buildsBefore)
+
+        ring.clock.advance(to: remoteWindow)
+        try await waitUntil { ring.builds == buildsBefore + 1 }
+        #expect(ring.builds == buildsBefore + 1)
+    }
+
+    @Test
+    func aTileThatAppearsAfterItsWindowIsReadAgainAtOnce() async throws {
+        let ring = try await RingFixture(showing: Self.ownRing(at: .now))
+        ring.clock.advance(to: ring.window().addingTimeInterval(60))
+
+        await ring.appear()
+        try await waitUntil { ring.builds == 1 }
+
+        #expect(ring.builds == 1)
+    }
+
+    @Test
+    func aVisibleTileThatStartsRingingGetsATimer() async throws {
+        let ring = try await RingFixture(showing: Self.ownRing(at: .now.addingTimeInterval(-60)))
+        #expect(ring.tile?.ringsUntil == nil)
+        await ring.appear()
+        #expect(ring.clock.requested.isEmpty)
+
+        try await ring.show(Self.ownRing(at: .now))
+        try await waitUntil { ring.clock.requested.count == 1 }
+        let buildsBefore = ring.builds
+
+        ring.clock.advance(to: ring.window())
+        try await waitUntil { ring.builds == buildsBefore + 1 }
+        #expect(ring.builds == buildsBefore + 1)
+    }
+
     // MARK: - Helpers
+
+    static func ownRing(at date: Date) -> EventTimelineItem {
+        .mockRtcNotification(sender: ownUserID, notificationType: "ring", timestamp: date)
+    }
+
+    static func callTile(_ items: [RoomTimelineItemProtocol]) -> CallNotificationRoomTimelineItem? {
+        items.lazy.compactMap { $0 as? CallNotificationRoomTimelineItem }.first
+    }
 
     private static func bodies(_ items: [RoomTimelineItemProtocol]) -> Int {
         items.count { $0 is TextRoomTimelineItem }
@@ -137,10 +242,90 @@ struct TimelineControllerUpdateTests {
                            timelineProxy: TimelineProxyMock(.init(timelineItemProvider: provider)),
                            initialFocussedEventID: nil,
                            timelineItemFactory: RoomTimelineItemFactory(userID: Self.ownUserID,
-                                                                        attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder()),
+                                                                        attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder(), permalinkBuilder: .mock),
                                                                         stateEventStringBuilder: RoomStateEventStringBuilder(userID: Self.ownUserID)),
                            mediaProvider: MediaProviderMock(.init()),
                            userSettings: .mock())
+    }
+}
+
+/// AGENT-PLATFORM (1.0.5, own ring): a controller showing one call tile, its timers on `clock`, counting builds.
+@MainActor
+private final class RingFixture {
+    let provider = LiveShapedTimelineItemProvider()
+    let clock = RingTestClock()
+    private(set) var controller: TimelineController!
+    private(set) var builds = 0
+    private var subscription: AnyCancellable?
+
+    init(showing item: EventTimelineItem) async throws {
+        controller = TimelineController(roomProxy: RoomWithChangingInfo().proxy,
+                                        timelineProxy: TimelineProxyMock(.init(timelineItemProvider: provider)),
+                                        initialFocussedEventID: nil,
+                                        timelineItemFactory: RoomTimelineItemFactory(userID: TimelineControllerUpdateTests.ownUserID,
+                                                                                     attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder(), permalinkBuilder: .mock),
+                                                                                     stateEventStringBuilder: RoomStateEventStringBuilder(userID: TimelineControllerUpdateTests.ownUserID)),
+                                        mediaProvider: MediaProviderMock(.init()),
+                                        userSettings: .mock(),
+                                        sleepUntil: { [clock] in await clock.sleep(until: $0) })
+        try await show(item)
+        subscription = controller.callbacks.sink { [weak self] callback in
+            if case .updatedTimelineItems = callback { self?.builds += 1 }
+        }
+    }
+
+    var tile: CallNotificationRoomTimelineItem? {
+        TimelineControllerUpdateTests.callTile(controller.timelineItems)
+    }
+
+    /// Shows `item` as the one tile, keeping its identity, and waits until it is built.
+    func show(_ item: EventTimelineItem) async throws {
+        provider.items = [.event(EventTimelineItemProxy(item: item, uniqueID: .init("ring")))]
+        let end = Date().addingTimeInterval(2)
+        while tile?.timestamp != EventTimelineItemProxy(item: item, uniqueID: .init("ring")).timestamp, Date() < end {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+    }
+
+    /// What the tile's timer waits for: its window and one millisecond.
+    func window() -> Date {
+        tile?.ringsUntil?.addingTimeInterval(0.001) ?? .distantPast
+    }
+
+    func appear() async {
+        guard let tile else { return }
+        await controller.processItemAppearance(tile.id)
+    }
+
+    func disappear() {
+        guard let tile else { return }
+        controller.processItemDisappearance(tile.id)
+    }
+
+    /// Lets a timer woken by the clock, and the build it asks for, land; it can only hide a build, not make one.
+    func settle() async throws {
+        try await Task.sleep(for: .milliseconds(200))
+    }
+}
+
+/// A clock that moves only when the test moves it.
+@MainActor
+private final class RingTestClock {
+    private(set) var now = Date.now
+    private(set) var requested = [Date]()
+    private var sleepers = [(until: Date, continuation: CheckedContinuation<Void, Never>)]()
+
+    func sleep(until date: Date) async {
+        requested.append(date)
+        guard date > now else { return }
+        await withCheckedContinuation { sleepers.append((date, $0)) }
+    }
+
+    func advance(to date: Date) {
+        now = date
+        let due = sleepers.filter { $0.until <= date }
+        sleepers.removeAll { $0.until <= date }
+        due.forEach { $0.continuation.resume() }
     }
 }
 

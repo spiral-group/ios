@@ -50,11 +50,9 @@ struct LabsScreen: View {
     private var threadsSection: some View {
         Section {
             ListRow(label: .default(title: L10n.screenLabsEnableThreads,
+                                    description: L10n.screenLabsEnableThreadsDescription,
                                     icon: \.threads),
                     kind: .toggle($context.threadsEnabled))
-        } footer: {
-            Text(L10n.screenLabsEnableThreadsDescription)
-                .compoundListSectionFooter()
         }
         .onChange(of: context.threadsEnabled) { _, _ in
             context.send(viewAction: .clearCache)
@@ -64,11 +62,9 @@ struct LabsScreen: View {
     private var knockingSection: some View {
         Section {
             ListRow(label: .default(title: L10n.screenLabsEnableKnocking,
+                                    description: L10n.screenLabsEnableKnockingDescription,
                                     icon: \.askToJoin),
                     kind: .toggle($context.knockingEnabled))
-        } footer: {
-            Text(L10n.screenLabsEnableKnockingDescription)
-                .compoundListSectionFooter()
         }
     }
 }

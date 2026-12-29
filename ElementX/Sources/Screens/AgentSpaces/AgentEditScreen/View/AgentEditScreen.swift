@@ -203,7 +203,6 @@ struct AgentEditScreen_Previews: PreviewProvider, TestablePreview, SpiralGatedPr
                                                                        persona: nil,
                                                                        ownerDMReachable: true))
         service.fetchAgentRoomsAgentIDReturnValue = .success([])
-        service.listVerificationsForAgentAgentIDReturnValue = .success([])
         
         return AgentEditScreenViewModel(agent: card,
                                         agentPlatformService: service,

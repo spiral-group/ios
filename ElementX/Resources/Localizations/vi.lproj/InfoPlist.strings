@@ -1,4 +1,5 @@
 "NSCameraUsageDescription" = "Spiral cần quyền truy cập camera để gọi video, chụp ảnh hoặc quay video gửi tin nhắn.";
+"NSContactsUsageDescription" = "Spiral cho biết ai trong danh bạ của bạn đang ở đây. Spiral chỉ gửi mã băm của số điện thoại, không bao giờ gửi tên hay chính số đó.";
 "NSFaceIDUsageDescription" = "Sử dụng Face ID để truy cập ứng dụng.";
 "NSMicrophoneUsageDescription" = "Spiral cần quyền truy cập micro để gọi điện, ghi và gửi tin nhắn âm thanh.";
 "NSPhotoLibraryUsageDescription" = "Tính năng này cho phép bạn lưu hình ảnh và video vào thư viện ảnh của mình.";

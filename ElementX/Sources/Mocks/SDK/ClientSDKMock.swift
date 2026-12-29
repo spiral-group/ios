@@ -16,7 +16,7 @@ nonisolated extension ClientSDKMock {
         
         var serverName = "matrix.org"
         var homeserverURL = "https://matrix-client.matrix.org"
-        var slidingSyncVersion = SlidingSyncVersion.native
+        var slidingSyncVersion = SlidingSyncVersion.unstable
         var oAuthLoginURL: String? = "https://account.matrix.org/authorize"
         var supportsOAuthCreatePrompt = true
         var supportsPasswordLogin = true
@@ -34,7 +34,7 @@ nonisolated extension ClientSDKMock {
                               deviceId: defaultDeviceID,
                               homeserverUrl: "https://matrix-client.matrix.org",
                               oauthData: nil,
-                              slidingSyncVersion: .native)
+                              slidingSyncVersion: .unstable)
     }
     
     enum MockError: Error { case generic }

@@ -253,6 +253,12 @@ nonisolated extension SDKListener: RoomStateEventsListener where T == [RoomState
     }
 }
 
+nonisolated extension SDKListener: RoomMembersUpdatesListener where T == Void {
+    func onUpdate() {
+        onUpdateClosure(())
+    }
+}
+
 nonisolated extension SDKListener: TypingNotificationsListener where T == [String] {
     func call(typingUserIds: [String]) {
         onUpdateClosure(typingUserIds)
@@ -268,6 +274,12 @@ nonisolated extension SDKListener: IdentityStatusChangeListener where T == [Iden
 nonisolated extension SDKListener: KnockRequestsListener where T == [KnockRequest] {
     func call(joinRequests: [KnockRequest]) {
         onUpdateClosure(joinRequests)
+    }
+}
+
+nonisolated extension SDKListener: EffectiveRetentionListener where T == RoomRetentionPolicy? {
+    func call(retention: RoomRetentionPolicy?) {
+        onUpdateClosure(retention)
     }
 }
 
@@ -295,11 +307,31 @@ nonisolated extension SDKListener: ThreadListPaginationStateListener where T == 
     }
 }
 
+// MARK: CallHistoryService (AGENT-PLATFORM, 1.0.5)
+
+nonisolated extension SDKListener: SpiralCallHistoryListener where T == SpiralCallHistoryState {
+    func onUpdate(state: SpiralCallHistoryState) {
+        onUpdateClosure(state)
+    }
+}
+
+nonisolated extension SDKListener: SpiralMissedCallsListener where T == UInt32 {
+    func onUpdate(unseen: UInt32) {
+        onUpdateClosure(unseen)
+    }
+}
+
 // MARK: TimelineProxy
 
 nonisolated extension SDKListener: PaginationStatusListener where T == PaginationStatus {
     func onUpdate(status: PaginationStatus) {
         onUpdateClosure(status)
+    }
+}
+
+nonisolated extension SDKListener: FullyReadEventIdListener where T == String? {
+    func onUpdate(eventId: String?) {
+        onUpdateClosure(eventId)
     }
 }
 

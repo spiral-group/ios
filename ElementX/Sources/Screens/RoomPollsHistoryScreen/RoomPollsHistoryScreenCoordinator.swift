@@ -11,12 +11,14 @@ import SwiftUI
 
 struct RoomPollsHistoryScreenCoordinatorParameters {
     let pollInteractionHandler: PollInteractionHandlerProtocol
+    let roomProxy: JoinedRoomProxyProtocol // AGENT-PLATFORM (1.0.5): whom a refused vote's resolve sheet names
     let timelineController: TimelineControllerProtocol
     let userIndicatorController: UserIndicatorControllerProtocol
 }
 
 enum RoomPollsHistoryScreenCoordinatorAction {
     case editPoll(pollStartID: String, poll: Poll)
+    case presentResolveSendFailure(failure: TimelineItemSendFailure.VerifiedUser, resolver: VerifiedUserSendFailureResolver) // AGENT-PLATFORM (1.0.5)
 }
 
 final class RoomPollsHistoryScreenCoordinator: CoordinatorProtocol {
@@ -30,6 +32,7 @@ final class RoomPollsHistoryScreenCoordinator: CoordinatorProtocol {
     
     init(parameters: RoomPollsHistoryScreenCoordinatorParameters) {
         viewModel = RoomPollsHistoryScreenViewModel(pollInteractionHandler: parameters.pollInteractionHandler,
+                                                    roomProxy: parameters.roomProxy, // AGENT-PLATFORM (1.0.5)
                                                     timelineController: parameters.timelineController,
                                                     userIndicatorController: parameters.userIndicatorController)
     }
@@ -40,6 +43,8 @@ final class RoomPollsHistoryScreenCoordinator: CoordinatorProtocol {
             switch action {
             case .editPoll(let pollStartID, let poll):
                 actionsSubject.send(.editPoll(pollStartID: pollStartID, poll: poll))
+            case .presentResolveSendFailure(let failure, let resolver): // AGENT-PLATFORM (1.0.5)
+                actionsSubject.send(.presentResolveSendFailure(failure: failure, resolver: resolver))
             }
         }
         .store(in: &cancellables)

@@ -21,9 +21,10 @@ enum SettingsScreenCoordinatorAction {
     // AGENT-PLATFORM (1.0.4, multi-account iOS-5): the account list.
     case addAccount
     case switchAccount(userID: String)
-    case userStatusEmojiPicker(EmojiPickerScreenContinuation)
+    case userStatusExpressionPicker(ExpressionPickerScreenContinuation)
     case invitePeople // AGENT-PLATFORM (Brief 0073).
     case security // AGENT-PLATFORM (decision 187).
+    case phoneNumber // AGENT-PLATFORM (1.0.5, Brief 0088).
     case privacy // AGENT-PLATFORM (decision 187).
     case notifications
     case yourData // AGENT-PLATFORM (Brief 0078).
@@ -67,12 +68,14 @@ final class SettingsScreenCoordinator: CoordinatorProtocol {
                     actionsSubject.send(.addAccount)
                 case .switchAccount(let userID): // AGENT-PLATFORM (1.0.4, multi-account iOS-5)
                     actionsSubject.send(.switchAccount(userID: userID))
-                case let .userStatusEmojiPicker(continuation):
-                    actionsSubject.send(.userStatusEmojiPicker(continuation))
+                case let .userStatusExpressionPicker(continuation):
+                    actionsSubject.send(.userStatusExpressionPicker(continuation))
                 case .invitePeople: // AGENT-PLATFORM (Brief 0073).
                     actionsSubject.send(.invitePeople)
                 case .security: // AGENT-PLATFORM (decision 187).
                     actionsSubject.send(.security)
+                case .phoneNumber: // AGENT-PLATFORM (1.0.5, Brief 0088).
+                    actionsSubject.send(.phoneNumber)
                 case .privacy: // AGENT-PLATFORM (decision 187).
                     actionsSubject.send(.privacy)
                 case .notifications:

@@ -4,7 +4,7 @@
 // AGENT-PLATFORM (1.0.3, operator's pick B 2026-11-19): how call translation starts, played live. The call runs on the
 // same mocked platform as "AssistantsLive" (`NativeCallAssistantsLiveLab`): the real call screen and the real
 // Assistants sheet, whose bottom button carries the state — «Start translation», «Stop translation», and «Translate
-// into …» for a language picked while it runs (`NativeCallTranslationAction`).
+// into …» for a language picked while it runs (`NativeCallOwnAssistantStage.translationAction`).
 //
 // The pill over the clock opens the panel: the way in (the 文A menu or the dock's Assistant button) and the four states
 // played from a fresh call — Idle (just opened), Picked (Russian chosen), Running (your assistant translates into
@@ -18,6 +18,7 @@
 
 import Combine
 import Compound
+import MatrixRustSDK
 import SpiralTokens
 import SwiftUI
 
@@ -293,7 +294,7 @@ struct CallMotionLabJobConfirmStage: View {
             self
         }
 
-        var job: NativeCallAssistantJob {
+        var job: SpiralAssistantJob {
             switch self {
             case .notes, .notesInCall: .summary
             case .talk, .talkInCall, .talking: .conversation

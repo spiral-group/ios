@@ -8,8 +8,8 @@
 #
 # Upstream writes the same bundle with `swift-package-list` from its Renovate
 # CI job. That job never runs here (no CI), and the tool cannot see what this
-# fork ships: the local path packages (LiveKit, SpiralAppShell, MatrixRustSDK,
-# Compound, CompoundDesignTokens) are absent from Package.resolved, upstream
+# fork ships: the local path packages (SpiralAppShell, MatrixRustSDK, Compound,
+# CompoundDesignTokens) are absent from Package.resolved, upstream
 # ignores its own packages, and neither the app nor matrix-rust-sdk is a
 # package. The output format stays the tool's, so nothing else changes.
 #
@@ -25,7 +25,7 @@
 #   Tools/Scripts/generate-acknowledgements.py           # rewrite the bundle
 #   Tools/Scripts/generate-acknowledgements.py --check   # exit 1 if stale
 # Remote licence texts come from the SwiftPM checkouts of a build of this
-# project (Xcode's DerivedData, or .build-dd / .build-sim / .build-device);
+# project (Xcode's DerivedData, DerivedData-spiral's slots, or .build-dd / .build-sim / .build-device);
 # `--source-packages DIR` picks one. Each checkout must sit at its pinned
 # revision, and a bundled source is read at the commit its package's
 # PROVENANCE.json names, so a stale checkout cannot leave an old licence in
@@ -52,9 +52,10 @@ BUNDLE = ROOT / "ElementX/SupportingFiles/Settings.bundle"
 APP_TITLE = "Element X iOS"
 
 # Sources compiled into a package's binary target rather than declared as a
-# package: package name -> [(title, directory relative to the package)].
+# package: package name -> [(title, checkout)]. The checkout is the sibling of
+# this repository, wherever the package itself lies.
 BUNDLED_SOURCES = {
-    "MatrixRustSDK": [("matrix-rust-sdk", "../matrix-rust-sdk")],
+    "MatrixRustSDK": [("matrix-rust-sdk", ROOT.parent / "matrix-rust-sdk")],
 }
 # The same for a package fetched by URL: repository identity -> [(title,
 # checkout)]. The checkout is a clone of the source repository, by default
@@ -63,6 +64,14 @@ BUNDLED_SOURCES = {
 REMOTE_BUNDLED_SOURCES = {
     "matrix-rust-components-swift": [("matrix-rust-sdk", ROOT.parent / "matrix-rust-sdk")],
 }
+# Data inside a package that is under another licence than the package, which the
+# package's own licence file doesn't say: identity -> [(title, file)]. The entry
+# is the notice at the file's head and the Apache-2.0 text it names, read from
+# matrix-rust-sdk's LICENSE (the terms alone, with no holder's name in them).
+BUNDLED_APACHE_DATA = {
+    "phonenumberkit": [("libphonenumber", "Sources/PhoneNumberKit/Resources/Original/PhoneNumberMetadata.xml")],
+}
+APACHE_NOTICE_END = "limitations under the License."
 
 LICENCE_FILE = re.compile(r"^(licen[cs]e|copying|notice)([-._ ][^/]*)?$", re.IGNORECASE)
 INVALID_XML = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f]")
@@ -150,6 +159,21 @@ def artifact_licences(source_packages: Path, identity: str) -> list[tuple[str, P
     return [(str(path.relative_to(root)), path) for path in sorted(found)]
 
 
+def apache_data_licences(file: Path, apache: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    """The copyright notice at the head of a data file, then the Apache-2.0 text."""
+    if not file.is_file():
+        fail(f"{file} is gone — see where the package keeps that data now")
+    head, end, _ = file.read_text(encoding="utf-8").partition(APACHE_NOTICE_END)
+    start = head.find("Copyright")
+    if not end or start < 0:
+        fail(f"{file} has no Apache-2.0 notice at its head any more — read its licence")
+    text = next((text for label, text in apache if label.upper().startswith("LICENSE")), "")
+    if "Version 2.0, January 2004" not in text:
+        fail("matrix-rust-sdk's LICENSE isn't the Apache-2.0 text")
+    notice = "\n".join(line.strip() for line in (head[start:] + end).splitlines())
+    return [("Notice", notice), ("LICENSE", text)]
+
+
 def git_version(directory: Path) -> str:
     result = subprocess.run(["git", "-C", str(directory), "describe", "--tags", "--always"],
                             capture_output=True, text=True)
@@ -161,8 +185,11 @@ def checkout_candidates(explicit: Path | None) -> list[Path]:
         explicit = explicit.expanduser().resolve()
         return [explicit if explicit.name == "checkouts" else explicit / "checkouts"]
     candidates = [ROOT / name / "SourcePackages/checkouts" for name in (".build-dd", ".build-sim", ".build-device")]
-    derived_data = Path.home() / "Library/Developer/Xcode/DerivedData"
-    if derived_data.is_dir():
+    xcode = Path.home() / "Library/Developer/Xcode"
+    # Xcode's own folder, and the slots', where every build from the shell goes.
+    for derived_data in (xcode / "DerivedData", xcode / "DerivedData-spiral"):
+        if not derived_data.is_dir():
+            continue
         for directory in sorted(derived_data.iterdir()):
             info = directory / "info.plist"
             if not info.is_file():
@@ -217,8 +244,7 @@ def collect(source_packages: Path | None, bundled_overrides: dict[str, Path]) ->
         entries.append(Entry(manifest["name"], "local", "in-tree" if inside_app else git_version(directory),
                              read_licences(find_licence(directory, walk_up=True))))
 
-        for title, relative in BUNDLED_SOURCES.get(manifest["name"], []):
-            bundled = (directory / relative).resolve()
+        for title, bundled in BUNDLED_SOURCES.get(manifest["name"], []):
             if not bundled.is_dir():
                 fail(f"{manifest['name']} is built from {title}, expected at {bundled} — check it out")
             provenance = directory / "PROVENANCE.json"
@@ -249,6 +275,9 @@ def collect(source_packages: Path | None, bundled_overrides: dict[str, Path]) ->
                 texts.add(text)
                 licences.append((label, text))
         entries.append(Entry(name, "remote", pin["state"].get("version") or revision[:10], licences))
+        for title, file in BUNDLED_APACHE_DATA.get(pin["identity"], []):
+            apache = next((entry.licences for entry in entries if entry.title == "matrix-rust-sdk"), [])
+            entries.append(Entry(title, "bundled", f"in {name}", apache_data_licences(checkout / file, apache)))
         for title, default in REMOTE_BUNDLED_SOURCES.get(pin["identity"], []):
             bundled = bundled_overrides.get(title, default).expanduser().resolve()
             if not (bundled / ".git").exists():

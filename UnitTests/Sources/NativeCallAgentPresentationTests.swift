@@ -3,6 +3,7 @@
 //
 
 import Foundation
+import MatrixRustSDK
 @testable import Spiral
 import Testing
 
@@ -16,7 +17,6 @@ import Testing
 struct NativeCallAgentPresentationTests {
     private let agentMxid = "@assistant-alice:spiral.md"
     private let secondAgentMxid = "@assistant-bob:spiral.md"
-    private let now = Date(timeIntervalSince1970: 1_800_000_000)
 
     private func agent(_ mxid: String) -> NativeCallParticipant {
         NativeCallParticipant(id: "\(mxid):AGENT",
@@ -29,72 +29,60 @@ struct NativeCallAgentPresentationTests {
     }
 
     private func session(_ mxid: String,
-                         canControl: Bool = true,
                          isEnding: Bool = false,
                          recording: Bool = false,
-                         recordingDelivery: NativeAgentCenterArtifact.Delivery = .notArmed,
+                         recordingDelivery: String? = nil,
                          summary: Bool = false,
                          languages: [String] = [],
-                         translationPause: AILimitPause? = nil,
-                         conversation: NativeAgentCenterConversation = .unknown) -> NativeAgentCenterSession {
-        var translation = NativeAgentCenterTranslation(effective: .init(source: languages.isEmpty ? "off" : "override",
-                                                                        style: languages.isEmpty ? nil : "simultaneous",
-                                                                        forLanguage: languages.first),
-                                                       revision: 1)
-        translation.effective.pause = translationPause
-        return
-        NativeAgentCenterSession(sessionID: "session-\(mxid)",
-                                 agentMxid: mxid,
-                                 canControl: canControl,
-                                 isEnding: isEnding,
-                                 recording: .init(isEnabled: recording, revision: 1, delivery: recordingDelivery, isStopped: false),
-                                 summary: .init(isEnabled: summary, revision: 1, delivery: .notArmed, isStopped: false),
-                                 translation: translation,
-                                 conversation: conversation)
+                         isTranslationPaused: Bool = false,
+                         isTalkAvailable: Bool = false) -> NativeAgentCenterFixture.Session {
+        var session = NativeCallScreen_Previews.session("session-\(mxid)", of: mxid, isRecording: recording)
+        session.state = isEnding ? "ending" : "active"
+        session.recording.delivery = recordingDelivery
+        session.summary.isEnabled = summary
+        session.isTalkAvailable = isTalkAvailable
+        if let language = languages.first {
+            session.translation = NativeAgentCenterFixture.Session.translation(into: language, isPaused: isTranslationPaused)
+        }
+        return session
     }
 
     private func derive(agents: [NativeCallParticipant],
-                        documents: [String: SpiralAgentStateReader.AgentClaim] = [:],
+                        documents: [String: SpiralAgentState] = [:],
                         speaking: Set<String> = [],
-                        sessions: [NativeAgentCenterSession] = [],
-                        pendingWrites: [String: [NativeAgentCenterPendingWrite]] = [:],
-                        isCallConnected: Bool = true,
+                        sessions: [NativeAgentCenterFixture.Session] = [],
+                        writes: [String: SpiralAgentOverrides] = [:],
                         falteredAgents: Set<String> = [],
                         profiles: [String: NativeCallMemberProfile] = [:],
-                        candidates: [NativeAgentCenterCandidate] = [],
+                        candidates: [SpiralAgentCenterOwnAgent] = [],
                         ownUserID: String? = nil,
-                        ownAgentMxids: Set<String> = [],
-                        at time: Date? = nil) -> NativeCallAgentPresentation {
-        var claims = NativeCallAgentClaims()
-        claims.documents = documents
-        claims.speaking = speaking
-        var rest = NativeAgentCenterSnapshot(isAvailable: true, isLoading: false, sessions: sessions, candidates: candidates)
-        rest.pendingOwnerWrites = pendingWrites
-        rest.ownAgentMxids = ownAgentMxids
-        return NativeCallAgentPresentation.derive(live: .init(participants: agents,
-                                                              claims: claims,
-                                                              isCallConnected: isCallConnected,
+                        ownAgentMxids: [String] = []) -> NativeCallAgentPresentation {
+        let fixture = NativeAgentCenterFixture()
+        fixture.sessions = sessions
+        fixture.ownAgents = candidates + ownAgentMxids.map { .init(id: $0, mxid: $0, displayName: "", avatarMxc: nil, lifecycleState: "active") }
+        fixture.load()
+        var rest = fixture.snapshot()
+        rest.overrides = writes
+        return NativeCallAgentPresentation.derive(live: .init(callAgents: .make(participants: agents, documents: documents, speaking: speaking),
                                                               falteredAgents: falteredAgents,
                                                               memberProfiles: profiles,
                                                               ownUserID: ownUserID),
-                                                  rest: rest,
-                                                  now: time ?? now)
+                                                  rest: rest)
     }
 
     /// Question 395: the owner's session goes on with translation paused by its cap; the call line says so, and only
     /// for the owner's own session.
     @Test
     func aPausedTranslationGivesTheOwnersLine() {
-        let monday = Date(timeIntervalSince1970: 1_794_787_200)
-        let own = session(agentMxid, summary: true, translationPause: .until(monday))
-        #expect(derive(agents: [agent(agentMxid)], sessions: [own]).limitStop == .categoryPaused(.callTranslation, until: monday))
-
-        let foreign = session(secondAgentMxid, canControl: false, translationPause: .untilChanged)
-        #expect(derive(agents: [agent(secondAgentMxid)], sessions: [foreign]).limitStop == nil)
+        let own = session(agentMxid, summary: true, languages: ["uk"], isTranslationPaused: true)
+        #expect(derive(agents: [agent(agentMxid)], sessions: [own]).limitStop == .categoryPaused(category: "call_translation", untilEpochMs: nil))
+        #expect(derive(agents: [agent(secondAgentMxid)], sessions: []).limitStop == nil)
     }
 
-    private func write(_ fact: NativeAgentCenterPendingWrite.Fact, expiresIn seconds: TimeInterval = 10) -> NativeAgentCenterPendingWrite {
-        .init(fact: fact, expiresAt: now.addingTimeInterval(seconds))
+    /// The owner's writes still standing in for the document, as Rust answers them (`SpiralAgentCenter.overrides`).
+    private func write(languages: [String]? = nil, recording: Bool? = nil, summary: Bool? = nil, conversation: Bool? = nil,
+                       isLeaving: Bool = false) -> SpiralAgentOverrides {
+        .init(languages: languages, recording: recording, summary: summary, conversation: conversation, isLeaving: isLeaving)
     }
 
     // MARK: - Presence (the roster is the only membership source)
@@ -104,11 +92,8 @@ struct NativeCallAgentPresentationTests {
         let presentation = derive(agents: [], sessions: [session(agentMxid, recording: true)])
 
         #expect(presentation.agents.isEmpty)
-        #expect(presentation.activeAgent == nil)
         // REST's session is control only: it can join, it cannot BE.
         #expect(presentation.joining.map(\.agentMxid) == [agentMxid])
-        // And it cannot record a call it has not reached.
-        #expect(!presentation.isCallRecording)
     }
 
     /// Attach accepted, agent not in the roster yet: a joining card, never a
@@ -131,9 +116,9 @@ struct NativeCallAgentPresentationTests {
         let waiting = derive(agents: [agent(agentMxid)],
                              documents: [agentMxid: .make(recording: false, callGate: .waiting)])
         #expect(waiting.agents.first?.shown.event == .idle(role: .waitingForPeople, languages: []))
-        #expect(waiting.isCallRecording == false)
+        #expect(waiting.agents.first?.shown.isRecording == false)
 
-        for gate in [SpiralAgentStateReader.CallGate.live, nil] {
+        for gate in [SpiralAgentCallGate.live, nil] {
             let other = derive(agents: [agent(agentMxid)],
                                documents: [agentMxid: .make(recording: true, callGate: gate)])
             #expect(other.agents.first?.shown.event == .idle(role: .recording, languages: []), "\(String(describing: gate))")
@@ -178,33 +163,12 @@ struct NativeCallAgentPresentationTests {
         #expect(presentation.agents.first?.control == nil)
     }
 
-    @Test
-    func anAgentInAnUnansweredCallIsWaiting() {
-        let presentation = derive(agents: [agent(agentMxid)],
-                                  documents: [agentMxid: .make(languages: ["en"])],
-                                  speaking: [agentMxid],
-                                  isCallConnected: false)
-
-        #expect(presentation.agents.first?.shown.presence == .waiting)
-        #expect(presentation.agents.first?.shown.event == .idle(role: .waiting, languages: []))
-    }
-
-    /// Removed before the peer answered: leaving, not idling (G7 ∧ remove).
-    @Test
-    func leavingOutranksWaiting() {
-        let presentation = derive(agents: [agent(agentMxid)],
-                                  pendingWrites: [agentMxid: [write(.leaving)]],
-                                  isCallConnected: false)
-
-        #expect(presentation.agents.first?.shown.presence == .leaving)
-    }
-
     // MARK: - Own vs foreign (REST decides control, never presence)
 
     @Test
     func controlSplitsOwnFromForeignWithoutAffectingTheRoster() {
         let presentation = derive(agents: [agent(agentMxid), agent(secondAgentMxid)],
-                                  sessions: [session(agentMxid, canControl: true)])
+                                  sessions: [session(agentMxid)])
 
         #expect(presentation.ownAgents.map(\.mxid) == [agentMxid])
         #expect(presentation.foreignAgents.map(\.mxid) == [secondAgentMxid])
@@ -220,8 +184,7 @@ struct NativeCallAgentPresentationTests {
         #expect(presentation.ownAgents.map(\.mxid) == [agentMxid])
         #expect(presentation.ownAgents.first?.control == nil)
         #expect(presentation.foreignAgents.map(\.mxid) == [secondAgentMxid])
-        #expect(presentation.activeAgent?.mxid == agentMxid)
-        #expect(presentation.activeAgent.map { NativeCallAgentBlockState($0, among: presentation.agents) }?.isOwn == true)
+        #expect(presentation.ownAgents.map { NativeCallAgentBlockState($0, among: presentation.agents).isOwn } == [true])
     }
 
     /// Critique item 1 — "You hear" only while a translation covers someone other than you.
@@ -238,24 +201,9 @@ struct NativeCallAgentPresentationTests {
         #expect(!everyone.translatesSomeone(otherThan: me, among: [me]))
     }
 
-    /// A read-only REST session is control only: its translation is NEVER
-    /// shown as what the agent does — the document is.
-    @Test
-    func aReadOnlyRestSessionCannotSupplyALiveLanguage() {
-        let restOnly = derive(agents: [agent(agentMxid)],
-                              sessions: [session(agentMxid, canControl: false, languages: ["de"])])
-        #expect(restOnly.agents.first?.shown.languages == [])
-        #expect(restOnly.agents.first?.control?.translation.languages == ["de"])
-
-        let documentToo = derive(agents: [agent(agentMxid)],
-                                 documents: [agentMxid: .make(languages: ["en"])],
-                                 sessions: [session(agentMxid, canControl: false, languages: ["de"])])
-        #expect(documentToo.agents.first?.shown.languages == ["en"])
-    }
-
     // MARK: - Live facts come from the document only
 
-    /// The recorder's own REST session must NOT light REC by itself: that
+    /// The recorder's own REST session must NOT read as a recording by itself: that
     /// is what made the owner's phone say "Recording" while the peer's said
     /// "Ready" (2026-09-02). Only the document — or a fresh owner write.
     @Test
@@ -264,18 +212,15 @@ struct NativeCallAgentPresentationTests {
 
         #expect(presentation.agents.first?.shown.isRecording == false)
         #expect(presentation.agents.first?.live.isRecording == false)
-        #expect(!presentation.isCallRecording)
         #expect(presentation.agents.first?.shown.event == .idle(role: nil, languages: []))
     }
 
     @Test
-    func theDocumentsRecordingClaimLightsRecOnEveryDevice() {
+    func theDocumentsRecordingClaimShowsOnEveryDevice() {
         let presentation = derive(agents: [agent(agentMxid)], documents: [agentMxid: .make(recording: true)])
 
         #expect(presentation.agents.first?.shown.isRecording == true)
-        #expect(presentation.isCallRecording)
         #expect(presentation.agents.first?.shown.event == .idle(role: .recording, languages: []))
-        #expect(presentation.agents.first?.shown.bridged.isEmpty == true)
     }
 
     /// Brief 0080 — "the assistant talks" is a disclosure: it comes from
@@ -292,55 +237,30 @@ struct NativeCallAgentPresentationTests {
         #expect(silent.agents.first?.shown.isConversationActive == false)
     }
 
-    /// Talking leads the resting roles — REC keeps its own call-level pill
-    /// — and a translation still names its languages.
-    @Test
-    func talkingOutranksRecordingAndSummaryButNotLanguages() {
-        let both = derive(agents: [agent(agentMxid)], documents: [agentMxid: .make(recording: true, summaryArmed: true, conversation: true)])
-        #expect(both.agents.first?.shown.event == .idle(role: .conversation, languages: []))
-        #expect(both.isCallRecording, "a talking agent's capture is still disclosed on the header")
-
-        let translating = derive(agents: [agent(agentMxid)], documents: [agentMxid: .make(languages: ["en"], conversation: true)])
-        #expect(translating.agents.first?.shown.event == .idle(role: nil, languages: ["en"]))
-    }
-
     // MARK: - The bridge: owner optimism, time-bounded
 
     @Test
     func anUnexpiredOwnerWriteOverridesTheDocument() {
         let presentation = derive(agents: [agent(agentMxid)],
                                   sessions: [session(agentMxid, recording: true)],
-                                  pendingWrites: [agentMxid: [write(.recording(true))]])
+                                  writes: [agentMxid: write(recording: true)])
 
         #expect(presentation.agents.first?.shown.isRecording == true)
         #expect(presentation.agents.first?.live.isRecording == false)
-        #expect(presentation.agents.first?.shown.bridged == [.recording])
-        #expect(presentation.isCallRecording)
-    }
-
-    @Test
-    func anExpiredOwnerWriteIsIgnoredAndTheDocumentRules() {
-        let presentation = derive(agents: [agent(agentMxid)],
-                                  sessions: [session(agentMxid, recording: true)],
-                                  pendingWrites: [agentMxid: [write(.recording(true), expiresIn: -1)]])
-
-        #expect(presentation.agents.first?.shown.isRecording == false)
-        #expect(presentation.agents.first?.shown.bridged.isEmpty == true)
     }
 
     @Test
     func aTranslationWriteBridgesTheLanguagesUntilTheDocumentAgrees() {
         let optimistic = derive(agents: [agent(agentMxid)],
                                 sessions: [session(agentMxid, languages: ["uk"])],
-                                pendingWrites: [agentMxid: [write(.translation(languages: ["uk"]))]])
+                                writes: [agentMxid: write(languages: ["uk"])])
         #expect(optimistic.agents.first?.shown.languages == ["uk"])
-        #expect(optimistic.agents.first?.shown.bridged == [.translation])
         #expect(optimistic.agents.first?.shown.event == .idle(role: nil, languages: ["uk"]))
 
         // Disable: the write says "empty", which beats a stale document.
         let disabled = derive(agents: [agent(agentMxid)],
                               documents: [agentMxid: .make(languages: ["uk"])],
-                              pendingWrites: [agentMxid: [write(.translation(languages: []))]])
+                              writes: [agentMxid: write(languages: [])])
         #expect(disabled.agents.first?.shown.languages == [])
         #expect(disabled.agents.first?.shown.isTranslating == false)
     }
@@ -349,134 +269,32 @@ struct NativeCallAgentPresentationTests {
     /// document agrees; REST only says whether the switch is offered.
     @Test
     func aConversationWriteBridgesUntilTheDocumentAgrees() {
-        let offered = NativeAgentCenterConversation(isAvailable: true, revision: 1)
-        let restOnly = derive(agents: [agent(agentMxid)], sessions: [session(agentMxid, conversation: offered)])
+        let restOnly = derive(agents: [agent(agentMxid)], sessions: [session(agentMxid, isTalkAvailable: true)])
         #expect(restOnly.agents.first?.shown.isConversationActive == false)
-        #expect(restOnly.agents.first?.control?.conversation == offered)
+        #expect(restOnly.agents.first?.control?.conversation.isAvailable == true)
 
         let optimistic = derive(agents: [agent(agentMxid)],
-                                sessions: [session(agentMxid, conversation: offered)],
-                                pendingWrites: [agentMxid: [write(.conversation(true))]])
+                                sessions: [session(agentMxid, isTalkAvailable: true)],
+                                writes: [agentMxid: write(conversation: true)])
         #expect(optimistic.agents.first?.live.isConversationActive == false)
         #expect(optimistic.agents.first?.shown.isConversationActive == true)
-        #expect(optimistic.agents.first?.shown.bridged == [.conversation])
         #expect(optimistic.agents.first?.shown.event == .idle(role: .conversation, languages: []))
 
         // Silencing: the write says "silent", which beats a stale document.
         let silenced = derive(agents: [agent(agentMxid)],
                               documents: [agentMxid: .make(conversation: true)],
-                              pendingWrites: [agentMxid: [write(.conversation(false))]])
+                              writes: [agentMxid: write(conversation: false)])
         #expect(silenced.agents.first?.shown.isConversationActive == false)
 
-        let expired = derive(agents: [agent(agentMxid)],
-                             pendingWrites: [agentMxid: [write(.conversation(true), expiresIn: -1)]])
-        #expect(expired.agents.first?.shown.isConversationActive == false)
     }
 
     @Test
     func aLeavingWriteMakesTheAgentLeavingBeforeRestOrTheDocumentSaySo() {
         let presentation = derive(agents: [agent(agentMxid)],
                                   sessions: [session(agentMxid)],
-                                  pendingWrites: [agentMxid: [write(.leaving)]])
+                                  writes: [agentMxid: write(isLeaving: true)])
 
         #expect(presentation.agents.first?.shown.presence == .leaving)
-        #expect(presentation.agents.first?.shown.bridged == [.leaving])
-    }
-
-    // MARK: - The ladder (Phase 1, unchanged)
-
-    @Test
-    func airingOutranksIdle() {
-        let presentation = derive(agents: [agent(agentMxid)],
-                                  documents: [agentMxid: .make(languages: ["en", "de"])],
-                                  speaking: [agentMxid])
-
-        #expect(presentation.agents.first?.shown.event == .airing(.translation(languages: ["en", "de"])))
-        #expect(presentation.agents.first?.live.isAiring == true)
-    }
-
-    @Test
-    func theLadderRanksFailureAboveAiringAbovePausedAboveOriginalAboveIdle() {
-        let ladder: [NativeCallAgentEvent] = [.failure(.deliveryFailed),
-                                              .airing(.translation(languages: ["en"])),
-                                              .paused,
-                                              .original,
-                                              .idle(role: nil, languages: [])]
-
-        #expect(ladder.map(\.priority) == [0, 1, 2, 3, 4])
-        #expect(ladder.min() == .failure(.deliveryFailed))
-        #expect(ladder.reversed().min() == .failure(.deliveryFailed))
-    }
-
-    /// Conversation airs exactly like a translation: the document says the
-    /// agent talks, and it is speaking — every device shows the wave.
-    @Test
-    func aTalkingAgentAirsWhileItSpeaks() {
-        let presentation = derive(agents: [agent(agentMxid)],
-                                  documents: [agentMxid: .make(conversation: true)],
-                                  speaking: [agentMxid])
-
-        #expect(presentation.agents.first?.control == nil, "a peer sees it with no REST at all")
-        #expect(presentation.agents.first?.shown.event == .airing(.conversation))
-        #expect(presentation.agents.first?.live.isAiring == true)
-        #expect(presentation.agents.first?.shown.isAiring == true)
-
-        let between = derive(agents: [agent(agentMxid)], documents: [agentMxid: .make(conversation: true)])
-        #expect(between.agents.first?.shown.event == .idle(role: .conversation, languages: []))
-        #expect(between.agents.first?.shown.isAiring == false)
-    }
-
-    /// One function airs at a time: a translation names its languages over
-    /// the conversation, and one stopped by the cap airs nothing (it can't talk then either, D11).
-    @Test
-    func aTranslationAirsBeforeTheConversation() {
-        let translating = derive(agents: [agent(agentMxid)],
-                                 documents: [agentMxid: .make(languages: ["en"], conversation: true)],
-                                 speaking: [agentMxid])
-        #expect(translating.agents.first?.shown.event == .airing(.translation(languages: ["en"])))
-
-        let paused = derive(agents: [agent(agentMxid)],
-                            documents: [agentMxid: .make(languages: ["en"], paused: true)],
-                            speaking: [agentMxid])
-        #expect(paused.agents.first?.shown.event == .paused)
-        #expect(paused.agents.first?.shown.isAiring == false)
-    }
-
-    /// The owner's Silent tap stops the wave at once, as a Disable tap does
-    /// for a translation.
-    @Test
-    func aSilentWriteStopsTheConversationWaveBeforeTheDocumentCatchesUp() {
-        let presentation = derive(agents: [agent(agentMxid)],
-                                  documents: [agentMxid: .make(conversation: true)],
-                                  speaking: [agentMxid],
-                                  pendingWrites: [agentMxid: [write(.conversation(false))]])
-
-        #expect(presentation.agents.first?.live.isAiring == true)
-        #expect(presentation.agents.first?.shown.isAiring == false)
-        #expect(presentation.agents.first?.shown.event == .idle(role: nil, languages: []))
-    }
-
-    @Test
-    func aClaimedButSilentTranslatorDoesNotWave() {
-        let presentation = derive(agents: [agent(agentMxid)], documents: [agentMxid: .make(languages: ["en"])])
-
-        #expect(presentation.agents.first?.shown.event == .idle(role: nil, languages: ["en"]))
-    }
-
-    @Test
-    func aSpeakingAgentWithoutAClaimDoesNotWave() {
-        let presentation = derive(agents: [agent(agentMxid)], speaking: [agentMxid])
-
-        #expect(presentation.agents.first?.shown.event == .idle(role: nil, languages: []))
-        #expect(presentation.isAnyAgentSpeaking)
-    }
-
-    @Test
-    func recordingWinsOverSummaryAsTheRoleWord() {
-        let presentation = derive(agents: [agent(agentMxid)],
-                                  documents: [agentMxid: .make(recording: true, summaryArmed: true)])
-
-        #expect(presentation.agents.first?.shown.event == .idle(role: .recording, languages: []))
     }
 
     /// Summary has a document form (v3). The owner's REST flag is control:
@@ -493,41 +311,8 @@ struct NativeCallAgentPresentationTests {
 
         let fromWrite = derive(agents: [agent(agentMxid)],
                                sessions: [session(agentMxid, summary: true)],
-                               pendingWrites: [agentMxid: [write(.summary(true))]])
+                               writes: [agentMxid: write(summary: true)])
         #expect(fromWrite.agents.first?.shown.event == .idle(role: .summary, languages: []))
-        #expect(fromWrite.agents.first?.shown.bridged == [.summary])
-    }
-
-    @Test
-    func aClaimedButInactiveTranslatorShowsPaused() {
-        let presentation = derive(agents: [agent(agentMxid)],
-                                  documents: [agentMxid: .make(languages: ["en"], paused: true)],
-                                  speaking: [agentMxid])
-
-        #expect(presentation.agents.first?.shown.event == .paused)
-        // ADR-0094 D6: stopped by the cap, it translates nothing; the owner's sheet says why from REST.
-        #expect(presentation.agents.first?.shown.languages == [])
-        #expect(presentation.agents.first?.shown.isPaused == true)
-        #expect(presentation.agents.first?.live.isAiring == false)
-    }
-
-    @Test
-    func aFailedDeliveryOutranksAiring() {
-        let presentation = derive(agents: [agent(agentMxid)],
-                                  documents: [agentMxid: .make(languages: ["en"])],
-                                  speaking: [agentMxid],
-                                  sessions: [session(agentMxid, recording: true, recordingDelivery: .failed)])
-
-        #expect(presentation.agents.first?.shown.event == .failure(.deliveryFailed))
-    }
-
-    @Test
-    func aFailedDeliveryOutranksWaiting() {
-        let presentation = derive(agents: [agent(agentMxid)],
-                                  sessions: [session(agentMxid, recording: true, recordingDelivery: .failed)],
-                                  isCallConnected: false)
-
-        #expect(presentation.agents.first?.shown.event == .failure(.deliveryFailed))
     }
 
     /// Only the agent whose lane faltered says so — the other agent's
@@ -543,75 +328,11 @@ struct NativeCallAgentPresentationTests {
     }
 
     @Test
-    func failAudibleWithoutAClaimStaysIdle() {
-        let presentation = derive(agents: [agent(agentMxid)], falteredAgents: [agentMxid])
-
-        #expect(presentation.agents.first?.shown.event == .idle(role: nil, languages: []))
-    }
-
-    // MARK: - The pill's agent
-
-    /// Question 383, audit bug 13: the pill's agent stays put while several take turns; the one speaking shows by its
-    /// Halo, not by the pill swapping who it names.
-    @Test
-    func thePillsAgentStaysPutWhileAnotherSpeaks() {
-        let presentation = derive(agents: [agent(agentMxid), agent(secondAgentMxid)],
-                                  documents: [agentMxid: .make(recording: true),
-                                              secondAgentMxid: .make(conversation: true)],
-                                  speaking: [secondAgentMxid])
-
-        #expect(presentation.activeAgent?.mxid == agentMxid)
-        #expect(presentation.agents.last?.shown.event == .airing(.conversation))
-    }
-
-    /// One's own agent leads the pill, wherever it is in the roster, with its failure.
-    @Test
-    func onesOwnAgentLeadsThePill() {
-        let presentation = derive(agents: [agent(agentMxid), agent(secondAgentMxid)],
-                                  documents: [secondAgentMxid: .make(languages: ["de"])],
-                                  speaking: [secondAgentMxid],
-                                  sessions: [session(secondAgentMxid, recording: true, recordingDelivery: .failed)])
-
-        #expect(presentation.activeAgent?.mxid == secondAgentMxid)
-        #expect(presentation.activeAgent?.shown.event == .failure(.deliveryFailed))
-        #expect(presentation.activeAgent?.shown.isAiring == true)
-    }
-
-    @Test
-    func aSpeakingAgentWithoutAClaimIsNotSelectedAsActive() {
-        let presentation = derive(agents: [agent(agentMxid), agent(secondAgentMxid)], speaking: [secondAgentMxid])
-
-        #expect(presentation.activeAgent?.mxid == agentMxid)
-    }
-
-    /// A Disable tap silences the wave at once: airing follows the SHOWN
-    /// languages, not the document's, for the window.
-    @Test
-    func aDisableWriteStopsTheWaveBeforeTheDocumentCatchesUp() {
-        let presentation = derive(agents: [agent(agentMxid)],
-                                  documents: [agentMxid: .make(languages: ["en"])],
-                                  speaking: [agentMxid],
-                                  pendingWrites: [agentMxid: [write(.translation(languages: []))]])
-
-        #expect(presentation.agents.first?.live.isAiring == true)
-        #expect(presentation.agents.first?.shown.isAiring == false)
-        #expect(presentation.agents.first?.shown.event == .idle(role: nil, languages: []))
-    }
-
-    @Test
-    func theFirstAgentIsShownWhenNoneIsAiring() {
-        let presentation = derive(agents: [agent(agentMxid), agent(secondAgentMxid)],
-                                  documents: [secondAgentMxid: .make(languages: ["de"])])
-
-        #expect(presentation.activeAgent?.mxid == agentMxid)
-    }
-
-    @Test
-    func theBlockProjectsTheActiveAgent() throws {
+    func theBlockProjectsItsAgent() throws {
         let presentation = derive(agents: [agent(agentMxid), agent(secondAgentMxid)],
                                   documents: [agentMxid: .make(recording: true)],
                                   profiles: [agentMxid: .init(displayName: "Alice's Assistant")])
-        let block = try NativeCallAgentBlockState(#require(presentation.activeAgent), among: presentation.agents)
+        let block = try NativeCallAgentBlockState(#require(presentation.agents.first), among: presentation.agents)
 
         #expect(block.name == "Alice's Assistant")
         #expect(block.agentUserID == agentMxid)
@@ -620,43 +341,17 @@ struct NativeCallAgentPresentationTests {
         #expect(!block.isOwn, "no session this device controls")
     }
 
-    // MARK: - Brief 0066: style and "covers me"
-
-    @Test
-    func theStyleAndWhoCoversMeComeFromTheDocument() {
-        let me = "@me:spiral.md"
-        let open = derive(agents: [agent(agentMxid)],
-                          documents: [agentMxid: .make(languages: ["en"], style: .simultaneous, speakers: [me, "@bob:spiral.md"])],
-                          ownUserID: me)
-        #expect(open.agents.first?.live.style == .simultaneous)
-        #expect(open.agents.first?.live.coversMe == .live(languages: ["en"]))
-
-        let interpreter = derive(agents: [agent(agentMxid)],
-                                 documents: [agentMxid: .make(languages: ["en", "de"], style: .consecutive, speakers: [me])],
-                                 ownUserID: me)
-        #expect(interpreter.agents.first?.live.coversMe == .interpreter(languages: ["de", "en"]))
-
-        let onlyBob = derive(agents: [agent(agentMxid)],
-                             documents: [agentMxid: .make(languages: ["en"], speakers: ["@bob:spiral.md"])],
-                             ownUserID: me)
-        #expect(onlyBob.agents.first?.live.coversMe == nil)
-
-        // The local user unknown: no claim about me.
-        #expect(derive(agents: [agent(agentMxid)], documents: [agentMxid: .make(languages: ["en"])]).agents.first?.live.coversMe == nil)
-        #expect(derive(agents: [agent(agentMxid)]).agents.first?.live.style == nil)
-    }
-
     // MARK: - Names and the panel
 
     @Test
     func theNameIsProfileThenCandidateThenTheMxidRule() {
         let profile = derive(agents: [agent(agentMxid)],
                              profiles: [agentMxid: .init(displayName: "Marta's Assistant")],
-                             candidates: [.init(id: "a", mxid: agentMxid, displayName: "Assistant", avatarURL: nil, isRoomMember: true)])
+                             candidates: [.init(id: "a", mxid: agentMxid, displayName: "Assistant", avatarMxc: nil, lifecycleState: "active")])
         #expect(profile.agents.first?.displayName == "Marta's Assistant")
 
         let candidate = derive(agents: [agent(agentMxid)],
-                               candidates: [.init(id: "a", mxid: agentMxid, displayName: "Assistant", avatarURL: nil, isRoomMember: true)])
+                               candidates: [.init(id: "a", mxid: agentMxid, displayName: "Assistant", avatarMxc: nil, lifecycleState: "active")])
         #expect(candidate.agents.first?.displayName == "Assistant")
 
         #expect(derive(agents: [agent(agentMxid)]).agents.first?.displayName == "Assistant Alice")
@@ -666,8 +361,8 @@ struct NativeCallAgentPresentationTests {
     func attachedCandidatesAreNotOfferedAgain() {
         let presentation = derive(agents: [agent(agentMxid)],
                                   sessions: [session(agentMxid)],
-                                  candidates: [.init(id: "a", mxid: agentMxid, displayName: "A", avatarURL: nil, isRoomMember: true),
-                                               .init(id: "b", mxid: secondAgentMxid, displayName: "B", avatarURL: nil, isRoomMember: true)])
+                                  candidates: [.init(id: "a", mxid: agentMxid, displayName: "A", avatarMxc: nil, lifecycleState: "active"),
+                                               .init(id: "b", mxid: secondAgentMxid, displayName: "B", avatarMxc: nil, lifecycleState: "active")])
 
         #expect(presentation.panel.candidates.map(\.mxid) == [secondAgentMxid])
     }

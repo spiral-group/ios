@@ -139,6 +139,7 @@ struct InteractivePostThreadRow: View {
                 CompoundIcon(\.chevronRight, size: .xSmall, relativeTo: .compound.bodyMD)
                     .foregroundStyle(.compound.iconQuaternary)
                     .flipsForRightToLeftLayoutDirection(true)
+                    .accessibilityHidden(true)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
@@ -151,10 +152,10 @@ struct InteractivePostThreadRow: View {
     static func description(of thread: InteractivePostThreadItem, now: Date) -> String {
         let when = Date.AnchoredRelativeFormatStyle(anchor: thread.lastActivity, presentation: .named).format(now)
         if thread.title != nil {
-            return "\(UntranslatedL10n.screenInteractiveCatalogRoomNameQuoted(thread.madeForRoomName)) · \(when)"
+            return [UntranslatedL10n.screenInteractiveCatalogRoomNameQuoted(thread.madeForRoomName), when].joined(separator: .listSeparator)
         }
         guard let last = thread.lastMessage, !last.isEmpty else { return when }
-        return "\(last) · \(when)"
+        return [last, when].joined(separator: .listSeparator)
     }
 }
 

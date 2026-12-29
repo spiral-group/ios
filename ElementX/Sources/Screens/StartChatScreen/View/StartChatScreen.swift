@@ -106,10 +106,8 @@ struct StartChatScreen: View {
                     kind: .navigationLink { context.send(viewAction: .invitePeople) })
                 .accessibilityIdentifier(A11yIdentifiers.startChatScreen.inviteFriends)
         } footer: {
-            if let invite = context.viewState.myInvite {
-                Text(invite.isExhausted
-                    ? UntranslatedL10n.screenInvitePeopleExhausted(invite.maxUses)
-                    : UntranslatedL10n.screenInvitePeopleSeatsLeft(invite.seatsLeft, invite.maxUses))
+            if let seatsLeft = context.viewState.myInvite?.seatsLeftText {
+                Text(seatsLeft)
                     .compoundListSectionFooter()
             }
         }

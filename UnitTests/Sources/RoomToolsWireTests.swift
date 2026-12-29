@@ -510,52 +510,72 @@ struct RoomToolsWireTests {
     func aCallControlsReadRetriesOnceOnAStaleToken() async throws {
         stub(status: 401, contentType: "application/problem+json", body: Self.problem(type: "/errors/unauthorized", status: 401))
 
-        guard case .failure = await service.voiceSessionControls(sessionID: "session-1") else {
-            Issue.record("A 401 twice should fail")
-            return
-        }
+        #expect(await service.agentCenterAnswer(to: .readControls(sessionId: "session-1"), roomID: "!room:platform.test").status == 401)
         let requests = try #require(RoomToolsURLProtocol.requests.withLock { $0[testID] })
         #expect(requests.count == 2)
         #expect(requests.allSatisfy { $0.url?.path() == "/api/v1/voice-sessions/session-1/controls" })
     }
 
-    // MARK: - ADR-0094 A.2: the translation writes
+    nonisolated struct AgentCenterWire {
+        let request: SpiralAgentCenterRequest
+        let method: String
+        let path: String
+        let query: String?
 
-    /// Rows 7–8: the write is the intent alone — `for_language`, or the pocket interpreter — with the revision, in the
-    /// catalog's exact codes; no `directions`, `style` or speaker scopes.
-    @Test(arguments: [VoiceTranslationParams.forLanguage("zh-Hans"), .pocket("uk", "pt-BR")])
-    func anEnablingWriteSendsTheIntentOnly(params: VoiceTranslationParams) async throws {
-        let expected: [String: Any] = switch params {
-        case .forLanguage(let language): ["kind": "translation", "for_language": language]
-        case .pocket(let first, let second): ["kind": "translation", "pocket": [first, second]]
+        init(_ request: SpiralAgentCenterRequest, _ method: String, _ path: String, query: String? = nil) {
+            self.request = request
+            self.method = method
+            self.path = path
+            self.query = query
         }
-        stub(status: 200, contentType: "application/json", body: Self.setControl)
-
-        _ = try await service.setVoiceTranslation(sessionID: "session-1", params: params, revision: 4).get()
-
-        let body = try requestBody()
-        #expect(body["state"] as? String == "enabled")
-        #expect(body["revision"] as? Int == 4)
-        let sent = try #require(body["params"] as? [String: Any])
-        #expect(NSDictionary(dictionary: sent) == NSDictionary(dictionary: expected))
-        let request = try #require(RoomToolsURLProtocol.requests.withLock { $0[testID]?.last })
-        #expect(request.httpMethod == "PUT")
-        #expect(request.url?.path() == "/api/v1/voice-sessions/session-1/controls/translation")
     }
 
-    /// The attach carries the same intent under `controls.translation`.
+    /// Every request of the Agent Center over the wire: its method, path and body, with the person's own token.
+    @Test(arguments: [AgentCenterWire(.listSessions, "GET", "/api/v1/voice-sessions", query: "limit=50"),
+                      AgentCenterWire(.readControls(sessionId: "s 1"), "GET", "/api/v1/voice-sessions/s%201/controls"),
+                      AgentCenterWire(.putControl(sessionId: "s", control: "summary", body: #"{"state":"enabled","revision":1}"#), "PUT",
+                                      "/api/v1/voice-sessions/s/controls/summary"),
+                      AgentCenterWire(.readProgress(sessionId: "s"), "GET", "/api/v1/voice-sessions/s"),
+                      AgentCenterWire(.joinCheck(agentId: "a"), "GET", "/api/v1/agents/a/voice-sessions/join-check", query: "room_id=%21room%3Aplatform.test"),
+                      AgentCenterWire(.attach(agentId: "a", body: "{}"), "POST", "/api/v1/agents/a/voice-sessions"),
+                      AgentCenterWire(.end(sessionId: "s"), "DELETE", "/api/v1/voice-sessions/s"),
+                      AgentCenterWire(.readUsage(agentId: "a"), "GET", "/api/v1/agents/a/usage")])
+    func anAgentCenterRequestGoesOutAsTheContractHasIt(wire: AgentCenterWire) async throws {
+        stub(status: 418, contentType: "text/plain", body: Data("as it came".utf8))
+
+        let answer = await service.agentCenterAnswer(to: wire.request, roomID: "!room:platform.test")
+
+        #expect(answer.status == 418)
+        #expect(answer.body == "as it came", "Rust reads an answer as the server sent it, whatever it is")
+        let sent = try #require(RoomToolsURLProtocol.requests.withLock { $0[testID]?.last })
+        #expect(sent.httpMethod == wire.method)
+        #expect(sent.url?.path(percentEncoded: true) == wire.path)
+        #expect(sent.url?.query(percentEncoded: true) == wire.query)
+        #expect(sent.value(forHTTPHeaderField: "Authorization")?.hasPrefix("Bearer ") == true)
+        switch wire.request {
+        case .putControl(_, _, let body), .attach(_, let body):
+            #expect(RoomToolsURLProtocol.bodies.withLock { $0[testID]?.last } == Data(body.utf8))
+            #expect(sent.value(forHTTPHeaderField: "Content-Type")?.hasPrefix("application/json") == true)
+        default:
+            break
+        }
+    }
+
+    /// No answer is status 0, and nothing is sent again: whether a write reached the server isn't known.
     @Test
-    func theAttachCarriesTheIntent() async throws {
-        stub(status: 202, contentType: "application/json", body: Self.accepted)
+    func anAgentCenterRequestWithNoAnswerIsStatusZero() async {
+        stub([.init(status: 0, contentType: "", body: Data(), failure: URLError(.notConnectedToInternet))])
+        let answer = await service.agentCenterAnswer(to: .end(sessionId: "s"), roomID: "!room:platform.test")
+        #expect(answer.status == 0)
+        #expect(requestCount == 1)
+    }
 
-        _ = try await service.attachVoiceAgent(agentID: "agent-1",
-                                               roomID: "!room:platform.test",
-                                               params: VoiceAttachParams(translation: .forLanguage("uk"), recording: false, summary: false, conversation: false)).get()
-
-        let controls = try #require(try requestBody()["controls"] as? [String: [String: Any]])
-        #expect(controls["translation"]?["state"] as? String == "enabled")
-        let sent = try #require(controls["translation"]?["params"] as? [String: Any])
-        #expect(NSDictionary(dictionary: sent) == NSDictionary(dictionary: ["kind": "translation", "for_language": "uk"]))
+    /// The attach's 503 and a read's are Rust's to wait for: the service sends them once.
+    @Test(arguments: [SpiralAgentCenterRequest.attach(agentId: "a", body: "{}"), .readControls(sessionId: "s"), .joinCheck(agentId: "a")])
+    func onlyAControlsWriteWaitsOutTheRoom(request: SpiralAgentCenterRequest) async {
+        stub([Self.notJoinedYet])
+        #expect(await service.agentCenterAnswer(to: request, roomID: "!room:platform.test").status == 503)
+        #expect(requestCount == 1)
     }
 
     // MARK: - Session controls while the agent joins (backend `classify_room`)
@@ -567,7 +587,7 @@ struct RoomToolsWireTests {
     func aSessionControlWriteWhileTheAgentJoinsIsRetried(_ write: SessionControlWrite) async throws {
         stub([Self.notJoinedYet, .init(status: 200, contentType: "application/json", body: Self.setControl)])
 
-        _ = try await send(write).get()
+        #expect(await send(write).status == 200)
 
         let requests = try #require(RoomToolsURLProtocol.requests.withLock { $0[testID] })
         #expect(requests.count == 2)
@@ -580,13 +600,7 @@ struct RoomToolsWireTests {
     func aSessionControlWritesRetryIsBoundedThenTheError(_ write: SessionControlWrite) async {
         stub([Self.notJoinedYet])
 
-        let result = await send(write)
-
-        guard case .failure(.serviceUnavailable(let retryAfter)) = result else {
-            Issue.record("A 503 after every retry should fail as service unavailable, got \(result)")
-            return
-        }
-        #expect(retryAfter == Self.retryDelay)
+        #expect(await send(write).status == 503)
         #expect(requestCount == 1 + Self.roomKindRetryDelays.count)
         #expect(waits.delays == Self.roomKindRetryDelays)
     }
@@ -598,7 +612,7 @@ struct RoomToolsWireTests {
     func theRetryAfterSetsASessionControlWritesWait(_ write: SessionControlWrite, retryAfter: (header: String, wait: Duration?)) async throws {
         stub([Self.notJoinedYet(retryAfter: retryAfter.header), .init(status: 200, contentType: "application/json", body: Self.setControl)])
 
-        _ = try await send(write).get()
+        #expect(await send(write).status == 200)
 
         #expect(waits.delays == [retryAfter.wait ?? Self.roomKindRetryDelays[0]])
     }
@@ -609,10 +623,7 @@ struct RoomToolsWireTests {
     func anotherSessionControlFailureIsSentOnce(_ write: SessionControlWrite, failure: (status: Int, type: String)) async {
         stub(status: failure.status, contentType: "application/problem+json", body: Self.problem(type: failure.type, status: failure.status))
 
-        guard case .failure = await send(write) else {
-            Issue.record("A \(failure.status) should fail")
-            return
-        }
+        #expect(await Int(send(write).status) == failure.status)
         #expect(requestCount == 1)
         #expect(waits.delays.isEmpty)
     }
@@ -628,66 +639,8 @@ struct RoomToolsWireTests {
         sent.cancel()
         let result = await sent.value
 
-        guard case .failure(.serviceUnavailable) = result else {
-            Issue.record("A cancelled retry should return the 503 it holds, got \(result)")
-            return
-        }
+        #expect(result.status == 503)
         #expect(requestCount == 1)
-    }
-
-    // MARK: - An assistant that has left the room (1.0.4, «Four answers from the night's report»)
-
-    /// An enabling write while the session's assistant is no longer in the call's room answers the final
-    /// `409 /errors/agent-not-in-room`, without `Retry-After`: it is typed apart from the stale revision's 409, sent once
-    /// and never waited on.
-    @Test(arguments: [SessionControlWrite.recording, .conversation, .translationOn])
-    func anEnablingWriteForAnAssistantThatLeftIsFinal(_ write: SessionControlWrite) async {
-        stub(status: 409, contentType: "application/problem+json",
-             body: Self.problem(type: "/errors/agent-not-in-room", status: 409, detail: "the agent is no longer in this room"))
-
-        let result = await send(write)
-
-        guard case .failure(.agentNotInRoom) = result else {
-            Issue.record("The agent-not-in-room 409 should be typed, got \(result)")
-            return
-        }
-        #expect(requestCount == 1)
-        #expect(waits.delays.isEmpty)
-    }
-
-    /// The stale revision's 409 is still the conflict to read again, and a 410 still the call that ended.
-    @Test(arguments: SessionControlWrite.allCases)
-    func theConflictAndTheEndedCallKeepTheirMeaning(_ write: SessionControlWrite) async {
-        stub(status: 409, contentType: "application/problem+json", body: Self.problem(type: "/errors/conflict", status: 409))
-        guard case .failure(.conflict) = await send(write) else {
-            Issue.record("A stale revision should stay a conflict")
-            return
-        }
-
-        stub(status: 410, contentType: "application/problem+json", body: Self.problem(type: "/errors/gone", status: 410))
-        guard case .failure(.gone) = await send(write) else {
-            Issue.record("A 410 should stay gone")
-            return
-        }
-        #expect(requestCount == 2)
-        #expect(waits.delays.isEmpty)
-    }
-
-    /// Over the wire through the agent center: the switch's write goes once, the tap goes back, and the row says the
-    /// assistant has left this chat.
-    @Test(arguments: [VoiceSessionSwitch.recording, .summary, .conversation])
-    func aSwitchForAnAssistantThatLeftGoesBackAndSaysSo(_ control: VoiceSessionSwitch) async {
-        stub(status: 409, contentType: "application/problem+json", body: Self.problem(type: "/errors/agent-not-in-room", status: 409))
-        let controller = await agentCenter()
-
-        let didSucceed = await controller.setSwitch(sessionID: "session-1", control: control, enabled: true)
-
-        #expect(!didSucceed)
-        #expect(requestCount == 1)
-        #expect(waits.delays.isEmpty)
-        #expect((controller.snapshot.pendingOwnerWrites[Self.agentMxid] ?? []).isEmpty, "the tap goes back")
-        #expect(controller.snapshot.lastError == .agentLeft)
-        #expect(controller.snapshot.lastErrorScope == .session("session-1", Self.row(of: control)))
     }
 
     // MARK: - Only the platform's own 503 is retried (review, 2026-11-30)
@@ -717,102 +670,13 @@ struct RoomToolsWireTests {
 
         for write in SessionControlWrite.allCases {
             stub([answer])
-            guard case .failure = await send(write) else {
-                Issue.record("A bare 503 should fail \(write)")
-                return
-            }
+            #expect(await send(write).status == 503)
         }
         #expect(requestCount == 2 + SessionControlWrite.allCases.count)
         #expect(waits.delays.isEmpty)
     }
 
     // MARK: - The agent center over the wire
-
-    /// The service retries a switch's agent-not-joined 503 within its bound, on the wire: the tap shows and no error
-    /// does while it retries; after the last try the row shows its usual error.
-    @Test(arguments: [VoiceSessionSwitch.recording, .summary, .conversation])
-    func aSwitchShowsTheErrorOnlyAfterTheServicesLastTry(_ control: VoiceSessionSwitch) async throws {
-        stub([Self.notJoinedYet])
-        let controller = await agentCenter()
-        waits.holds = true
-
-        let tap = Task { await controller.setSwitch(sessionID: "session-1", control: control, enabled: true) }
-        try await Self.waitUntil { waits.delays.count == 1 }
-        #expect(controller.snapshot.pendingOwnerWrites[Self.agentMxid]?.map(\.fact) == [Self.fact(control, true)], "the tap shows")
-        #expect(controller.snapshot.lastError == nil, "no error while the service retries")
-
-        waits.holds = false
-        let didSucceed = await tap.value
-
-        #expect(!didSucceed)
-        #expect(requestCount == 1 + Self.roomKindRetryDelays.count)
-        #expect(controller.snapshot.lastError == .unavailable("service unavailable"))
-        #expect(controller.snapshot.lastErrorScope == .session("session-1", Self.row(of: control)))
-    }
-
-    /// The same for translation, turned on and off.
-    @Test(arguments: [true, false])
-    func aTranslationWriteShowsTheErrorOnlyAfterTheServicesLastTry(_ isTurningOn: Bool) async throws {
-        stub([Self.notJoinedYet])
-        let controller = await agentCenter(translating: !isTurningOn)
-        waits.holds = true
-
-        let tap = Task {
-            isTurningOn
-                ? await controller.setTranslation(sessionID: "session-1", params: .forLanguage("uk"))
-                : await controller.disableTranslation(sessionID: "session-1")
-        }
-        try await Self.waitUntil { waits.delays.count == 1 }
-        #expect(controller.snapshot.lastError == nil, "no error while the service retries")
-
-        waits.holds = false
-        let didSucceed = await tap.value
-
-        #expect(!didSucceed)
-        #expect(requestCount == 1 + Self.roomKindRetryDelays.count)
-        #expect(controller.snapshot.lastError == .unavailable("service unavailable"))
-        #expect(controller.snapshot.lastErrorScope == .session("session-1", .translation))
-    }
-
-    /// review, 2026-11-30: the latest tap wins. Off, tapped while On waits to retry, cancels it — nothing more of it is
-    /// sent — and is the write that goes and the state that shows, with no error.
-    @Test(arguments: [VoiceSessionSwitch.recording, .summary, .conversation])
-    func aTapDuringTheRetryReplacesTheWriteItInterrupts(_ control: VoiceSessionSwitch) async throws {
-        stub([Self.notJoinedYet, .init(status: 200, contentType: "application/json", body: Self.setControl)])
-        let controller = await agentCenter()
-        waits.holds = true
-
-        let on = Task { await controller.setSwitch(sessionID: "session-1", control: control, enabled: true) }
-        try await Self.waitUntil { waits.delays.count == 1 }
-        let off = await controller.setSwitch(sessionID: "session-1", control: control, enabled: false)
-        waits.holds = false // A write the tap didn't replace goes on to the next answer.
-
-        #expect(off)
-        #expect(await on.value == false)
-        let states = RoomToolsURLProtocol.bodies.withLock { $0[testID] ?? [] }
-            .compactMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
-            .map { $0["state"] as? String }
-        #expect(states == ["enabled", "disabled"], "Off is sent last, and On no more")
-        #expect(controller.snapshot.pendingOwnerWrites[Self.agentMxid]?.map(\.fact) == [Self.fact(control, false)], "Off shows")
-        #expect(controller.snapshot.lastError == nil)
-    }
-
-    /// The same tap twice is one write.
-    @Test
-    func theSameTapTwiceDuringTheRetryIsOneWrite() async throws {
-        stub([Self.notJoinedYet, .init(status: 200, contentType: "application/json", body: Self.setControl)])
-        let controller = await agentCenter()
-        waits.holds = true
-
-        let first = Task { await controller.setSwitch(sessionID: "session-1", control: .summary, enabled: true) }
-        try await Self.waitUntil { waits.delays.count == 1 }
-        let second = await controller.setSwitch(sessionID: "session-1", control: .summary, enabled: true)
-        waits.holds = false
-
-        #expect(!second)
-        #expect(await first.value)
-        #expect(requestCount == 2)
-    }
 
     /// review, 2026-11-30: hanging up stops a write still retrying. Nothing more is sent, so no retry outlives the call
     /// to meet a 410, and nothing is reported.
@@ -822,242 +686,20 @@ struct RoomToolsWireTests {
         let controller = await agentCenter(translating: write == .translationOff)
         waits.holds = true
 
-        let tap = Task { () -> Bool in
-            switch write {
-            case .translationOn: await controller.setTranslation(sessionID: "session-1", params: .forLanguage("uk"))
-            case .translationOff: await controller.disableTranslation(sessionID: "session-1")
-            default: await controller.setSwitch(sessionID: "session-1", control: .recording, enabled: true)
-            }
+        var ends: [Bool] = []
+        switch write {
+        case .translationOn: controller.setTranslation(sessionID: "session-1", params: .forLanguage(language: "uk")) { ends.append($0) }
+        case .translationOff: controller.disableTranslation(sessionID: "session-1") { ends.append($0) }
+        default: controller.setSwitch(sessionID: "session-1", control: .recording, enabled: true) { ends.append($0) }
         }
         try await Self.waitUntil { waits.delays.count == 1 }
         controller.stop()
         waits.holds = false // A retry the hang-up didn't stop goes on to the next answer.
-        let didSucceed = await tap.value
+        try await Task.sleep(for: .milliseconds(100))
 
-        #expect(!didSucceed)
+        #expect(ends == [false])
         #expect(requestCount == 1)
         #expect(controller.snapshot.lastError == nil)
-    }
-
-    /// The attach's 503 (undeclared in the export) goes back after one request: the agent center retries it, since
-    /// the retry may need the assistant re-invited (operator, 2026-11-23).
-    @Test
-    func theAttachsServiceUnavailableIsLeftToTheCaller() async {
-        stub(status: 503, contentType: "application/problem+json", body: Self.problem(type: "/errors/service-unavailable", status: 503),
-             headers: ["Retry-After": "5"])
-
-        let result = await service.attachVoiceAgent(agentID: "agent-1",
-                                                    roomID: "!room:platform.test",
-                                                    params: VoiceAttachParams(translation: .forLanguage("uk"), recording: false, summary: false, conversation: false))
-
-        guard case .failure(.serviceUnavailable(let retryAfter)) = result else {
-            Issue.record("A 503 should fail as service unavailable, got \(result)")
-            return
-        }
-        #expect(retryAfter == Self.retryDelay)
-        #expect(RoomToolsURLProtocol.requests.withLock { $0[testID]?.count } == 1)
-    }
-
-    /// Row 12: the two typed 422s, with their extension members; another 422 stays a plain rejection.
-    @Test
-    func theTranslationRefusalsAreTyped() async {
-        stub(status: 422, contentType: "application/problem+json",
-             body: Data(#"{"type":"/errors/translation-paused","title":"x","status":422,"detail":"x","reason":"call_cap","pause_until":null}"#.utf8))
-        guard case .failure(.translationPaused(let paused)) = await service.setVoiceTranslation(sessionID: "s", params: .forLanguage("uk"), revision: 1) else {
-            Issue.record("A translation-paused 422 should be typed")
-            return
-        }
-        #expect(paused == VoiceTranslationRefusal(reason: .callCap, pauseUntil: nil))
-
-        stub(status: 422, contentType: "application/problem+json",
-             body: Data(#"{"type":"/errors/translation-paused","title":"x","status":422,"detail":"x","reason":"translation_paused","pause_until":"2026-11-16T00:00:00Z"}"#.utf8))
-        guard case .failure(.translationPaused(let until)) = await service.setVoiceTranslation(sessionID: "s", params: .forLanguage("uk"), revision: 1) else {
-            Issue.record("A translation-paused 422 should be typed")
-            return
-        }
-        #expect(until == VoiceTranslationRefusal(reason: .translationPaused, pauseUntil: Date(timeIntervalSince1970: 1_794_787_200)))
-
-        stub(status: 422, contentType: "application/problem+json",
-             body: Data(#"{"type":"/errors/translation-intent-unavailable","title":"x","status":422,"detail":"x","room_kind":"owner_dm"}"#.utf8))
-        guard case .failure(.intentUnavailable(let roomKind)) = await service.setVoiceTranslation(sessionID: "s", params: .forLanguage("uk"), revision: 1) else {
-            Issue.record("A translation-intent-unavailable 422 should be typed")
-            return
-        }
-        #expect(roomKind == "owner_dm")
-
-        stub(status: 422, contentType: "application/problem+json", body: Self.problem(type: "/errors/validation-failed", status: 422, detail: "bad code"))
-        guard case .failure(.rejected("bad code")) = await service.setVoiceTranslation(sessionID: "s", params: .forLanguage("uk"), revision: 1) else {
-            Issue.record("Any other 422 stays rejected")
-            return
-        }
-    }
-
-    /// A.3: the owner's read — the intent, the lanes it holds (an unknown input left out), standby, the stop reason
-    /// (an unknown one is `ended`) and syncing.
-    @Test
-    func theControlsReadTheEffectiveIntent() async throws {
-        let effective = #"{"source":"room_tool","style":"simultaneous","for_language":"uk","pocket":null,"lanes":[{"speaker":"@john:x","input":"voice","language":"uk"},{"speaker":"@me:x","input":"device","language":"uk"}],"standby":false,"stopped_reason":"from_the_future","syncing":true,"paused":false,"pause_until":null,"paused_reason":null,"category":null}"#
-        stub(status: 200, contentType: "application/json", body: Data(Self.controlsBody(effective: effective).utf8))
-
-        let controls = try await service.voiceSessionControls(sessionID: "session-1").get()
-
-        #expect(controls.effective == VoiceControlsEffective(source: "room_tool", style: "simultaneous", forLanguage: "uk", pocket: nil,
-                                                             lanes: [.init(speaker: "@john:x", language: "uk")],
-                                                             isStandby: false, stoppedReason: .ended, isSyncing: true, pause: nil))
-    }
-
-    // MARK: - Question 387: the join check (B4) and the ended session's reason (B1)
-
-    @Test(arguments: [("ok", VoiceJoinCheckReason.ok), ("ask_to_join", .askToJoin), ("ai_consent_room", .aiConsentRoom),
-                      ("from_the_future", .unknown("from_the_future"))])
-    func theJoinCheckReadsItsReason(wire: String, reason: VoiceJoinCheckReason) async {
-        stub(status: 200, contentType: "application/json", body: Data(#"{"reason":"\#(wire)"}"#.utf8))
-
-        guard case .success(let read) = await service.voiceJoinCheck(agentID: "agent-1", roomID: "!room:example.org") else {
-            Issue.record("The join check should decode")
-            return
-        }
-        #expect(read == reason)
-    }
-
-    /// Question 395: Calls paused by their cap. The check names no date; the agent's usage does.
-    @Test
-    func theJoinCheckReadsACategoryPause() async {
-        stub(status: 200, contentType: "application/json", body: Data(#"{"reason":"category_paused"}"#.utf8))
-
-        guard case .success(let read) = await service.voiceJoinCheck(agentID: "agent-1", roomID: "!room:example.org") else {
-            Issue.record("The join check should decode")
-            return
-        }
-        #expect(read == .categoryPaused(nil))
-    }
-
-    /// Question 395: the controls say when Call translation is paused while the session goes on; `null` is no date.
-    @Test(arguments: [(#""paused":true,"pause_until":"2026-11-16T00:00:00Z","paused_reason":"category_paused","category":"call_translation""#,
-                       AILimitPause?.some(.until(Date(timeIntervalSince1970: 1_794_787_200)))),
-                      (#""paused":true,"pause_until":null,"paused_reason":"category_paused","category":"call_translation""#, .some(.untilChanged)),
-                      (#""paused":false,"pause_until":null,"paused_reason":null,"category":null"#, nil)])
-    func theControlsSayWhenTranslationIsPaused(fields: String, pause: AILimitPause?) async {
-        let body = Self.controlsBody(effective: #"{"source":"off","style":null,"lanes":[],"standby":false,"syncing":false,\#(fields)}"#)
-        stub(status: 200, contentType: "application/json", body: Data(body.utf8))
-
-        guard case .success(let controls) = await service.voiceSessionControls(sessionID: "session-1") else {
-            Issue.record("The controls should decode")
-            return
-        }
-        #expect(controls.effective.pause == pause)
-        #expect(NativeAgentCenterTranslation(controls).pause == pause)
-    }
-
-    /// A check the backend could not make is no verdict.
-    @Test
-    func aJoinCheckThatCouldNotBeMadeIsUnavailable() async {
-        stub(status: 503, contentType: "application/problem+json",
-             body: Self.problem(type: "/errors/service-unavailable", status: 503, detail: "could not check"))
-
-        guard case .failure(.unavailable) = await service.voiceJoinCheck(agentID: "agent-1", roomID: "!room:example.org") else {
-            Issue.record("A 503 is unavailable, not a reason")
-            return
-        }
-    }
-
-    @Test(arguments: [(#""state":"pending_join""#, VoiceSessionProgress.joining),
-                      (#""state":"active""#, .active),
-                      (#""state":"ended","end_reason":"ai_consent_room""#, .ended(.aiConsentRoom)),
-                      (#""state":"ended","end_reason":"notice_failed""#, .ended(.failed)),
-                      (#""state":"ended","end_reason":"budget_reached""#, .ended(.budgetReached))])
-    func theSessionSaysWhereItIs(fields: String, progress: VoiceSessionProgress) async {
-        let body = #"{"id":"0190a3b2-0000-7000-8000-000000000001","agent_id":"0190a3b2-0000-7000-8000-000000000002","agent_mxid":"@a:example.org","room_id":"!r:example.org","voice_mode":"x","leave_policy":"call_end","was_room_member_before":false,"mode_state":{},"created_at":"2026-11-09T10:00:00Z",\#(fields)}"#
-        stub(status: 200, contentType: "application/json", body: Data(body.utf8))
-
-        guard case .success(let read) = await service.voiceSessionProgress(sessionID: "s") else {
-            Issue.record("The session should decode")
-            return
-        }
-        #expect(read == progress)
-    }
-
-    /// Question 395: a category's cap names the category; a newer one reads as other.
-    @Test(arguments: [(#""category":"call_translation""#, AgentUsage.Category.callTranslation),
-                      (#""category":"calls""#, .calls),
-                      (#""category":"voice_cloning""#, .other),
-                      (#""category":null"#, .other)])
-    func aCategoryPauseNamesItsCategory(field: String, category: AgentUsage.Category) async {
-        let body = #"{"id":"0190a3b2-0000-7000-8000-000000000001","agent_id":"0190a3b2-0000-7000-8000-000000000002","agent_mxid":"@a:example.org","room_id":"!r:example.org","voice_mode":"x","leave_policy":"call_end","was_room_member_before":false,"mode_state":{},"created_at":"2026-11-09T10:00:00Z","state":"ended","end_reason":"category_paused",\#(field)}"#
-        stub(status: 200, contentType: "application/json", body: Data(body.utf8))
-
-        guard case .success(let read) = await service.voiceSessionProgress(sessionID: "s") else {
-            Issue.record("The session should decode")
-            return
-        }
-        #expect(read == .ended(.categoryPaused(category)))
-    }
-
-    /// Every 409 of a write is the revision clash, whatever its prose says (ADR-0094 A.2: no translation conflicts).
-    @Test
-    func aPlainConflictIsARevisionClash() async {
-        stub(status: 409, contentType: "application/problem+json",
-             body: Self.problem(type: "/errors/conflict", status: 409,
-                                detail: "rejected: [booth-conflict agent=agent-2] Bob's Assistant already translates this speaker"))
-
-        guard case .failure(.conflict) = await service.setVoiceSwitch(sessionID: "session-1", control: .conversation, enabled: true, revision: 3) else {
-            Issue.record("A plain 409 should be .conflict")
-            return
-        }
-    }
-
-    // MARK: - Attaching an agent that is already in the call
-
-    @Test
-    func anActiveSessionIsJoined() async {
-        stub(status: 409, contentType: "application/problem+json",
-             body: Data(#"{"type":"/errors/voice-session-active","title":"x","status":409,"detail":"x","existing_session_id":"session-7"}"#.utf8))
-
-        guard case .success("session-7") = await attach() else {
-            Issue.record("A voice-session-active 409 should join the existing session")
-            return
-        }
-    }
-
-    /// Not a voice agent, or the running session could not be read back: a
-    /// retry, never a join of whatever id happens to ride along.
-    @Test
-    func anyOtherAttachConflictIsARetry() async {
-        stub(status: 409, contentType: "application/problem+json",
-             body: Data(#"{"type":"/errors/conflict","title":"x","status":409,"detail":"x","existing_session_id":"session-7"}"#.utf8))
-
-        guard case .failure(.conflict) = await attach() else {
-            Issue.record("An untyped attach 409 should be .conflict")
-            return
-        }
-    }
-
-    // MARK: - Add agent (decision 180)
-
-    /// WYSIWYG: every toggle of the sheet is on the wire, Conversation included.
-    @Test
-    func theAttachSendsConversationWithEveryOtherControl() async throws {
-        stub(status: 202, contentType: "application/json", body: Self.accepted)
-
-        _ = try await attach(conversation: true).get()
-
-        let controls = try #require(try requestBody()["controls"] as? [String: [String: Any]])
-        #expect(controls["conversation"]?["state"] as? String == "enabled")
-        #expect(controls["translation"]?["state"] as? String == "disabled")
-        #expect(controls["recording"]?["state"] as? String == "disabled")
-        #expect(controls["summary"]?["state"] as? String == "enabled")
-    }
-
-    /// Off is the call's own rule, so the owner's own chat with the
-    /// assistant still talks: `inherit`, never `disabled`.
-    @Test
-    func conversationOffIsTheCallsOwnRule() async throws {
-        stub(status: 202, contentType: "application/json", body: Self.accepted)
-
-        _ = try await attach(conversation: false).get()
-
-        let controls = try #require(try requestBody()["controls"] as? [String: [String: Any]])
-        #expect(controls["conversation"]?["state"] as? String == "inherit")
     }
 
     /// A.8: the catalog for anyone signed in, no agent and no session.
@@ -1069,7 +711,7 @@ struct RoomToolsWireTests {
 
         let catalog = try await service.voiceLanguages().get()
 
-        #expect(catalog == [.init(code: "uk", label: "Ukrainian"), .init(code: "zh-Hans", label: "Chinese (Simplified)")])
+        #expect(catalog == [.init(code: "uk", displayName: "Ukrainian"), .init(code: "zh-Hans", displayName: "Chinese (Simplified)")])
         let request = try #require(RoomToolsURLProtocol.requests.withLock { $0[testID]?.last })
         #expect(request.url?.path == "/api/v1/voice/languages")
     }
@@ -1103,42 +745,6 @@ struct RoomToolsWireTests {
         let room = try await service.fetchRoomTools(roomID: "!room:platform.test").get()
 
         #expect(room.agents.first?.tools.first?.appliesToViewer == value)
-    }
-
-    /// Question 404: the 409 of a second recording names the assistant that records and its owner, on a switch and on
-    /// an add; either may be null, and it is still the covered recording; another 409 stays the plain conflict.
-    @Test
-    func aCoveredRecordingIsTyped() async {
-        let covered = Data(#"{"type":"/errors/recording-covered","title":"Call already recorded","status":409,"detail":"another assistant already records this call","recording_agent":"@assistant-mira:platform.test","recording_owner":"@mira:platform.test"}"#.utf8)
-        let expected = VoiceRecordingCover(agentMxid: "@assistant-mira:platform.test", ownerMxid: "@mira:platform.test")
-
-        stub(status: 409, contentType: "application/problem+json", body: covered)
-        guard case .failure(.recordingCovered(let cover)) = await service.setVoiceSwitch(sessionID: "s", control: .recording, enabled: true, revision: 1) else {
-            Issue.record("A recording-covered 409 on the switch should be typed")
-            return
-        }
-        #expect(cover == expected)
-
-        stub(status: 409, contentType: "application/problem+json", body: covered)
-        guard case .failure(.recordingCovered(let attachCover)) = await attach() else {
-            Issue.record("A recording-covered 409 on an add should be typed")
-            return
-        }
-        #expect(attachCover == expected)
-
-        stub(status: 409, contentType: "application/problem+json",
-             body: Data(#"{"type":"/errors/recording-covered","title":"x","status":409,"detail":"x","recording_agent":null,"recording_owner":null}"#.utf8))
-        guard case .failure(.recordingCovered(let anonymous)) = await service.setVoiceSwitch(sessionID: "s", control: .recording, enabled: true, revision: 1) else {
-            Issue.record("A recording-covered 409 naming no one should still be typed")
-            return
-        }
-        #expect(anonymous == VoiceRecordingCover(agentMxid: nil, ownerMxid: nil))
-
-        stub(status: 409, contentType: "application/problem+json", body: Self.problem(type: "/errors/conflict", status: 409))
-        guard case .failure(.conflict) = await service.setVoiceSwitch(sessionID: "s", control: .recording, enabled: true, revision: 1) else {
-            Issue.record("Another 409 should stay the conflict")
-            return
-        }
     }
 
     // MARK: - Helpers
@@ -1233,83 +839,40 @@ struct RoomToolsWireTests {
 
     private static let agentMxid = "@assistant-red:spiral.md"
 
-    /// An agent center whose reads come from a mock and whose writes go over the stubbed wire through the real service.
+    /// An agent center whose reads are answered here and whose writes go over the stubbed wire through the real service.
     private func agentCenter(translating: Bool = false) async -> NativeAgentCenterController {
         let platform = AgentPlatformServiceMock()
-        platform.voiceSessionControlContextsRoomIDReturnValue = .success([VoiceSessionControlContext(sessionID: "session-1",
-                                                                                                     agentMxid: Self.agentMxid,
-                                                                                                     canControl: true,
-                                                                                                     state: "active")])
-        platform.voiceSessionControlsSessionIDReturnValue = .success(Self.readControls(translating: translating))
         platform.listMyPersonalAgentsReturnValue = .success(.init(agents: [], provisioningStatus: .ready))
-        platform.voiceSessionProgressSessionIDReturnValue = .success(.active)
+        let effective = translating
+            ? #"{"source":"override","style":"simultaneous","for_language":"uk","lanes":[]}"#
+            : #"{"source":"off","lanes":[]}"#
         let service = service
-        platform.setVoiceSwitchSessionIDControlEnabledRevisionClosure = { sessionID, control, enabled, revision in
-            await service.setVoiceSwitch(sessionID: sessionID, control: control, enabled: enabled, revision: revision)
+        platform.agentCenterAnswerToRoomIDClosure = { request, roomID in
+            switch request {
+            case .listSessions:
+                PlatformAnswer(status: 200, body: #"{"items":[{"id":"session-1","agent_mxid":"\#(Self.agentMxid)","room_id":"\#(roomID)","state":"active"}]}"#)
+            case .readControls:
+                PlatformAnswer(status: 200, body: Self.controlsBody(effective: effective))
+            default:
+                await service.agentCenterAnswer(to: request, roomID: roomID)
+            }
         }
-        platform.setVoiceTranslationSessionIDParamsRevisionClosure = { sessionID, params, revision in
-            await service.setVoiceTranslation(sessionID: sessionID, params: params, revision: revision)
-        }
-        platform.disableVoiceTranslationSessionIDRevisionClosure = { sessionID, revision in
-            await service.disableVoiceTranslation(sessionID: sessionID, revision: revision)
-        }
-        let controller = NativeAgentCenterController(agentPlatformService: platform,
-                                                     roomID: "!room:platform.test",
-                                                     roomMemberMxids: { [Self.agentMxid] },
-                                                     inviteAgent: { _ in true })
-        await controller.reload()
+        let controller = NativeAgentCenterController(agentPlatformService: platform, roomID: "!room:platform.test", room: .none)
+        await controller.reloaded()
         return controller
     }
 
-    /// Everything off but the conversation's availability; translating into Ukrainian when asked.
-    private static func readControls(translating: Bool) -> VoiceControlsState {
-        VoiceControlsState(sessionID: "session-1",
-                           effective: .init(source: translating ? "override" : "off",
-                                            style: translating ? "simultaneous" : nil,
-                                            forLanguage: translating ? "uk" : nil,
-                                            lanes: []),
-                           override: translating ? .init(state: "enabled", revision: 3) : nil,
-                           artifacts: .init(recording: .init(enabled: false, revision: 1, delivery: nil, deliveryTarget: nil, stopped: false),
-                                            summary: .init(enabled: false, revision: 1, delivery: nil, deliveryTarget: nil, stopped: false)),
-                           conversation: .init(active: false, available: true, revision: 1))
-    }
-
-    private static func row(of control: VoiceSessionSwitch) -> NativeAgentCenterErrorScope.Row {
-        switch control {
-        case .recording: .recording
-        case .summary: .summary
-        case .conversation: .mainJob
+    private func send(_ write: SessionControlWrite) async -> PlatformAnswer {
+        let (control, state, params): (String, String, SpiralVoiceTranslationParams?) = switch write {
+        case .recording: ("recording", "enabled", nil)
+        case .summary: ("summary", "disabled", nil)
+        case .conversation: ("conversation", "enabled", nil)
+        case .translationOn: ("translation", "enabled", .forLanguage(language: "uk"))
+        case .translationOff: ("translation", "disabled", nil)
         }
+        let body = spiralAgentCenterControlBody(state: state, params: params, revision: 1)
+        return await service.agentCenterAnswer(to: .putControl(sessionId: "session-1", control: control, body: body), roomID: "!room:platform.test")
     }
-
-    private static func fact(_ control: VoiceSessionSwitch, _ enabled: Bool) -> NativeAgentCenterPendingWrite.Fact {
-        switch control {
-        case .recording: .recording(enabled)
-        case .summary: .summary(enabled)
-        case .conversation: .conversation(enabled)
-        }
-    }
-
-    private func send(_ write: SessionControlWrite) async -> Result<VoiceControlsState, VoiceControlsError> {
-        switch write {
-        case .recording: await service.setVoiceSwitch(sessionID: "session-1", control: .recording, enabled: true, revision: 1)
-        case .summary: await service.setVoiceSwitch(sessionID: "session-1", control: .summary, enabled: false, revision: 1)
-        case .conversation: await service.setVoiceSwitch(sessionID: "session-1", control: .conversation, enabled: true, revision: 1)
-        case .translationOn: await service.setVoiceTranslation(sessionID: "session-1", params: .forLanguage("uk"), revision: 1)
-        case .translationOff: await service.disableVoiceTranslation(sessionID: "session-1", revision: 1)
-        }
-    }
-
-    private func attach(conversation: Bool = false) async -> Result<String, VoiceControlsError> {
-        await service.attachVoiceAgent(agentID: "agent-1",
-                                       roomID: "!room:platform.test",
-                                       params: VoiceAttachParams(translation: nil, recording: false, summary: true, conversation: conversation))
-    }
-
-    private static let accepted = Data(#"""
-    {"session_id":"session-1","agent_mxid":"@assistant-alice:platform.test","room_id":"!room:platform.test",
-     "state":"pending_consent","leave_policy":"call_end","call_in_progress":false}
-    """#.utf8)
 
     private func arm() async -> Result<Void, SpiralToolWriteError> {
         await service.armTool(agentID: "agent-1",

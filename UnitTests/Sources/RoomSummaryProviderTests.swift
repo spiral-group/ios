@@ -6,6 +6,7 @@
 // Please see LICENSE files in the repository root for full details.
 //
 
+import Combine
 import Foundation
 import MatrixRustSDK
 import MatrixRustSDKMocks
@@ -194,6 +195,37 @@ final class RoomSummaryProviderTests {
         #expect(dynamicEntriesController.addOnePageCallsCount == 0)
     }
     
+    // MARK: - AGENT-PLATFORM (1.0.5, SDK spiral.10): a call that still rings as the room's last line
+    
+    /// A ring whose caller's membership never arrives stops with no event: the SDK, which knows when, sends the room
+    /// again, and the row turns into a missed call. No timer here.
+    @Test
+    func aRingThatStoppedReadsAsAMissedCallWhenTheSDKSendsTheRoomAgain() async throws {
+        setup()
+        var isRinging = true
+        let room = makeRoom(latestEvent: Self.agentEvent(.rtcNotification(callIntent: "audio", declinedBy: [], activeMembers: [], callStartTsMillis: nil,
+                                                                          isJoined: false, notificationType: "ring", lifetimeMs: 30000,
+                                                                          outcome: .init(answeredBy: [], answeredTsMillis: nil, joinedBy: [],
+                                                                                         firstJoinedTsMillis: nil, ownUserJoined: false,
+                                                                                         endedTsMillis: nil, agentsAnswer: false))),
+                            toolsRow: nil)
+        room.spiralLatestCallClosure = {
+            SpiralCall(outcome: isRinging ? .ringing : .missed, kind: .voice, direction: .incoming, isMissed: !isRinging,
+                       ringsUntilTsMillis: isRinging ? 1000 : nil)
+        }
+        
+        let ringing = try await loadSummary(room)
+        #expect(ringing?.lastCall?.words == L10n.commonUserStartedACall("Bob · assistant"))
+        #expect(ringing?.lastCall?.tone == .secondary)
+        
+        isRinging = false
+        let missed = deferFulfillment(roomSummaryProvider.roomListPublisher) { $0.first?.lastCall?.tone == .critical }
+        try #require(roomList.entriesWithDynamicAdaptersPageSizeListenerReceivedArguments?.listener).onUpdate(roomEntriesUpdate: [.set(index: 0, value: room)])
+        try await missed.fulfill()
+        #expect(roomSummaryProvider.roomListPublisher.value.first?.lastCall?.words == UntranslatedL10n.screenNativeCallTileMissed)
+        #expect(room.spiralLatestCallCallsCount == 2)
+    }
+    
     // MARK: - AGENT-PLATFORM (1.0.4, SDK spiral.14): an agent's tools change as the room's last line
     
     @Test
@@ -301,18 +333,349 @@ final class RoomSummaryProviderTests {
         #expect(summary?.lastMessageDate == Date(timeIntervalSince1970: 1))
     }
     
+    // MARK: - AGENT-PLATFORM (1.0.5): whether the person may invite, as Rust answers it
+
+    @Test
+    func aRoomThePersonCannotInviteToSaysSo() async throws {
+        setup()
+        let summary = try await loadSummary(makeRoom(canOwnUserInvite: false))
+
+        #expect(summary?.canOwnUserInvite == false)
+        #expect(summary?.canTakeAgent(matrixUserID: Self.agentID, agentRoomIDs: []) == false)
+    }
+
+    @Test
+    func aRoomThePersonCanInviteToSaysSo() async throws {
+        setup()
+        let summary = try await loadSummary(makeRoom(canOwnUserInvite: true))
+
+        #expect(summary?.canOwnUserInvite == true)
+        #expect(summary?.canTakeAgent(matrixUserID: Self.agentID, agentRoomIDs: []) == true)
+    }
+
+    /// The case a Kotlin copy of the rule got wrong: the person isn't in `users`, and `users_default` meets `invite`.
+    /// Rust's answer is taken as it is, never worked out again from the values.
+    @Test
+    func aRoomWhoseDefaultLevelMeetsInviteIsOffered() async throws {
+        setup()
+        var values = RoomPowerLevelsValues.mock
+        values.usersDefault = 50
+        values.invite = 50
+        let summary = try await loadSummary(makeRoom(canOwnUserInvite: true, values: values, userPowerLevels: ["@other:matrix.org": 100]))
+
+        #expect(summary?.canTakeAgent(matrixUserID: Self.agentID, agentRoomIDs: []) == true)
+    }
+
+    @Test
+    func aRoomWithoutPowerLevelsIsNotOffered() async throws {
+        setup()
+        let summary = try await loadSummary(makeRoom(latestEvent: .none, toolsRow: nil))
+
+        #expect(summary?.canOwnUserInvite == false)
+    }
+
+    /// Rust shows whole pages, so only a full last page may have rooms after it.
+    @Test
+    func onlyAFullPageMayHaveMoreRooms() async throws {
+        setup(roomListPageSize: 10)
+        #expect(!roomSummaryProvider.mayHaveMoreRooms)
+        
+        try await loadRooms(count: 4)
+        #expect(!roomSummaryProvider.mayHaveMoreRooms)
+        
+        setup(roomListPageSize: 10)
+        try await loadRooms(count: 10)
+        #expect(roomSummaryProvider.mayHaveMoreRooms)
+    }
+    
+    // AGENT-PLATFORM (1.0.5): the IDs of every room a search finds.
+    @Test
+    func matchingRoomIDsHaveTheSearchsFiltersAndNoPage() async throws {
+        setup(includesOnlyJoinedRooms: true, roomListPageSize: 2)
+        roomSummaryProvider.setFilter(.search(query: "Foundation"))
+        
+        // The second reading gets a controller of its own, so what's asserted is its filter.
+        let matchingController = RoomListDynamicEntriesControllerSDKMock()
+        matchingController.setFilterKindReturnValue = true
+        let matchingEntries = RoomListEntriesWithDynamicAdaptersResultSDKMock()
+        matchingEntries.controllerReturnValue = matchingController
+        roomList.entriesWithDynamicAdaptersPageSizeListenerReturnValue = matchingEntries
+        
+        var roomIDs = roomSummaryProvider.matchingRoomIDs(for: "Foundation").makeAsyncIterator()
+        let listener = try await waitForSecondListener()
+        #expect(roomList.entriesWithDynamicAdaptersPageSizeListenerReceivedArguments?.pageSize == .max)
+        #expect(matchingController.setFilterKindReceivedInvocations == [.all(filters: [.normalizedMatchRoomName(pattern: "Foundation")] + baseFilters + [.joined])])
+        #expect(matchingController.setFilterKindReceivedInvocations.last == dynamicEntriesController.setFilterKindReceivedInvocations.last)
+        
+        // No summary is built: these rooms have nothing but an ID to give.
+        listener.onUpdate(roomEntriesUpdate: [.reset(values: ["!1", "!2", "!3"].map(Self.roomWithOnlyAnID))])
+        #expect(await roomIDs.next() == ["!1", "!2", "!3"])
+        
+        listener.onUpdate(roomEntriesUpdate: [.pushFront(value: Self.roomWithOnlyAnID("!0")), .remove(index: 2), .truncate(length: 2)])
+        #expect(await roomIDs.next() == ["!0", "!1"])
+        
+        listener.onUpdate(roomEntriesUpdate: [.insert(index: 1, value: Self.roomWithOnlyAnID("!4")), .popBack, .set(index: 0, value: Self.roomWithOnlyAnID("!5"))])
+        #expect(await roomIDs.next() == ["!5", "!4"])
+        
+        listener.onUpdate(roomEntriesUpdate: [.clear])
+        #expect(await roomIDs.next() == [])
+        #expect(roomSummaryProvider.roomListPublisher.value.isEmpty)
+    }
+    
+    // AGENT-PLATFORM (1.0.5): what `ClientProxy` waits for before the search and static lists get their rooms.
+    @Test
+    func theWaitForRoomsEndsWhenANewAccountTurnsOutToHaveNone() async throws {
+        let list = FirstRooms()
+        let wait = list.startWaiting()
+        defer { wait.cancel() }
+        
+        // An empty first reading before the first sync says nothing yet.
+        list.read([])
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(!list.hasWaited)
+        
+        list.state.send(.loaded(totalNumberOfRooms: 0))
+        try await waitFor { list.hasWaited }
+    }
+    
+    // AGENT-PLATFORM (1.0.5): Synapse counts a room the person was removed from, which the list leaves out.
+    @Test
+    func theWaitForRoomsEndsWhenTheCountedRoomsAreLeftOut() async throws {
+        let list = FirstRooms()
+        let wait = list.startWaiting()
+        defer { wait.cancel() }
+        
+        list.state.send(.loaded(totalNumberOfRooms: 1))
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(!list.hasWaited)
+        
+        list.read([])
+        try await waitFor { list.hasWaited }
+    }
+    
+    @Test
+    func theWaitForRoomsEndsWithTheFirstOnes() async throws {
+        let list = FirstRooms()
+        let wait = list.startWaiting()
+        defer { wait.cancel() }
+        
+        // The state comes before the rooms' summaries are built.
+        list.state.send(.loaded(totalNumberOfRooms: 3))
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(!list.hasWaited)
+        
+        list.read([.mock(id: "!1", name: "One")])
+        try await waitFor { list.hasWaited }
+    }
+    
+    @Test
+    func peopleAreFoundForANewAccountWithNoRooms() async throws {
+        setup(includesOnlyJoinedRooms: true, setsRoomList: false)
+        let entries = RoomListEntriesWithDynamicAdaptersResultSDKMock()
+        entries.controllerReturnValue = dynamicEntriesController
+        roomList.entriesWithDynamicAdaptersPageSizeListenerClosure = { _, listener in
+            listener.onUpdate(roomEntriesUpdate: [.reset(values: [])])
+            return entries
+        }
+        let userDiscoveryService = UserDiscoveryServiceMock()
+        userDiscoveryService.searchProfilesWithReturnValue = .success([UserProfile(userID: "@olena:spiral.md", displayName: "Olena")])
+        let viewModel = try SearchScreenViewModel(roomSummaryProvider: #require(roomSummaryProvider),
+                                                  userSession: UserSessionMock(.init(clientProxy: ClientProxyMock(.init(userID: "@me:spiral.md")))),
+                                                  userIndicatorController: UserIndicatorControllerMock(),
+                                                  userDiscoveryService: userDiscoveryService,
+                                                  peopleSearchDebounce: .zero)
+        
+        // As `ClientProxy` gives the search its room list. The static list hasn't been read.
+        let list = FirstRooms()
+        let wait = list.startWaiting { [roomSummaryProvider, roomList] in
+            if let roomSummaryProvider, let roomList { roomSummaryProvider.setRoomList(roomList) }
+        }
+        defer { wait.cancel() }
+        list.read([])
+        try await Task.sleep(for: .milliseconds(50))
+        
+        let deferred = deferFulfillment(viewModel.context.observe(\.viewState.peopleSection)) { $0 != .hidden }
+        viewModel.context.searchQuery = "olena"
+        list.state.send(.loaded(totalNumberOfRooms: 0))
+        try await deferred.fulfill()
+        #expect(viewModel.context.viewState.people.results.map(\.id) == ["@olena:spiral.md"])
+    }
+    
+    /// A search waits for it, so a list with no rooms has to say so too: once it has loaded, not with the empty reading
+    /// Rust gives before a first sync.
+    @Test
+    func anEmptyReadingCountsOnceTheListHasLoaded() async throws {
+        setup()
+        #expect(!roomSummaryProvider.hasReadRooms)
+        let listener = try #require(roomList.entriesWithDynamicAdaptersPageSizeListenerReceivedArguments?.listener)
+        let stateListener = try #require(roomList.loadingStateListenerReceivedListener)
+        let provider = try #require(roomSummaryProvider)
+        
+        listener.onUpdate(roomEntriesUpdate: [.reset(values: [])])
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(!provider.hasReadRooms, "the reading before the first sync")
+        
+        let deferred = deferFulfillment(provider.roomListPublisher) { $0.isEmpty && provider.hasReadRooms }
+        stateListener.onUpdate(state: .loaded(maximumNumberOfRooms: 0))
+        try await deferred.fulfill()
+    }
+    
+    // AGENT-PLATFORM (1.0.5): after a sign-in the first sync's rooms come in a reading of their own, after the state.
+    @Test
+    func theFirstSyncsRoomsAreTheReadingNotTheEmptyOneBefore() async throws {
+        setup()
+        let listener = try #require(roomList.entriesWithDynamicAdaptersPageSizeListenerReceivedArguments?.listener)
+        let stateListener = try #require(roomList.loadingStateListenerReceivedListener)
+        let provider = try #require(roomSummaryProvider)
+        
+        listener.onUpdate(roomEntriesUpdate: [.reset(values: [])])
+        try await Task.sleep(for: .milliseconds(100)) // The reading is published before the state comes, as after a sign-in.
+        stateListener.onUpdate(state: .loaded(maximumNumberOfRooms: 3))
+        try await waitFor { provider.statePublisher.value.isLoaded }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(!provider.hasReadRooms, "loaded, its rooms not read yet")
+        
+        let deferred = deferFulfillment(provider.roomListPublisher) { $0.count == 3 && provider.hasReadRooms }
+        listener.onUpdate(roomEntriesUpdate: [.append(values: (0..<3).map { Self.placeholderRoom("!\($0):matrix.org") })])
+        try await deferred.fulfill()
+    }
+    
+    // AGENT-PLATFORM (1.0.5): Synapse counts a room the person was removed from; no reading follows the loaded state.
+    @Test
+    func aLoadedListNoReadingFollowsCountsAsReadAfterTheLimit() async throws {
+        setup(unreadLoadLimit: .milliseconds(300))
+        let listener = try #require(roomList.entriesWithDynamicAdaptersPageSizeListenerReceivedArguments?.listener)
+        let stateListener = try #require(roomList.loadingStateListenerReceivedListener)
+        let provider = try #require(roomSummaryProvider)
+        
+        listener.onUpdate(roomEntriesUpdate: [.reset(values: [])])
+        try await Task.sleep(for: .milliseconds(100)) // The reading is published before the state comes, as after a sign-in.
+        stateListener.onUpdate(state: .loaded(maximumNumberOfRooms: 1))
+        try await waitFor { provider.statePublisher.value.isLoaded }
+        #expect(!provider.hasReadRooms)
+        
+        let deferred = deferFulfillment(provider.roomListPublisher) { $0.isEmpty && provider.hasReadRooms }
+        try await deferred.fulfill()
+    }
+    
+    // AGENT-PLATFORM (1.0.5): a cold launch's cached rooms come with the state already loaded.
+    @Test
+    func theCachedRoomsOfAColdLaunchAreTheReading() async throws {
+        setup(loadingState: .loaded(maximumNumberOfRooms: 2))
+        let listener = try #require(roomList.entriesWithDynamicAdaptersPageSizeListenerReceivedArguments?.listener)
+        let provider = try #require(roomSummaryProvider)
+        
+        let deferred = deferFulfillment(provider.roomListPublisher) { $0.count == 2 && provider.hasReadRooms }
+        listener.onUpdate(roomEntriesUpdate: [.reset(values: (0..<2).map { Self.placeholderRoom("!\($0):matrix.org") })])
+        try await deferred.fulfill()
+    }
+    
+    @Test
+    func matchingRoomIDsWaitForTheRoomList() async throws {
+        setup(setsRoomList: false)
+        var roomIDs = roomSummaryProvider.matchingRoomIDs(for: "Foundation").makeAsyncIterator()
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(!roomList.entriesWithDynamicAdaptersPageSizeListenerCalled)
+        
+        roomSummaryProvider.setRoomList(roomList)
+        let listener = try await waitForSecondListener()
+        listener.onUpdate(roomEntriesUpdate: [.reset(values: [Self.roomWithOnlyAnID("!1")])])
+        #expect(await roomIDs.next() == ["!1"])
+    }
+    
+    @Test
+    func matchingRoomIDsReleaseTheListWhenNoLongerRead() async throws {
+        setup()
+        weak var entries: RoomListEntriesWithDynamicAdaptersResultSDKMock?
+        roomList.entriesWithDynamicAdaptersPageSizeListenerClosure = { [dynamicEntriesController] _, _ in
+            let result = RoomListEntriesWithDynamicAdaptersResultSDKMock()
+            result.controllerReturnValue = dynamicEntriesController
+            entries = result
+            return result
+        }
+        
+        let matchingRoomIDs = try #require(roomSummaryProvider).matchingRoomIDs(for: "Foundation")
+        let reading = Task {
+            for await _ in matchingRoomIDs { }
+        }
+        _ = try await waitForSecondListener()
+        #expect(entries != nil)
+        
+        reading.cancel()
+        try await waitFor { entries == nil }
+    }
+    
+    // MARK: - The call's badge (AGENT-PLATFORM, 1.0.5)
+    
+    /// By the chat's own header: with only an assistant or one's own other device left there is no call to join.
+    @Test(arguments: [(["@bob:matrix.org", "@assistant-bob:matrix.org"], true), (["@assistant-bob:matrix.org"], false), (["@me:matrix.org"], false), (["@me:matrix.org", "@bob:matrix.org"], true)])
+    func theCallBadgeNeedsAnotherPersonInTheCall(participants: [String], hasCall: Bool) async throws {
+        setup()
+        var roomInfo = Self.roomInfo
+        roomInfo.hasRoomCall = true
+        roomInfo.activeRoomCallParticipants = participants
+        let room = makeRoom(latestEvent: .none, toolsRow: nil)
+        room.roomInfoReturnValue = roomInfo
+        room.ownUserIdReturnValue = "@me:matrix.org"
+        
+        let summary = try await loadSummary(room)
+        #expect(summary?.hasOngoingCall == hasCall)
+    }
+    
     // MARK: - Helpers
     
+    /// The listener of the reading by IDs: the provider's own list is the first.
+    private func waitForSecondListener() async throws -> RoomListEntriesListener {
+        try await waitFor { self.roomList.entriesWithDynamicAdaptersPageSizeListenerCallsCount == 2 }
+        return try #require(roomList.entriesWithDynamicAdaptersPageSizeListenerReceivedArguments?.listener)
+    }
+    
+    private func waitFor(attempts: Int = 200, _ condition: () -> Bool) async throws {
+        for _ in 0..<attempts where !condition() {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try #require(condition())
+    }
+    
+    /// A room whose summary is a placeholder: only the count matters.
+    private static func placeholderRoom(_ id: String) -> Room {
+        let room = RoomSDKMock()
+        room.idReturnValue = id
+        room.latestEventReturnValue = LatestEventValue.none
+        room.roomInfoThrowableError = TestError.missingRoomInfo
+        return room
+    }
+    
+    private static func roomWithOnlyAnID(_ id: String) -> Room {
+        let room = RoomSDKMock()
+        room.idReturnValue = id
+        return room
+    }
+
+    private func makeRoom(canOwnUserInvite: Bool, values: RoomPowerLevelsValues = .mock, userPowerLevels: [String: Int64] = [:]) -> RoomSDKMock {
+        let powerLevels = RoomPowerLevelsSDKMock()
+        powerLevels.canOwnUserInviteReturnValue = canOwnUserInvite
+        powerLevels.valuesReturnValue = values
+        powerLevels.userPowerLevelsReturnValue = userPowerLevels
+        var roomInfo = Self.roomInfo
+        roomInfo.powerLevels = powerLevels
+        let room = makeRoom(latestEvent: .none, toolsRow: nil)
+        room.roomInfoReturnValue = roomInfo
+        return room
+    }
+
     private func setup(isLowPriorityFilterEnabled: Bool = false,
                        includesOnlyJoinedRooms: Bool = false,
                        includesJoinedSpaces: Bool = false,
                        roomListPageSize: UInt32 = 100,
-                       setsRoomList: Bool = true) {
+                       setsRoomList: Bool = true,
+                       loadingState: RoomListLoadingState = .notLoaded, // AGENT-PLATFORM (1.0.5)
+                       unreadLoadLimit: Duration = .seconds(10)) { // AGENT-PLATFORM (1.0.5)
         userSettings = UserSettings.mock()
         userSettings.app.lowPriorityFilterEnabled = isLowPriorityFilterEnabled
         
         let stateEventStringBuilder = RoomStateEventStringBuilder(userID: "@me:matrix.org")
-        let attributedStringBuilder = AttributedStringBuilder(mentionBuilder: MentionBuilder())
+        let attributedStringBuilder = AttributedStringBuilder(mentionBuilder: MentionBuilder(), permalinkBuilder: .mock)
         let eventStringBuilder = RoomEventStringBuilder(stateEventStringBuilder: stateEventStringBuilder,
                                                         messageEventStringBuilder: RoomMessageEventStringBuilder(attributedStringBuilder: attributedStringBuilder,
                                                                                                                  style: .senderPrefixed,
@@ -326,7 +689,8 @@ final class RoomSummaryProviderTests {
                                                   includesJoinedSpaces: includesJoinedSpaces,
                                                   roomListPageSize: roomListPageSize,
                                                   notificationSettings: NotificationSettingsProxyMock(with: .init()),
-                                                  userSettings: userSettings)
+                                                  userSettings: userSettings,
+                                                  unreadLoadLimit: unreadLoadLimit)
         
         dynamicEntriesController = RoomListDynamicEntriesControllerSDKMock()
         dynamicEntriesController.setFilterKindReturnValue = true
@@ -334,7 +698,7 @@ final class RoomSummaryProviderTests {
         dynamicAdaptersResult.controllerReturnValue = dynamicEntriesController
         roomList = RoomListSDKMock()
         roomList.entriesWithDynamicAdaptersPageSizeListenerReturnValue = dynamicAdaptersResult
-        roomList.loadingStateListenerReturnValue = .some(.init(state: .notLoaded, stateStream: TaskHandleSDKMock()))
+        roomList.loadingStateListenerReturnValue = .some(.init(state: loadingState, stateStream: TaskHandleSDKMock()))
         
         if setsRoomList {
             roomSummaryProvider.setRoomList(roomList)
@@ -365,6 +729,33 @@ final class RoomSummaryProviderTests {
         return room
     }
     
+    // MARK: - Emptied chats (AGENT-PLATFORM, 1.0.5)
+    
+    @Test("A chat everybody left has one name everywhere, in the reader's language; one really called so keeps its own", arguments: [
+        ("Empty Room (was Maria, Oleh)", String?.none, String?.none, "Maria, Oleh (not in chat)", true),
+        ("Empty Room", nil, nil, "Empty chat", true),
+        ("Empty Room (was Olena)", "Empty Room (was Olena)", nil, "Empty Room (was Olena)", false),
+        ("Empty Room", nil, "#empty:matrix.org", "Empty Room", false),
+        ("Olena, Taras", nil, nil, "Olena, Taras", false)
+    ])
+    func emptiedChat(displayName: String, rawName: String?, canonicalAlias: String?, name: String, isEmptied: Bool) async throws {
+        setup()
+        var roomInfo = Self.roomInfo
+        roomInfo.displayName = displayName
+        roomInfo.rawName = rawName
+        roomInfo.canonicalAlias = canonicalAlias
+        let room = makeRoom(latestEvent: .none, toolsRow: nil)
+        room.roomInfoReturnValue = roomInfo
+        
+        let summary = try await loadSummary(room)
+        #expect(summary?.name == name)
+        #expect(summary?.emptyTitle == (isEmptied ? name : nil))
+        
+        let proxy = RoomInfoProxy(roomInfo: roomInfo)
+        #expect(proxy.displayName == name)
+        #expect(proxy.editableName == (isEmptied ? nil : displayName), "only an emptied chat's shown name isn't edited")
+    }
+    
     /// The room's last line once the provider has built its summary.
     private func loadRoom(_ room: RoomSDKMock) async throws -> String? {
         try await loadSummary(room)?.lastMessage.map { String($0.characters) }
@@ -386,7 +777,7 @@ final class RoomSummaryProviderTests {
                                            activeServiceMembersCount: 0, serviceMembers: [], highlightCount: 0, notificationCount: 0,
                                            cachedUserDefinedNotificationMode: nil, hasRoomCall: false, activeRoomCallParticipants: [],
                                            activeRoomCallConsensusIntent: .none, isMarkedUnread: false, numUnreadMessages: 0,
-                                           numUnreadNotifications: 0, numUnreadMentions: 0, fullyReadEventId: nil, pinnedEventIds: [],
+                                           numUnreadNotifications: 0, numUnreadMentions: 0, pinnedEventIds: [],
                                            joinRule: nil, historyVisibility: .shared, powerLevels: nil, roomVersion: nil,
                                            privilegedCreatorsRole: false)
     
@@ -404,5 +795,32 @@ final class RoomSummaryProviderTests {
         let deferred = deferFulfillment(roomSummaryProvider.roomListPublisher) { $0.count == count }
         listener.onUpdate(roomEntriesUpdate: [.append(values: rooms)])
         try await deferred.fulfill()
+    }
+}
+
+/// The main room list of an account as it comes in, and whether the wait for its first rooms has ended.
+@MainActor
+private final class FirstRooms {
+    let rooms = CurrentValueSubject<[RoomSummary], Never>([])
+    let state = CurrentValueSubject<RoomSummaryProviderState, Never>(.notLoaded)
+    private(set) var hasWaited = false
+    private let provider = RoomSummaryProviderMock(.init(state: .loading))
+    
+    /// A reading of the list as the provider delivers it: read first, then published.
+    func read(_ readRooms: [RoomSummary]) {
+        provider.hasReadRooms = true
+        rooms.send(readRooms)
+    }
+    
+    func startWaiting(then action: @escaping () -> Void = { }) -> Task<Void, Never> {
+        let provider = provider
+        provider.roomListPublisher = rooms.asCurrentValuePublisher()
+        provider.statePublisher = state.asCurrentValuePublisher()
+        return Task {
+            await provider.waitForRoomsOrNone()
+            guard !Task.isCancelled else { return }
+            hasWaited = true
+            action()
+        }
     }
 }

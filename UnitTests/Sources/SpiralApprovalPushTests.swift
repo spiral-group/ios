@@ -78,13 +78,6 @@ struct SpiralApprovalPushTests {
         #expect(try Self.content(for: userInfo).body == UntranslatedL10n.notificationApprovalBody)
     }
 
-    @Test
-    func aVerificationKeepsItsOwnLine() throws {
-        let content = try Self.content(for: Self.payload(kind: "verification", id: "v-1", reason: nil))
-        #expect(content.body == UntranslatedL10n.notificationVerificationBody)
-        #expect(content.categoryIdentifier == NotificationConstants.Category.verification)
-    }
-
     // MARK: - Helpers
 
     /// The shape sygnal delivers once it has merged the device's `default_payload`.

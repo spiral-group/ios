@@ -12,6 +12,7 @@ import Testing
 @MainActor
 struct IdentityConfirmationScreenViewModelTests {
     var securityStateSubject: CurrentValueSubject<SessionSecurityState, Never>!
+    var profileSubject: CurrentValueSubject<UserProfile, Never>! // AGENT-PLATFORM (1.0.5, Q9)
     
     var viewModel: IdentityConfirmationScreenViewModel!
     var context: IdentityConfirmationScreenViewModel.Context {
@@ -39,6 +40,30 @@ struct IdentityConfirmationScreenViewModelTests {
         
         let deferred = deferFulfillment(viewModel.actionsPublisher) { $0 == .logoutWithoutConfirmation }
         alertInfo.primaryButton.action?()
+        try await deferred.fulfill()
+    }
+    
+    @Test("The sign-out alert's first line names the account when the phone has another")
+    mutating func logoutNamesTheAccount() {
+        setupViewModel()
+        
+        context.send(viewAction: .logout)
+        #expect(context.alertInfo?.message == UntranslatedL10n.screenIdentityConfirmationSignOutContentSpiral)
+        
+        setupViewModel { true }
+        context.send(viewAction: .logout)
+        #expect(context.alertInfo?.message == "\u{2068}User display name\u{2069} (\(RoomMemberProxyMock.mockMe.userID))\n\n"
+            + UntranslatedL10n.screenIdentityConfirmationSignOutContentSpiral)
+    }
+    
+    // AGENT-PLATFORM (1.0.5, Q9): Element X 26.12.3's account info card, always, as upstream and Android show it.
+    @Test("The account being confirmed is shown, also with one account, and its name follows the profile")
+    mutating func accountShown() async throws {
+        setupViewModel() // One account on the phone.
+        #expect(context.viewState.account == UserProfile(userID: RoomMemberProxyMock.mockMe.userID, displayName: "User display name"))
+        
+        let deferred = deferFulfillment(context.observe(\.viewState.account)) { $0.displayName == "Alice" }
+        profileSubject.send(UserProfile(userID: RoomMemberProxyMock.mockMe.userID, displayName: "Alice"))
         try await deferred.fulfill()
     }
     
@@ -150,15 +175,19 @@ struct IdentityConfirmationScreenViewModelTests {
     
     // MARK: - Private
     
-    mutating func setupViewModel(verificationState: SessionVerificationState = .unverified, hasDevicesToVerifyAgainst: Bool = true) {
+    mutating func setupViewModel(verificationState: SessionVerificationState = .unverified, hasDevicesToVerifyAgainst: Bool = true,
+                                 hasSeveralAccounts: @escaping @MainActor () -> Bool = { false }) {
         let initialState = SessionSecurityState(verificationState: verificationState, recoveryState: .unknown)
         securityStateSubject = CurrentValueSubject<SessionSecurityState, Never>(initialState)
         
         let clientProxy = ClientProxyMock(.init())
         clientProxy.hasDevicesToVerifyAgainstReturnValue = .success(hasDevicesToVerifyAgainst)
+        profileSubject = .init(clientProxy.userProfilePublisher.value) // AGENT-PLATFORM (1.0.5, Q9)
+        clientProxy.userProfilePublisher = profileSubject.asCurrentValuePublisher()
         let userSession = UserSessionMock(.init(clientProxy: clientProxy))
         userSession.sessionSecurityStatePublisher = securityStateSubject.asCurrentValuePublisher()
         
-        viewModel = IdentityConfirmationScreenViewModel(userSession: userSession, userSettings: .mock())
+        viewModel = IdentityConfirmationScreenViewModel(userSession: userSession, userSettings: .mock(),
+                                                        hasSeveralAccounts: hasSeveralAccounts)
     }
 }

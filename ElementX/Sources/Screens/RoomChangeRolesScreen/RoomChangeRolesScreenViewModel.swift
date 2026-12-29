@@ -111,12 +111,10 @@ class RoomChangeRolesScreenViewModel: RoomChangeRolesScreenViewModelType, RoomCh
             state.membersToPromote.remove(member)
         } else if state.membersToDemote.contains(member) {
             state.membersToDemote.remove(member)
-            state.lastPromotedMember = member
         } else if member.role >= state.mode, member.role <= state.maxDemotableRole {
             state.membersToDemote.insert(member)
         } else if member.role < state.mode {
             state.membersToPromote.insert(member)
-            state.lastPromotedMember = member
         }
     }
     
@@ -170,9 +168,7 @@ class RoomChangeRolesScreenViewModel: RoomChangeRolesScreenViewModelType, RoomCh
         case .success:
             MXLog.info("Success")
             
-            // Call updateMembers so the count is correct on the root screen.
             _ = await infoTask.value
-            await roomProxy.updateMembers()
             
             trackChanges(promotionCount: promotingUpdates.count,
                          demotionCount: demotingUpdates.count)

@@ -25,16 +25,19 @@ public extension TextFieldStyle where Self == CompoundTextFieldStyle {
     /// A text field style that applies Compound design tokens to a test field with various configuration options.
     /// - Parameters:
     ///   - kind: The kind of text field being shown such as plain or raised.
+    ///   - isCompact: Whether the text field should have a reduced height.
     ///   - labelText: The text shown in the label above the field.
     ///   - footerText: The text shown in the footer label below the field.
     ///   - state: Specifies if the text field is currently in a success/error state.
     ///   - accessibilityIdentifier: An accessibility identifier that will be applied directly to the base text field.
     static func compound(_ kind: CompoundTextFieldStyle.Kind = .plain,
+                         isCompact: Bool = false,
                          labelText: String? = nil,
                          footerText: String? = nil,
                          state: CompoundTextFieldStyle.State = .default,
                          accessibilityIdentifier: String? = nil) -> CompoundTextFieldStyle {
         CompoundTextFieldStyle(kind: kind,
+                               isCompact: isCompact,
                                labelText: labelText.map(Text.init),
                                footerText: footerText.map(Text.init),
                                state: state,
@@ -43,11 +46,13 @@ public extension TextFieldStyle where Self == CompoundTextFieldStyle {
     
     @_disfavoredOverload
     static func compound(_ kind: CompoundTextFieldStyle.Kind = .plain,
+                         isCompact: Bool = false,
                          labelText: Text? = nil,
                          footerText: Text? = nil,
                          state: CompoundTextFieldStyle.State = .default,
                          accessibilityIdentifier: String? = nil) -> CompoundTextFieldStyle {
         CompoundTextFieldStyle(kind: kind,
+                               isCompact: isCompact,
                                labelText: labelText,
                                footerText: footerText,
                                state: state,
@@ -122,6 +127,7 @@ public struct CompoundTextFieldStyle: @MainActor TextFieldStyle {
     @SwiftUI.State private var secureTextField: UITextField?
     
     let kind: Kind
+    let isCompact: Bool
     let labelText: Text?
     let footerText: Text?
     let state: State
@@ -221,7 +227,7 @@ public struct CompoundTextFieldStyle: @MainActor TextFieldStyle {
                 }
             }
             // AGENT-PLATFORM (Brief 0083): the box is a modifier of its own, so that the previews can show it focused.
-            .modifier(CompoundTextFieldBox(isRaised: kind.isRaised, isError: isError, isFocused: isFocused) {
+            .modifier(CompoundTextFieldBox(isRaised: kind.isRaised, isCompact: isCompact, isError: isError, isFocused: isFocused) {
                 isFocused = true // Set focus with taps outside of the text field
             })
             
@@ -268,6 +274,7 @@ struct CompoundTextFieldBox: ViewModifier {
     @Environment(\.isEnabled) private var isEnabled
     
     let isRaised: Bool
+    var isCompact = false
     let isError: Bool
     let isFocused: Bool
     var onTap: () -> Void = { }
@@ -300,8 +307,8 @@ struct CompoundTextFieldBox: ViewModifier {
         content
             .padding(.leading, 16)
             .padding(.trailing, 11)
-            .padding(.vertical, 14) // A secure field's 24 pt eye button fits the 52 pt too.
-            .frame(minHeight: 52)
+            .padding(.vertical, isCompact ? 10 : 14) // A secure field's 24 pt eye button fits the 52 pt too.
+            .frame(minHeight: isCompact ? 44 : 52) // Upstream's compact field is 8 pt shorter; 44 pt stays a target.
             .background {
                 if Compound.supportsGlass {
                     box(Capsule())
@@ -325,7 +332,7 @@ public struct CompoundTextFieldStyle_Previews: PreviewProvider, TestablePreview 
         ScrollView {
             states
         }
-        .previewLayout(.fixed(width: 390, height: 1825)) // AGENT-PLATFORM (Brief 0083): taller fields, and focused ones.
+        .previewLayout(.fixed(width: 390, height: 2260)) // AGENT-PLATFORM (Brief 0083): taller fields, and focused ones.
     }
     
     @ViewBuilder
@@ -343,6 +350,12 @@ public struct CompoundTextFieldStyle_Previews: PreviewProvider, TestablePreview 
         }
         
         Section {
+            textFields(.raised, isCompact: true)
+        } header: {
+            Header(title: "Compact")
+        }
+        
+        Section {
             textFields(labelText: "Label", footerText: "Footer")
             TextField("Placeholder", text: .constant("Good text"))
                 .textFieldStyle(.compound(footerText: "Footer", state: .success))
@@ -354,6 +367,7 @@ public struct CompoundTextFieldStyle_Previews: PreviewProvider, TestablePreview 
     
     @ViewBuilder
     static func textFields(_ kind: CompoundTextFieldStyle.Kind = .plain,
+                           isCompact: Bool = false,
                            labelText: String? = nil,
                            footerText: String? = nil) -> some View {
         let secureKind: CompoundTextFieldStyle.Kind = switch kind {
@@ -363,26 +377,26 @@ public struct CompoundTextFieldStyle_Previews: PreviewProvider, TestablePreview 
         
         VStack(spacing: 20) {
             TextField("Placeholder", text: .constant(""))
-                .textFieldStyle(.compound(kind, labelText: labelText, footerText: footerText))
+                .textFieldStyle(.compound(kind, isCompact: isCompact, labelText: labelText, footerText: footerText))
             
             TextField("Placeholder", text: .constant("Text"))
-                .textFieldStyle(.compound(kind, labelText: labelText, footerText: footerText))
+                .textFieldStyle(.compound(kind, isCompact: isCompact, labelText: labelText, footerText: footerText))
             
             SecureField("Placeholder", text: .constant("p4ssw0rd"))
-                .textFieldStyle(.compound(secureKind, labelText: labelText, footerText: footerText))
+                .textFieldStyle(.compound(secureKind, isCompact: isCompact, labelText: labelText, footerText: footerText))
             
             TextField("Placeholder", text: .constant("Disabled"))
-                .textFieldStyle(.compound(kind, labelText: labelText, footerText: footerText))
+                .textFieldStyle(.compound(kind, isCompact: isCompact, labelText: labelText, footerText: footerText))
                 .disabled(true)
             
             TextField("Placeholder", text: .constant("Bad text"))
-                .textFieldStyle(.compound(kind, labelText: labelText, footerText: footerText, state: .error))
+                .textFieldStyle(.compound(kind, isCompact: isCompact, labelText: labelText, footerText: footerText, state: .error))
             
             // AGENT-PLATFORM (Brief 0083): a snapshot can't focus a field, so this draws the focused box around a field.
             TextField("Placeholder", text: .constant("Focused"))
                 .font(.compound.bodyLG)
                 .foregroundStyle(.compound.textPrimary)
-                .modifier(CompoundTextFieldBox(isRaised: kind.isRaised, isError: false, isFocused: true))
+                .modifier(CompoundTextFieldBox(isRaised: kind.isRaised, isCompact: isCompact, isError: false, isFocused: true))
         }
         .padding()
         .background(kind.isRaised ? .compound.bgSubtleSecondaryLevel0 : .clear)

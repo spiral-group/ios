@@ -10,19 +10,25 @@ import Combine
 import SwiftUI
 
 struct RoomSelectionScreenCoordinatorParameters {
+    let payload: ShareExtensionPayload
+    /// The account the share sheet starts on.
     let userSession: UserSessionProtocol
-    let roomSummaryProvider: RoomSummaryProviderProtocol
-    /// AGENT-PLATFORM (decision 111): a catalogue link continues, a share shares.
-    var confirmTitle = L10n.actionShare
-    /// AGENT-PLATFORM (Agents tab step B): «В чат» offers only the chats an agent can join.
-    var roomFilter: (RoomSummary) -> Bool = { _ in true }
-    /// AGENT-PLATFORM: why the filtered list can be empty.
-    var emptyState: RoomSelectionScreenEmptyState?
+    let sessionsPublisher: CurrentValuePublisher<[UserSessionProtocol], Never>
+    let appMediator: AppMediatorProtocol
+    let userIndicatorController: UserIndicatorControllerProtocol
 }
 
 enum RoomSelectionScreenCoordinatorAction {
     case dismiss
-    case confirm(roomID: String)
+    /// Opens the account's room with the shared text in its composer.
+    case openRoomWithPayload(roomID: String, userID: String)
+    /// Previews the shared media with the chosen account, which the preview then sends to the picked rooms' timelines,
+    /// yielding how many rooms got at least one of the files.
+    case presentMediaUploadPreview(mediaURLs: [URL], mediaSenders: [MediaSenderProtocol], userSession: UserSessionProtocol, continuation: AsyncStream<Int>.Continuation)
+    /// Opens the account's only picked room once it got the shared media.
+    case openRoom(roomID: String, userID: String)
+    /// Shows the account's chats once a share to several rooms went out.
+    case openRoomList(userID: String)
 }
 
 final class RoomSelectionScreenCoordinator: CoordinatorProtocol {
@@ -35,11 +41,11 @@ final class RoomSelectionScreenCoordinator: CoordinatorProtocol {
     }
     
     init(parameters: RoomSelectionScreenCoordinatorParameters) {
-        viewModel = RoomSelectionScreenViewModel(userSession: parameters.userSession,
-                                                 roomSummaryProvider: parameters.roomSummaryProvider,
-                                                 confirmTitle: parameters.confirmTitle,
-                                                 roomFilter: parameters.roomFilter,
-                                                 emptyState: parameters.emptyState)
+        viewModel = RoomSelectionScreenViewModel(payload: parameters.payload,
+                                                 userSession: parameters.userSession,
+                                                 sessionsPublisher: parameters.sessionsPublisher,
+                                                 appMediator: parameters.appMediator,
+                                                 userIndicatorController: parameters.userIndicatorController)
     }
     
     func start() {
@@ -47,8 +53,14 @@ final class RoomSelectionScreenCoordinator: CoordinatorProtocol {
             switch action {
             case .dismiss:
                 self?.actionsSubject.send(.dismiss)
-            case .confirm(let roomID):
-                self?.actionsSubject.send(.confirm(roomID: roomID))
+            case .openRoomWithPayload(let roomID, let userID):
+                self?.actionsSubject.send(.openRoomWithPayload(roomID: roomID, userID: userID))
+            case .presentMediaUploadPreview(let mediaURLs, let mediaSenders, let userSession, let continuation):
+                self?.actionsSubject.send(.presentMediaUploadPreview(mediaURLs: mediaURLs, mediaSenders: mediaSenders, userSession: userSession, continuation: continuation))
+            case .openRoom(let roomID, let userID):
+                self?.actionsSubject.send(.openRoom(roomID: roomID, userID: userID))
+            case .openRoomList(let userID):
+                self?.actionsSubject.send(.openRoomList(userID: userID))
             }
         }
         .store(in: &cancellables)
@@ -56,6 +68,16 @@ final class RoomSelectionScreenCoordinator: CoordinatorProtocol {
     
     func stop() {
         viewModel.stop()
+    }
+    
+    /// AGENT-PLATFORM (1.0.5): text is on its way to the picked rooms.
+    var isSendingText: Bool {
+        viewModel.isSendingText
+    }
+    
+    /// AGENT-PLATFORM (1.0.5): what the screen would do, for the root flow coordinator's tests.
+    func sendForTesting(_ viewAction: RoomSelectionScreenViewAction) {
+        viewModel.context.send(viewAction: viewAction)
     }
     
     func toPresentable() -> AnyView {

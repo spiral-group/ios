@@ -57,7 +57,7 @@ final class InviteLinkResolver: InviteLinkResolverProtocol {
         do {
             (data, _) = try await session.data(for: request)
         } catch {
-            MXLog.error("Failed resolving invite link: \(error)")
+            MXLog.error("Failed resolving invite link: \(PhoneLookupLog.kind(of: error))") // Its own words name the address, the token in it.
             return .failure(.network)
         }
         

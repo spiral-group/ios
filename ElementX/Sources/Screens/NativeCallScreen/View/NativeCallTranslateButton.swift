@@ -9,6 +9,7 @@
 // Assistants sheet at creating one. What you hear is only yours (ADR-0075 D7).
 
 import Compound
+import MatrixRustSDK
 import SpiralTokens
 import SwiftUI
 
@@ -17,7 +18,7 @@ struct NativeCallTranslateButton: View {
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    private var translation: NativeCallTranslationState {
+    private var translation: SpiralTranslationState {
         context.viewState.translation
     }
 
@@ -46,7 +47,7 @@ struct NativeCallTranslateButton: View {
                 .font(.compound.bodyLGSemibold)
             if let language = translation.listeningLanguage {
                 // Codes read left to right in every layout direction.
-                Text(verbatim: NativeCallAgentPillContent.code(language))
+                Text(verbatim: spiralLanguageChipCode(language: language))
                     .font(.compound.bodySMSemibold)
                     .environment(\.layoutDirection, .leftToRight)
             }
@@ -91,7 +92,7 @@ struct NativeCallTranslateButton: View {
     /// they're free, the stopped ones to continue — then your own translation, then «Я говорю» (question 409, option A).
     @ViewBuilder
     private var menuContent: some View {
-        let items = NativeCallTranslateMenuItem.items(translation)
+        let items = translation.menu
         Section(UntranslatedL10n.screenNativeCallTranslateMenuTitle) {
             ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                 switch item {
@@ -101,21 +102,22 @@ struct NativeCallTranslateButton: View {
                            isSelected: isSelected) {
                         context.send(viewAction: .setListeningChoice(.original))
                     }
-                case .track(let option, let isSelected):
-                    choice(title: NativeCallTranslationCopy.languageTitle(option.language),
-                           detail: NativeCallTranslationCopy.optionDetail(option, context: context),
+                case .track(let language, let isSelected):
+                    choice(title: NativeCallTranslationCopy.languageTitle(language),
+                           detail: translation.option(for: language).map { NativeCallTranslationCopy.optionDetail($0, context: context) } ?? "",
                            isSelected: isSelected) {
-                        context.send(viewAction: .setListeningChoice(.language(option.language)))
+                        context.send(viewAction: .setListeningChoice(.language(language)))
                     }
-                case .stopped(let language):
+                case .stopped(let language, let canContinue):
                     // «Английский · Перевод остановлен · Продолжить», the capsule's event kept: a button, not a pick, since
-                    // continuing starts your own assistant's paid work.
+                    // continuing starts your own assistant's paid work. Disabled, in its place, until your assistants are read.
                     Button {
                         context.send(viewAction: .continueTranslation(language: language))
                     } label: {
                         Text(NativeCallTranslationCopy.languageTitle(language))
                         Text(NativeCallTranslationCopy.stoppedDetail)
                     }
+                    .disabled(!canContinue)
                 case .own, .spokenLanguage:
                     EmptyView()
                 }
@@ -208,14 +210,14 @@ enum NativeCallTranslationCopy {
 
     /// "Bohdan's assistant · free", "1 of 2 · Bohdan's assistant · free", "Your assistant": whose it is, and that it
     /// costs you nothing (L4); "free" is lower case mid-line (L3).
-    static func optionDetail(_ option: NativeCallTranslationState.Option, context: NativeCallScreenViewModel.Context) -> String {
+    static func optionDetail(_ option: SpiralTranslationOption, context: NativeCallScreenViewModel.Context) -> String {
         if option.isYours, option.producers.isEmpty {
             return UntranslatedL10n.screenNativeCallAgentPillYourAssistant
         }
         let owner = option.producerOwners.first.map { firstName($0, context: context) }
         switch (option.isPartial, owner) {
-        case (true, let owner?): return UntranslatedL10n.screenNativeCallTranslatePartialBy(option.covered, option.needed, owner)
-        case (true, nil): return UntranslatedL10n.screenNativeCallTranslatePartial(option.covered, option.needed)
+        case (true, let owner?): return UntranslatedL10n.screenNativeCallTranslatePartialBy(Int(option.covered), Int(option.needed), owner)
+        case (true, nil): return UntranslatedL10n.screenNativeCallTranslatePartial(Int(option.covered), Int(option.needed))
         case (false, let owner?): return UntranslatedL10n.screenNativeCallTranslateFreeBy(owner)
         case (false, nil): return UntranslatedL10n.screenNativeCallTranslateFree
         }
@@ -223,7 +225,7 @@ enum NativeCallTranslationCopy {
 
     /// A stopped track's line: what the capsule said, and its action.
     static var stoppedDetail: String {
-        "\(UntranslatedL10n.screenNativeCallCapsuleStopped) · \(UntranslatedL10n.screenNativeCallCapsuleContinue)"
+        [UntranslatedL10n.screenNativeCallCapsuleStopped, UntranslatedL10n.screenNativeCallCapsuleContinue].joined(separator: .listSeparator)
     }
 
     /// A person by their first name, as the board writes them ("Bohdan"); "you" never gets here.

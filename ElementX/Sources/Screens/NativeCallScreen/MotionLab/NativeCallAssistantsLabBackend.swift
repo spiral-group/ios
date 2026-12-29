@@ -15,6 +15,7 @@
 #if DEBUG || SPIRAL_STAGING
 
 import Foundation
+import MatrixRustSDK
 import Observation
 
 @Observable
@@ -105,6 +106,12 @@ final class NativeCallAssistantsLabBackend {
         }
     }
 
+    /// A write a test can hold (`holds`).
+    enum HeldWrite: Hashable {
+        case disableTranslation
+        case voiceSwitch(SpiralVoiceSwitch)
+    }
+
     /// What the next action meets. Each case answers only the actions it can happen to, and stays armed until one comes.
     enum Failure: String, CaseIterable, Identifiable {
         case none
@@ -172,14 +179,14 @@ final class NativeCallAssistantsLabBackend {
     /// The language every other person publishes on their membership (ADR-0094 A.1), catalog codes.
     static let languages = [john: "en", mira: "en", alex: "de", bohdan: "uk"]
     /// The voice catalog (A.8).
-    static let catalog: [VoiceControlsCatalogLanguage] = [.init(code: "en", label: "English"),
-                                                          .init(code: "uk", label: "Ukrainian"),
-                                                          .init(code: "ru", label: "Russian"),
-                                                          .init(code: "de", label: "German"),
-                                                          .init(code: "fr", label: "French"),
-                                                          .init(code: "es", label: "Spanish"),
-                                                          .init(code: "pt-BR", label: "Portuguese (Brazil)"),
-                                                          .init(code: "zh-Hans", label: "Chinese (Simplified)")]
+    static let catalog: [SpiralCatalogLanguage] = [.init(code: "en", displayName: "English"),
+                                                          .init(code: "uk", displayName: "Ukrainian"),
+                                                          .init(code: "ru", displayName: "Russian"),
+                                                          .init(code: "de", displayName: "German"),
+                                                          .init(code: "fr", displayName: "French"),
+                                                          .init(code: "es", displayName: "Spanish"),
+                                                          .init(code: "pt-BR", displayName: "Portuguese (Brazil)"),
+                                                          .init(code: "zh-Hans", displayName: "Chinese (Simplified)")]
 
     /// Scenario 9.3: own assistants when there are several.
     private static let ownAgents = [OwnAgent(id: agentID, mxid: myAgent, name: "Sam Sample · assistant"),
@@ -191,6 +198,8 @@ final class NativeCallAssistantsLabBackend {
     var latency: Latency
     /// Armed by the panel, cleared by the action it answers.
     var nextFailure: Failure = .none
+    /// The sessions' read fails, as a platform that never answers: the sheet's unavailable card.
+    var isSessionsReadFailing = false
     private(set) var isPaused: Bool
     var block: Block?
     /// The `call_translation` cap is reached: translation stops, and turning it on is refused (ADR-0094 A.2).
@@ -204,6 +213,9 @@ final class NativeCallAssistantsLabBackend {
     /// Any latency the launch asks for (`-SpiralCallMotionLabLiveLatency <seconds>`), over the panel's pick: the
     /// loading states stay up long enough to see and capture.
     var latencyOverride: Duration?
+    /// Tests: a write of these kinds waits for its hold instead of the latency, once, so a test orders writes that
+    /// overlap by what it lets through rather than by how long each takes.
+    @ObservationIgnored var holds: [HeldWrite: @MainActor () async -> Void] = [:]
     /// How long the runtime takes to acknowledge a new mode (ADR-0094 A.3 `syncing`).
     var syncDuration: Duration = .milliseconds(1200)
     /// How long a standby takes to take over the lanes whose producer stopped (D10).
@@ -220,13 +232,13 @@ final class NativeCallAssistantsLabBackend {
 
     /// The roster and the documents changed: what the media transport would deliver.
     @ObservationIgnored var onRosterChange: ((Roster) -> Void)?
-    @ObservationIgnored private var endedReasons: [String: VoiceSessionEndReason] = [:]
+    @ObservationIgnored private var endedReasons: [String: String] = [:]
     @ObservationIgnored private var sessionCounter = 0
     @ObservationIgnored private var overrideRevisionCounter: Int32 = 0
     @ObservationIgnored private var modeEpoch = 0
     @ObservationIgnored private var timers: [Task<Void, Never>] = []
     /// The lanes a stopped producer left, which your own standby takes over only after `takeoverDuration` (D10).
-    @ObservationIgnored private var lanesAwaitingTakeover: Set<VoiceTranslationLane> = []
+    @ObservationIgnored private var lanesAwaitingTakeover: Set<SpiralTranslationLane> = []
     /// How long an accepted assistant takes to reach the call, and to leave it; apart from the API's latency.
     @ObservationIgnored let joinDuration: Duration
     @ObservationIgnored let leaveDuration: Duration
@@ -261,10 +273,10 @@ final class NativeCallAssistantsLabBackend {
         }
         if cast == .privateCall {
             // The private call is with one's assistant: it is in from the start, talking with you and taking notes.
-            sessions = [makeSession(agent: Self.myAgent, params: VoiceAttachParams(translation: nil, recording: false, summary: true, conversation: true), phase: .active)]
+            sessions = [makeSession(agent: Self.myAgent, params: SpiralAttachParams(translation: nil, recording: false, summary: true, conversation: true), phase: .active)]
         } else if let tool, tool.isEnabled, tool.translatesIfNobodyDoes, !wantedLanes(for: tool.language).isEmpty {
             // ADR-0094 D9: the personal Tool starts your assistant when a lane into its language is wanted.
-            var session = makeSession(agent: Self.myAgent, params: VoiceAttachParams(translation: .forLanguage(tool.language), recording: false, summary: false, conversation: false),
+            var session = makeSession(agent: Self.myAgent, params: SpiralAttachParams(translation: .forLanguage(language: tool.language), recording: false, summary: false, conversation: false),
                                       phase: .active)
             session.source = "room_tool"
             sessions = [session]
@@ -359,7 +371,7 @@ final class NativeCallAssistantsLabBackend {
 
     var roster: Roster {
         var participants = humans.map { NativeCallScreen_Previews.participant($0, isLocal: $0 == Self.me) }
-        var documents: [String: SpiralAgentStateReader.AgentClaim] = [:]
+        var documents: [String: SpiralAgentState] = [:]
         for session in sessions where session.phase != .joining {
             participants.append(NativeCallScreen_Previews.participant(session.agent, role: .agent))
             documents[session.agent] = Self.claim(document(of: session))
@@ -368,9 +380,9 @@ final class NativeCallAssistantsLabBackend {
             participants.append(NativeCallScreen_Previews.participant(assistant.mxid, role: .agent))
             documents[assistant.mxid] = Self.claim(document(of: assistant))
         }
-        var claims = NativeCallAgentClaims()
-        claims.documents = documents
-        return Roster(participants: participants, claims: claims, languages: membershipLanguages)
+        return Roster(participants: participants,
+                      agents: .make(participants: participants, documents: documents, languages: membershipLanguages, isAnswered: !isRinging),
+                      languages: membershipLanguages)
     }
 
     // MARK: - Scenario actions
@@ -424,9 +436,9 @@ final class NativeCallAssistantsLabBackend {
     private(set) var isCoveredSpeaking = false
     @ObservationIgnored private var coveredVoice = CallMotionLabSpeaker(seed: 0x4D49_5241)
     @ObservationIgnored private var coveredReports = CallMotionLabSFU()
-    @ObservationIgnored private var coveredCoverage: NativeCallUnairedCoverage?
+    @ObservationIgnored private var coveredFolds: NativeCallFolds?
 
-    /// They talk on, and their original follows the call's rule (`NativeCallUnairedCoverage`): their speaking signal as
+    /// They talk on, and their original follows the call's own rule (`NativeCallFolds`): their speaking signal as
     /// the SFU reports it, their lane airing with their first word unless it is silent.
     func advanceCoveredVoice(by seconds: Double, now: Date) {
         let steps = Int((seconds / 0.01).rounded())
@@ -440,15 +452,33 @@ final class NativeCallAssistantsLabBackend {
         let isCovered = cast != .privateCall
             && foreignAssistants.contains { $0.liveLanes.contains { $0.speaker == speaker && $0.language == language } }
         guard isCovered else {
-            coveredCoverage = nil
+            coveredFolds = nil
             if coveredOriginal != .notCovered { coveredOriginal = .notCovered }
             return
         }
-        var coverage = coveredCoverage ?? NativeCallUnairedCoverage()
-        coverage.update(isSpeaking: isSpeaking, isAiring: isSpeaking && !isCoveredLaneSilent, now: now)
-        coveredCoverage = coverage
-        let original: OriginalVoice = coverage.isReleased ? .heardInFull : .ducked
+        let inputs = Self.coveredCall(speaker: speaker, language: language, isSpeaking: isSpeaking, isAiring: isSpeaking && !isCoveredLaneSilent)
+        var folds = coveredFolds ?? NativeCallFolds()
+        let listening = folds.look(at: inputs, now: UInt64(now.timeIntervalSinceReferenceDate * 1000)).look.listening
+        coveredFolds = folds
+        let original: OriginalVoice = listening.unairedSpeakers.contains(speaker) ? .heardInFull : .ducked
         if coveredOriginal != original { coveredOriginal = original }
+    }
+
+    /// The covered speaker, the assistant that lists a lane of theirs, and that lane on the air or muted.
+    private static func coveredCall(speaker: String, language: String, isSpeaking: Bool, isAiring: Bool) -> NativeCallDerivationInputs {
+        let (speakerIdentity, agentIdentity) = ("\(speaker):DEVICE", "\(bohdanAgent):AGENT")
+        let document = SpiralAgentState.make(translation: .producing(language, speakers: [speaker])).rawDocument
+        var inputs = NativeCallDerivationInputs()
+        inputs.ownIdentity = "\(me):DEVICE"
+        inputs.link = .up
+        inputs.listeningChoice = .language(language)
+        inputs.memberships = [.init(userID: speaker, deviceID: "DEVICE", identity: speakerIdentity),
+                              .init(userID: bohdanAgent, deviceID: "AGENT", identity: agentIdentity)]
+        inputs.transportParticipants = [.init(identity: speakerIdentity, isSpeaking: isSpeaking, isAudioEnabled: true),
+                                        .init(identity: agentIdentity, isSpeaking: isAiring, isAudioEnabled: true, isAgent: true,
+                                              attributes: [spiralAgentStateAttribute(): document])]
+        inputs.transportTracks = [.init(identity: agentIdentity, name: "lt:\(language):\(speaker)", isSubscribed: true, trackID: "LANE", isMuted: !isAiring)]
+        return inputs
     }
 
     /// Question 409: someone's assistant translates you into English for its owner — Mira's in the group, John's in a 1:1
@@ -481,7 +511,7 @@ final class NativeCallAssistantsLabBackend {
     /// That producer stops (ADR-0094 D6): its owner turned it off, left the call, or its limit ran out (scenario 4.1).
     /// An assistant with nothing else to do leaves with the reason; one that records stays with its translation stopped.
     /// Its listeners fall back to the original and see why.
-    func stopForeignTranslation(reason: VoiceTranslationStopReason) {
+    func stopForeignTranslation(reason: SpiralAgentStopReason) {
         guard let index = foreignAssistants.firstIndex(where: { $0.producesForYou && $0.stopped == nil }) else { return }
         if foreignAssistants[index].isRecording {
             foreignAssistants[index].stopped = reason
@@ -511,7 +541,7 @@ final class NativeCallAssistantsLabBackend {
             }
         }
         var session = makeSession(agent: Self.myAgent,
-                                  params: VoiceAttachParams(translation: .forLanguage(language), recording: false, summary: false, conversation: false),
+                                  params: SpiralAttachParams(translation: .forLanguage(language: language), recording: false, summary: false, conversation: false),
                                   phase: .active)
         session.source = "room_tool"
         sessions = [session]
@@ -531,7 +561,7 @@ final class NativeCallAssistantsLabBackend {
     }
 
     /// Your own standby takes the stopped lanes over as the backend does, a moment later (D10).
-    private func holdForOwnTakeover(_ lanes: [VoiceTranslationLane]) {
+    private func holdForOwnTakeover(_ lanes: [SpiralTranslationLane]) {
         lanesAwaitingTakeover.formUnion(lanes)
         schedule(after: takeoverDuration) { backend in
             backend.lanesAwaitingTakeover.subtract(lanes)
@@ -550,8 +580,10 @@ final class NativeCallAssistantsLabBackend {
     }
 
     /// Question 404, one recording per call: the backend refuses a second start while someone else's assistant records.
-    private var recordingCover: VoiceRecordingCover? {
-        foreignAssistants.first(where: \.isRecording).map { VoiceRecordingCover(agentMxid: $0.mxid, ownerMxid: $0.owner) }
+    private var recordingRefusal: PlatformAnswer? {
+        foreignAssistants.first(where: \.isRecording).map {
+            Self.problem(409, "recording-covered", ["recording_agent": $0.mxid, "recording_owner": $0.owner])
+        }
     }
 
     /// Question 404: someone else's assistant stops recording (its owner turned it off, or left); it stays in the call.
@@ -574,6 +606,7 @@ final class NativeCallAssistantsLabBackend {
     /// The call rings, or someone answers: an assistant called while it rang joins now (scenario 9.4).
     func setRinging(_ isRinging: Bool) {
         self.isRinging = isRinging
+        publishRoster()
         guard !isRinging else { return }
         for session in sessions where session.phase == .joining {
             let id = session.id
@@ -587,20 +620,57 @@ final class NativeCallAssistantsLabBackend {
 
     // MARK: - The platform's answers
 
-    func voiceSessionControlContexts(roomID: String) async -> Result<[VoiceSessionControlContext], VoiceControlsError> {
-        await wait()
-        return .success(sessions.map { session in
-            VoiceSessionControlContext(sessionID: session.id, agentMxid: session.agent, canControl: true, state: session.phase.wire)
-        })
+    /// Answers one of the Agent Center's requests as the backend does, on the wire (`AgentPlatformService.agentCenterAnswer`).
+    func answer(to request: SpiralAgentCenterRequest) async -> PlatformAnswer {
+        switch request {
+        case .listSessions:
+            await listVoiceSessions()
+        case .readControls(let sessionID):
+            await voiceSessionControls(sessionID: sessionID)
+        case .putControl(let sessionID, let control, let body):
+            await putControl(sessionID: sessionID, control: control, body: body)
+        case .readProgress(let sessionID):
+            await voiceSessionProgress(sessionID: sessionID)
+        case .joinCheck(let agentID):
+            await voiceJoinCheck(agentID: agentID)
+        case .attach(let agentID, let body):
+            await attachVoiceAgent(agentID: agentID, body: body)
+        case .end(let sessionID):
+            await endVoiceSession(sessionID: sessionID)
+        case .readUsage:
+            await readUsage()
+        case .listOwnAgents, .readCatalog, .resume:
+            Self.problem(404, "not-found")
+        }
     }
 
-    func voiceSessionControls(sessionID: String) async -> Result<VoiceControlsState, VoiceControlsError> {
+    private func listVoiceSessions() async -> PlatformAnswer {
         await wait()
-        guard let session = session(sessionID) else { return .failure(.gone) }
-        return .success(controls(of: session))
+        if isSessionsReadFailing { return Self.problem(500, "internal") }
+        return Self.answer(200, ["items": sessions.map { ["id": $0.id, "agent_mxid": $0.agent, "room_id": Self.roomID, "state": $0.phase.wire] }])
     }
 
-    func voiceLanguages() async -> Result<[VoiceControlsCatalogLanguage], VoiceControlsError> {
+    func voiceSessionControls(sessionID: String) async -> PlatformAnswer {
+        await wait()
+        guard let session = session(sessionID) else { return Self.problem(410, "gone") }
+        return Self.answer(200, controls(of: session))
+    }
+
+    private func putControl(sessionID: String, control: String, body: String) async -> PlatformAnswer {
+        let write = Self.object(body)
+        let isOn = write["state"] as? String == "enabled"
+        let revision = (write["revision"] as? NSNumber)?.int32Value ?? 0
+        guard control == "translation" else {
+            let control = [SpiralVoiceSwitch.recording, .summary, .conversation].first { "\($0)" == control }
+            guard let control else { return Self.problem(400, "bad-request") }
+            return await setVoiceSwitch(sessionID: sessionID, control: control, enabled: isOn, revision: revision)
+        }
+        guard isOn else { return await disableVoiceTranslation(sessionID: sessionID, revision: revision) }
+        guard let params = SpiralVoiceTranslationParams(labWrite: write["params"]) else { return Self.problem(400, "bad-request") }
+        return await setVoiceTranslation(sessionID: sessionID, params: params, revision: revision)
+    }
+
+    func voiceLanguages() async -> Result<[SpiralCatalogLanguage], AgentPlatformError> {
         await wait()
         return .success(Self.catalog)
     }
@@ -618,31 +688,20 @@ final class NativeCallAssistantsLabBackend {
         return .success(MyPersonalAgentsView(agents: agents, provisioningStatus: .ready))
     }
 
-    func voiceJoinCheck(agentID: String, roomID: String) async -> Result<VoiceJoinCheckReason, VoiceControlsError> {
+    func voiceJoinCheck(agentID: String) async -> PlatformAnswer {
         await wait()
-        if isPaused { return .success(.paused) }
-        let reason: VoiceJoinCheckReason = switch block {
-        case .weeklyLimit: .budgetReached
-        case .callsPaused: .categoryPaused(nil)
-        case .consentOwner: .aiConsentOwner
-        case .consentRoom: .aiConsentRoom
-        case nil: .ok
-        }
-        return .success(reason)
+        return Self.answer(200, ["reason": isPaused ? "paused" : block?.endReason ?? "ok"])
     }
 
-    func voiceSessionProgress(sessionID: String) async -> Result<VoiceSessionProgress, VoiceControlsError> {
+    func voiceSessionProgress(sessionID: String) async -> PlatformAnswer {
         await wait()
         if let session = session(sessionID) {
-            let progress: VoiceSessionProgress = switch session.phase {
-            case .joining: .joining
-            case .active: .active
-            case .ending: .ending
-            }
-            return .success(progress)
+            return Self.answer(200, ["id": sessionID, "state": session.phase.wire])
         }
-        guard let reason = endedReasons[sessionID] else { return .failure(.gone) }
-        return .success(.ended(reason))
+        guard let reason = endedReasons[sessionID] else { return Self.problem(404, "gone") }
+        var ended = ["id": sessionID, "state": "ended", "end_reason": reason]
+        if reason == Block.callsPaused.endReason { ended["category"] = "calls" }
+        return Self.answer(200, ended)
     }
 
     func fetchAgentUsage(agentID: String) async -> Result<AgentUsage, AgentPlatformError> {
@@ -664,15 +723,29 @@ final class NativeCallAssistantsLabBackend {
         return .success(consent)
     }
 
-    func attachVoiceAgent(agentID: String, roomID: String, params: VoiceAttachParams) async -> Result<String, VoiceControlsError> {
+    private func attachVoiceAgent(agentID: String, body: String) async -> PlatformAnswer {
+        let controls = Self.object(body)["controls"] as? [String: [String: Any]] ?? [:]
+        func isOn(_ control: String) -> Bool {
+            controls[control]?["state"] as? String == "enabled"
+        }
+        return await attachVoiceAgent(agentID: agentID,
+                                      params: .init(translation: isOn("translation") ? .init(labWrite: controls["translation"]?["params"]) : nil,
+                                                    recording: isOn("recording"),
+                                                    summary: isOn("summary"),
+                                                    conversation: isOn("conversation")))
+    }
+
+    func attachVoiceAgent(agentID: String, params: SpiralAttachParams) async -> PlatformAnswer {
         await wait()
-        if let error = takeNetworkFailure() { return .failure(.unavailable(error.localizedDescription)) }
-        if isPaused { return .failure(.agentPaused) }
-        if let translation = params.translation, let refusal = refuseEnabling(translation) { return .failure(refusal) }
-        if params.recording, let cover = recordingCover { return .failure(.recordingCovered(cover)) }
+        if takeNetworkFailure() != nil { return Self.noAnswer }
+        if isPaused { return Self.problem(409, "agent-paused") }
+        if let translation = params.translation, let refusal = refuseEnabling(translation) { return refusal }
+        if params.recording, let refusal = recordingRefusal { return refusal }
         // A benign 409: the session already running in the room.
-        if let existing = sessions.first(where: { $0.phase != .ending }) { return .success(existing.id) }
-        guard let agent = ownAgentList.first(where: { $0.id == agentID }) else { return .failure(.gone) }
+        if let existing = sessions.first(where: { $0.phase != .ending }) {
+            return Self.problem(409, "voice-session-active", ["existing_session_id": existing.id])
+        }
+        guard let agent = ownAgentList.first(where: { $0.id == agentID }) else { return Self.problem(404, "not-found") }
 
         let limit = takeLimit(for: .attach)
         var session = makeSession(agent: agent.mxid, params: params, phase: .joining)
@@ -680,7 +753,8 @@ final class NativeCallAssistantsLabBackend {
         session.isSyncing = params.translation != nil
         sessions.append(session)
         let id = session.id
-        guard !isRinging else { return .success(id) }
+        let accepted = Self.answer(202, ["session_id": id])
+        guard !isRinging else { return accepted }
         schedule(after: joinDuration) { backend in
             if let reason = limit ?? backend.block.map(\.endReason) {
                 backend.end(id, reason: reason)
@@ -689,44 +763,44 @@ final class NativeCallAssistantsLabBackend {
                 if session.isSyncing { backend.acknowledgeLater(id) }
             }
         }
-        return .success(id)
+        return accepted
     }
 
-    func endVoiceSession(sessionID: String) async -> Result<Void, VoiceControlsError> {
+    func endVoiceSession(sessionID: String) async -> PlatformAnswer {
         await wait()
-        if let error = takeNetworkFailure() { return .failure(.unavailable(error.localizedDescription)) }
-        guard let session = session(sessionID) else { return .failure(.gone) }
-        guard session.phase != .ending else { return .success(()) }
+        if takeNetworkFailure() != nil { return Self.noAnswer }
+        guard let session = session(sessionID) else { return Self.problem(404, "not-found") }
+        guard session.phase != .ending else { return Self.answer(204) }
         update(sessionID) { $0.phase = .ending }
         schedule(after: leaveDuration) { backend in
-            backend.end(sessionID, reason: .manual)
+            backend.end(sessionID, reason: "manual")
         }
-        return .success(())
+        return Self.answer(204)
     }
 
-    func setVoiceSwitch(sessionID: String, control: VoiceSessionSwitch, enabled: Bool, revision: Int32) async -> Result<VoiceControlsState, VoiceControlsError> {
-        await wait()
-        if let error = takeNetworkFailure() { return .failure(.unavailable(error.localizedDescription)) }
-        guard let session = session(sessionID), session.phase != .ending else { return .failure(.gone) }
-        guard session.revision(of: control) == revision else { return .failure(.conflict) }
+    func setVoiceSwitch(sessionID: String, control: SpiralVoiceSwitch, enabled: Bool, revision: Int32) async -> PlatformAnswer {
+        await wait(holding: .voiceSwitch(control))
+        if takeNetworkFailure() != nil { return Self.noAnswer }
+        guard let session = session(sessionID), session.phase != .ending else { return Self.problem(410, "gone") }
+        guard session.revision(of: control) == revision else { return Self.problem(409, "conflict") }
         if control == .conversation, enabled, !session.isTalkAvailable {
-            return .failure(.rejected("The assistant can't talk while it translates."))
+            return Self.problem(422, "rejected", ["detail": "The assistant can't talk while it translates."])
         }
-        if control == .recording, enabled, let cover = recordingCover { return .failure(.recordingCovered(cover)) }
+        if control == .recording, enabled, let refusal = recordingRefusal { return refusal }
         let limit = takeLimit(for: .sessionWrite)
-        writeLog.append("\(control.rawValue) \(enabled ? "on" : "off")")
+        writeLog.append("\(control) \(enabled ? "on" : "off")")
         update(sessionID) { $0.flip(control, to: enabled) }
         stopLater(sessionID, reason: limit)
         return controls(sessionID)
     }
 
     /// An enabling write (A.2): turning it on, a new language, «Продолжить». It clears a stop; a cap still on refuses it.
-    func setVoiceTranslation(sessionID: String, params: VoiceTranslationParams, revision: Int32) async -> Result<VoiceControlsState, VoiceControlsError> {
+    func setVoiceTranslation(sessionID: String, params: SpiralVoiceTranslationParams, revision: Int32) async -> PlatformAnswer {
         await wait()
-        if let error = takeNetworkFailure() { return .failure(.unavailable(error.localizedDescription)) }
-        guard let session = session(sessionID), session.phase != .ending else { return .failure(.gone) }
-        guard session.overrideRevision == revision else { return .failure(.conflict) }
-        if let refusal = refuseEnabling(params) { return .failure(refusal) }
+        if takeNetworkFailure() != nil { return Self.noAnswer }
+        guard let session = session(sessionID), session.phase != .ending else { return Self.problem(410, "gone") }
+        guard session.overrideRevision == revision else { return Self.problem(409, "conflict") }
+        if let refusal = refuseEnabling(params) { return refusal }
         let limit = takeLimit(for: .sessionWrite)
         let revision = nextOverrideRevision()
         writeLog.append("translation \(params.labWire)")
@@ -746,11 +820,11 @@ final class NativeCallAssistantsLabBackend {
     }
 
     /// Turning it off: the intent goes, the document says `owner_stopped`. Never a 503 (A.2).
-    func disableVoiceTranslation(sessionID: String, revision: Int32) async -> Result<VoiceControlsState, VoiceControlsError> {
-        await wait()
-        if let error = takeNetworkFailure() { return .failure(.unavailable(error.localizedDescription)) }
-        guard let session = session(sessionID), session.phase != .ending else { return .failure(.gone) }
-        guard session.overrideRevision == revision else { return .failure(.conflict) }
+    func disableVoiceTranslation(sessionID: String, revision: Int32) async -> PlatformAnswer {
+        await wait(holding: .disableTranslation)
+        if takeNetworkFailure() != nil { return Self.noAnswer }
+        guard let session = session(sessionID), session.phase != .ending else { return Self.problem(410, "gone") }
+        guard session.overrideRevision == revision else { return Self.problem(409, "conflict") }
         let limit = takeLimit(for: .sessionWrite)
         let revision = nextOverrideRevision()
         // D10: a standby in that language takes the lanes this one leaves, a moment later.
@@ -825,28 +899,12 @@ final class NativeCallAssistantsLabBackend {
     /// Every port the controller reaches, on the generated mock: an unconfigured one traps, so a new port shows here.
     func makeService() -> AgentPlatformServiceMock {
         let service = AgentPlatformServiceMock()
-        service.voiceSessionControlContextsRoomIDClosure = { [self] roomID in await voiceSessionControlContexts(roomID: roomID) }
-        service.voiceSessionControlsSessionIDClosure = { [self] sessionID in await voiceSessionControls(sessionID: sessionID) }
+        service.agentCenterAnswerToRoomIDClosure = { [self] request, _ in await answer(to: request) }
         service.voiceLanguagesClosure = { [self] in await voiceLanguages() }
         service.listMyPersonalAgentsClosure = { [self] in await listMyPersonalAgents() }
-        service.voiceJoinCheckAgentIDRoomIDClosure = { [self] agentID, roomID in await voiceJoinCheck(agentID: agentID, roomID: roomID) }
-        service.voiceSessionProgressSessionIDClosure = { [self] sessionID in await voiceSessionProgress(sessionID: sessionID) }
         service.fetchAgentUsageAgentIDClosure = { [self] agentID in await fetchAgentUsage(agentID: agentID) }
         service.fetchAIConsentClosure = { [self] in await fetchAIConsent() }
         service.setAIConsentGrantedClosure = { [self] granted in await setAIConsent(granted: granted) }
-        service.attachVoiceAgentAgentIDRoomIDParamsClosure = { [self] agentID, roomID, params in
-            await attachVoiceAgent(agentID: agentID, roomID: roomID, params: params)
-        }
-        service.endVoiceSessionSessionIDClosure = { [self] sessionID in await endVoiceSession(sessionID: sessionID) }
-        service.setVoiceSwitchSessionIDControlEnabledRevisionClosure = { [self] sessionID, control, enabled, revision in
-            await setVoiceSwitch(sessionID: sessionID, control: control, enabled: enabled, revision: revision)
-        }
-        service.setVoiceTranslationSessionIDParamsRevisionClosure = { [self] sessionID, params, revision in
-            await setVoiceTranslation(sessionID: sessionID, params: params, revision: revision)
-        }
-        service.disableVoiceTranslationSessionIDRevisionClosure = { [self] sessionID, revision in
-            await disableVoiceTranslation(sessionID: sessionID, revision: revision)
-        }
         service.editAgentAgentIDPatchClosure = { [self] agentID, patch in await editAgent(agentID: agentID, patch: patch) }
         return service
     }
@@ -862,7 +920,11 @@ final class NativeCallAssistantsLabBackend {
         return calendar.nextDate(after: .now, matching: DateComponents(hour: 0, minute: 0, weekday: 2), matchingPolicy: .nextTime) ?? .now.addingTimeInterval(3 * 86400)
     }
 
-    private func wait() async {
+    private func wait(holding write: HeldWrite? = nil) async {
+        if let write, let hold = holds.removeValue(forKey: write) {
+            await hold()
+            return
+        }
         guard latency != .none else { return }
         try? await Task.sleep(for: latencyOverride ?? latency.duration)
     }
@@ -877,27 +939,27 @@ final class NativeCallAssistantsLabBackend {
     /// What refuses an enabling write before anything changes (A.2): a paused category (422), or a 503 the service's
     /// retries didn't get past; the pocket interpreter outside the owner's own chat and `for_language` inside it are
     /// refused quietly.
-    private func refuseEnabling(_ params: VoiceTranslationParams) -> VoiceControlsError? {
+    private func refuseEnabling(_ params: SpiralVoiceTranslationParams) -> PlatformAnswer? {
         if nextFailure == .serviceUnavailable {
             nextFailure = .none
-            return .serviceUnavailable(retryAfter: .seconds(1))
+            return Self.problem(503, "service-unavailable")
         }
         if isTranslationCapped {
-            return .translationPaused(.init(reason: .translationPaused, pauseUntil: Self.limitResetsAt))
+            return Self.problem(422, "translation-paused", ["reason": "translation_paused", "pause_until": Self.wireDate(Self.limitResetsAt)])
         }
         switch (params, cast) {
         case (.pocket, .privateCall), (.forLanguage, .onePerson), (.forLanguage, .personWithAssistant), (.forLanguage, .group):
             return nil
         case (.pocket, _):
-            return .intentUnavailable(roomKind: "group")
+            return Self.problem(422, "translation-intent-unavailable", ["room_kind": "group"])
         case (.forLanguage, .privateCall):
-            return .intentUnavailable(roomKind: "owner_dm")
+            return Self.problem(422, "translation-intent-unavailable", ["room_kind": "owner_dm"])
         }
     }
 
     /// A limit or a consent answer met by an add or a session write: the assistant stops on it (or never gets in), and
     /// its next add says why until the scenario is reset. The `call_translation` cap only stops translation.
-    private func takeLimit(for action: Action) -> VoiceSessionEndReason? {
+    private func takeLimit(for action: Action) -> String? {
         let block: Block
         switch nextFailure {
         case .weeklyLimit: block = .weeklyLimit
@@ -917,7 +979,7 @@ final class NativeCallAssistantsLabBackend {
     }
 
     /// The write lands; the limit stops the assistant a moment later, as a cap reached mid-call does.
-    private func stopLater(_ sessionID: String, reason: VoiceSessionEndReason?) {
+    private func stopLater(_ sessionID: String, reason: String?) {
         guard let reason else { return }
         schedule(after: .milliseconds(600)) { backend in
             backend.end(sessionID, reason: reason)
@@ -943,7 +1005,7 @@ final class NativeCallAssistantsLabBackend {
         })
     }
 
-    private func makeSession(agent: String, params: VoiceAttachParams, phase: Session.Phase) -> Session {
+    private func makeSession(agent: String, params: SpiralAttachParams, phase: Session.Phase) -> Session {
         sessionCounter += 1
         var session = Session(id: "lab-session-\(sessionCounter)", agent: agent, phase: phase)
         session.recording.isOn = params.recording
@@ -966,9 +1028,9 @@ final class NativeCallAssistantsLabBackend {
         sessions.first { $0.id == id }
     }
 
-    private func controls(_ sessionID: String) -> Result<VoiceControlsState, VoiceControlsError> {
-        guard let session = session(sessionID) else { return .failure(.gone) }
-        return .success(controls(of: session))
+    private func controls(_ sessionID: String) -> PlatformAnswer {
+        guard let session = session(sessionID) else { return Self.problem(410, "gone") }
+        return Self.answer(200, ["controls": controls(of: session)])
     }
 
     private func update(_ sessionID: String, _ change: (inout Session) -> Void) {
@@ -977,7 +1039,7 @@ final class NativeCallAssistantsLabBackend {
         publishRoster()
     }
 
-    private func end(_ sessionID: String, reason: VoiceSessionEndReason) {
+    private func end(_ sessionID: String, reason: String) {
         guard sessions.contains(where: { $0.id == sessionID }) else { return }
         sessions.removeAll { $0.id == sessionID }
         endedReasons[sessionID] = reason
@@ -997,19 +1059,19 @@ final class NativeCallAssistantsLabBackend {
 
     /// The lanes a `for_language` intent wants: every other person who doesn't speak it (base subtag), or published
     /// nothing; never the owner.
-    private func wantedLanes(for language: String) -> [VoiceTranslationLane] {
+    private func wantedLanes(for language: String) -> [SpiralTranslationLane] {
         humans
             .filter { $0 != Self.me }
-            .filter { speaker in membershipLanguages[speaker].map { !NativeCallLanguageCode.isSameSpokenLanguage($0, language) } ?? true }
-            .map { VoiceTranslationLane(speaker: $0, language: language) }
+            .filter { speaker in membershipLanguages[speaker].map { !spiralLanguageIsSameSpoken(a: $0, b: language) } ?? true }
+            .map { SpiralTranslationLane(speaker: $0, language: language) }
     }
 
     /// What your session holds: the wanted lanes nobody else produces. Nothing while it joins, syncs or stopped.
-    private func lanes(of session: Session) -> [VoiceTranslationLane] {
+    private func lanes(of session: Session) -> [SpiralTranslationLane] {
         guard session.phase == .active, session.stopped == nil, !session.isSyncing, let intent = session.intent else { return [] }
         switch intent {
-        case .pocket(let first, let second):
-            return [.init(speaker: Self.me, language: first), .init(speaker: Self.me, language: second)]
+        case .pocket(let pair):
+            return pair.map { .init(speaker: Self.me, language: $0) }
         case .forLanguage(let language):
             let claimed = Set(foreignAssistants.flatMap(\.liveLanes)).union(lanesAwaitingTakeover)
             return wantedLanes(for: language).filter { !claimed.contains($0) }
@@ -1049,8 +1111,8 @@ final class NativeCallAssistantsLabBackend {
         var functions: [[String: Any]] = []
         if !assistant.lanes.isEmpty || assistant.stopped != nil || assistant.standbyLanguage != nil {
             functions.append(Self.translationFunction(isActive: !assistant.liveLanes.isEmpty,
-                                                      intent: assistant.lanes.first.map { .forLanguage($0.language) }
-                                                          ?? assistant.standbyLanguage.map { .forLanguage($0) },
+                                                      intent: assistant.lanes.first.map { .forLanguage(language: $0.language) }
+                                                          ?? assistant.standbyLanguage.map { .forLanguage(language: $0) },
                                                       source: "override",
                                                       owner: assistant.owner,
                                                       lanes: assistant.liveLanes,
@@ -1066,26 +1128,26 @@ final class NativeCallAssistantsLabBackend {
     }
 
     private static func translationFunction(isActive: Bool,
-                                            intent: VoiceTranslationParams?,
+                                            intent: SpiralVoiceTranslationParams?,
                                             source: String,
                                             owner: String,
-                                            lanes: [VoiceTranslationLane],
-                                            stopped: VoiceTranslationStopReason?) -> [String: Any] {
+                                            lanes: [SpiralTranslationLane],
+                                            stopped: SpiralAgentStopReason?) -> [String: Any] {
         var function: [String: Any] = ["kind": "translation",
                                        "active": isActive,
                                        "source": source,
                                        "owner": owner,
-                                       "lanes": lanes.map { ["speaker": $0.speaker, "input": $0.input.rawValue, "language": $0.language] },
+                                       "lanes": lanes.map { ["speaker": $0.speaker, "input": "voice", "language": $0.language] },
                                        "for_language": NSNull(),
                                        "pocket": NSNull(),
                                        "style": NSNull(),
-                                       "stopped": stopped.map { ["reason": $0.labWire] } ?? NSNull()]
+                                       "stopped": stopped.map { ["reason": $0.wire] } ?? NSNull()]
         switch intent {
         case .forLanguage(let language):
             function["for_language"] = language
             function["style"] = "simultaneous"
-        case .pocket(let first, let second):
-            function["pocket"] = [first, second]
+        case .pocket(let pair):
+            function["pocket"] = pair
             function["style"] = "consecutive"
         case nil:
             break
@@ -1093,67 +1155,102 @@ final class NativeCallAssistantsLabBackend {
         return function
     }
 
-    private static func document(lifecycle: String, leavingReason: VoiceTranslationStopReason?, modeEpoch: Int, functions: [[String: Any]]) -> [String: Any] {
+    private static func document(lifecycle: String, leavingReason: SpiralAgentStopReason?, modeEpoch: Int, functions: [[String: Any]]) -> [String: Any] {
         ["v": 6,
          "agent": true,
          "lifecycle": lifecycle,
-         "leaving_reason": leavingReason.map { $0.labWire as Any } ?? NSNull(),
+         "leaving_reason": leavingReason.map { $0.wire as Any } ?? NSNull(),
          "call": "live",
          "mode_epoch": modeEpoch,
          "functions": functions]
     }
 
     /// The document as the transport delivers it, read by the app's own parser.
-    private static func claim(_ document: [String: Any]) -> SpiralAgentStateReader.AgentClaim? {
+    private static func claim(_ document: [String: Any]) -> SpiralAgentState? {
         guard let data = try? JSONSerialization.data(withJSONObject: document),
               let json = String(data: data, encoding: .utf8) else { return nil }
-        return SpiralAgentStateReader.agentClaim(attributes: [SpiralAgentStateReader.attributeKey: json])
+        return spiralAgentStateParse(raw: json)
     }
 
-    private func controls(of session: Session) -> VoiceControlsState {
+    private func controls(of session: Session) -> [String: Any] {
         let lanes = lanes(of: session)
-        let style: String? = switch session.intent {
-        case .pocket where session.stopped == nil: "consecutive"
-        case .forLanguage where session.stopped == nil: "simultaneous"
-        default: nil
-        }
-        var forLanguage: String?
-        var pocket: [String]?
+        var effective: [String: Any] = ["source": session.intent == nil ? "off" : session.source,
+                                        "lanes": lanes.map { ["speaker": $0.speaker, "input": "voice", "language": $0.language] },
+                                        "syncing": session.isSyncing]
+        var isForLanguage = false
         switch session.intent {
-        case .forLanguage(let language): forLanguage = language
-        case .pocket(let first, let second): pocket = [first, second]
-        case nil: break
+        case .forLanguage(let language):
+            isForLanguage = true
+            effective["for_language"] = language
+            effective["style"] = session.stopped == nil ? "simultaneous" : nil
+        case .pocket(let pair):
+            effective["pocket"] = pair
+            effective["style"] = session.stopped == nil ? "consecutive" : nil
+        case nil:
+            break
         }
-        let effective = VoiceControlsEffective(source: session.intent == nil ? "off" : session.source,
-                                               style: style,
-                                               forLanguage: forLanguage,
-                                               pocket: pocket,
-                                               lanes: lanes,
-                                               isStandby: session.phase == .active && forLanguage != nil && session.stopped == nil && !session.isSyncing && lanes.isEmpty,
-                                               stoppedReason: session.stopped,
-                                               isSyncing: session.isSyncing,
-                                               pause: session.translationPause)
-        let recordingDelivery: String? = session.recording.isOn ? (session.isRecordingStopped ? "delivered" : "pending") : nil
-        return VoiceControlsState(sessionID: session.id,
-                                  effective: effective,
-                                  override: session.overrideRevision == 0 ? nil : VoiceControlsOverride(state: session.isOverrideEnabled ? "enabled" : "disabled",
-                                                                                                        revision: session.overrideRevision),
-                                  artifacts: VoiceControlsArtifacts(recording: VoiceArtifactState(enabled: session.recording.isOn,
-                                                                                                  revision: session.recording.revision,
-                                                                                                  delivery: recordingDelivery,
-                                                                                                  deliveryTarget: session.isRecordingStopped ? "owner_dm" : nil,
-                                                                                                  stopped: session.isRecordingStopped),
-                                                                    summary: VoiceArtifactState(enabled: session.summary.isOn,
-                                                                                                revision: session.summary.revision,
-                                                                                                delivery: session.summary.isOn ? "pending" : nil,
-                                                                                                deliveryTarget: nil,
-                                                                                                stopped: false)),
-                                  conversation: VoiceConversationState(active: session.conversation.isOn,
-                                                                       available: session.isTalkAvailable,
-                                                                       revision: session.conversation.revision))
+        effective["standby"] = session.phase == .active && isForLanguage && session.stopped == nil && !session.isSyncing && lanes.isEmpty
+        effective["stopped_reason"] = session.stopped?.wire
+        if case .until(let date) = session.translationPause {
+            effective["paused"] = true
+            effective["pause_until"] = Self.wireDate(date)
+        }
+
+        var artifacts: [String: Any] = ["recording_enabled": session.recording.isOn,
+                                        "recording_stopped": session.isRecordingStopped,
+                                        "summary_enabled": session.summary.isOn]
+        artifacts["recording_delivery"] = session.recording.isOn ? (session.isRecordingStopped ? "delivered" : "pending") : nil
+        artifacts["recording_delivery_target"] = session.isRecordingStopped ? "owner_dm" : nil
+        artifacts["summary_delivery"] = session.summary.isOn ? "pending" : nil
+
+        func row(_ control: String, _ isOn: Bool, _ revision: Int32) -> [String: Any] {
+            ["control": control, "state": isOn ? "enabled" : "disabled", "revision": revision]
+        }
+        let overrides = [row("recording", session.recording.isOn, session.recording.revision),
+                         row("summary", session.summary.isOn, session.summary.revision)]
+            + (session.overrideRevision == 0 ? [] : [row("translation", session.isOverrideEnabled, session.overrideRevision)])
+        return ["session_id": session.id,
+                "effective": effective,
+                "call_artifacts": artifacts,
+                "conversation": ["active": session.conversation.isOn, "available": session.isTalkAvailable, "revision": session.conversation.revision],
+                "overrides": overrides]
+    }
+}
+
+// MARK: - The wire
+
+private extension NativeCallAssistantsLabBackend {
+    static let noAnswer = PlatformAnswer(status: 0, body: "")
+
+    static func answer(_ status: UInt16, _ body: [String: Any]? = nil) -> PlatformAnswer {
+        let data = body.flatMap { try? JSONSerialization.data(withJSONObject: $0) } ?? Data()
+        return PlatformAnswer(status: status, body: String(decoding: data, as: UTF8.self))
     }
 
-    private var usage: AgentUsage {
+    static func problem(_ status: UInt16, _ type: String, _ fields: [String: Any] = [:]) -> PlatformAnswer {
+        answer(status, ["type": "/errors/\(type)", "title": type, "status": status].merging(fields) { _, new in new })
+    }
+
+    static func object(_ body: String) -> [String: Any] {
+        (try? JSONSerialization.jsonObject(with: Data(body.utf8))) as? [String: Any] ?? [:]
+    }
+
+    static func wireDate(_ date: Date) -> String {
+        date.formatted(.iso8601)
+    }
+
+    func readUsage() async -> PlatformAnswer {
+        await wait()
+        let categories = usage.current.categories.map { share -> [String: Any] in
+            var fields: [String: Any] = ["category": share.category == .calls ? "calls" : "call_translation", "used_percent": share.usedPercent, "paused": share.pause != nil]
+            if case .until(let date) = share.pause { fields["pause_until"] = Self.wireDate(date) }
+            return fields
+        }
+        return Self.answer(200, ["current": ["period": "week", "used_percent": usage.current.usedPercent, "limit_reached": usage.current.limitReached,
+                                             "categories": categories]])
+    }
+
+    var usage: AgentUsage {
         let resetsAt = Self.limitResetsAt
         let categories = [AgentUsage.CategoryShare(category: .calls,
                                                    usedPercent: block == .callsPaused ? 100 : 41,
@@ -1170,7 +1267,7 @@ final class NativeCallAssistantsLabBackend {
                           days: [])
     }
 
-    private var consent: AIConsent {
+    var consent: AIConsent {
         let isGranted = block != .consentOwner
         return AIConsent(isGranted: isGranted, currentVersion: "lab-1", decidedVersion: isGranted ? "lab-1" : nil)
     }
@@ -1179,13 +1276,9 @@ final class NativeCallAssistantsLabBackend {
 // MARK: - The translation port (ADR-0094's sources beside the documents)
 
 extension NativeCallAssistantsLabBackend: NativeCallTranslationPortProtocol {
-    func languages() async -> [VoiceControlsCatalogLanguage]? {
+    func languages() async -> [SpiralCatalogLanguage]? {
         await wait()
         return Self.catalog
-    }
-
-    func participantLanguages(roomID: String) async -> [String: String]? {
-        membershipLanguages
     }
 
     func publishMyLanguage(_ language: String, roomID: String) async -> Bool {
@@ -1200,11 +1293,11 @@ extension NativeCallAssistantsLabBackend: NativeCallTranslationPortProtocol {
         return .success(tool)
     }
 
-    func setTool(_ tool: NativeCallTranslationTool, roomID: String) async -> Bool {
+    func setTool(_ tool: NativeCallTranslationTool, isLanguage: Bool, roomID: String) async -> NativeCallTranslationToolWrite {
         await wait()
-        if takeNetworkFailure() != nil { return false }
+        if takeNetworkFailure() != nil { return .failed }
         self.tool = tool.isEnabled ? tool : nil
-        return true
+        return .stored(blocked: nil)
     }
 }
 
@@ -1219,7 +1312,7 @@ extension NativeCallAssistantsLabBackend {
 
     struct Roster: Equatable {
         let participants: [NativeCallParticipant]
-        let claims: NativeCallAgentClaims
+        let agents: NativeCallAgents
         /// The languages the memberships publish (A.1).
         let languages: [String: String]
     }
@@ -1234,19 +1327,19 @@ extension NativeCallAssistantsLabBackend {
     struct ForeignAssistant: Equatable {
         let mxid: String
         let owner: String
-        var lanes: [VoiceTranslationLane]
+        var lanes: [SpiralTranslationLane]
         var isRecording: Bool
         /// Its lanes into your language came from the panel's "Someone translates for you".
         var producesForYou = false
         /// Its translation stopped while it stays (it records).
-        var stopped: VoiceTranslationStopReason?
+        var stopped: SpiralAgentStopReason?
         /// It leaves with this reason.
-        var leavingReason: VoiceTranslationStopReason?
+        var leavingReason: SpiralAgentStopReason?
         /// D10: it stands by in this language — on, holding no lane — and takes over the lanes of a producer that stops.
         var standbyLanguage: String?
 
         /// What it airs: nothing once stopped or leaving.
-        var liveLanes: [VoiceTranslationLane] {
+        var liveLanes: [SpiralTranslationLane] {
             stopped == nil && leavingReason == nil ? lanes : []
         }
     }
@@ -1273,10 +1366,10 @@ extension NativeCallAssistantsLabBackend {
         var summary = Switch()
         var conversation = Switch()
         /// The enabled translation intent; nil when off.
-        var intent: VoiceTranslationParams?
+        var intent: SpiralVoiceTranslationParams?
         /// `override`, or `room_tool` when the personal Tool started it.
         var source = "override"
-        var stopped: VoiceTranslationStopReason?
+        var stopped: SpiralAgentStopReason?
         var isOverrideEnabled = false
         var overrideRevision: Int32 = 0
         /// The runtime hasn't acknowledged the newest mode.
@@ -1292,7 +1385,7 @@ extension NativeCallAssistantsLabBackend {
             intent == nil && (stopped == nil || stopped == .ownerStopped) && !isModeTranslating
         }
 
-        func revision(of control: VoiceSessionSwitch) -> Int32 {
+        func revision(of control: SpiralVoiceSwitch) -> Int32 {
             switch control {
             case .recording: recording.revision
             case .summary: summary.revision
@@ -1300,7 +1393,7 @@ extension NativeCallAssistantsLabBackend {
             }
         }
 
-        mutating func flip(_ control: VoiceSessionSwitch, to enabled: Bool) {
+        mutating func flip(_ control: SpiralVoiceSwitch, to enabled: Bool) {
             switch control {
             case .recording:
                 // Stopping keeps the recording: it is delivered, and a new start captures again.
@@ -1318,35 +1411,35 @@ extension NativeCallAssistantsLabBackend {
     }
 }
 
-private extension VoiceTranslationParams {
+private extension SpiralVoiceTranslationParams {
     var labWire: String {
         switch self {
         case .forLanguage(let language): "for_language \(language)"
-        case .pocket(let first, let second): "pocket \(first) \(second)"
+        case .pocket(let pair): "pocket \(pair.joined(separator: " "))"
         }
     }
-}
 
-private extension VoiceTranslationStopReason {
-    var labWire: String {
-        switch self {
-        case .ownerStopped: "owner_stopped"
-        case .ownerLeft: "owner_left"
-        case .aiLimit: "ai_limit"
-        case .translationPaused: "translation_paused"
-        case .callCap: "call_cap"
-        case .ended: "ended"
+    /// A control write's `params`.
+    init?(labWrite params: Any?) {
+        guard let params = params as? [String: Any] else { return nil }
+        if let language = params["for_language"] as? String {
+            self = .forLanguage(language: language)
+        } else if let pair = params["pocket"] as? [String] {
+            self = .pocket(pair: pair)
+        } else {
+            return nil
         }
     }
 }
 
 private extension NativeCallAssistantsLabBackend.Block {
-    var endReason: VoiceSessionEndReason {
+    /// The backend's reason, of an ended session and of a join check alike.
+    var endReason: String {
         switch self {
-        case .weeklyLimit: .budgetReached
-        case .callsPaused: .categoryPaused(.calls)
-        case .consentOwner: .aiConsentOwner
-        case .consentRoom: .aiConsentRoom
+        case .weeklyLimit: "budget_reached"
+        case .callsPaused: "category_paused"
+        case .consentOwner: "ai_consent_owner"
+        case .consentRoom: "ai_consent_room"
         }
     }
 }

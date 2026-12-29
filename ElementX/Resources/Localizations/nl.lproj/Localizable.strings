@@ -25,6 +25,7 @@
 "a11y_jump_to_bottom" = "Spring naar einde";
 "a11y_jump_to_unread" = "Jump to unread";
 "a11y_jump_to_unread_messages" = "Jump to first unread message";
+"a11y_link" = "Link";
 "a11y_notifications_mentions_only" = "Alleen vermeldingen";
 "a11y_notifications_muted" = "Gedempt";
 "a11y_notifications_new_mentions" = "Nieuwe vermeldingen";
@@ -52,6 +53,7 @@
 "a11y_remove_reaction" = "Verwijder reactie met %1$@";
 "a11y_remove_reaction_with" = "Reactie met %1$@ verwijderen";
 "a11y_send_files" = "Bestanden verzenden";
+"a11y_send_sticker" = "Send sticker: %1$@";
 "a11y_sender_location" = "Sender location";
 "a11y_session_verification_time_limited_action_required" = "Time limited action required, you have one minute to verify";
 "a11y_settings_with_required_action" = "Settings, action required";
@@ -62,6 +64,7 @@
 "a11y_state_collapsed" = "Collapsed";
 "a11y_state_expanded" = "Expanded";
 "a11y_status" = "Status";
+"a11y_timeline_jumped_to_bottom" = "Jumped to newest message";
 "a11y_tombstoned_room" = "Tombstoned room";
 "a11y_user_menu" = "Gebruikersmenu";
 "a11y_video_preview" = "Video preview";
@@ -195,6 +198,7 @@
 "action_tap_for_options" = "Tik voor opties";
 "action_translate" = "Translate";
 "action_try_again" = "Probeer het opnieuw";
+"action_undo" = "Undo";
 "action_unpin" = "Losmaken";
 "action_video_call" = "Video call";
 "action_view" = "Bekijken";
@@ -269,6 +273,7 @@
 "common_file" = "Bestand";
 "common_file_deleted" = "File deleted";
 "common_file_saved" = "File saved";
+"common_forever" = "Forever";
 "common_forward_message" = "Bericht doorsturen";
 "common_forward_to" = "Forward to";
 "common_frequently_used" = "Frequently used";
@@ -282,6 +287,7 @@
 "common_leaving_room" = "De kamer verlaten";
 "common_leaving_space" = "Leaving space";
 "common_line_copied_to_clipboard" = "Line copied to clipboard";
+"common_link" = "Link";
 "common_link_copied_to_clipboard" = "Link gekopieerd naar klembord";
 "common_link_new_device" = "Link new device";
 "common_live_location" = "Live location";
@@ -320,7 +326,7 @@
 "common_please_wait" = "Even geduld...";
 "common_poll_end_confirmation" = "Weet je zeker dat je deze peiling wilt beëindigen?";
 "common_poll_summary" = "Peiling: %1$@";
-"common_poll_summary_prefix" = "Poll";
+"common_poll_summary_prefix" = "Peiling";
 "common_poll_total_votes" = "Totaal aantal stemmen: %1$@";
 "common_poll_undisclosed_text" = "Resultaten worden getoond nadat de peiling is afgelopen";
 "common_preparing" = "Preparing…";
@@ -378,6 +384,7 @@
 "common_spoiler" = "Spoiler";
 "common_starting_chat" = "Chat starten…";
 "common_sticker" = "Sticker";
+"common_stickers" = "Stickers";
 "common_success" = "Geslaagd";
 "common_suggested" = "Suggested";
 "common_suggestions" = "Suggesties";
@@ -540,7 +547,7 @@
 "notification_mentioned_you_body" = "Heeft je genoemd: %1$@";
 "notification_reaction_body" = "Reageerde met %1$@";
 "notification_received_while_offline_ios" = "You received one or more notifications while offline.";
-"notification_room_action_mark_as_read" = "Markeren als gelezen";
+"notification_room_action_mark_as_read" = "Mark as read";
 "notification_room_action_quick_reply" = "Snel antwoord";
 "notification_room_invite_body" = "Nodigde je uit om tot de kamer toe te treden";
 "notification_room_invite_body_with_sender" = "%1$@ nodigde je uit om tot de kamer toe te treden";
@@ -751,7 +758,7 @@
 "screen_create_poll_question_desc" = "Vraag of onderwerp";
 "screen_create_poll_question_hint" = "Waar gaat de peiling over?";
 "screen_create_poll_remove_accessibility_label" = "Remove %1$@";
-"screen_create_poll_settings_section_title" = "Settings";
+"screen_create_poll_settings_section_title" = "Instellingen";
 "screen_create_poll_title" = "Peiling maken";
 "screen_create_poll_votes_allowed_per_person" = "Votes allowed per person";
 "screen_create_room_action_create_room" = "Nieuwe kamer";
@@ -842,7 +849,7 @@
 "screen_encryption_reset_bullet_3" = "Je moet al je bestaande apparaten en contacten opnieuw verifiëren";
 "screen_encryption_reset_bullet_4" = "Any devices you’re signed in to will need to be reconfirmed";
 "screen_encryption_reset_footer" = "Stel je identiteit alleen opnieuw in als je geen toegang hebt tot een ander aangemeld apparaat en je je herstelsleutel kwijt bent.";
-"screen_encryption_reset_no_chats_message" = "It looks like you don’t have any chats yet. If this is correct, you can safely proceed with resetting your digital identity";
+"screen_encryption_reset_no_chats_message" = "It looks like you don’t have any encrypted chats yet. If this is correct, you can safely proceed with resetting your digital identity.";
 "screen_encryption_reset_no_options_subtitle" = "You don’t have access to any other verified devices or a recovery key, so you’ll need to reset your digital identity to continue using the app.";
 "screen_encryption_reset_no_options_title" = "You need to reset your digital identity";
 "screen_encryption_reset_subtitle" = "If you don’t have access to any other verified devices and you don’t have your recovery key, then you’ll need to reset your digital identity to continue using the app.";
@@ -851,7 +858,6 @@
 "screen_home_tab_search" = "Search";
 "screen_home_tab_spaces" = "Spaces";
 "screen_identity_confirmation_cannot_confirm" = "Kan ik dit niet bevestigen?";
-"screen_identity_confirmation_create_new_recovery_key" = "Maak een nieuwe herstelsleutel";
 "screen_identity_confirmation_sign_out" = "Sign out";
 "screen_identity_confirmation_subtitle" = "Verifieer dit apparaat om beveiligde berichten in te stellen.";
 "screen_identity_confirmation_title" = "Bevestig dat jij het bent";
@@ -910,7 +916,7 @@
 "screen_join_room_subtitle_no_preview" = "Je moet lid zijn van deze kamer om de berichtgeschiedenis te bekijken.";
 "screen_join_room_title_knock" = "Wil je tot deze kamer toetreden?";
 "screen_join_room_title_no_preview" = "Voorbeeld is niet beschikbaar";
-"screen_key_backup_disable_confirmation_action_turn_off" = "Uitschakelen";
+"screen_key_backup_disable_confirmation_action_turn_off" = "Delete";
 "screen_key_backup_disable_confirmation_description" = "Je verliest je versleutelde berichten als je bent uitgelogd op alle apparaten.";
 "screen_key_backup_disable_confirmation_title" = "Weet je zeker dat je de back-up wilt uitschakelen?";
 "screen_key_backup_disable_description" = "Als je de back-up uitschakelt, verwijder je de back-up van je huidige versleuteling en schakel je andere beveiligingsfuncties uit. In dit geval zul je:";
@@ -946,6 +952,8 @@
 "screen_labs_enable_gallery_description" = "Send multiple images or videos in one go. Stable on mobile, but not yet supported by web.";
 "screen_labs_enable_knocking" = "Ask to join";
 "screen_labs_enable_knocking_description" = "Users can request access to a room that is not open for anyone to join. Stable on mobile, web implementation exists but is experimental.";
+"screen_labs_enable_native_calls" = "Enable native Element Call";
+"screen_labs_enable_native_calls_description_ios" = "Get the latest calling features and an updated interface developed specifically for iOS.";
 "screen_labs_enable_threads" = "Gesprek antwoorden inschakelen";
 "screen_labs_enable_threads_description" = "The app will restart to apply this change.";
 "screen_labs_header_description" = "Try out our latest ideas in development. These features are not finalised; they may be unstable, may change.";
@@ -1029,6 +1037,12 @@
 "screen_media_details_uploaded_on" = "Uploaded on";
 "screen_media_picker_error_failed_selection" = "Het selecteren van media is mislukt. Probeer het opnieuw.";
 "screen_media_upload_preview_a11y_draw" = "Draw";
+"screen_media_upload_preview_a11y_markup_blur" = "Blur";
+"screen_media_upload_preview_a11y_markup_color" = "Pick a colour";
+"screen_media_upload_preview_a11y_markup_open" = "Draw on image";
+"screen_media_upload_preview_a11y_markup_pen_regular" = "Regular pen";
+"screen_media_upload_preview_a11y_markup_pen_thick" = "Thick pen";
+"screen_media_upload_preview_a11y_markup_pen_thin" = "Thin pen";
 "screen_media_upload_preview_caption_warning" = "Captions might not be visible to people using older apps.";
 "screen_media_upload_preview_change_video_quality_prompt" = "Tap to change the video upload quality";
 "screen_media_upload_preview_error_could_not_be_uploaded" = "The file could not be uploaded.";
@@ -1048,7 +1062,7 @@
 "screen_missing_key_backup_step_4" = "Follow the instructions to enable your key storage";
 "screen_missing_key_backup_step_5" = "Come back to %1$@";
 "screen_missing_key_backup_title" = "Enable your key storage before proceeding to %1$@";
-"screen_moderation_and_safety_invites_heading" = "Invites";
+"screen_moderation_and_safety_invites_heading" = "Uitnodigingen";
 "screen_moderation_and_safety_other_users_heading" = "Other users";
 "screen_moderation_and_safety_share_presence_heading" = "Your appearance";
 "screen_multi_account_announcement_action" = "Add account";
@@ -1198,7 +1212,6 @@
 "screen_recovery_key_check_subtitle" = "Enter the recovery key you’ve saved to make sure that it’s correct and active.";
 "screen_recovery_key_check_success_title" = "Your recovery key is active";
 "screen_recovery_key_check_title" = "Check your recovery key";
-"screen_recovery_key_confirm_create_new_recovery_key" = "Maak een nieuwe herstelsleutel";
 "screen_recovery_key_confirm_description" = "Zorg ervoor dat niemand dit scherm kan zien!";
 "screen_recovery_key_confirm_error_content" = "Probeer het opnieuw om toegang tot je sleutelopslag te bevestigen.";
 "screen_recovery_key_confirm_error_title" = "Onjuiste herstelsleutel";
@@ -1299,9 +1312,6 @@
 "screen_room_confirm_removal_reason_supporting_text" = "(Optional)";
 "screen_room_confirm_removal_title" = "Remove message?";
 "screen_room_details_add_topic_title" = "Onderwerp toevoegen";
-"screen_room_details_audio_push_to_talk" = "Push to talk";
-"screen_room_details_audio_title" = "Room Audio";
-"screen_room_details_audio_video_calls" = "Video calls";
 "screen_room_details_badge_encrypted" = "Versleuteld";
 "screen_room_details_badge_not_encrypted" = "Niet versleuteld";
 "screen_room_details_badge_public" = "Openbare kamer";
@@ -1320,6 +1330,7 @@
 "screen_room_details_leave_conversation_title" = "Gesprek verlaten";
 "screen_room_details_leave_room_title" = "Kamer verlaten";
 "screen_room_details_media_gallery_title" = "Media en bestanden";
+"screen_room_details_message_retention_title" = "Message retention";
 "screen_room_details_notification_mode_custom" = "Aangepast";
 "screen_room_details_notification_mode_default" = "Standaard";
 "screen_room_details_notification_title" = "Meldingen";
@@ -1342,6 +1353,9 @@
 "screen_room_error_failed_retrieving_user_details" = "Kon gebruikersgegevens niet ophalen";
 "screen_room_grouped_state_events_expand" = "Expand";
 "screen_room_grouped_state_events_reduce" = "Reduce";
+"screen_room_image_packs_title" = "Emoji and stickers";
+"screen_room_image_packs_usage_emoji" = "Emoji";
+"screen_room_image_packs_usage_stickers" = "Stickers";
 "screen_room_invite_again_alert_message" = "Wil je ze terug uitnodigen?";
 "screen_room_invite_again_alert_title" = "Je bent alleen in deze chat";
 "screen_room_live_location_banner" = "Sharing live location";
@@ -1413,6 +1427,7 @@
 "screen_room_roles_and_permissions_space_details" = "Space details";
 "screen_room_roles_and_permissions_title" = "Rollen en rechten";
 "screen_room_select_error_cannot_load_rooms" = "The room list associated with this account cannot be loaded.";
+"screen_room_select_search_placeholder" = "Search chats…";
 "screen_room_single_knock_request_accept_button_title" = "Accepteren";
 "screen_room_single_knock_request_title" = "%1$@ wants to join this room";
 "screen_room_single_knock_request_view_button_title" = "Bekijken";
@@ -1461,7 +1476,7 @@
 "screen_roomlist_filter_unreads_empty_state_title" = "Gefeliciteerd!\nJe hebt geen ongelezen berichten!";
 "screen_roomlist_knock_event_sent_description" = "Verzoek om toe te treden verzonden";
 "screen_roomlist_main_space_title" = "Chats";
-"screen_roomlist_mark_as_read" = "Markeren als gelezen";
+"screen_roomlist_mark_as_read" = "Mark as read";
 "screen_roomlist_mark_as_unread" = "Markeren als ongelezen";
 "screen_roomlist_tombstoned_room_description" = "This room has been upgraded";
 "screen_roomlist_your_spaces" = "Your spaces";
@@ -1549,10 +1564,13 @@
 "screen_session_verification_waiting_subtitle" = "Once accepted you’ll be able to continue with the verification.";
 "screen_session_verification_waiting_to_accept_title" = "Wachten om verzoek te accepteren";
 "screen_settings_add_account" = "Add account";
+"screen_settings_message_text_size_adjust_size" = "Adjust size";
+"screen_settings_message_text_size_default_description" = "Default text size is %1$d.";
+"screen_settings_message_text_size_title" = "Message text size";
 "screen_settings_user_status_away" = "Away";
 "screen_settings_user_status_be_right_back" = "Be right back";
 "screen_settings_user_status_custom" = "Custom…";
-"screen_settings_user_status_custom_hint" = "Custom status…";
+"screen_settings_user_status_custom_hint" = "Status (required)";
 "screen_settings_user_status_focus_time" = "Focus time";
 "screen_settings_user_status_in_a_meeting" = "In a meeting";
 "screen_settings_user_status_on_the_road" = "On the road";
@@ -1583,13 +1601,13 @@
 "screen_signout_key_backup_ongoing_subtitle" = "Wacht tot dit voltooid is voordat je uitlogt.";
 "screen_signout_key_backup_ongoing_title" = "De backup van je sleutels is nog bezig";
 "screen_signout_other_verified_device_dialog_content" = "Make sure you always have access to another verified device or your recovery key to avoid losing your encrypted chat history.";
-"screen_signout_other_verified_device_dialog_title" = "Are you sure you want to remove this device?";
+"screen_signout_other_verified_device_dialog_title" = "Remove this device from your account?";
 "screen_signout_preference_item" = "Uitloggen";
 "screen_signout_recovery_disabled_subtitle" = "Je staat op het punt uit te loggen bij je laatste sessie. Als je je nu uitlogt, verlies je de toegang tot je versleutelde berichten.";
 "screen_signout_recovery_disabled_title" = "Herstelmogelijkheid niet ingesteld";
 "screen_signout_save_recovery_key_action_check" = "Check your recovery key";
 "screen_signout_save_recovery_key_action_continue" = "Continue to remove this device";
-"screen_signout_save_recovery_key_action_generate" = "Generate new recovery key";
+"screen_signout_save_recovery_key_action_generate" = "Create new recovery key";
 "screen_signout_save_recovery_key_subtitle" = "Je staat op het punt uit te loggen bij je laatste sessie. Als je je nu uitlogt, kan het dat je de toegang tot je versleutelde berichten verliest.";
 "screen_signout_save_recovery_key_title" = "Heb je je herstelsleutel opgeslagen?";
 "screen_space_add_room_action" = "Room";
@@ -1618,6 +1636,10 @@
 "screen_timeline_item_menu_send_failure_changed_identity" = "Bericht niet verzonden omdat %1$@'s geverifieerde identiteit is gewijzigd.";
 "screen_timeline_item_menu_send_failure_unsigned_device" = "Bericht niet verzonden omdat %1$@ niet alle apparaten heeft geverifieerd.";
 "screen_timeline_item_menu_send_failure_you_unsigned_device" = "Bericht is niet verzonden omdat je een of meerdere apparaten niet geverifieerd hebt";
+"screen_timeline_sample_answer" = "That’s because I ate one 🍪";
+"screen_timeline_sample_question" = "I baked a dozen cookies, but there are only 11 here 👀";
+"screen_timeline_sample_recipient" = "Sally";
+"screen_timeline_sample_sender" = "Bob";
 "screen_view_location_title" = "Locatie";
 "settings_rageshake" = "Schudden uit woede";
 "settings_rageshake_detection_threshold" = "Drempel voor detectie";

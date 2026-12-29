@@ -5,6 +5,7 @@
 import AVFoundation
 import Combine
 import Foundation
+import MatrixRustSDK
 import UIKit
 
 // AGENT-PLATFORM (Brief 0063): the single owner of a native call.
@@ -90,16 +91,34 @@ enum NativeCallFailure: Equatable {
     case couldNotConnectToCall
     /// The same, for a person answering or joining a call already running: they didn't start one.
     case couldNotConnectToJoin
+    /// AGENT-PLATFORM (1.0.5, SDK spiral.5/.6): the ring wasn't placed, over the one person Rust named. The screen
+    /// words it (it knows the name) and offers to set them aside and call again.
+    case ringRefused(NativeCallRingRefusal)
+    /// AGENT-PLATFORM (1.0.5): the ring wasn't placed: its key couldn't be shared.
+    case ringKeysNotShared
     case serverUnreachable
     case couldNotConnect
     case audioReset
     case disconnected
+
+    /// Why a join failed, as the call says it. AGENT-PLATFORM (1.0.5): a refused ring is said with its person.
+    init(joinError: MatrixRTCSessionError, notifyRoom: Bool) {
+        self = switch joinError {
+        // The starter's words only for the one who starts the call (a fresh call included).
+        case .joinConnection: notifyRoom ? .couldNotConnectToCall : .couldNotConnectToJoin
+        case .ringRefused(let refusal): .ringRefused(refusal)
+        case .ringKeysNotShared: .ringKeysNotShared
+        case .roomInvalid, .sdkError: .couldNotJoin
+        }
+    }
 
     var localizedDescription: String {
         switch self {
         case .couldNotJoin: UntranslatedL10n.screenNativeCallFailureJoin
         case .couldNotConnectToCall: UntranslatedL10n.screenNativeCallFailureJoinConnection
         case .couldNotConnectToJoin: UntranslatedL10n.screenNativeCallFailureJoiningConnection
+        // The screen names the person (`NativeCallScreenViewModel.ringRefusedAlert`); this is the words without a name.
+        case .ringRefused, .ringKeysNotShared: UntranslatedL10n.screenNativeCallRingRefusedKeys
         case .serverUnreachable: UntranslatedL10n.screenNativeCallFailureServer
         case .couldNotConnect: UntranslatedL10n.screenNativeCallFailureConnect
         case .audioReset: UntranslatedL10n.screenNativeCallFailureAudioReset
@@ -112,25 +131,22 @@ enum NativeCallFailure: Equatable {
 protocol NativeCallSessionDelegate: AnyObject {
     func nativeCallSession(_ session: NativeCallSession, didChangeState state: NativeCallSessionState)
     func nativeCallSession(_ session: NativeCallSession, didChangeParticipants participants: [NativeCallParticipant])
-    /// A membership's language changed with the roster equal (ADR-0094 A.1): a peer switched «Я говорю» mid-call.
-    func nativeCallSessionDidChangeParticipantLanguages(_ session: NativeCallSession)
     /// The join rang the room; declines for this notification mean the callee
     /// refused the call.
     func nativeCallSession(_ session: NativeCallSession, didSendRingNotification eventID: String)
     /// The produced-translation union or the user's listening choice
     /// changed (Brief 0063 Slice 4) — the picker re-renders.
-    func nativeCallSession(_ session: NativeCallSession, didChangeListening listening: NativeCallListeningState)
+    func nativeCallSession(_ session: NativeCallSession, didChangeListening listening: SpiralCallListening)
     /// Slice 5 — who is on screen and which stream belongs to them.
     func nativeCallSession(_ session: NativeCallSession, didChangeVideoTiles tiles: [NativeCallVideoTile])
     /// An agent attached, left, or the runtime applied a reconfigure — the
     /// Agent Center's REST snapshot is stale (ADR-0071 D8).
     func nativeCallSessionDidChangeAgentState(_ session: NativeCallSession)
-    /// Phase 1 — the agents' claims and live signals changed (see
-    /// `NativeCallAgentClaims`): the block's wave is `claimed ∧ speaking`
-    /// (the `SpiralAgentDock` rule), the paused set is Phase 4's gap, and
-    /// the recording set is the call-wide REC truth the owner-scoped REST
-    /// list cannot provide.
-    func nativeCallSession(_ session: NativeCallSession, didChangeAgentClaims claims: NativeCallAgentClaims)
+    /// Phase 1 — the call's agents changed, by their documents, the languages people publish or who speaks (see
+    /// `NativeCallAgents`): everything the call shows of its assistants reads this.
+    func nativeCallSession(_ session: NativeCallSession, didChangeAgents agents: NativeCallAgents)
+    /// Whom the call is with, in a chat with nobody but assistants; told before anything else of the same moment.
+    func nativeCallSession(_ session: NativeCallSession, didChangeParty party: NativeCallParty)
     /// Camera video is live for at least one participant.
     func nativeCallSession(_ session: NativeCallSession, didChangeActiveVideo hasActiveVideo: Bool, isSpeakerEnabled: Bool)
     /// The transport's link-quality verdict changed — the meta line's
@@ -139,41 +155,15 @@ protocol NativeCallSessionDelegate: AnyObject {
     /// A video call's camera could not start at connect time and the call
     /// went on as audio (audit T3). The screen owes the user that sentence —
     /// silence here meant "asked for video, got audio, no explanation" — and
-    /// the camera button remains the retry. Default no-op: only the call
-    /// screen has a face to say it with.
+    /// the camera button remains the retry. Never for a camera iOS doesn't
+    /// allow (1.0.5): that is said at a tap on its button alone. Default
+    /// no-op: only the call screen has a face to say it with.
     func nativeCallSessionDidDowngradeToAudio(_ session: NativeCallSession)
 }
 
 extension NativeCallSessionDelegate {
+    func nativeCallSession(_ session: NativeCallSession, didChangeParty party: NativeCallParty) { }
     func nativeCallSessionDidDowngradeToAudio(_ session: NativeCallSession) { }
-}
-
-/// What the listening switch renders: the languages the call's agents
-/// currently produce (named, never picked) and the resolved channel.
-/// Client-only, never persisted, never sent to the backend.
-nonisolated struct NativeCallListeningState: Equatable {
-    var producedLanguages: [String] = []
-    /// The RESOLVED channel (choice × whether anything is produced) — what
-    /// the ears actually get. The header renders it, not the raw choice.
-    var channel: NativeCallListeningChannel = .original
-    /// Speakers this device hears in translation — covered by a live
-    /// Live-style agent's document (Brief 0066 rev. 2) — with the language.
-    /// Their raw microphones are quiet on this device for as long as they
-    /// are in here, and their roster rows say "Covered in X" so the eyes
-    /// agree with the ears. Empty in the `original` channel.
-    var translatedSpeakers: [String: String] = [:]
-    /// Covered speakers on the air with no lane of theirs airing, though
-    /// one aired here before: their original is back at unity (fail
-    /// audible). Always ⊆ translated.
-    var falteredSpeakers: Set<String> = []
-    /// The agents (by MXID) whose lane that is — their block, and only
-    /// theirs, says the translation faltered.
-    var falteredAgents: Set<String> = []
-    /// Covered speakers none of whose lanes aired here after 4 s of their
-    /// speech (`NativeCallUnairedCoverage`): heard in full, "not
-    /// translated" rather than faltered — nothing on screen says it.
-    /// Always ⊆ translated.
-    var unairedSpeakers: Set<String> = []
 }
 
 /// A participant as rendered by the call UI.
@@ -225,6 +215,59 @@ nonisolated struct NativeCallParticipant: Identifiable, Hashable {
     /// theirs). Their row and tile say "Reconnecting…" — the reason their
     /// picture went dark or their voice cut out.
     var isReconnecting = false
+
+    /// AGENT-PLATFORM (1.0.5): what every microphone mark asks. Before their media is here, and under a hold, a microphone that
+    /// isn't on says nothing about the person.
+    var isMuted: Bool {
+        mediaState == .connected && !isOnHold && !isAudioEnabled
+    }
+}
+
+/// AGENT-PLATFORM (1.0.5): what a call's start is to do with the microphone and the camera, as the person last asked while it
+/// was connecting. The transport has neither yet, so a change then would be lost and the start would turn them on after it.
+nonisolated struct NativeCallStartIntent {
+    enum Step {
+        case waiting
+        case starting
+        case done
+    }
+
+    /// Nil once the start has got to it. A call answered on a locked phone can be muted before its session has begun.
+    var microphone: Bool? = true
+    var isMicrophoneStartedMuted = false
+    /// Nil: as the kind of call says.
+    var camera: Bool?
+    var cameraStep = Step.waiting
+}
+
+/// AGENT-PLATFORM (1.0.5): what was last asked of the microphone or of the camera, for as long as it hasn't landed: until then
+/// the engine says what was before. A hold that begins meanwhile gives back what was wished, not what the engine says.
+private nonisolated struct MediaAsk {
+    private(set) var isOn: Bool?
+    private var number = 0
+
+    mutating func begin(_ isOn: Bool) -> Int {
+        self.isOn = isOn
+        number += 1
+        return number
+    }
+
+    /// It has landed or failed. A newer one goes on.
+    mutating func end(_ ask: Int) {
+        if isNewest(ask) { isOn = nil }
+    }
+
+    func isNewest(_ ask: Int) -> Bool {
+        ask == number
+    }
+}
+
+/// AGENT-PLATFORM (1.0.5): iOS's question for the camera.
+private struct CameraQuestion {
+    /// The camera is wished for and nobody was asked for it yet: off until the question is answered.
+    var isWaitedFor = false
+    /// The question while it is up.
+    var answer: Task<Bool, Never>?
 }
 
 @MainActor
@@ -234,8 +277,8 @@ final class NativeCallSession: NSObject {
     /// encryption" only when there is encryption to set up).
     let isRoomEncrypted: Bool
     /// Whether the join notifies the room: the flow's call, except that a
-    /// join whose room's call is only this device's own membership starts a
-    /// fresh call instead (`start()`).
+    /// join of a room's call nobody else is in starts a fresh call instead
+    /// (`start()`).
     private var notifyRoom: Bool
     /// Answering a ring, not joining a call already running in the room.
     /// Both join without notifying; only a group join may then wait alone
@@ -255,11 +298,23 @@ final class NativeCallSession: NSObject {
     private var isRepublishingLanguage = false
     /// A failed republish is sent again after this, doubling up to `languageRetryLimit` times while in the call.
     private let languageRetryDelay: Duration
+    /// AGENT-PLATFORM (1.0.5): whether the app is in front; a camera that fails to come back outside it stays paused.
+    private let isAppActive: @MainActor () -> Bool
+    /// AGENT-PLATFORM (1.0.5): how long after it comes on outside the app the camera must be capturing.
+    private let cameraCaptureCheckDelay: Duration
+    private let cameraPauseRetryDelay: Duration
+    /// AGENT-PLATFORM (1.0.5): the turn a look at the camera waits (`scheduleCameraStep`); tests decide whose ends first.
+    private let cameraTurn: @MainActor () async -> Void
+    /// How long the end cue plays before the teardown; nil for the cue's own length.
+    private let endToneDuration: Duration?
     private var languageRetryAttempt = 0
     @CancellableTask private var languageRetryTask: Task<Void, Never>?
     /// ALL inputs the derived state depends on — mutated ONLY through
     /// `updateInputs`, which re-derives everything on every change.
     private var inputs = NativeCallDerivationInputs()
+    /// The memories of Rust's rules, and what they last said of `inputs`.
+    private var folds = NativeCallFolds()
+    private var look = NativeCallLook()
     /// The last applied subscription plan; a derivation that produces the
     /// same plan skips the transport round-trip.
     /// The plan the transport has actually accepted.
@@ -330,13 +385,6 @@ final class NativeCallSession: NSObject {
         }
     }
 
-    /// Whether a remote MatrixRTC membership has ever been visible. This is
-    /// what turns "nobody joined yet" into "everybody left".
-    private var hadRemoteParticipant = false
-    /// Whether anybody the call is with is in it now, as the peer wait
-    /// counts them: the peer by the leave rules' presence, or for a human
-    /// peer anyone on the SFU at all.
-    private var isAnyoneInCall = false
     /// A call joined rather than started, from the end of `start()`.
     private var waitsForPeer = false
     // periphery:ignore - auto cancels when reassigned
@@ -345,8 +393,11 @@ final class NativeCallSession: NSObject {
     @CancellableTask private var unansweredRingTask: Task<Void, Never>?
     // periphery:ignore - auto cancels when reassigned
     @CancellableTask private var reconnectTimeoutTask: Task<Void, Never>?
-    /// The next look for a speaker crossing the never-aired release (`NativeCallUnairedCoverage`).
-    @CancellableTask private var unairedReleaseTask: Task<Void, Never>?
+    /// The next look at unchanged inputs: a rule waits on the clock (a speaker still talking under a lane that never airs,
+    /// an assistant missing after a reconnect), with no input write of its own to come.
+    let nextLook: SpiralCallNextLook
+    private let clock: SpiralCallClock
+    private var hasLooked = false
     /// The subscription worker. Deliberately NOT `@CancellableTask`: that
     /// wrapper cancels on assignment, and the worker clears its own handle
     /// when it converges — it would cancel itself mid-walk.
@@ -359,6 +410,12 @@ final class NativeCallSession: NSObject {
     /// still installed: the key provider is keyed by identity, not by an
     /// established connection, so late-joining media decrypts immediately.
     private var isConnected = false
+    let microphoneAccess: NativeCallMicrophoneAccess
+    let cameraAccess: NativeCallCameraAccess
+    /// The call was joined with the microphone off because iOS doesn't allow it (yet); cleared once it is turned on.
+    private(set) var joinedMuted = false
+    /// AGENT-PLATFORM (1.0.5): what the start is to do with the microphone and the camera it hasn't got to yet.
+    private var startIntent = NativeCallStartIntent()
     /// Video side effects wait until initial local media has settled. Otherwise
     /// an early membership update flips a video call to audio before its camera
     /// has even been requested.
@@ -418,10 +475,6 @@ final class NativeCallSession: NSObject {
         }
     }
 
-    /// The memberships' languages as the roster was last told them. A peer's «Я говорю» changes only a membership's
-    /// language, which no participant carries, so an equal roster would keep the old language on this phone.
-    private var toldMembershipLanguages: [String: String] = [:]
-
     private(set) var videoTiles: [NativeCallVideoTile] = [] {
         didSet {
             guard videoTiles != oldValue else { return }
@@ -443,13 +496,21 @@ final class NativeCallSession: NSObject {
     /// there is no doorbell to debounce here. One value so a claim change
     /// and a speaking change cannot race each other into the delegate out
     /// of order.
-    private(set) var agentClaims = NativeCallAgentClaims() {
+    private(set) var agents = NativeCallAgents() {
         didSet {
-            guard agentClaims != oldValue else { return }
-            delegate?.nativeCallSession(self, didChangeAgentClaims: agentClaims)
+            guard agents != oldValue else { return }
+            delegate?.nativeCallSession(self, didChangeAgents: agents)
         }
     }
     
+    /// Known from the start, before anybody has answered, so that the screen comes up as what it is.
+    private(set) var party = NativeCallParty() {
+        didSet {
+            guard party != oldValue else { return }
+            delegate?.nativeCallSession(self, didChangeParty: party)
+        }
+    }
+
     private var hasActiveVideo: Bool? {
         didSet {
             guard let hasActiveVideo, hasActiveVideo != oldValue else { return }
@@ -470,7 +531,7 @@ final class NativeCallSession: NSObject {
 
     /// Brief 0063 Slice 4: personal listening. The choice lives only in
     /// this session object — client-side, per-call, never persisted.
-    private(set) var listening = NativeCallListeningState() {
+    private(set) var listening = SpiralCallListening.original {
         didSet {
             guard listening != oldValue else { return }
             delegate?.nativeCallSession(self, didChangeListening: listening)
@@ -492,7 +553,7 @@ final class NativeCallSession: NSObject {
         if case .ended = state { return }
         guard inputs.stagedUserID != userID else { return }
         inputs.stagedUserID = userID
-        applySubscriptionPlanIfChanged(NativeCallStateDerivation.derive(inputs).subscriptionPlan)
+        applySubscriptionPlanIfChanged(NativeCallStateDerivation.derive(inputs, look: look).subscriptionPlan)
     }
 
     /// THE single choke point for state: every event handler mutates the
@@ -509,22 +570,32 @@ final class NativeCallSession: NSObject {
         // input write so a membership or key event never derives against
         // yesterday's media picture (the transport connects concurrently
         // with the MatrixRTC join and has no event for "already there").
+        // The link is read before and after the people: a reconnect empties
+        // them on another thread, and an emptied roster beside a link read
+        // as up says that everybody left.
+        pending.link = transport.link
         pending.transportParticipants = transport.remoteParticipants
         pending.transportTracks = transport.remoteTracks
+        if pending.link == .up {
+            pending.link = transport.link
+        }
         pending.isLocalSpeaking = transport.isLocalSpeaking
         pending.localConnectionQuality = transport.localConnectionQuality
         pending.isMicrophoneEnabled = transport.isMicrophoneEnabled
         pending.isCameraEnabled = transport.isCameraEnabled
         pending.transportLocalIdentity = transport.localIdentity
         mutate(&pending)
-        // The lane memory (Brief 0066 rev. 2) is the one derived fact that
-        // needs yesterday: it is folded into the inputs here, from the same
-        // snapshot the derivation reads, so it is never one write behind.
-        pending.lanesSeenLive = NativeCallStateDerivation.lanesSeenLive(previous: inputs.lanesSeenLive, inputs: pending)
-        pending.unairedCoverage = NativeCallStateDerivation.unairedCoverage(previous: inputs.unairedCoverage, inputs: pending, now: Date())
-        scheduleUnairedRelease(pending.unairedCoverage)
         pending.departedIdentities = NativeCallStateDerivation.departedIdentities(previous: inputs, inputs: pending)
-        guard pending != inputs else { return }
+        // Rust's folds look at every change, and at the time they name: what they answer may move with the clock alone.
+        // Most writes carry nothing new (every transport event writes), so they cost a comparison.
+        let now = clock.now
+        let isLookDue = nextLook.time.map { $0 <= now } ?? !hasLooked
+        guard pending != inputs || isLookDue else { return }
+        hasLooked = true
+        let (look, next) = folds.look(at: pending, now: now)
+        nextLook.set(next) { [weak self] in self?.updateInputs { _ in } }
+        guard pending != inputs || look != self.look else { return }
+        self.look = look
         // Rooms of any size are native (ADR-0079 D3); crossing the ring
         // limit mid-call changes nothing, but the grid past it is only
         // eyeballed, so the crossing is worth a trace.
@@ -532,34 +603,24 @@ final class NativeCallSession: NSObject {
            inputs.memberships.count <= NativeCallConfiguration.ringMemberLimit {
             MXLog.info("MatrixRTC membership count crossed the ring limit: \(pending.memberships.count)")
         }
+        // AGENT-PLATFORM (1.0.5): every change of our camera, and a camera on while nobody can see the call, is
+        // looked at again (`scheduleCameraStep`).
+        let isCameraStepDue = !isCameraStepRunning
+            && (pending.isCameraEnabled != inputs.isCameraEnabled || (!isCallSeen && pending.isCameraEnabled))
         inputs = pending
+        if isCameraStepDue { scheduleCameraStep() }
 
-        let derived = NativeCallStateDerivation.derive(inputs)
+        let derived = NativeCallStateDerivation.derive(inputs, look: look)
+        party = NativeCallParty(agents: look.party.agents, areOwn: look.party.areOwn)
         listening = derived.listening
-        let isRosterChanged = participants != derived.participants
         participants = derived.participants
-        tellMembershipLanguages(isRosterChanged: isRosterChanged)
         videoTiles = derived.videoTiles
         agentStateDocuments = derived.agentStateDocuments
-        agentClaims = derived.agentClaims
+        agents = derived.agents
         connectionQuality = derived.connectionQuality
         applySubscriptionPlanIfChanged(derived.subscriptionPlan)
-        applyDirectCallPresence(derived)
-        applyGroupCallPresence(derived)
+        applyParty()
         applyVideoState(derived)
-    }
-
-    /// A covered speaker still talking crosses the release threshold with no input write of its own: look again then.
-    private func scheduleUnairedRelease(_ coverage: [NativeCallCoverageKey: NativeCallUnairedCoverage]) {
-        guard let release = coverage.values.compactMap(\.releaseDate).min() else {
-            unairedReleaseTask = nil
-            return
-        }
-        unairedReleaseTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(max(0, release.timeIntervalSinceNow) + 0.05))
-            guard !Task.isCancelled else { return }
-            self?.updateInputs { _ in }
-        }
     }
 
     private func applyVideoState(_ derived: NativeCallDerivedState) {
@@ -571,84 +632,41 @@ final class NativeCallSession: NSObject {
         hasActiveVideo = derived.hasActiveVideo
     }
 
-    /// The DM telephone semantics, applied from DERIVED presence rather
-    /// than from whichever handler happened to notice a change.
+    /// The telephone's part of a call: MatrixRTC has a conference's, where nobody's leave ends the session for anyone else.
     ///
-    /// MatrixRTC has conference semantics: nobody's leave ends the session
-    /// for anyone else. A DM needs a ring a peer ANSWERS and a hang-up when
-    /// the last peer leaves. Both used to be imperative helpers poked from
-    /// five event handlers, each rebuilding its own view of presence — the
-    /// shape this derivation exists to delete, and the reason an attached
-    /// agent answered the ring on the callee's behalf.
-    ///
-    /// The media-level half matters for the hang-up: a killed app never
-    /// sends its membership leave, but the SFU notices the dead connection
-    /// within seconds — so presence is memberships OR media, and both are
-    /// role-filtered.
-    private func applyDirectCallPresence(_ derived: NativeCallDerivedState) {
-        guard configuration.scope.isOneToOne else { return }
-
-        // The peer is whoever the DM is WITH. With one's own assistant that
-        // is the agent (operator, 2026-09-11: the call rang out while the
-        // agent sat in the room); in a DM with a human an agent only
-        // attaches, and only the human answers or ends the call.
-        let peerIsPresent: Bool
-        let peerHasAnswered: Bool
-        switch configuration.scope {
-        case .assistant:
-            peerIsPresent = derived.hasAgentRemote
-            peerHasAnswered = derived.hasAuthorizedAgentRemote
-        case .direct, .group:
-            peerIsPresent = derived.hasHumanRemote
-            peerHasAnswered = derived.hasAuthorizedHumanRemote
-        }
-
-        isAnyoneInCall = peerIsPresent || (configuration.scope == .direct && derived.hasHumanOnTransport)
-        updatePeerWait()
-        if peerIsPresent {
-            hadRemoteParticipant = true
-        }
-
-        if peerHasAnswered, case .ringing = unheldState {
-            unansweredRingTask = nil
-            unheldState = .connected
+    /// Whom the call is with, whether they have answered and whether they are gone is Rust's, one for both apps
+    /// (`spiral_call_party`): an assistant beside a person, or one's own beside somebody else's, answers no ring and holds no
+    /// call open, a lost link hides people for a while and nobody left, and a call nobody answered is over by nothing but its
+    /// ring. What follows from the answer is the call's: its state, its timers and its end.
+    private func applyParty() {
+        guard !isStopping else { return }
+        if look.party.isOver {
+            MXLog.info("Everybody this call was with is gone, ending it")
+            Task { [weak self] in await self?.stopForNobodyThere() }
             return
         }
-
-        guard hadRemoteParticipant, !peerIsPresent else { return }
-        switch state {
-        case .connected, .reconnecting, .onHold:
-            MXLog.info("The remote participant left the DM call, ending it")
-            Task { [weak self] in await self?.stop(reason: .remoteEnded) }
-        default:
-            break
+        if look.party.isAnswered, case .ringing = unheldState {
+            unansweredRingTask = nil
+            unheldState = .connected
         }
+        updatePeerWait()
     }
 
-    /// Phase 4 — the group half of "an agent alone does not hold a call
-    /// open" (`18 · Call states`). Conference semantics let everyone leave
-    /// without ending the session for anyone else, so a call whose OTHER
-    /// humans have all gone would sit in a one-person conference with an
-    /// agent — possibly a recording one — for company. Once a human peer
-    /// has been seen, their collective departure ends the call here, with
-    /// its own reason so the outcome reads "Everyone left", not "ended".
-    private func applyGroupCallPresence(_ derived: NativeCallDerivedState) {
-        guard configuration.scope == .group else { return }
+    /// A one-to-one call's other side hung up; a group's others left. An agent alone holds no conference open (`18 · Call
+    /// states`).
+    private func stopForNobodyThere() async {
+        await stop(reason: configuration.scope == .group ? .everyoneLeft : .remoteEnded)
+    }
 
-        isAnyoneInCall = derived.hasHumanRemote || derived.hasHumanOnTransport
-        updatePeerWait()
-        if derived.hasHumanRemote {
-            hadRemoteParticipant = true
-        }
+    /// Who is in the chat of a call with nobody but assistants, whenever that changes.
+    func setChat(_ chat: SpiralAssistantChat) {
+        guard configuration.chat != nil else { return }
+        updateInputs { $0.chat = chat }
+    }
 
-        guard hadRemoteParticipant, !derived.hasHumanRemote else { return }
-        switch state {
-        case .connected, .reconnecting, .onHold:
-            MXLog.info("Every other human left the group call, ending it")
-            Task { [weak self] in await self?.stop(reason: .everyoneLeft) }
-        default:
-            break
-        }
+    /// The platform's list of the person's own agents, read during the call: it settles whose an agent is, after the answer too.
+    func setOwnAgents(_ ownAgents: SpiralOwnAgents) {
+        updateInputs { $0.ownAgents = ownAgents }
     }
 
     /// Transport state isn't pushed — it is RE-READ inside every input
@@ -674,12 +692,12 @@ final class NativeCallSession: NSObject {
     /// and a plan counts as applied only once the transport has accepted it.
     private func applySubscriptionPlanIfChanged(_ plan: NativeCallSubscriptionPlan) {
         guard plan != desiredSubscriptionPlan else { return }
-        // The ducking order is the timing now (Brief 0066 rev. 2): a
-        // document change with no track change must reach the microphones
-        // at once, not after the worker's backoff sleep. The walk below
-        // re-applies it as the self-heal for microphones that land later.
-        if plan.originalDucking != desiredSubscriptionPlan?.originalDucking {
-            transport.setOriginalDucking(plan.originalDucking)
+        // The gains are the timing now (Brief 0066 rev. 2): a document
+        // change with no track change must reach the microphones at once,
+        // not after the worker's backoff sleep. The walk below re-applies
+        // them as the self-heal for tracks that land later.
+        if plan.trackGains != desiredSubscriptionPlan?.trackGains {
+            transport.setTrackGains(plan.trackGains)
         }
         desiredSubscriptionPlan = plan
 
@@ -693,18 +711,14 @@ final class NativeCallSession: NSObject {
                 logSubscriptionPlan(next)
                 let applied = await transport.setSubscriptions(authorizedIdentities: next.authorizedIdentities,
                                                                stagedVideoIdentities: next.stagedVideoIdentities) { track in
-                    next.isTrackExcluded(identity: track.identity,
-                                         name: track.name,
-                                         kind: track.kind,
-                                         trackID: track.trackID,
-                                         source: track.source)
+                    next.isTrackExcluded(track)
                 }
-                // The ducking order rides every walk, applied or not: it is
-                // idempotent and self-heals per subscribed microphone, and
-                // gating it on `applied` let a video-quality refusal (which
+                // The gains ride every walk, applied or not: they are
+                // idempotent and self-heal per track object, and gating
+                // them on `applied` let a video-quality refusal (which
                 // routinely fails for a beat) hold a covered microphone at
                 // unity under the translation for the whole backoff.
-                transport.setOriginalDucking(next.originalDucking)
+                transport.setTrackGains(next.trackGains)
                 if applied {
                     appliedSubscriptionPlan = next
                     retryDelay = .seconds(1)
@@ -723,35 +737,16 @@ final class NativeCallSession: NSObject {
     }
 
     /// The one line that explains silence on a device: what the plan lets
-    /// through and what it refuses, per publication. Identities and track
-    /// names are Matrix IDs and lane labels — never content.
+    /// through and what it refuses, per publication.
     private func logSubscriptionPlan(_ plan: NativeCallSubscriptionPlan) {
-        var subscribed = 0
-        var unauthorized = 0
-        var excluded = 0
         for track in inputs.transportTracks {
-            guard plan.authorizedIdentities.contains(track.identity) else {
-                unauthorized += 1
-                MXLog.verbose("Call media refused (unauthorized): \(track.identity) \(track.name)")
-                continue
-            }
-            if plan.isTrackExcluded(identity: track.identity,
-                                    name: track.name,
-                                    kind: track.kind,
-                                    trackID: track.trackID,
-                                    source: track.source) {
-                excluded += 1
-                let reason = plan.staleTranslationTracks.contains(.init(identity: track.identity,
-                                                                        trackID: track.trackID,
-                                                                        name: track.name))
-                    ? "stale" : "policy"
-                MXLog.verbose("Call media refused (\(reason)): \(track.identity) \(track.name)")
-            } else {
-                subscribed += 1
-                MXLog.verbose("Call media allowed: \(track.identity) \(track.name)")
-            }
+            MXLog.verbose(plan.logLine(for: track))
         }
-        MXLog.info("Applying call media plan: channel \(plan.channel), \(subscribed) allowed, \(unauthorized) unauthorized, \(excluded) excluded")
+        let authorized = inputs.transportTracks.filter { plan.authorizedIdentities.contains($0.identity) }
+        let unauthorized = inputs.transportTracks.count - authorized.count
+        let excluded = authorized.count { plan.isTrackExcluded($0) }
+        let subscribed = authorized.count - excluded
+        MXLog.info("Applying call media plan: channel \(plan.channel ?? "original"), \(subscribed) allowed, \(unauthorized) unauthorized, \(excluded) excluded")
     }
 
     /// The transport when it can draw video. Handed to the ONE leaf view
@@ -760,10 +755,10 @@ final class NativeCallSession: NSObject {
         transport as? NativeCallVideoRendering
     }
 
-    /// The transport when it can report voice levels. Handed to the agent
-    /// block alone, which samples it at display rate while the wave shows.
+    /// How loud each voice is, for whatever draws one; read at display rate. Nil when the transport reads no levels: a
+    /// preview's drawings rest.
     var voiceLevelReader: NativeCallVoiceLevelReading? {
-        transport as? NativeCallVoiceLevelReading
+        transport is NativeCallVoiceLevelReading ? self : nil
     }
 
     init(rtcSession: MatrixRTCSessionProtocol,
@@ -771,7 +766,10 @@ final class NativeCallSession: NSObject {
          notifyRoom: Bool,
          isAnswer: Bool = false,
          configuration: NativeCallConfiguration,
+         ownAgents: SpiralOwnAgents = .notRead,
          transport: NativeCallTransportProtocol? = nil,
+         microphoneAccess: NativeCallMicrophoneAccess = .system,
+         cameraAccess: NativeCallCameraAccess = .system,
          unansweredRingDuration: Duration = .seconds(30),
          reconnectTimeoutDuration: Duration = .seconds(30),
          joinCeiling: Duration = .seconds(40),
@@ -782,15 +780,26 @@ final class NativeCallSession: NSObject {
          leaveTimeout: Duration = .seconds(4),
          transportDisconnectTimeout: Duration = .seconds(2),
          peerWaitDuration: Duration = .seconds(10),
-         languageRetryDelay: Duration = .seconds(2)) {
+         languageRetryDelay: Duration = .seconds(2),
+         cameraCaptureCheckDelay: Duration = .seconds(1),
+         cameraPauseRetryDelay: Duration = .milliseconds(500),
+         cameraTurn: @escaping @MainActor () async -> Void = { await Task.yield() },
+         endToneDuration: Duration? = nil,
+         clock: SpiralCallClock = .real,
+         isAppActive: @escaping @MainActor () -> Bool = { true }) {
         self.rtcSession = rtcSession
         self.isRoomEncrypted = isRoomEncrypted
         self.notifyRoom = notifyRoom
         self.isAnswer = isAnswer
         self.configuration = configuration
         self.transport = transport ?? LiveKitCallTransport(encryptMedia: isRoomEncrypted)
+        (self.microphoneAccess, self.cameraAccess) = (microphoneAccess, cameraAccess)
         inputs.ownIdentity = rtcSession.ownIdentity
         inputs.isRoomEncrypted = isRoomEncrypted
+        inputs.chat = configuration.chat
+        inputs.ownAgents = ownAgents
+        // A join may turn out to begin a call instead (`settleWhetherTheJoinRings`).
+        inputs.isJoined = notifyRoom ? false : isAnswer ? true : nil
         self.unansweredRingDuration = unansweredRingDuration
         self.reconnectTimeoutDuration = reconnectTimeoutDuration
         self.joinCeiling = joinCeiling
@@ -802,8 +811,19 @@ final class NativeCallSession: NSObject {
         self.transportDisconnectTimeout = transportDisconnectTimeout
         self.peerWaitDuration = peerWaitDuration
         self.languageRetryDelay = languageRetryDelay
+        self.cameraCaptureCheckDelay = cameraCaptureCheckDelay
+        self.cameraPauseRetryDelay = cameraPauseRetryDelay
+        self.cameraTurn = cameraTurn
+        self.endToneDuration = endToneDuration
+        (self.clock, nextLook) = (clock, SpiralCallNextLook(clock: clock))
+        self.isAppActive = isAppActive
 
         super.init()
+
+        // Whom the call is with, for its screen's first frame. The call's own memories begin with its first look.
+        var folds = folds
+        let opening = folds.look(at: inputs, now: clock.now).look.party
+        party = NativeCallParty(agents: opening.agents, areOwn: opening.areOwn)
 
         observeTransportEvents()
         observeProtocolUpdates()
@@ -829,6 +849,10 @@ final class NativeCallSession: NSObject {
     func start() async {
         // It suspends, so it goes before the guards below.
         await settleWhetherTheJoinRings()
+        if inputs.isJoined == nil { updateInputs { $0.isJoined = !notifyRoom } }
+        // Before the join rings anybody: nobody answers a caller still reading iOS's question, and the no-answer
+        // limit doesn't run meanwhile. The answer is read with the media; a join that rings nobody asks there.
+        if notifyRoom { _ = await microphoneAccess.isAllowed() }
         // The call can be over before this even runs — a CallKit end action
         // while the screen was still being built. Claiming the audio then takes
         // a hold that no teardown is left to give back, and the process-wide
@@ -838,7 +862,7 @@ final class NativeCallSession: NSObject {
 
         // CallKit activates the category configured at fulfil time, so the video
         // mode and the speaker default go in with the claim. AGENT-PLATFORM (407):
-        // one's own assistant starts on the speaker too.
+        // an assistant starts on the speaker too, one's own or not.
         audioOwner = NativeCallAudio.prepareForCallKit(media: configuration.media, scope: configuration.scope)
 
         let joined = await joinsWithinCeiling()
@@ -850,12 +874,11 @@ final class NativeCallSession: NSObject {
         switch joined {
         case .joined:
             break
-        case .failed(.joinConnection), .pastCeiling:
-            // The starter's words only for the one who starts the call (a fresh call included).
-            await failStart(notifyRoom ? .couldNotConnectToCall : .couldNotConnectToJoin)
+        case .failed(let error):
+            await failStart(NativeCallFailure(joinError: error, notifyRoom: notifyRoom))
             return
-        case .failed:
-            await failStart(.couldNotJoin)
+        case .pastCeiling:
+            await failStart(NativeCallFailure(joinError: .joinConnection, notifyRoom: notifyRoom))
             return
         }
         // A language changed while the join was out isn't on the membership yet (ADR-0094 A.1).
@@ -922,6 +945,8 @@ final class NativeCallSession: NSObject {
         // and LiveKit only reports arrivals from that point on — the funnel
         // re-reads the roster and answers the ring.
         refreshTransportInputs()
+        // The camera's own word may have come before the media counted as ready: no change is left for the look above.
+        applyVideoState(NativeCallStateDerivation.derive(inputs, look: look))
         // A group call joined, not answered, waits for others for good, as
         // one it starts does (question 94).
         if !notifyRoom, isAnswer || configuration.scope.isOneToOne {
@@ -943,40 +968,30 @@ final class NativeCallSession: NSObject {
         // already left).
         try await connectTransportRetryingAClosedRoom(with: credentials)
         isConnected = true
+        // The first look over the link decides about who left while the call was connecting: ended here, before anything of
+        // this device is published.
+        refreshTransportInputs()
+        try await goOnUnlessOver()
+        // Outside the publish timeout: iOS's question stays up as long as the person thinks.
+        joinedMuted = await !microphoneAccess.isAllowed()
+        try await goOnUnlessOver()
+
+        try await startMicrophone()
+        try await goOnUnlessOver()
+
+        await startCamera()
+    }
+
+    /// Between two steps of the media. A look that finds everybody gone ends the call in a task of its own (`applyParty`): until
+    /// that has begun the call reads as going on, so the look itself is asked too.
+    private func goOnUnlessOver() async throws {
         if startWasAbandoned {
             await abortAbandonedStart()
             throw CancellationError()
         }
-
-        // Publishing is requested here but only produces audio once the engine
-        // is allowed to run, i.e. after CallKit activation.
-        try await bounded(by: mediaPublishTimeout) { @MainActor [weak self] in
-            guard let self else { return }
-            try await transport.setMicrophone(enabled: true)
-        }
-
-        if startWasAbandoned {
-            await abortAbandonedStart()
+        if look.party.isOver {
+            await stopForNobodyThere()
             throw CancellationError()
-        }
-
-        // A video call starts with the camera on — that is what starting a
-        // video call means. A failure here is NOT fatal: the call continues
-        // as audio — better than dropping a connected call over a busy
-        // camera — but it is SAID (audit T3: this used to be a silent
-        // downgrade, and the "control offering to retry" this comment once
-        // promised did not exist; the delegate's alert now points at the
-        // camera button, which is the retry).
-        guard configuration.media == .video else { return }
-
-        do {
-            try await bounded(by: mediaPublishTimeout) { @MainActor [weak self] in
-                guard let self else { return }
-                try await transport.setCamera(enabled: true)
-            }
-        } catch {
-            MXLog.error("Could not start the camera; continuing with audio: \(error)")
-            delegate?.nativeCallSessionDidDowngradeToAudio(self)
         }
     }
 
@@ -1005,6 +1020,11 @@ final class NativeCallSession: NSObject {
     private var startWasAbandoned: Bool {
         if case .ended = state { return true }
         return isStopping
+    }
+
+    /// Over, or about to be: a look has found everybody gone, and the task that ends the call may not have begun.
+    var isOver: Bool {
+        startWasAbandoned || look.party.isOver
     }
 
     /// Late-resume teardown for an abandoned `start()`.
@@ -1060,30 +1080,7 @@ final class NativeCallSession: NSObject {
         await leaveWithinTimeout()
         releaseAudio()
         state = .ended(reason: .failed(failure))
-    }
-
-    /// A call-back right after a hang-up finds the room still showing a call:
-    /// this device's own membership, until its leave syncs back. Nobody else
-    /// is in it, so it is a fresh call and rings the room. An answer never
-    /// rings.
-    private func settleWhetherTheJoinRings() async {
-        guard !notifyRoom, !isAnswer, !startWasAbandoned, await isOnlyThisDeviceInTheRoomCall() else { return }
-        MXLog.info("The room's call is only this device's own membership; starting a fresh call")
-        notifyRoom = true
-    }
-
-    /// Whether every call membership in the room's state is this device's
-    /// own, or there is none. A read that fails or wedges says no, and the
-    /// flow's join stands — including the SDK's refusal while a call
-    /// member's room membership can't be told yet (bug S2): an unknown
-    /// member may be the one already in the call, so nothing rings.
-    private func isOnlyThisDeviceInTheRoomCall() async -> Bool {
-        let memberships = try? await bounded(by: startReadTimeout) { @MainActor [weak self] () -> [MatrixRTCParticipant]? in
-            guard let self, case let .success(memberships) = await rtcSession.memberships() else { return nil }
-            return memberships
-        }
-        guard let memberships else { return false }
-        return memberships.allSatisfy { $0.identity == rtcSession.ownIdentity }
+        nextLook.cancel()
     }
 
     /// Bounds one external START step.
@@ -1101,10 +1098,10 @@ final class NativeCallSession: NSObject {
                 try await self?.transport.setMicrophone(enabled: false)
             }
         }
-        if transport.isCameraEnabled {
-            try? await bounded(by: budget) { @MainActor [weak self] in
-                try await self?.transport.setCamera(enabled: false)
-            }
+        // AGENT-PLATFORM (1.0.5): also when the camera reads off, so one still being built doesn't publish from a
+        // call that is ending (the transport's off reaches a build in flight at once).
+        try? await bounded(by: budget) { @MainActor [weak self] in
+            try await self?.transport.setCamera(enabled: false)
         }
     }
 
@@ -1261,6 +1258,7 @@ final class NativeCallSession: NSObject {
         cancelTimers(except: reason)
         trackSubscriptionTask?.cancel()
         trackSubscriptionTask = nil
+        cameraCaptureCheckTask = nil
 
         // Audit 2026-09-05: the user's hang-up is the moment they stop being
         // heard and seen — not ~650 ms of end tone plus a bounded Matrix
@@ -1284,7 +1282,7 @@ final class NativeCallSession: NSObject {
         // cadence needs a couple of cycles to be recognisable.
         if let endTone = reason.endTone {
             NativeCallAudio.playTone(endTone)
-            try? await Task.sleep(for: .milliseconds(endTone == .busy ? 1800 : 650))
+            try? await Task.sleep(for: endToneDuration ?? .milliseconds(endTone == .busy ? 1800 : 650))
         }
 
         // Leave the Matrix session first: it is what other participants and the
@@ -1301,6 +1299,7 @@ final class NativeCallSession: NSObject {
         // session active (call waiting) — that has to happen before, not
         // after, this call's share of the audio is given back.
         state = .ended(reason: reason)
+        nextLook.cancel()
         releaseAudio()
         isStopping = false
     }
@@ -1326,26 +1325,6 @@ final class NativeCallSession: NSObject {
         await stop(reason: .declined)
     }
 
-    /// Publish or mute the camera. Same contract as the microphone: the
-    /// engine's own state is what reaches the UI, so a refused change (no
-    /// permission, device busy) cannot leave the control lying.
-    @discardableResult
-    func setCameraEnabled(_ enabled: Bool) async -> Bool {
-        guard !startWasAbandoned else { return false }
-        let succeeded: Bool
-        do {
-            try await transport.setCamera(enabled: enabled)
-            succeeded = true
-        } catch {
-            MXLog.error("Failed changing the camera state: \(error)")
-            succeeded = false
-        }
-        guard !startWasAbandoned else { return false }
-        refreshTransportInputs()
-        await updateMediaIntent()
-        return succeeded
-    }
-
     /// Audit wave 8 — bounded like every other external step, which this one
     /// was not despite sitting in `start()`.
     ///
@@ -1357,7 +1336,11 @@ final class NativeCallSession: NSObject {
     /// with no second trigger.
     private func updateMediaIntent() async {
         guard !startWasAbandoned else { return }
-        let media: NativeCallMedia = transport.isCameraEnabled ? .video : .audio
+        // AGENT-PLATFORM (1.0.5): a camera paused while the call can't be seen is still a video call's.
+        // So is one that a hold turned off.
+        // One that iOS doesn't allow (yet) is neither: the camera is off for everybody.
+        let isCameraKept = isCameraAllowed && (inputs.isCameraPausedUnseen || mediaBeforeHold?.camera == true)
+        let media: NativeCallMedia = transport.isCameraEnabled || isCameraKept ? .video : .audio
         do {
             let updated = try await bounded(by: mediaPublishTimeout) { @MainActor [weak self] () -> Bool in
                 guard let self, !startWasAbandoned else { return false }
@@ -1417,13 +1400,28 @@ final class NativeCallSession: NSObject {
         // 2026-09-07: 741 refusals across three hang-ups). An unmute of a
         // dead call is refused, honestly — nothing is publishing.
         guard !startWasAbandoned else { return !enabled }
+        if enabled {
+            guard await microphoneAccess.isAllowed(), !startWasAbandoned else { return false }
+        }
+        if isMicrophoneLeftToTheStart(enabled) { return true }
+        let ask = microphoneAsk.begin(enabled)
+        defer { microphoneAsk.end(ask) }
         do {
-            try await transport.setMicrophone(enabled: enabled)
+            if enabled {
+                try await turnMicrophoneOn(ask)
+            } else {
+                // A mute of a held call stays through the resume.
+                mediaBeforeHold?.microphone = false
+                try await transport.setMicrophone(enabled: false)
+            }
             guard !startWasAbandoned else { return false }
+            if enabled { joinedMuted = false }
             refreshTransportInputs()
             return true
         } catch {
             MXLog.error("Failed changing the microphone state: \(error)")
+            // Refused, and the person is told so: a hold that has begun meanwhile doesn't give it either.
+            if enabled, microphoneAsk.isNewest(ask) { mediaBeforeHold?.microphone = false }
             // The snapshot still holds the truth the engine reports.
             refreshTransportInputs()
             return false
@@ -1568,19 +1566,17 @@ final class NativeCallSession: NSObject {
     }
 
     /// Follow-up L1a: a call this device answers, or joins in a DM, is one
-    /// somebody else is in. A caller who hung up after the answer's screen
-    /// came up is never seen, so the presence rules, which end a call once
-    /// its peer has gone, left it up and empty until the user hung up. Nobody
-    /// in the call for a whole `peerWaitDuration` ends it; anybody there
-    /// pauses the wait, and it starts over when they go — the leave rules
-    /// never end a call for a caller they did not see, one only ever on the
-    /// SFU.
+    /// somebody else is in. A caller who hung up before this device saw them
+    /// is nobody who left (`applyParty`), and the call stayed up and empty
+    /// until the user hung up. Nobody in the call for a whole
+    /// `peerWaitDuration` ends it; anybody there, or perhaps still arriving,
+    /// pauses the wait, and it starts over when they go.
     ///
     /// A reconnect empties the transport's roster, so the wait sits it out
     /// and looks again once the transport is back.
     private func updatePeerWait() {
         guard waitsForPeer, !isStopping else { return }
-        guard !isAnyoneInCall, unheldState != .reconnecting else {
+        guard !look.party.mayBeHere, unheldState != .reconnecting else {
             peerWaitTask = nil
             return
         }
@@ -1588,12 +1584,11 @@ final class NativeCallSession: NSObject {
         peerWaitTask = Task { [weak self, peerWaitDuration] in
             try? await Task.sleep(for: peerWaitDuration)
 
-            guard let self, !Task.isCancelled, !isAnyoneInCall else { return }
+            guard let self, !Task.isCancelled, !look.party.mayBeHere else { return }
             switch unheldState {
             case .connected:
                 MXLog.info("Nobody is in the call this device joined; ending it")
-                let reason: NativeCallEndReason = configuration.scope == .group ? .everyoneLeft : .remoteEnded
-                Task { [weak self] in await self?.stop(reason: reason) }
+                Task { [weak self] in await self?.stopForNobodyThere() }
             case .reconnecting:
                 // A reconnect this wait missed: it starts again after it.
                 peerWaitTask = nil
@@ -1636,9 +1631,8 @@ final class NativeCallSession: NSObject {
         // authorize their subscriptions — one input write covers both.
         updateInputs { _ = $0.identitiesWithKeys.insert(identity) }
 
-        // 1.0.4 low defect #32: at info, counts only; whose key it is (an MXID and a device) only at verbose.
+        // Never whose key: an identity is an MXID and a device.
         MXLog.info("Applied a media key at index \(key.index); \(inputs.identitiesWithKeys.count) participants have keys")
-        MXLog.verbose("Applied a media key for \(identity) at index \(key.index)")
     }
 
     /// One credentialed rejoin after a HARD transport drop (token expiry,
@@ -1655,11 +1649,9 @@ final class NativeCallSession: NSObject {
         }
         didAttemptRejoin = true
         unheldState = .reconnecting
+        refreshTransportInputs()
         startReconnectTimeout()
         updatePeerWait()
-
-        let wasMicrophoneEnabled = inputs.isMicrophoneEnabled
-        let wasCameraEnabled = inputs.isCameraEnabled
 
         guard let credentials = await transportCredentialsWithinTimeout() else {
             await stop(reason: .connectionLost)
@@ -1676,12 +1668,12 @@ final class NativeCallSession: NSObject {
                 if !isStopping, case .reconnecting = unheldState { return false }
                 return true
             }
+            // As at the start, the first look over the new link comes before anything of this device goes out.
+            refreshTransportInputs()
             if await rejoinWasAbandoned() { return }
 
-            try await bounded(by: mediaPublishTimeout) { @MainActor [weak self] in
-                guard let self else { return }
-                try await transport.setMicrophone(enabled: wasMicrophoneEnabled)
-            }
+            // AGENT-PLATFORM (1.0.5): read now, not at the drop: a mute or a hold since then wins.
+            if transport.isMicrophoneEnabled { try await restoreMicrophoneForTheRejoin() }
             if await rejoinWasAbandoned() { return }
 
             // Promoted BEFORE the camera restore: the camera is best-effort
@@ -1694,11 +1686,9 @@ final class NativeCallSession: NSObject {
             updatePeerWait()
             MXLog.info("Rejoined the call transport after a hard disconnect")
 
-            if wasCameraEnabled {
-                try? await bounded(by: mediaPublishTimeout) { @MainActor [weak self] in
-                    guard let self else { return }
-                    try await transport.setCamera(enabled: true)
-                }
+            await restoreMutedMicrophone() // AGENT-PLATFORM (1.0.5): the old connection took it down
+            if transport.isCameraEnabled, !isOver {
+                await restoreCameraAfterRejoin()
             }
         } catch {
             MXLog.error("Rejoining the call transport failed: \(error)")
@@ -1713,6 +1703,11 @@ final class NativeCallSession: NSObject {
     /// microphone on the SFU with no call attached) and is put back here
     /// before the rejoin gives up (audit C10).
     private func rejoinWasAbandoned() async -> Bool {
+        // A look that finds everybody gone ends the call in a task of its own, which may not have begun (`goOnUnlessOver`).
+        if look.party.isOver, !startWasAbandoned {
+            await stopForNobodyThere()
+            return true
+        }
         if !isStopping, case .reconnecting = unheldState { return false }
         MXLog.info("Rejoin resumed after the call moved on; disconnecting the late transport")
         await disconnectTransportWithinTimeout()
@@ -1778,21 +1773,53 @@ final class NativeCallSession: NSObject {
     /// stage, and turning it back on re-selects the speaker (`NativeCallAudio.
     /// setVideoEnabled`) — a user on the earpiece would come back on speaker.
     private var mediaBeforeHold: MediaIntent?
+    /// The call is off hold, and the resume that gives `mediaBeforeHold` back hasn't begun.
+    private var isResumeDue = false
     /// Brief 0068 Slice 2: this hold is CallKit's (call waiting), so only
     /// CallKit's resume lifts it — not the end of an unrelated audio
     /// interruption.
     private var isHeldByCallKit = false
 
     private struct MediaIntent {
-        let microphone: Bool
-        let camera: Bool
-        /// This call's own route, a default kept as a default (AGENT-PLATFORM (407)).
-        let speaker: NativeCallSpeakerRegister.State
+        var microphone: Bool
+        var camera: Bool
+        /// This call's own route, a default kept as a default (AGENT-PLATFORM (407)). Nil for a camera the person turned on since:
+        /// it picks the speaker itself, as at any other time.
+        var speaker: NativeCallSpeakerRegister.State?
     }
 
     /// Serialises the hold/resume transport work so a resume landing while
     /// the hold's mutes are still in flight cannot interleave with them.
+    /// The camera's pause while the call can't be seen queues here too (1.0.5).
     private var holdTask: Task<Void, Never>?
+
+    // AGENT-PLATFORM (1.0.5): the camera follows whether the call can be seen (the extension below; the pause
+    // itself is `inputs.isCameraPausedUnseen`).
+    /// What the call's screen reports about it (`NativeCallVisibility`). Until told, its full screen is in front.
+    private var visibility = NativeCallVisibility(isFullScreen: true, isWindowShowing: false)
+    /// iOS interrupted our camera's capture (a lock, another app taking the camera, access refused on the way out):
+    /// the window outside the app doesn't count as seen until the app comes back in front or iOS says the phone was
+    /// unlocked (or that the capture runs again, before it was paused). Kept from inside the app too: an interruption can
+    /// land before the app says it left.
+    private var isCameraInterruptedOutside = false
+    /// The phone is locked (its protected data went away): nothing is seen until it unlocks.
+    private var isDeviceLocked = false
+    /// Checks that a camera on outside the app is really capturing.
+    @CancellableTask private var cameraCaptureCheckTask: Task<Void, Never>?
+    /// A camera step waits on the queue; another request until it starts adds nothing.
+    private var isCameraStepQueued = false
+    /// A camera step runs: its own writes (the pause's mark, its tries) don't queue another one.
+    private var isCameraStepRunning = false
+    /// The person's offs: one that stops a resume isn't a camera that failed to come back.
+    private var cameraOffRequests = 0
+    /// The camera went dark as the call went out of sight (`goDarkIfUnseen`), and the off behind it hasn't been sent.
+    private var isCameraOffDue = false
+    /// Whatever waits, the last one counts, over a resume that has begun too.
+    private var microphoneAsk = MediaAsk()
+    private var cameraAsk = MediaAsk()
+    /// The camera that is asked for is one the person has just turned on, not one that comes back.
+    private var isCameraNew = false
+    private var cameraQuestion = CameraQuestion()
 
     /// A hold used to be a local fact: the audio engine parked, the
     /// transport kept, and the peer heard silence under a live microphone
@@ -1802,62 +1829,74 @@ final class NativeCallSession: NSObject {
     /// interpreting what is not being said. Off the hold, the exact intent
     /// comes back: a microphone muted before the hold stays muted.
     ///
+    /// AGENT-PLATFORM (1.0.5): nothing is sent any more from the moment the hold begins (`goSilentAndDark`), as behind a
+    /// second Spiral call nobody stops the audio and the capture for us. The publications and the word to the peers follow in
+    /// their order, however long what is before them takes.
+    ///
     /// Every transport step is bounded: LiveKit parks a data publish on a
     /// torn signalling channel with nothing to wake it after `stop()`, and
     /// an unbounded await there kept this session alive for ever.
     private func tellPeersAboutHold(_ held: Bool) {
+        isResumeDue = !held
+        let turnedOff = held ? goSilentAndDark() : nil
         updateInputs { $0.isLocalOnHold = held }
         let previous = holdTask
         holdTask = Task { @MainActor [weak self] in
             await previous?.value
-            guard let self, isConnected, !startWasAbandoned else { return }
+            guard let self else { return }
+            if !held { isResumeDue = false }
+            // The controls said what the resume would give; from here on they say what the engine does.
+            defer { if !held, !startWasAbandoned { delegate?.nativeCallSession(self, didChangeParticipants: participants) } }
+            guard isConnected, !startWasAbandoned else { return }
             if held {
-                if mediaBeforeHold == nil {
-                    mediaBeforeHold = MediaIntent(microphone: transport.isMicrophoneEnabled,
-                                                  camera: transport.isCameraEnabled,
-                                                  speaker: NativeCallAudio.speakerState(for: audioOwner))
+                // A resume that was before this one has given it all back.
+                takeMediaOver()
+                try? await bounded(by: mediaPublishTimeout) { @MainActor [weak self] in
+                    await turnedOff?.mute?.value
+                    // Given up on, this goes on when the mute lands: a call that is resumed by then keeps its microphone.
+                    guard let self, state == .onHold, transport.isMicrophoneEnabled else { return }
+                    try await transport.setMicrophone(enabled: false)
                 }
-                if transport.isMicrophoneEnabled {
+                if turnedOff?.isCamera == true || transport.isCameraEnabled || startIntent.cameraStep == .starting {
                     try? await bounded(by: mediaPublishTimeout) { @MainActor [weak self] in
-                        try await self?.transport.setMicrophone(enabled: false)
-                    }
-                }
-                if transport.isCameraEnabled {
-                    try? await bounded(by: mediaPublishTimeout) { @MainActor [weak self] in
-                        try await self?.transport.setCamera(enabled: false)
+                        try await self?.turnCameraOff()
                     }
                 }
                 try? await bounded(by: mediaPublishTimeout) { @MainActor [weak self] in
                     await self?.transport.announceHold(true)
                 }
-            } else {
+            } else if state != .onHold { // Held again before this turn, the next resume gives it all.
                 // Media first, then the word: a user must not sit muted
                 // while a data publish waits out a reconnect.
-                let intent = mediaBeforeHold
-                mediaBeforeHold = nil
-                if intent?.microphone == true {
-                    try? await bounded(by: mediaPublishTimeout) { @MainActor [weak self] in
-                        try await self?.transport.setMicrophone(enabled: true)
-                    }
-                }
-                if intent?.camera == true {
-                    try? await bounded(by: mediaPublishTimeout) { @MainActor [weak self] in
-                        try await self?.transport.setCamera(enabled: true)
-                    }
-                }
-                // After the camera: re-enabling it selects the speaker as a
-                // default; the route this call had wins over it. A default
-                // that gave way to a car at the resume stays given way.
-                if let speaker = intent?.speaker {
-                    NativeCallAudio.restoreSpeaker(speaker, owner: audioOwner)
-                }
+                await giveMediaBack()
+                guard !isOver, state != .onHold else { return }
                 try? await bounded(by: mediaPublishTimeout) { @MainActor [weak self] in
                     await self?.transport.announceHold(false)
                 }
+                await restoreMutedMicrophone() // AGENT-PLATFORM (1.0.5): a reconnect under the hold took it down
             }
             guard !startWasAbandoned else { return }
             refreshTransportInputs()
         }
+    }
+
+    /// The microphone stops at its track, off the network, and the camera goes dark, ahead of everything that waits. Read before
+    /// that is what the resume gives. What is still coming on is asked off too, whatever the engine says of it.
+    private func goSilentAndDark() -> (mute: Task<Void, Never>?, isCamera: Bool)? {
+        guard isConnected, !startWasAbandoned else { return nil }
+        takeMediaOver()
+        let isMicrophone = transport.isMicrophoneEnabled || microphoneAsk.isOn == true
+        let isCamera = goDark()
+        let mute = isMicrophone ? Task { [transport] in _ = try? await transport.setMicrophone(enabled: false) } : nil
+        return (mute, isCamera)
+    }
+
+    /// The camera goes dark now, one that is still coming on too, ahead of everything that waits: a hold's and a pause's first
+    /// step. False when there is none.
+    private func goDark() -> Bool {
+        guard transport.isCameraEnabled || cameraAsk.isOn == true || startIntent.cameraStep == .starting || isCameraOffDue else { return false }
+        transport.stopCameraStart()
+        return true
     }
 
     /// Transport events mirror the previous LiveKit delegate wiring: the
@@ -1879,6 +1918,8 @@ final class NativeCallSession: NSObject {
                         return
                     }
                 case .isReconnecting:
+                    // The link before the roster it empties (Rust's `spiral_call_roster`), whatever state the call is in.
+                    refreshTransportInputs()
                     guard !isStopping, case .connected = unheldState else { return }
                     unheldState = .reconnecting
                     startReconnectTimeout()
@@ -1892,6 +1933,10 @@ final class NativeCallSession: NSObject {
                     unheldState = .connected
                     refreshTransportInputs()
                     updatePeerWait()
+                    scheduleCameraStep() // AGENT-PLATFORM (1.0.5): a pause that failed is tried again
+                    Task { await self.restoreMutedMicrophone() } // and so is a microphone the last reconnect lost
+                case .microphoneLost:
+                    microphoneWasLost()
                 case .participantDidConnect:
                     // Media presence answers the ring too — it can beat the
                     // membership sync — and the funnel derives that.
@@ -1900,14 +1945,15 @@ final class NativeCallSession: NSObject {
                     refreshTransportInputs()
                 case .participantsUpdated:
                     refreshTransportInputs()
-                case .didSubscribeToTrack(let identity):
-                    // 1.0.4 low defect #32: whose track it is (an MXID and a device) only at verbose.
+                case .didSubscribeToTrack:
+                    // Never whose track: an identity is an MXID and a device.
                     subscribedTrackCount += 1
                     MXLog.info("Subscribed to a media track (\(subscribedTrackCount) on this connection)")
-                    MXLog.verbose("Subscribed to a media track from \(identity)")
                     // Hearing someone is the strongest answer signal, and the
                     // funnel derives it from the refreshed roster.
                     refreshTransportInputs()
+                case .cameraInterruptionChanged(let isInterrupted):
+                    cameraInterruptionChanged(isInterrupted: isInterrupted)
                 case .encryptionHealthChanged(let identity, let isHealthy):
                     // Post-key decryption failure: the roster says "waiting
                     // for encryption" instead of presenting silent media as
@@ -1926,42 +1972,692 @@ final class NativeCallSession: NSObject {
     }
 }
 
+// MARK: - The voices, for what draws them (AGENT-PLATFORM (1.0.5))
+
+/// A voice that can't be heard moves nothing: nobody's while the call is on hold here, not a peer's who holds it, nor one
+/// whose key is awaited or doesn't fit. The one rule for every ring and wave of the call. The levels are the transport's,
+/// which learns of our own hold late; the call knows it at once.
+extension NativeCallSession: NativeCallVoiceLevelReading {
+    func voiceLevel(forUserID userID: String) -> Double {
+        guard state != .onHold, !participants.contains(where: { $0.userID == userID && $0.isSilent }) else { return 0 }
+        return (transport as? NativeCallVoiceLevelReading)?.voiceLevel(forUserID: userID) ?? 0
+    }
+
+    var loudestVoiceLevel: Double {
+        guard state != .onHold else { return 0 }
+        guard participants.contains(where: \.isSilent) else {
+            return (transport as? NativeCallVoiceLevelReading)?.loudestVoiceLevel ?? 0
+        }
+        return participants.map { voiceLevel(forUserID: $0.userID) }.max() ?? 0
+    }
+}
+
+private extension NativeCallParticipant {
+    var isSilent: Bool {
+        isOnHold || mediaState == .waitingForKeys
+    }
+}
+
+// MARK: - A muted microphone after a new connection (AGENT-PLATFORM (1.0.5))
+
+extension NativeCallSession {
+    /// What the start will do with the microphone, for the control to say meanwhile; nil once it is the transport's.
+    var microphoneOfTheStart: Bool? {
+        guard !startWasAbandoned, let isOn = startIntent.microphone else { return nil }
+        let permission = microphoneAccess.permission()
+        return isOn && (permission == .authorized || permission == .notDetermined)
+    }
+
+    /// The same for the camera, until the start is done with it. One iOS doesn't allow (yet) reads off: a tap asks for it.
+    var cameraOfTheStart: Bool? {
+        cameraWishOfTheStart.map { $0 && isCameraAllowed }
+    }
+
+    private var cameraWishOfTheStart: Bool? {
+        guard !startWasAbandoned, startIntent.cameraStep != .done else { return nil }
+        return startIntent.camera ?? (configuration.media == .video)
+    }
+
+    /// What the resume of a held call gives, for the two controls to say meanwhile: the hold turned both off, not the person,
+    /// who can change it. Nil once the resume is at it, and in a call that isn't held.
+    var mediaOfTheResume: (microphone: Bool, camera: Bool)? {
+        guard state == .onHold || isResumeDue else { return nil }
+        return mediaBeforeHold.map { ($0.microphone, $0.camera && isCameraAllowed) }
+    }
+
+    /// What a hold that begins now would have to give back: what was asked for last, and only without that what the engine says.
+    private var mediaNow: MediaIntent {
+        MediaIntent(microphone: microphoneAsk.isOn ?? transport.isMicrophoneEnabled,
+                    camera: isCameraWished,
+                    speaker: isCameraNew && !transport.isCameraEnabled ? nil : NativeCallAudio.speakerState(for: audioOwner))
+    }
+
+    private var isCameraWished: Bool {
+        cameraAsk.isOn ?? (transport.isCameraEnabled || inputs.isCameraPausedUnseen || cameraQuestion.isWaitedFor || cameraWishOfTheStart == true)
+    }
+
+    /// A change that comes before the start has published a microphone, CallKit's own mute among them, is the start's to
+    /// carry out. The transport has nothing to mute yet, and the start used to publish a live one after it.
+    private func isMicrophoneLeftToTheStart(_ enabled: Bool) -> Bool {
+        guard startIntent.microphone != nil else { return false }
+        startIntent.microphone = enabled
+        return true
+    }
+
+    /// The same for the camera.
+    private func isCameraLeftToTheStart(_ enabled: Bool) -> Bool {
+        guard !startWasAbandoned, startIntent.cameraStep == .waiting else { return false }
+        startIntent.camera = enabled
+        if !enabled { mediaBeforeHold?.camera = false }
+        return true
+    }
+
+    /// The hold, or whatever comes to its turn in a held call before it, reads what was on, once. A camera paused while the call
+    /// couldn't be seen is still the person's camera; the hold takes it over and gives it back.
+    private func takeMediaOver() {
+        guard mediaBeforeHold == nil else { return }
+        mediaBeforeHold = mediaNow
+        updateInputs { $0.isCameraPausedUnseen = false }
+    }
+
+    /// The one way a microphone comes on once the call has started: a tap's and a resume's. It reads the call when it comes to it:
+    /// held (again), it is the next resume's to give, for a held person isn't heard; over, nothing is.
+    private func turnMicrophoneOn(_ ask: Int) async throws {
+        guard microphoneAsk.isNewest(ask), !isOver else { return }
+        if state == .onHold { takeMediaOver() }
+        // Also while a resume is due, should the call be held again before its turn.
+        mediaBeforeHold?.microphone = true
+        guard state != .onHold else { return }
+        try await transport.setMicrophone(enabled: true)
+        // Over or held meanwhile, and it has landed all the same.
+        guard startWasAbandoned || state == .onHold else { return }
+        try await transport.setMicrophone(enabled: false)
+    }
+
+    /// The resume turns on what the hold turned off, and what was asked for since, the way the person's own taps do.
+    private func giveMediaBack() async {
+        guard let intent = mediaBeforeHold else { return }
+        let offRequests = cameraOffRequests
+        mediaBeforeHold = nil
+        // Both from here on: a hold that begins while the microphone is on its way takes the camera over too.
+        let cameraTurn = intent.camera ? cameraAsk.begin(true) : nil
+        if intent.microphone {
+            let ask = microphoneAsk.begin(true)
+            try? await bounded(by: mediaPublishTimeout) { @MainActor [weak self] in
+                defer { self?.microphoneAsk.end(ask) }
+                try await self?.turnMicrophoneOn(ask)
+            }
+        }
+        if let cameraTurn {
+            await giveCameraBack(offRequests: offRequests)
+            cameraAsk.end(cameraTurn)
+        }
+        // After the camera: re-enabling it selects the speaker as a
+        // default; the route this call had wins over it. A default
+        // that gave way to a car at the resume stays given way.
+        mediaBeforeHold?.speaker = intent.speaker
+        if let speaker = intent.speaker {
+            NativeCallAudio.restoreSpeaker(speaker, owner: audioOwner)
+        }
+    }
+
+    private func giveCameraBack(offRequests: Int) async {
+        guard startIntent.cameraStep != .waiting else {
+            MXLog.info("The call is still connecting: its start turns the camera on")
+            return
+        }
+        let isOn = await changeCamera(true, offRequests: offRequests)
+        if isOver || offRequests != cameraOffRequests {
+            MXLog.info("The call ended or the camera was turned off during the resume; it stays off")
+        } else if mediaBeforeHold != nil {
+            MXLog.info("Held again during the resume; the next one turns the camera on")
+        } else if !isOn {
+            delegate?.nativeCallSessionDidDowngradeToAudio(self)
+        }
+    }
+
+    /// A call held while it is still connecting starts nothing that others could hear or see: what it would have started
+    /// comes with the resume, like what a hold turned off.
+    private func leaveToTheResume(_ change: (inout MediaIntent) -> Void) {
+        var intent = mediaBeforeHold ?? MediaIntent(microphone: false, camera: false, speaker: NativeCallAudio.speakerState(for: audioOwner))
+        change(&intent)
+        mediaBeforeHold = intent
+    }
+
+    private func startMicrophone() async throws {
+        if joinedMuted {
+            MXLog.info("Joining with the microphone off: it isn't allowed")
+            startIntent.microphone = nil
+            return
+        }
+        // Publishing is requested here but only produces audio once the engine
+        // is allowed to run, i.e. after CallKit activation.
+        do {
+            try await bounded(by: mediaPublishTimeout) { @MainActor [weak self] in
+                // A call that ended meanwhile, or is about to (`goOnUnlessOver`), publishes nothing.
+                guard let self, !startWasAbandoned, !look.party.isOver else { return }
+                // Read and given up in the turn that hands the microphone to the transport: a change lands before or after.
+                let isOn = startIntent.microphone != false
+                startIntent.microphone = nil
+                startIntent.isMicrophoneStartedMuted = !isOn || state == .onHold
+                if state == .onHold { leaveToTheResume { $0.microphone = isOn } }
+                if startIntent.isMicrophoneStartedMuted {
+                    MXLog.info("Joining with the microphone muted")
+                    try await transport.startMutedMicrophone()
+                } else {
+                    // The engine says off until it has made one.
+                    let ask = microphoneAsk.begin(true)
+                    defer { microphoneAsk.end(ask) }
+                    try await transport.setMicrophone(enabled: true)
+                }
+            }
+        } catch {
+            guard startIntent.isMicrophoneStartedMuted else { throw error }
+            // Nobody who wants to be heard is unheard: the call goes on, and an unmute publishes one.
+            MXLog.warning("Couldn't publish the muted microphone: \(error)")
+        }
+    }
+
+    /// A video call starts with the camera on — that is what starting a video call means — unless the person has turned
+    /// it off while the call was connecting, or on, in an audio call.
+    ///
+    /// A failure here is NOT fatal: the call continues as audio — better than dropping a connected call over a busy
+    /// camera — but it is SAID (audit T3: this used to be a silent downgrade, and the "control offering to retry" this
+    /// comment once promised did not exist; the delegate's alert now points at the camera button, which is the retry).
+    private func startCamera() async {
+        do {
+            try await bounded(by: mediaPublishTimeout) { @MainActor [weak self] in
+                // In the turn that hands the camera to the transport, as the microphone.
+                guard let self, cameraWishOfTheStart == true, !look.party.isOver else { return }
+                guard state != .onHold else {
+                    return leaveToTheResume {
+                        $0.camera = true
+                        if startIntent.camera == true { $0.speaker = nil }
+                    }
+                }
+                guard mayCameraComeOn() else { return }
+                // Out of sight before the call connected, the camera waits until the call is seen (`NativeCallVisibility`).
+                guard isCallSeen else { return updateInputs { $0.isCameraPausedUnseen = true } }
+                startIntent.cameraStep = .starting
+                try await turnCameraOn()
+            }
+            startIntent.cameraStep = .done
+        } catch {
+            let isStillWished = startIntent.cameraStep != .done
+            startIntent.cameraStep = .done
+            MXLog.error("Could not start the camera; continuing with audio: \(error)")
+            giveUpOnCamera(after: error)
+            // Out of sight it is only paused, and tried again when the call is seen.
+            if isStillWished, mediaBeforeHold == nil, inputs.isCameraPausedUnseen || pauseIfOutOfSight() { return }
+            delegate?.nativeCallSessionDidDowngradeToAudio(self)
+        }
+    }
+
+    /// A call that can't be heard isn't rejoined. But a mute during this publish silences the first sound it waits for, and
+    /// can so fail it: then the call goes on, muted, and `restoreMutedMicrophone` tries again.
+    private func restoreMicrophoneForTheRejoin() async throws {
+        do {
+            try await bounded(by: mediaPublishTimeout) { @MainActor [weak self] in
+                guard let self, !isOver else { return }
+                try await transport.restoreMicrophone()
+            }
+        } catch {
+            guard !transport.isMicrophoneEnabled else { throw error }
+            MXLog.warning("The microphone was muted during the rejoin, and its publish failed: \(error)")
+        }
+    }
+
+    private func microphoneWasLost() {
+        refreshTransportInputs()
+        Task { await restoreMutedMicrophone() }
+    }
+
+    /// An assistant counts the people in a call by their microphone, a muted one too, so one without a track stops the
+    /// recording and the translation for everybody. A hold and an ended call win: the resume asks again. Never iOS's
+    /// question: the microphone was allowed when it was published.
+    private func restoreMutedMicrophone() async {
+        guard !startWasAbandoned, isConnected, state == .connected || state == .ringing,
+              microphoneAccess.permission() == .authorized else { return }
+        do {
+            try await bounded(by: mediaPublishTimeout) { @MainActor [weak self] in
+                try await self?.transport.restoreMicrophone()
+            }
+        } catch {
+            MXLog.warning("Couldn't publish the muted microphone again: \(error)")
+        }
+    }
+}
+
+// MARK: - The camera follows whether the call can be seen (AGENT-PLATFORM (1.0.5))
+
+extension NativeCallSession {
+    /// Whether the person can see this call. Outside the app the window counts only while our camera can run there
+    /// (`NativeCallVisibility.canCameraRunOutside`), read from the transport when it matters.
+    private var isCallSeen: Bool {
+        guard !isDeviceLocked else { return false }
+        var visibility = visibility
+        if !visibility.isAppActive, visibility.isWindowShowing {
+            visibility.canCameraRunOutside = !isCameraInterruptedOutside && transport.canCameraRunOutsideApp
+        }
+        return visibility.isSeen
+    }
+
+    /// Where the call is, for the log: why its camera pauses, or doesn't.
+    private var sight: String {
+        [visibility.isAppActive ? "in the app" : "outside the app",
+         visibility.isFullScreen ? "full screen" : "minimised",
+         visibility.isWindowShowing ? "window up" : "no window",
+         visibility.isBehindAppLock ? "behind the app's lock" : nil,
+         isDeviceLocked ? "locked" : nil,
+         isCameraInterruptedOutside ? "capture interrupted" : nil,
+         !visibility.isAppActive && visibility.isWindowShowing && !transport.canCameraRunOutsideApp ? "no camera outside the app" : nil].compactMap { $0 }.joined(separator: ", ")
+    }
+
+    /// The call's screen or floating window came into view or went out of it, or the app came in front or left.
+    func setVisibility(_ visibility: NativeCallVisibility) {
+        // Not only on a change: seen again after a resume that failed outside the app, the camera is tried again.
+        let isComingBack = visibility.isAppActive && !self.visibility.isAppActive
+        let isChanged = visibility != self.visibility
+        self.visibility = visibility
+        defer { if isChanged { MXLog.info("The call is \(isCallSeen ? "seen" : "out of sight"): \(sight)") } }
+        if isComingBack {
+            // In front again: the phone is unlocked, whether or not its unlock was heard.
+            isCameraInterruptedOutside = false
+            isDeviceLocked = false
+        }
+        scheduleCameraStep()
+    }
+
+    /// The phone is about to lock (`protectedDataWillBecomeUnavailable`): nothing is seen, even if AVKit still
+    /// counts its window as showing. A second signal beside the capture's interruption.
+    func deviceWillLock() {
+        isDeviceLocked = true
+        scheduleCameraStep()
+    }
+
+    /// The phone was unlocked: a camera the lock held back in the window is tried once more. Interrupted again, it
+    /// pauses again until the next unlock or the app's return.
+    func deviceDidUnlock() {
+        let wasHeldBack = isDeviceLocked || isCameraInterruptedOutside
+        isDeviceLocked = false
+        isCameraInterruptedOutside = false
+        guard wasHeldBack else { return }
+        MXLog.info("The phone was unlocked; trying the camera in the window again")
+        scheduleCameraStep()
+    }
+
+    /// An interruption counts for the window outside the app; inside it the call's own screens decide, so it changes
+    /// nothing there until the app leaves.
+    ///
+    /// Outside the app the paused camera is never tried by itself: a phone locked without a passcode says nothing of its
+    /// lock, and each try would send a moment of a pocket. So a window pulled back from the screen's edge, or another app
+    /// giving the camera back, waits for the app's return too.
+    private func cameraInterruptionChanged(isInterrupted: Bool) {
+        if isInterrupted {
+            isCameraInterruptedOutside = true
+        } else {
+            // The pause stops an interrupted capture, which may then say it ended: only a camera still on is running
+            // again, so a paused one stays paused instead of flipping on and off.
+            guard transport.isCameraEnabled else { return }
+            isCameraInterruptedOutside = false
+        }
+        scheduleCameraStep()
+    }
+
+    /// A camera on outside the app must really be capturing: iOS may stop it without saying so in time, and the peer
+    /// would see a frozen frame. Not capturing, it counts as interrupted and is paused.
+    private func scheduleCaptureCheckOutside() {
+        guard !visibility.isAppActive, transport.isCameraEnabled, isCallSeen else { return }
+        cameraCaptureCheckTask = Task { [weak self, cameraCaptureCheckDelay] in
+            try? await Task.sleep(for: cameraCaptureCheckDelay)
+            guard !Task.isCancelled, let self else { return }
+            guard isConnected, !isStopping, !startWasAbandoned, !visibility.isAppActive,
+                  transport.isCameraEnabled, !transport.isCameraCapturing else { return }
+            MXLog.warning("The camera is on outside the app but not capturing; pausing it")
+            cameraInterruptionChanged(isInterrupted: true)
+        }
+    }
+
+    /// Publish or mute the camera. Same contract as the microphone: the
+    /// engine's own state is what reaches the UI, so a refused change (no
+    /// permission, device busy) cannot leave the control lying.
+    ///
+    /// On, it asks for the permission first if nobody was asked yet, ahead of the queue: a person may read the question for as
+    /// long as they like, and a hold doesn't wait for them.
+    ///
+    /// AGENT-PLATFORM (1.0.5): on the camera's queue, so the person's own change and a pause never interleave; it
+    /// replaces whatever the pause remembered, and a camera they turn off is never turned back on by a resume.
+    @discardableResult
+    func setCameraEnabled(_ enabled: Bool) async -> Bool {
+        if enabled, !isCameraAllowed {
+            let offRequests = cameraOffRequests
+            guard await isCameraAllowedOnceAsked() else { return false }
+            guard offRequests == cameraOffRequests else { return true }
+        }
+        if !enabled { cameraQuestion.isWaitedFor = false }
+        if isCameraLeftToTheStart(enabled) { return true }
+        // The queue may be waiting for the camera's own start: not one more frame goes out meanwhile.
+        if !enabled {
+            startIntent.cameraStep = .done
+            cameraOffRequests += 1
+            transport.stopCameraStart()
+            isCameraOffDue = false // This change sends its own.
+            // Nor may a resume that is queued before this change, after a pause or a hold, turn it on again.
+            updateInputs { $0.isCameraPausedUnseen = false }
+            mediaBeforeHold?.camera = false
+        }
+        let offRequests = cameraOffRequests
+        isCameraNew = enabled && (isCameraNew || !isCameraWished)
+        let ask = cameraAsk.begin(enabled)
+        let previous = holdTask
+        let change = Task { @MainActor [weak self] () -> Bool in
+            await previous?.value
+            guard let self else { return false }
+            let succeeded = await changeCamera(enabled, offRequests: offRequests)
+            if cameraAsk.isNewest(ask) {
+                isCameraNew = false
+                // Refused, and the person is told so: a hold that has begun meanwhile doesn't give it either.
+                if enabled, !succeeded { mediaBeforeHold?.camera = false }
+            }
+            cameraAsk.end(ask)
+            return succeeded
+        }
+        holdTask = Task { _ = await change.value }
+        return await change.value
+    }
+
+    /// An on that was asked for before the person's last off, or before a hold or a pause, does nothing any more.
+    private func setCamera(_ enabled: Bool, offRequests: Int) async throws {
+        guard enabled else { return try await turnCameraOff() }
+        let mayComeOn = { [self] in offRequests == cameraOffRequests && !isOver && state != .onHold && !isPausedOutOfSight }
+        // Seen again while the camera is still going dark: its off lands first, not over this on.
+        while isCameraOffDue, mayComeOn() {
+            try? await turnCameraOff()
+        }
+        guard mayComeOn() else { return }
+        try await turnCameraOn()
+        // Hung up, held or out of sight while the camera came on: nothing may send from such a call.
+        if startWasAbandoned || state == .onHold || isPausedOutOfSight { try await turnCameraOff() }
+    }
+
+    /// Nowhere else is our camera handed to the transport, and never before iOS allows it: what goes out until then is black.
+    private func turnCameraOn() async throws {
+        guard isCameraAllowed else { throw NativeCallTransportError.cameraUnavailable("the camera isn't allowed") }
+        try await transport.setCamera(enabled: true)
+    }
+
+    private func turnCameraOff() async throws {
+        isCameraOffDue = false
+        try await transport.setCamera(enabled: false)
+    }
+
+    private var isPausedOutOfSight: Bool {
+        inputs.isCameraPausedUnseen && !isCallSeen
+    }
+
+    /// The one way a camera comes on once the call has started, but for one that was only paused: a tap's and a resume's.
+    private func changeCamera(_ enabled: Bool, offRequests: Int) async -> Bool {
+        guard !isOver else { return false }
+        // Turned off since: that change comes next on the queue.
+        if enabled, offRequests != cameraOffRequests { return true }
+        if enabled, state == .onHold {
+            // A held person isn't seen, as they aren't heard: the resume gives it. The hold's own step may still be behind this
+            // one on the queue.
+            takeMediaOver()
+            if mediaBeforeHold?.camera == false {
+                mediaBeforeHold?.camera = true
+                mediaBeforeHold?.speaker = nil
+            }
+            return true
+        }
+        if enabled, !mayCameraComeOn() {
+            // Back from a hold that began before anybody was asked. Nothing has failed; the camera is just off.
+            await updateMediaIntent()
+            return true
+        }
+        // Back from a hold the call can't be seen in, the camera stays paused until it is.
+        updateInputs { [isCallSeen] in $0.isCameraPausedUnseen = enabled && !isCallSeen }
+        if inputs.isCameraPausedUnseen {
+            await updateMediaIntent()
+            return true
+        }
+        if !enabled {
+            // Nothing is left for an interruption to hold back, nor for a hold to give back.
+            isCameraInterruptedOutside = false
+            mediaBeforeHold?.camera = false
+        }
+        let succeeded: Bool
+        do {
+            // Bounded like every step on this queue: a stalled camera must not hold a hold behind it.
+            try await bounded(by: mediaPublishTimeout) { @MainActor [weak self] in
+                try await self?.setCamera(enabled, offRequests: offRequests)
+            }
+            succeeded = true
+        } catch {
+            MXLog.error("Failed changing the camera state: \(error)")
+            if enabled { giveUpOnCamera(after: error) }
+            // Out of sight it is only paused, and tried again when the call is seen.
+            succeeded = enabled && offRequests == cameraOffRequests && mediaBeforeHold == nil && pauseIfOutOfSight()
+        }
+        guard !startWasAbandoned else { return false }
+        refreshTransportInputs()
+        await updateMediaIntent()
+        return succeeded
+    }
+
+    /// Looks at the camera again on the hold's queue: after a change of visibility, after every change of our
+    /// camera (a start, a rejoin, the person's own change or a late, abandoned one landing), and whenever the camera
+    /// is on while nobody can see the call (a pause that failed is tried again). The step reads the state when its
+    /// turn comes, one main-actor turn later, not the state that queued it: the order the screen and the window
+    /// report in decides nothing, and a quick out-and-back changes nothing.
+    ///
+    /// The picture doesn't wait for that turn: whatever is before it, a call that still can't be seen one main-actor turn later
+    /// goes dark then (`goDarkIfUnseen`), and the step sends the off behind it.
+    private func scheduleCameraStep() {
+        Task { [weak self, cameraTurn] in
+            await cameraTurn()
+            self?.goDarkIfUnseen()
+        }
+        guard !isCameraStepQueued else { return }
+        isCameraStepQueued = true
+        let previous = holdTask
+        holdTask = Task { @MainActor [weak self, cameraTurn] in
+            await previous?.value
+            await cameraTurn()
+            guard let self else { return }
+            isCameraStepQueued = false
+            isCameraStepRunning = true
+            await runCameraStep()
+            isCameraStepRunning = false
+            scheduleCaptureCheckOutside()
+        }
+    }
+
+    /// As a hold does (`goSilentAndDark`), the camera alone. What was wished then comes back when the call is seen: a camera that
+    /// is being turned off stays off, and its own change sends the off. A held call is dark already, and its resume looks itself;
+    /// so is a paused one, where nothing comes on. A camera iOS doesn't allow has nothing to pause, though it may be wished for (a
+    /// resume begins with the wish): paused, it would fail to come back at the unlock, and be spoken of.
+    private func goDarkIfUnseen() {
+        guard isCameraAllowed, isConnected, !startWasAbandoned, !isCallSeen, !inputs.isLocalOnHold, !inputs.isCameraPausedUnseen else { return }
+        let isWished = isCameraWished
+        guard goDark(), isWished else { return }
+        MXLog.info("The camera goes dark: \(sight)")
+        isCameraOffDue = true
+        updateInputs { $0.isCameraPausedUnseen = true }
+    }
+
+    private func runCameraStep() async {
+        guard isConnected, !startWasAbandoned else { return }
+        // Two turns asked for together end in any order: had the dark come after this look, nobody would send its off.
+        goDarkIfUnseen()
+        askForCameraIfDue()
+        let step = NativeCallCameraVisibilityStep.next(isSeen: isCallSeen,
+                                                       isHeld: inputs.isLocalOnHold,
+                                                       isCameraOn: transport.isCameraEnabled || isCameraOffDue,
+                                                       isPaused: inputs.isCameraPausedUnseen)
+        switch step {
+        case .none:
+            return
+        case .pause:
+            MXLog.info("The call can't be seen; pausing the camera: \(sight)")
+            updateInputs { $0.isCameraPausedUnseen = true }
+            await pauseCameraWhileUnseen()
+        case .resume:
+            MXLog.info("The call is seen again; resuming the camera")
+            let ask = cameraAsk.begin(true)
+            updateInputs { $0.isCameraPausedUnseen = false }
+            let offRequests = cameraOffRequests
+            var failure: Error?
+            do {
+                try await bounded(by: mediaPublishTimeout) { @MainActor [weak self] in
+                    try await self?.setCamera(true, offRequests: offRequests)
+                }
+            } catch {
+                MXLog.error("Could not resume the camera; continuing with audio: \(error)")
+                failure = error
+            }
+            cameraAsk.end(ask)
+            // Over, or their change comes next on the queue, or a hold's, whose resume gives it, or it is paused again, and the
+            // step behind this one looks at that.
+            guard !startWasAbandoned, offRequests == cameraOffRequests, mediaBeforeHold == nil, !inputs.isCameraPausedUnseen else { return }
+            if !transport.isCameraEnabled, !pauseIfOutOfSight() {
+                if let failure { giveUpOnCamera(after: failure) }
+                // The intent stayed video through the pause; it is said, as a camera that fails at the start is.
+                await updateMediaIntent()
+                delegate?.nativeCallSessionDidDowngradeToAudio(self)
+            }
+        }
+        guard !startWasAbandoned else { return }
+        refreshTransportInputs()
+    }
+
+    /// A camera that didn't come on because the call went out of sight meanwhile (iOS refuses the capture outside the app): still
+    /// paused, and tried again when the call is seen.
+    private func pauseIfOutOfSight() -> Bool {
+        guard !isCallSeen || !isAppActive() else { return false }
+        updateInputs { $0.isCameraPausedUnseen = true }
+        if !visibility.isAppActive {
+            // In the window a camera that failed to come back is held back as an interrupted one is.
+            isCameraInterruptedOutside = true
+        }
+        return true
+    }
+
+    /// The camera that ran before a hard disconnect comes back with the rejoin; while nobody can see the call it
+    /// stays paused instead.
+    private func restoreCameraAfterRejoin() async {
+        guard isCallSeen else {
+            updateInputs { $0.isCameraPausedUnseen = true }
+            // The transport is back: a camera whose pause failed before is paused now.
+            scheduleCameraStep()
+            return
+        }
+        do {
+            try await bounded(by: mediaPublishTimeout) { @MainActor [weak self] in
+                guard let self else { return }
+                try await setCamera(true, offRequests: cameraOffRequests)
+            }
+        } catch {
+            MXLog.error("Could not bring the camera back with the rejoin: \(error)")
+            giveUpOnCamera(after: error)
+        }
+    }
+
+    /// Wherever the person has been told that the call goes on without video, the camera doesn't come on by itself. A start
+    /// that ran out of time isn't cancelled by that, and on a slow link it would land later: turned off at once, and the
+    /// next on starts it again.
+    private func giveUpOnCamera(after error: Error) {
+        guard error is ExpiringTaskRunnerError else { return }
+        transport.stopCameraStart()
+        // A camera that was only being unmuted is a publication, which takes an off of its own.
+        Task { try? await transport.setCamera(enabled: false) }
+    }
+
+    private static let cameraPauseAttempts = 3
+
+    /// A pause whose turn-off failed would leave the camera sending from a call nobody sees: it tries again, a few
+    /// times, as long as the call is still out of sight, not held, and the camera still the pause's to turn off.
+    private func pauseCameraWhileUnseen() async {
+        for attempt in 1...Self.cameraPauseAttempts {
+            guard !isCallSeen, !inputs.isLocalOnHold, inputs.isCameraPausedUnseen,
+                  transport.isCameraEnabled || isCameraOffDue, isConnected, !startWasAbandoned else { return }
+            do {
+                try await bounded(by: mediaPublishTimeout) { @MainActor [weak self] in
+                    try await self?.turnCameraOff()
+                }
+                return
+            } catch {
+                MXLog.error("Pausing the camera failed (attempt \(attempt)): \(error)")
+            }
+            if attempt < Self.cameraPauseAttempts {
+                try? await Task.sleep(for: cameraPauseRetryDelay)
+            }
+        }
+    }
+}
+
+// MARK: - iOS's permission for the camera (AGENT-PLATFORM (1.0.5))
+
+/// A call never waits for this permission. A camera that comes on by itself (a video call's start, a resume) and was never asked
+/// for stays off until the person has answered iOS's question, which comes once the call is in front of them. A refusal, there or
+/// in an earlier call, is all there is to say: the camera isn't asked for or spoken of again until its button is tapped.
+extension NativeCallSession {
+    private var isCameraAllowed: Bool {
+        cameraAccess.permission() == .authorized
+    }
+
+    private var cameraPermissionStep: NativeCallCameraStep {
+        NativeCallCameraStep(permission: cameraAccess.permission(), isAppActive: cameraAccess.isAppActive(), isCallSeen: isCallSeen)
+    }
+
+    /// Asked before a camera comes on by itself. Without the permission it doesn't, and the question is brought up if there is one.
+    private func mayCameraComeOn() -> Bool {
+        guard !isCameraAllowed else { return true }
+        MXLog.info("The camera isn't allowed (yet); the call goes on without it")
+        cameraQuestion.isWaitedFor = cameraAccess.permission() == .notDetermined
+        askForCameraIfDue()
+        return false
+    }
+
+    /// The question of a camera that was to come on by itself, once the call is in front. The answer is this call's alone. «Allow»
+    /// does what a tap on the button does, wherever the call has got to by then, and a camera that then fails is said.
+    private func askForCameraIfDue() {
+        guard cameraQuestion.isWaitedFor, cameraQuestion.answer == nil, !isOver, state != .onHold, cameraPermissionStep == .ask else { return }
+        cameraQuestion.isWaitedFor = false
+        Task {
+            guard await !setCameraEnabled(true), isCameraAllowed, !isOver else { return }
+            delegate?.nativeCallSessionDidDowngradeToAudio(self)
+        }
+    }
+
+    /// Whether the camera may be turned on now, asking if nobody was asked yet. Returns once iOS's question is closed; one
+    /// question at a time, whoever wished for the camera.
+    private func isCameraAllowedOnceAsked() async -> Bool {
+        guard !isOver else { return false }
+        switch cameraPermissionStep {
+        case .goOn:
+            return true
+        case .stayOff:
+            return false
+        case .askLater:
+            cameraQuestion.isWaitedFor = true
+            return false
+        case .ask:
+            // Wished for while the question is up: a hold that begins under it gives the camera back.
+            cameraQuestion.isWaitedFor = true
+            let question = cameraQuestion.answer ?? Task { [cameraAccess] in await cameraAccess.request() }
+            cameraQuestion.answer = question
+            let isAllowed = await question.value
+            cameraQuestion.answer = nil
+            cameraQuestion.isWaitedFor = false
+            return isAllowed
+        }
+    }
+}
+
 // MARK: - My language on the membership (Brief 0085, ADR-0094 A.1)
 
 extension NativeCallSession {
-    /// Every participant's published language by MXID (ADR-0094 A.1), read from the memberships the session already has.
-    var membershipLanguages: [String: String] {
-        Self.membershipLanguages(inputs.memberships, ownIdentity: inputs.ownIdentity)
-    }
-
-    /// One language per person, as close to the backend's roster rule (`lane_reconciler::call_members_at`: the newest
-    /// membership per user, a membership without a language included) as the memberships allow. They carry no
-    /// timestamp and the SDK hands them sorted by identity, so with two live memberships the newest can't be told:
-    /// they count only when they agree. A person whose memberships disagree — a stale iPad or crashed session beside
-    /// the live one — reads as `undetermined`, which differs from every language: the button shows and a translation is
-    /// asked for, the backend deciding by the newest. One with no language at all stays unpublished (absent). This
-    /// device's own membership is known to be the live one and wins for its user. The real fix is the membership's
-    /// `created_ts` over the FFI (DEBT).
-    nonisolated static func membershipLanguages(_ memberships: [MatrixRTCParticipant], ownIdentity: String) -> [String: String] {
-        Dictionary(grouping: memberships, by: \.userID).compactMapValues { userMemberships in
-            if let own = userMemberships.first(where: { $0.identity == ownIdentity }) {
-                return own.language
-            }
-            let language = userMemberships.first?.language
-            return userMemberships.allSatisfy { $0.language == language } ? language : NativeCallLanguageCode.undetermined
-        }
-    }
-
-    /// A changed roster already makes the screen read the languages again; an equal one with a new language says so.
-    private func tellMembershipLanguages(isRosterChanged: Bool) {
-        let languages = membershipLanguages
-        guard languages != toldMembershipLanguages else { return }
-        toldMembershipLanguages = languages
-        if !isRosterChanged {
-            delegate?.nativeCallSessionDidChangeParticipantLanguages(self)
-        }
-    }
-
     /// "My language" changed (ADR-0094 A.1, row 9): kept for the join, or republished with the membership once joined.
     /// A language the membership already carries sends nothing. False when the republish failed; it is retried.
     @discardableResult
@@ -2032,9 +2728,12 @@ extension NativeCallSession {
             return try await bounded(by: joinCeiling) { @MainActor [weak self] () -> JoinOutcome in
                 guard let self else { return .failed(.roomInvalid) }
                 let sentLanguage = language
+                // The join that rings says which call it is. One that rings nobody speaks of this device alone, whose camera
+                // is off while iOS doesn't allow it (yet).
+                let media = notifyRoom || isCameraAllowed ? configuration.media : .audio
                 let result = await rtcSession.join(encryptMedia: isRoomEncrypted,
                                                    notification: notifyRoom ? configuration.freshCallNotification : nil,
-                                                   media: configuration.media,
+                                                   media: media,
                                                    language: sentLanguage)
                 if case .failure(let error) = result { return .failed(error) }
                 guard attempt == joinAttempt, !startWasAbandoned else {
@@ -2079,5 +2778,32 @@ extension NativeCallSession {
             MXLog.error("The call server did not authorize this session within \(credentialsTimeout)")
             return nil
         }
+    }
+}
+
+// MARK: - Ring or join (AGENT-PLATFORM 1.0.5)
+
+private extension NativeCallSession {
+    /// The flow decided on the room info it had: a call-back right after a hang-up finds the room still showing a call
+    /// that is only this device's own membership, until its leave syncs back. The call's members say who is there now,
+    /// under the same rule (`spiralCallStartRings`). An answer never rings.
+    func settleWhetherTheJoinRings() async {
+        guard !notifyRoom, !isAnswer, !startWasAbandoned, await isNobodyElseInTheRoomCall() else { return }
+        MXLog.info("Nobody else is in the room's call; starting a fresh call")
+        notifyRoom = true
+    }
+
+    /// A read that fails or wedges says no, and the flow's join stands, which did read somebody there — including the
+    /// SDK's refusal while a call member's room membership can't be told yet (bug S2): an unknown member may be the one
+    /// already in the call.
+    func isNobodyElseInTheRoomCall() async -> Bool {
+        let memberships = try? await bounded(by: startReadTimeout) { @MainActor [weak self] () -> [MatrixRTCParticipant]? in
+            guard let self, case let .success(memberships) = await rtcSession.memberships() else { return nil }
+            return memberships
+        }
+        guard let memberships else { return false }
+        return spiralCallStartRings(isAnswer: isAnswer,
+                                    participantUserIds: memberships.map(\.userID),
+                                    ownUserId: spiralCallUserOfIdentity(identity: rtcSession.ownIdentity))
     }
 }

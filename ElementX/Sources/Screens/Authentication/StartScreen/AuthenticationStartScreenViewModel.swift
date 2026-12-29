@@ -7,6 +7,7 @@
 //
 
 import Combine
+import MatrixRustSDK // AGENT-PLATFORM (1.0.5)
 import SwiftUI
 
 typealias AuthenticationStartScreenViewModelType = StateStoreViewModelV2<AuthenticationStartScreenViewState, AuthenticationStartScreenViewAction>
@@ -18,6 +19,8 @@ class AuthenticationStartScreenViewModel: AuthenticationStartScreenViewModelType
     private let appSettings: AppSettings
     
     private let canReportProblem: Bool
+    private let ageCheckService: AgeCheckService? // AGENT-PLATFORM (1.0.5)
+    private var isAgeBeingChecked = false // AGENT-PLATFORM (1.0.5)
     
     private var actionsSubject: PassthroughSubject<AuthenticationStartScreenViewModelAction, Never> = .init()
     
@@ -30,10 +33,12 @@ class AuthenticationStartScreenViewModel: AuthenticationStartScreenViewModelType
     init(authenticationService: AuthenticationServiceProtocol,
          isAddingAccount: Bool,
          appSettings: AppSettings,
-         userIndicatorController: UserIndicatorControllerProtocol) {
+         userIndicatorController: UserIndicatorControllerProtocol,
+         ageCheckService: AgeCheckService? = nil) { // AGENT-PLATFORM (1.0.5)
         self.authenticationService = authenticationService
         self.userIndicatorController = userIndicatorController
         self.appSettings = appSettings
+        self.ageCheckService = ageCheckService // AGENT-PLATFORM (1.0.5)
         canReportProblem = appSettings.bundledBugReportRageshakeConfiguration.isEnabled
         
         let isQRCodeScanningSupported = !ProcessInfo.processInfo.isiOSAppOnMac
@@ -62,6 +67,10 @@ class AuthenticationStartScreenViewModel: AuthenticationStartScreenViewModelType
         
         super.init(initialViewState: initialViewState)
         
+        if ageCheckService?.isClosed == true { // AGENT-PLATFORM (1.0.5): there to export or delete, not for a new account.
+            state.showCreateAccountButton = false
+        }
+        
         // AGENT-PLATFORM (Brief 0073): the invitation arrives through the
         // app coordinator (a deep link or the App Clip); it lands in
         // AppSettings and the banner follows.
@@ -70,6 +79,14 @@ class AuthenticationStartScreenViewModel: AuthenticationStartScreenViewModelType
             .dropFirst()
             .receive(on: DispatchQueue.main)
             .weakAssign(to: \.state.pendingInvite, on: self)
+            .store(in: &cancellables)
+        
+        // AGENT-PLATFORM (1.0.5): or the server's word that it can't be used.
+        state.deadInvitation = appSettings.deadInvitation
+        appSettings.deadInvitationPublisher
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .weakAssign(to: \.state.deadInvitation, on: self)
             .store(in: &cancellables)
     }
     
@@ -86,9 +103,9 @@ class AuthenticationStartScreenViewModel: AuthenticationStartScreenViewModelType
             actionsSubject.send(.developerOptions)
             
         case .loginWithQR:
-            actionsSubject.send(.loginWithQR)
+            checkAge(.signIn) { self.actionsSubject.send(.loginWithQR) } // AGENT-PLATFORM (1.0.5)
         case .login:
-            Task { await login() }
+            checkAge(.signIn) { await self.login() } // AGENT-PLATFORM (1.0.5)
         case .register:
             // AGENT-PLATFORM (ADR-0005 auth v2): a public single-server
             // messenger goes straight into the provider's OIDC flow —
@@ -101,7 +118,7 @@ class AuthenticationStartScreenViewModel: AuthenticationStartScreenViewModelType
             // AGENT-PLATFORM (1.0.3, operator 2026-11-21): no invitation screen here. An invitation that came with a link
             // or the App Clip rides along; without one, the web registration's first step asks for it, with the inviter's
             // name and the used-up and expired cases.
-            Task { await register() }
+            checkAge(.createAccount) { await self.register() } // AGENT-PLATFORM (1.0.5): before the web page.
         case .cancelAddingAccount:
             // AGENT-PLATFORM (1.0.4, lane T): a first sign-in has no account to go back to.
             guard state.mode == .addAccount else { return }
@@ -158,6 +175,39 @@ class AuthenticationStartScreenViewModel: AuthenticationStartScreenViewModelType
             actionsSubject.send(.loginDirectlyWithOAuth(data: oAuthData, window: window))
         case .failure:
             displayError()
+        }
+    }
+    
+    /// AGENT-PLATFORM (1.0.5, docs/DESIGNS/age-signal-check.md § 10): an account is created, or signed in to, once the rule
+    /// allows it. Refused or not shared, the root shows the closed app instead. Signing in to a closed app, to export or
+    /// delete, isn't checked: it opens nothing.
+    private func checkAge(_ situation: SpiralAgeSituation, after pause: Duration = .zero, thenContinue next: @escaping () async -> Void) {
+        guard let ageCheckService, !ageCheckService.isClosed else {
+            Task { await next() }
+            return
+        }
+        guard !isAgeBeingChecked else { return }
+        isAgeBeingChecked = true
+        state.bindings.alertInfo = nil
+        Task {
+            startLoading()
+            try? await Task.sleep(for: pause)
+            let decision = await ageCheckService.check(situation) { [weak self] in self?.stopLoading() }
+            stopLoading()
+            isAgeBeingChecked = false
+            switch decision {
+            case .allow, .allowForNow:
+                await next()
+            case .askToTryAgain:
+                state.bindings.alertInfo = AlertInfo(id: .notChecked,
+                                                     title: UntranslatedL10n.screenAgeCheckFailed,
+                                                     primaryButton: .init(title: UntranslatedL10n.screenAgeCheckTryAgain) { [weak self] in
+                                                         self?.checkAge(situation, after: SpiralNoticeScreenViewModel.alertClosingTime, thenContinue: next)
+                                                     },
+                                                     secondaryButton: .init(title: L10n.actionCancel, role: .cancel, action: nil))
+            case .askToShare, .askToVerify, .refuse:
+                break
+            }
         }
     }
     

@@ -12,7 +12,6 @@ import WysiwygComposer
 
 struct TimelineView: View {
     @ObservedObject var timelineContext: TimelineViewModel.Context
-    @State private var dragOver = false
     
     /// AGENT-PLATFORM (1.0.3): any of the timeline's own sheets is up.
     private var isSheetShown: Bool {
@@ -58,7 +57,8 @@ struct TimelineView: View {
                                                              areThreadsEnabled: timelineContext.viewState.areThreadsEnabled,
                                                              timelineKind: timelineContext.viewState.timelineKind,
                                                              emojiProvider: timelineContext.viewState.emojiProvider,
-                                                             hasReaders: timelineContext.viewState.hasReaders(info.item))
+                                                             hasReaders: timelineContext.viewState.hasReaders(info.item),
+                                                             roomEncryption: timelineContext.viewState.roomEncryption) // AGENT-PLATFORM (1.0.5)
                     .makeActions()
                 if let actions {
                     TimelineItemMenu(item: info.item, actions: actions)
@@ -83,7 +83,7 @@ struct TimelineView: View {
                     timelineContext.textToBeTranslated = nil
                 }
             }
-            .onDrop(of: ["public.item", "public.file-url"], isTargeted: $dragOver) { providers -> Bool in
+            .onDrop(of: ["public.item", "public.file-url"], isTargeted: nil) { providers -> Bool in
                 let supportedProviders = providers.filter(\.isSupportedForPasteOrDrop)
                 
                 guard !supportedProviders.isEmpty else {
@@ -200,7 +200,7 @@ struct TimelineView_Previews: PreviewProvider { // Not testable as this preview 
                                                      appMediator: AppMediatorMock(.init()),
                                                      analyticsService: AnalyticsServiceMock(.init()),
                                                      emojiProvider: EmojiProvider(userSettings: .mock()),
-                                                     linkMetadataProvider: LinkMetadataProvider(),
+                                                     linkMetadataProvider: LinkMetadataProvider(userSession: UserSessionMock(.init())),
                                                      timelineControllerFactory: TimelineControllerFactoryMock(.init()))
     
     static var previews: some View {

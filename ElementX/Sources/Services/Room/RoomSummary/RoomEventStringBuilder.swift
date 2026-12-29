@@ -100,9 +100,12 @@ nonisolated struct RoomEventStringBuilder {
         return attributedSenderDisplayName + ": " + attributedEventSummary
     }
     
-    static func pinnedEventStringBuilder(userID: String) -> Self {
+    static func pinnedEventStringBuilder(userID: String, permalinkBuilder: PermalinkBuilder) -> Self {
         RoomEventStringBuilder(stateEventStringBuilder: .init(userID: userID),
-                               messageEventStringBuilder: .init(attributedStringBuilder: AttributedStringBuilder(cacheKey: "pinnedEvents", mentionBuilder: PlainMentionBuilder(), rendersEmoticonsAsImages: false),
+                               messageEventStringBuilder: .init(attributedStringBuilder: AttributedStringBuilder(cacheKey: "pinnedEvents",
+                                                                                                                   mentionBuilder: PlainMentionBuilder(),
+                                                                                                                   permalinkBuilder: permalinkBuilder,
+                                                                                                                   rendersEmoticonsAsImages: false),
                                                                 style: .typeBolded,
                                                                 ownUserID: userID, // AGENT-PLATFORM (1.0.4)
                                                                 templateTitle: readerLanguageTemplateTitle), // AGENT-PLATFORM
@@ -110,9 +113,12 @@ nonisolated struct RoomEventStringBuilder {
     }
     
     // periphery:ignore - might be useful to have
-    static func threadListEventStringBuilder(userID: String) -> Self {
+    static func threadListEventStringBuilder(userID: String, permalinkBuilder: PermalinkBuilder) -> Self {
         RoomEventStringBuilder(stateEventStringBuilder: .init(userID: userID),
-                               messageEventStringBuilder: .init(attributedStringBuilder: AttributedStringBuilder(cacheKey: "threadList", mentionBuilder: PlainMentionBuilder(), rendersEmoticonsAsImages: false),
+                               messageEventStringBuilder: .init(attributedStringBuilder: AttributedStringBuilder(cacheKey: "threadList",
+                                                                                                                   mentionBuilder: PlainMentionBuilder(),
+                                                                                                                   permalinkBuilder: permalinkBuilder,
+                                                                                                                   rendersEmoticonsAsImages: false),
                                                                 style: .plain,
                                                                 ownUserID: userID, // AGENT-PLATFORM (1.0.4)
                                                                 templateTitle: readerLanguageTemplateTitle), // AGENT-PLATFORM
@@ -181,10 +187,80 @@ nonisolated extension RoomEventStringBuilder {
     /// reader's own, else the name, bold, then «: ». Rust has already isolated and disambiguated the name.
     /// No mover (an event with no sender to name): the line alone.
     func buildMoveAttributedString(_ move: SpiralMoveLine) -> AttributedString {
-        let line = AttributedString(move.line.trimmingCharacters(in: .whitespacesAndNewlines))
-        guard let sender = move.sender else { return line }
-        var name = AttributedString((sender.isOwn ? L10n.commonYou : sender.displayName) + ":")
-        name.bold()
-        return name + " " + line
+        guard let sender = move.sender else {
+            return AttributedString(move.line.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        return RoomMessageEventStringBuilder.prefix(AttributedString(move.line), with: sender.isOwn ? L10n.commonYou : sender.displayName)
+    }
+}
+
+// MARK: - AGENT-PLATFORM (1.0.5, SDK spiral.38)
+
+/// The room list's line for a room whose latest event is a call: Rust's answer, in the call tile's own words, after a
+/// symbol for it (the room list design's concept A).
+nonisolated struct RoomListCallLine: Equatable {
+    enum Tone { case secondary, critical, success }
+
+    let words: String
+    /// An SF Symbol: decorative, the words say it all.
+    let symbol: String
+    let tone: Tone
+    /// The call is ringing or live: the line itself says so.
+    let isRunning: Bool
+    /// What VoiceOver reads where that isn't the words: a length's units spelled out.
+    var spokenWords: String?
+}
+
+nonisolated extension RoomListCallLine {
+    /// `senderName` names who rang: a call still ringing reads what the live tile reads.
+    init(call: SpiralCall, senderName: String) {
+        let isVoice = call.kind == .voice
+        let isOutgoing = call.direction == .outgoing
+        switch CallNotificationRoomTimelineItem.CallState(call, activeMembers: []) {
+        case .active(_, _, let isGroup, let isCallerAlone, _):
+            words = CallNotificationRoomTimelineItem.activeTitle(isGroup: isGroup, isCallerAlone: isCallerAlone, isOutgoing: isOutgoing,
+                                                                 senderName: senderName)
+            symbol = isVoice ? "phone.fill" : "video.fill"
+            tone = .success
+            isRunning = true
+        case .tombstoned(let outcome):
+            let title = CallNotificationRoomTimelineItem.tombstoneTitle(for: outcome, isOutgoing: isOutgoing, isMissed: call.isMissed,
+                                                                        senderName: senderName)
+            let length: TimeInterval? = switch outcome {
+            case .answered(let duration), .groupCall(let duration, _): duration
+            default: nil
+            }
+            words = [title, length.map { CallNotificationRoomTimelineItem.formattedLengthInLists($0) }].compactMap(\.self).joined(separator: .listSeparator)
+            spokenWords = length.map { "\(title), \(CallNotificationRoomTimelineItem.spokenLengthInLists($0))" }
+            symbol = Self.symbol(for: outcome, isVoice: isVoice, isOutgoing: isOutgoing, isMissed: call.isMissed)
+            tone = call.isMissed ? .critical : .secondary
+            isRunning = false
+        }
+    }
+
+    private static func symbol(for outcome: CallNotificationRoomTimelineItem.TombstonedOutcome, isVoice: Bool, isOutgoing: Bool, isMissed: Bool) -> String {
+        let incoming = isVoice ? "phone.arrow.down.left" : "arrow.down.left.video"
+        let outgoing = isVoice ? "phone.arrow.up.right" : "arrow.up.right.video"
+        let declined = isVoice ? "phone.down" : "video.slash"
+        let plain = isVoice ? "phone" : "video"
+        guard !isMissed else { return incoming }
+        return switch outcome {
+        case .answered: isOutgoing ? outgoing : incoming
+        case .cancelled: outgoing
+        case .declined, .groupDeclined(byMe: true): declined
+        case .ringing, .missed, .groupDeclined, .groupCall, .unclassified: plain // A missed one is `isMissed`, above.
+        }
+    }
+}
+
+nonisolated extension RoomEventStringBuilder {
+    /// The room list's line when the room's latest event is a call notification: Rust's answer for it
+    /// (`Room.spiralLatestCall`), drawn as the tile draws it. Nil for any other latest event, and when Rust has no
+    /// answer: the line stays today's.
+    func buildLatestCallLine(for content: TimelineItemContent,
+                             sender: TimelineItemSender,
+                             latestCall: () async -> SpiralCall?) async -> RoomListCallLine? {
+        guard case .rtcNotification = content, let call = await latestCall() else { return nil }
+        return RoomListCallLine(call: call, senderName: sender.displayName ?? sender.id)
     }
 }

@@ -24,6 +24,8 @@ class SearchScreenViewModel: SearchScreenViewModelType, SearchScreenViewModelPro
     private var searchModeObservationTask: Task<Void, Never>?
     private var loadingObservationTask: Task<Void, Never>?
     private var setQueryTask: Task<Void, Never>?
+    /// AGENT-PLATFORM (1.0.5): «People in Spiral» under the chats.
+    private var peopleFinder: SearchScreenPeopleFinder?
     
     private let actionsSubject: PassthroughSubject<SearchScreenViewModelAction, Never> = .init()
     var actionsPublisher: AnyPublisher<SearchScreenViewModelAction, Never> {
@@ -34,7 +36,10 @@ class SearchScreenViewModel: SearchScreenViewModelType, SearchScreenViewModelPro
          userSession: UserSessionProtocol,
          userIndicatorController: UserIndicatorControllerProtocol,
          initialSearchQuery: String = "",
-         initialSearchMode: SearchScreenMode = .rooms) {
+         initialSearchMode: SearchScreenMode = .rooms,
+         userDiscoveryService: UserDiscoveryServiceProtocol? = nil, // AGENT-PLATFORM (1.0.5)
+         peopleSearchDebounce: Duration = .milliseconds(300), // AGENT-PLATFORM (1.0.5)
+         peoplePlaceholderDelay: Duration = .milliseconds(250)) { // AGENT-PLATFORM (1.0.5): SpiralPreloader's delay
         self.roomSummaryProvider = roomSummaryProvider
         clientProxy = userSession.clientProxy
         searchService = userSession.clientProxy.searchService
@@ -43,6 +48,29 @@ class SearchScreenViewModel: SearchScreenViewModelType, SearchScreenViewModelPro
         
         super.init(initialViewState: SearchScreenViewState(bindings: .init(searchQuery: initialSearchQuery, searchMode: initialSearchMode)),
                    mediaProvider: userSession.mediaProvider)
+        
+        // AGENT-PLATFORM (1.0.5)
+        peopleFinder = SearchScreenPeopleFinder(clientProxy: clientProxy,
+                                                userDiscoveryService: userDiscoveryService ?? UserDiscoveryService(clientProxy: clientProxy),
+                                                roomSummaryProvider: roomSummaryProvider,
+                                                startChatScreenHook: userSession.userHooks.startChatScreenHook,
+                                                debounce: peopleSearchDebounce,
+                                                placeholderDelay: peoplePlaceholderDelay) { [weak self] people in
+            self?.state.people = people
+        }
+        
+        // AGENT-PLATFORM (1.0.5): whether a person has a chat follows the room list, so a chat made meanwhile shows.
+        // On a cold start that list is read last, and until then nobody's chat is known.
+        clientProxy.staticRoomSummaryProvider.roomListPublisher
+            .map { [provider = clientProxy.staticRoomSummaryProvider] in provider.hasReadRooms ? Self.directChats(in: $0) : nil }
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] directChats in
+                guard let self, let directChats else { return }
+                state.directChats = directChats
+                peopleFinder?.directChatsAreKnown()
+            }
+            .store(in: &cancellables)
         
         roomSummaryProvider.roomListPublisher
             .receive(on: DispatchQueue.main)
@@ -92,6 +120,7 @@ class SearchScreenViewModel: SearchScreenViewModelType, SearchScreenViewModelPro
         searchQueryObservationTask = Task { [weak self] in
             for await searchQuery in searchQueryStream {
                 self?.updateFilter(for: searchQuery)
+                self?.updatePeople() // AGENT-PLATFORM (1.0.5)
             }
         }
         
@@ -105,6 +134,7 @@ class SearchScreenViewModel: SearchScreenViewModelType, SearchScreenViewModelPro
                     clientProxy.startSearchBackfill(strategy: .foreground)
                 }
                 updateFilter(for: state.bindings.searchQuery)
+                updatePeople() // AGENT-PLATFORM (1.0.5)
             }
         }
         
@@ -147,6 +177,10 @@ class SearchScreenViewModel: SearchScreenViewModelType, SearchScreenViewModelPro
         case .selectMessage(let roomID, let eventID):
             recordBreadcrumb(.room(roomID: roomID))
             actionsSubject.send(.presentRoom(roomID: roomID, eventID: eventID))
+        case .selectPerson(let person): // AGENT-PLATFORM (1.0.5)
+            Task { await selectPerson(person) }
+        case .startDirectChat(let user): // AGENT-PLATFORM (1.0.5)
+            Task { await startDirectChat(with: user) }
         case .removeBreadcrumb(let breadcrumb):
             removeBreadcrumb(breadcrumb)
         case .clearBreadcrumbs:
@@ -164,6 +198,8 @@ class SearchScreenViewModel: SearchScreenViewModelType, SearchScreenViewModelPro
             }
         case .cancel:
             actionsSubject.send(.cancel)
+        case .searchClosed: // AGENT-PLATFORM (1.0.5)
+            actionsSubject.send(.searchClosed)
         }
     }
     
@@ -265,5 +301,75 @@ class SearchScreenViewModel: SearchScreenViewModelType, SearchScreenViewModelPro
         default:
             break
         }
+    }
+}
+
+// MARK: - People in Spiral
+
+// AGENT-PLATFORM (1.0.5, operator Q15 2026-12-20): a person found under the chats opens their chat, or starts one after
+// the invite confirmation, as Start chat does.
+extension SearchScreenViewModel {
+    private static let peopleLoadingIndicatorID = "\(SearchScreenViewModel.self)-People"
+    
+    /// The directory is searched only while Chats is the tab shown; back on Chats the current query is searched.
+    private func updatePeople() {
+        peopleFinder?.search(state.bindings.searchMode == .rooms ? state.bindings.searchQuery : "")
+    }
+    
+    private nonisolated static func directChats(in summaries: [RoomSummary]) -> [String: [String]] {
+        let chats = summaries.compactMap { summary -> (userID: String, roomID: String)? in
+            guard summary.isDirect else { return nil }
+            // An invite has no heroes yet: its person is the inviter, as `ClientProxy.pendingDirectInvite` reads it.
+            if case .invite(let inviter) = summary.joinRequestType {
+                return inviter.map { ($0.userID, summary.id) }
+            }
+            guard summary.heroes.count == 1 else { return nil }
+            return (summary.heroes[0].id, summary.id)
+        }
+        return Dictionary(grouping: chats, by: \.userID).mapValues { $0.map(\.roomID) }
+    }
+    
+    private func selectPerson(_ person: SearchScreenPerson) async {
+        guard let peopleFinder else { return }
+        
+        userIndicatorController.submitIndicator(peopleLoadingIndicator, delay: .milliseconds(200))
+        let selection = await peopleFinder.selection(for: person)
+        userIndicatorController.retractIndicatorWithId(Self.peopleLoadingIndicatorID)
+        
+        switch selection {
+        case .room(let roomID):
+            openChat(roomID: roomID)
+        case .confirmInvite(let user, let isUnknown):
+            state.bindings.personToInvite = UserToInvite(user: user, isUnknown: isUnknown)
+        case .failure:
+            userIndicatorController.submitIndicator(.init(title: L10n.screenStartChatErrorStartingChat))
+        }
+    }
+    
+    private func startDirectChat(with user: UserProfile) async {
+        guard let peopleFinder else { return }
+        
+        userIndicatorController.submitIndicator(peopleLoadingIndicator)
+        let result = await peopleFinder.startDirectChat(with: user)
+        userIndicatorController.retractIndicatorWithId(Self.peopleLoadingIndicatorID)
+        
+        switch result {
+        case .success(let roomID):
+            openChat(roomID: roomID)
+        case .failure:
+            userIndicatorController.submitIndicator(.init(title: L10n.screenStartChatErrorStartingChat))
+        }
+    }
+    
+    private func openChat(roomID: String) {
+        recordBreadcrumb(.room(roomID: roomID))
+        actionsSubject.send(.presentRoom(roomID: roomID, eventID: nil))
+    }
+    
+    private var peopleLoadingIndicator: UserIndicator {
+        UserIndicator(id: Self.peopleLoadingIndicatorID,
+                      type: .modal(progress: .indeterminate, interactiveDismissDisabled: true, allowsInteraction: false),
+                      title: L10n.commonLoading,
+                      persistent: true)
     }
 }

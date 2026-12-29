@@ -20,6 +20,8 @@ struct NativeCallTileStrip<Item: Identifiable, Tile: View>: View {
     let spacing: CGFloat
     /// Room across the strip for what a tile draws round itself (an Aura), inside the strip's clip.
     var crossInset: CGFloat = 0
+    /// How far past that room a tile may draw across the strip, at its loudest: seen, and never laid out.
+    var crossReach: CGFloat = 0
     /// Builds one tile at the length the page gives it.
     @ViewBuilder let tile: (Item, CGFloat) -> Tile
 
@@ -41,6 +43,7 @@ struct NativeCallTileStrip<Item: Identifiable, Tile: View>: View {
             .scrollTargetBehavior(.viewAligned(limitBehavior: .always))
             .scrollPosition(id: $page)
             .scrollDisabled(pageCount <= 1)
+            .modifier(ReachingClip(axis: axis, along: spacing / 2, across: crossReach))
             // A scroll view takes all it is offered; across the strip it takes only its tiles.
             .fixedSize(horizontal: axis == .vertical, vertical: axis == .horizontal)
             .onGeometryChange(for: CGFloat.self) { axis == .horizontal ? $0.size.width : $0.size.height } action: { length = $0 }
@@ -121,5 +124,29 @@ struct NativeCallTileStrip<Item: Identifiable, Tile: View>: View {
         }
         .animation(.easeOut(duration: 0.2), value: current)
         .accessibilityHidden(true)
+    }
+}
+
+/// Shows what a tile draws past the room it was given: across the strip as far as it reaches, along it for half the gap, the
+/// next page's tiles beginning a whole one further. The layout doesn't know.
+private struct ReachingClip: ViewModifier {
+    let axis: Axis
+    let along: CGFloat
+    let across: CGFloat
+
+    func body(content: Content) -> some View {
+        if across > 0 {
+            let horizontal = axis == .horizontal ? along : across
+            let vertical = axis == .horizontal ? across : along
+            content
+                .scrollClipDisabled()
+                .padding(.horizontal, horizontal)
+                .padding(.vertical, vertical)
+                .clipped()
+                .padding(.horizontal, -horizontal)
+                .padding(.vertical, -vertical)
+        } else {
+            content
+        }
     }
 }

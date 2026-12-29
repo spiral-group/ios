@@ -32,7 +32,7 @@ prepare_test_simulator "$SIM_NAME" "$DEVICE_TYPE" "$RUNTIME"
 
 # AGENT-PLATFORM (Brief 0083): a preview that focuses a field is audited with
 # the software keyboard up, the same on every run. Read at the app's launch,
-# so no reboot is needed. Only this simulator: UI tests screenshot keyboards.
+# so no reboot is needed. Prediction only here: UI tests screenshot its bar.
 # - iOS 26+ minimises the keyboard below the screen (y 918) whenever
 #   CoreSimulator reports a hardware keyboard, which nothing in the device
 #   decides; the audit then saw no keyboard, sometimes for half an hour.

@@ -9,6 +9,11 @@
 #   source Tools/Scripts/test-simulator.sh   # after cd to the repo root
 #   prepare_test_simulator "$SIM_NAME" "$DEVICE_TYPE" "$RUNTIME"   # sets UDID
 #
+# or in two steps, with a build between them that needs only the UDID:
+#
+#   find_test_simulator "$SIM_NAME" "$DEVICE_TYPE" "$RUNTIME"
+#   start_test_simulator
+#
 # It finds or creates the named simulator, refuses one of that name on
 # another runtime, waits out a boot or shutdown already in flight, boots
 # it, and pins language, locale and keyboards to en-US on every run. A
@@ -19,9 +24,9 @@
 # so lanes testing in parallel worktrees don't share a simulator. A test run
 # on a simulator another run is using fails or hangs.
 
-prepare_test_simulator() {
+find_test_simulator() {
     local name="$1${SPIRAL_TEST_SIM_SUFFIX:-}" device_type=$2 runtime=$3
-    local created=false
+    CREATED=false
     SIM_NAME=$name  # the callers' later messages name the simulator actually used
 
     UDID=$(xcrun simctl list devices | grep -F "$name (" | grep -oE '[0-9A-F-]{36}' | head -1 || true)
@@ -29,7 +34,7 @@ prepare_test_simulator() {
     if [ -z "$UDID" ]; then
         echo "Creating $name ($device_type, $runtime)…"
         UDID=$(xcrun simctl create "$name" "$device_type" "$runtime")
-        created=true
+        CREATED=true
     fi
 
     # A simulator of this name on another runtime is somebody else's; never run on it.
@@ -39,11 +44,18 @@ prepare_test_simulator() {
         echo "❌ $name ($UDID) is on $actual_runtime, not $runtime." >&2
         exit 1
     fi
+}
 
+prepare_test_simulator() {
+    find_test_simulator "$@"
+    start_test_simulator
+}
+
+start_test_simulator() {
     boot_test_simulator
     pin_test_simulator_to_english
 
-    if [ "$created" = true ]; then
+    if [ "$CREATED" = true ]; then
         # Language and keyboards are read at boot; a fresh device booted
         # before they were written would run its first tests in the host's.
         xcrun simctl shutdown "$UDID"

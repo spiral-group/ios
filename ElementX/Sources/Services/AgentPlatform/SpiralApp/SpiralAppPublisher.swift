@@ -21,15 +21,15 @@ import Synchronization
 typealias RawSend = (String) async -> RawSendOutcome<String>
 
 enum SpiralAppPublishError: Error {
-    /// Past what every reader opens (`spiralPostArtifactOpens`): a
+    /// Past what every reader opens (Rust's pack refuses it, `spiralPostPackTemplate`): a
     /// post nobody could open. Nothing was encrypted or uploaded.
     case tooLarge(Int)
     case upload
-    /// A template's manifest that can't be read.
+    /// A manifest Rust packs no post from, or (a draft) bytes that aren't the agent's digest.
     case content
-    /// AGENT-PLATFORM (1.0.4, post budget): Rust built no content for the post (`spiralPostContentJson`), past the
-    /// encrypted budget: uploaded, as the content needs the upload's file, and never sent.
-    case contentTooLarge
+    /// AGENT-PLATFORM (1.0.5, SDK spiral.34): Rust refuses the post's content, as past the encrypted budget or as no
+    /// post: asked before the upload (`spiralPostContentCheck`), and again once the upload's file is known.
+    case contentRefused(SpiralPostContentRefusal)
     /// The person said «Not now» on the resolve sheet: nothing was sent.
     case notNow
     case send(RoomProxyError)
@@ -37,15 +37,13 @@ enum SpiralAppPublishError: Error {
 
 enum SpiralAppPublisher {
     /// Publish packed bytes as a post in `room`; the new event's id.
+    /// AGENT-PLATFORM (1.0.5): `post` is Rust's, from its pack (`spiralPostPackTemplate`), as on Android.
     static func publish(packed: Data,
-                        sha256: String,
-                        appID: String,
-                        runtime: String,
-                        title: String,
-                        aspect: String,
+                        post: InteractivePostContent,
                         into room: JoinedRoomProxyProtocol,
                         clientProxy: ClientProxyProtocol,
                         send: RawSend? = nil) async -> Result<String, SpiralAppPublishError> {
+        if let refusal = contentRefusal(of: post) { return .failure(refusal) }
         let upload: EncryptedUpload
         switch await self.upload(packed, clientProxy: clientProxy) {
         case .success(let uploaded):
@@ -53,16 +51,13 @@ enum SpiralAppPublisher {
         case .failure(let error):
             return .failure(error)
         }
-        let post = InteractivePostContent(body: title,
-                                          appId: appID,
-                                          runtime: runtime,
-                                          title: title,
-                                          aspect: aspect,
-                                          stateChannel: "matrix",
-                                          sha256: sha256,
-                                          url: nil,
-                                          fileJson: upload.fileJson)
-        guard let raw = content(of: post, fileJSON: upload.fileJson) else { return .failure(.contentTooLarge) }
+        let raw: String
+        switch content(of: post, fileJSON: upload.fileJson) {
+        case .success(let content):
+            raw = content
+        case .failure(let refusal):
+            return .failure(.contentRefused(refusal))
+        }
         let send = send ?? { await RawSendOutcome(room.sendSpiralRawEventReturningEventID(type: "m.room.message", content: $0, transactionID: nil)) }
         switch await send(raw) {
         case .sent(let eventID):
@@ -75,26 +70,31 @@ enum SpiralAppPublisher {
     }
 
     /// AGENT-PLATFORM (1.0.4, post budget): a new post's content, as Rust writes it (`spiralPostContentJson`, the same
-    /// call as Android's), carrying the upload's `EncryptedFile`. Nil past the encrypted budget, Rust's
-    /// `MAX_POST_CONTENT_BYTES` (or for content no reader's SDK reads as a post): nothing may be sent then.
-    nonisolated static func content(of post: InteractivePostContent, fileJSON: String) -> String? {
-        guard let content = spiralPostContentJson(post: post, fileJson: fileJSON) else {
-            MXLog.error("[SpiralApp] Rust built no content for a post titled with \(post.title.utf8.count) bytes; nothing is sent")
-            return nil
+    /// call as Android's), carrying the upload's `EncryptedFile`. Refused past the encrypted budget, Rust's
+    /// `MAX_POST_CONTENT_BYTES`, and for content no reader's SDK reads as a post: nothing may be sent then.
+    nonisolated static func content(of post: InteractivePostContent, fileJSON: String) -> Result<String, SpiralPostContentRefusal> {
+        refusable(post) { try spiralPostContentJson(post: post, fileJson: fileJSON) }
+    }
+
+    /// AGENT-PLATFORM (1.0.5, SDK spiral.34): why `content(of:fileJSON:)` would refuse a new post, asked before its
+    /// artifact is uploaded. One within the last few hundred bytes of the bound passes here and is refused after it.
+    nonisolated static func contentRefusal(of post: InteractivePostContent) -> SpiralAppPublishError? {
+        guard case .failure(let refusal) = refusable(post, { try spiralPostContentCheck(post: post) }) else { return nil }
+        return .contentRefused(refusal)
+    }
+
+    private nonisolated static func refusable<Value>(_ post: InteractivePostContent, _ body: () throws -> Value) -> Result<Value, SpiralPostContentRefusal> {
+        do {
+            return try .success(body())
+        } catch {
+            MXLog.error("[SpiralApp] Rust refused the content of a post titled with \(post.title.utf8.count) bytes: \(error); nothing is sent")
+            return .failure(error as? SpiralPostContentRefusal ?? .NotAPost)
         }
-        return content
     }
 
     /// Encrypt and upload a post's packed bytes, for every way a post goes
-    /// out (a template here, an agent's draft from its card). Bytes past what
-    /// every reader opens are refused first, with nothing encrypted or sent:
-    /// published, they would be a post nobody can open (decision of
-    /// 2026-12-07: refused before upload on both platforms).
+    /// out (a template here, an agent's draft from its card).
     static func upload(_ packed: Data, clientProxy: ClientProxyProtocol) async -> Result<EncryptedUpload, SpiralAppPublishError> {
-        guard spiralPostArtifactOpens(byteCount: UInt64(packed.count)) else {
-            MXLog.error("[SpiralApp] a post's artifact is \(packed.count) bytes, past what any reader opens; nothing was uploaded")
-            return .failure(.tooLarge(packed.count))
-        }
         guard case .success(let upload) = await clientProxy.uploadEncryptedMedia(packed) else {
             return .failure(.upload)
         }
@@ -108,9 +108,22 @@ enum SpiralAppPublisher {
     }
 
     /// AGENT-PLATFORM (1.0.4, post budget): what the person is told when a new post's content is past the encrypted
-    /// budget, so Rust built none and nothing was sent.
+    /// budget, so nothing was sent.
     nonisolated static var contentTooLargeMessage: String {
         UntranslatedL10n.screenRoomInteractivePostPublishTooLarge
+    }
+
+    /// AGENT-PLATFORM (1.0.5): what the person is told when Rust refuses a new post's content. Only `TooLarge` says the
+    /// post is too large; `NotAPost` is an app or SDK bug, no draft or template a person has makes one: logged, and
+    /// the person gets the ordinary error.
+    nonisolated static func message(for refusal: SpiralPostContentRefusal) -> String {
+        switch refusal {
+        case .TooLarge:
+            return contentTooLargeMessage
+        case .NotAPost:
+            MXLog.error("[SpiralApp] Rust read a new post's content as no post: an app or SDK bug; nothing was sent")
+            return L10n.errorUnknown
+        }
     }
 
     /// The same refusal said up front, beside a Send that is off before
@@ -122,23 +135,89 @@ enum SpiralAppPublisher {
 
     /// Pack a template's manifest TEXT and source and publish them — the
     /// digest is the client's own here, as there is no agent to claim one.
+    /// AGENT-PLATFORM (1.0.5): Rust packs it and writes its post from the manifest (`spiralPostPackTemplate`), as on
+    /// Android: a manifest with a blank `app_id`, or none of `runtime` or `capabilities`, is refused before the upload.
     static func publish(template manifestJSON: String,
                         source: String,
                         title: String,
                         into room: JoinedRoomProxyProtocol,
                         clientProxy: ClientProxyProtocol,
                         send: RawSend? = nil) async -> Result<String, SpiralAppPublishError> {
-        guard let manifest = SpiralAppManifest(json: Data(manifestJSON.utf8)) else { return .failure(.content) }
-        let packed = SpiralAppContainer.pack(manifestJSON: manifestJSON, entry: manifest.entry, source: source)
-        return await publish(packed: packed,
-                             sha256: SpiralAppArtifact.digest(of: packed),
-                             appID: manifest.appID,
-                             runtime: manifest.runtime,
-                             title: title,
-                             aspect: manifest.aspect,
-                             into: room,
-                             clientProxy: clientProxy,
-                             send: send)
+        let packed: SpiralPackedPost
+        switch pack(manifestJSON: manifestJSON, module: source, title: title) {
+        case .success(let template):
+            packed = template
+        case .failure(let refusal):
+            return .failure(refusal)
+        }
+        return await publish(packed: packed.packed, post: packed.post, into: room, clientProxy: clientProxy, send: send)
+    }
+
+    /// AGENT-PLATFORM (1.0.5): a draft packed as Android packs it: Rust's pack of its manifest and source, with the
+    /// post naming them (the manifest's `app_id`, `runtime` and `aspect`, the draft's title), opened by Rust under the
+    /// agent's digest (`spiralPostOpen`). `tooLarge` past what readers open, `content` for anything else Rust refuses.
+    /// A draft whose code is a file (1.0.5, large posts) publishes the bytes its file was read as (`read`, from
+    /// `SpiralAppDraftFiles`), never packed anew; without them it is `content`.
+    nonisolated static func pack(draft: SpiralAppDraft, read: Data? = nil) -> Result<SpiralPackedPost, SpiralAppPublishError> {
+        open(draft: draft, read: read).map { $0.packed }
+    }
+
+    /// A draft packed and opened, as `pack(draft:read:)`: the bytes and post to publish, and the artifact its preview
+    /// runs (`fix/1.0.5-post-reader-in-rust`: the draft card's pack, digest and size are Rust's, as Android's verdicts).
+    nonisolated static func open(draft: SpiralAppDraft, read: Data? = nil) -> Result<(packed: SpiralPackedPost, artifact: SpiralAppArtifact), SpiralAppPublishError> {
+        let packed: SpiralPackedPost
+        switch draft.code {
+        case .inline(let manifestJSON, let source):
+            switch pack(manifestJSON: manifestJSON, module: source, title: draft.title) {
+            case .success(let draftPost):
+                packed = draftPost
+            case .failure(let refusal):
+                return .failure(refusal)
+            }
+        case .file:
+            guard let read else { return .failure(.content) }
+            switch post(fromFile: read, of: draft) {
+            case .success(let post):
+                packed = SpiralPackedPost(packed: read, post: post)
+            case .failure(let refusal):
+                return .failure(refusal)
+            }
+        }
+        switch SpiralAppArtifact.open(packed: packed.packed, claimedDigest: draft.sha256) {
+        case .success(let artifact):
+            return .success((packed, artifact))
+        case .failure(.TooLarge(let byteCount)):
+            return .failure(.tooLarge(Int(clamping: byteCount)))
+        case .failure:
+            MXLog.error("[SpiralApp] draft v\(draft.version) — \(draft.sha256.prefix(12)) doesn't open under the agent's digest; nothing was uploaded")
+            return .failure(.content)
+        }
+    }
+
+    /// AGENT-PLATFORM (1.0.5, large posts): the post a file draft publishes as, from the bytes its file was read as
+    /// (`spiralPostFromDraft`: opened under the agent's digest again, the post from the container's manifest).
+    private nonisolated static func post(fromFile packed: Data, of draft: SpiralAppDraft) -> Result<InteractivePostContent, SpiralAppPublishError> {
+        do {
+            return try .success(spiralPostFromDraft(packed: packed, claimedSha256: draft.sha256, title: draft.title, aspect: draft.aspect))
+        } catch SpiralArtifactRefusal.TooLarge(let byteCount) {
+            return .failure(.tooLarge(Int(clamping: byteCount)))
+        } catch {
+            MXLog.error("[SpiralApp] Rust didn't make a post of draft \(draft.version): \(error); nothing was uploaded")
+            return .failure(.content)
+        }
+    }
+
+    /// Rust's pack (`spiralPostPackTemplate`), its refusal as the publish's own.
+    private nonisolated static func pack(manifestJSON: String, module: String, title: String) -> Result<SpiralPackedPost, SpiralAppPublishError> {
+        do {
+            return try .success(spiralPostPackTemplate(manifestJson: manifestJSON, module: module, title: title))
+        } catch SpiralPackRefusal.TooLarge(let byteCount) {
+            MXLog.error("[SpiralApp] a post's artifact would be \(byteCount) bytes, past what any reader opens; nothing was uploaded")
+            return .failure(.tooLarge(Int(clamping: byteCount)))
+        } catch {
+            MXLog.error("[SpiralApp] Rust didn't pack a post: \(error); nothing was uploaded")
+            return .failure(.content)
+        }
     }
 }
 
@@ -152,6 +231,14 @@ nonisolated extension SpiralCatalogSection: @retroactive Identifiable {
     func holds(_ templateID: String) -> Bool {
         items.contains { $0.id == templateID }
     }
+}
+
+/// AGENT-PLATFORM (1.0.5): a catalogue template as Rust packed it for its preview and Send (`SpiralAppCatalog.artifact(of:)`).
+nonisolated enum SpiralAppTemplatePacking: Equatable {
+    /// It packs and opens: the post the room would get.
+    case ready(SpiralAppArtifact)
+    /// Past what every reader opens: Send stays off and says so.
+    case tooLarge
 }
 
 /// The catalogue, from the homeserver host (Caddy, like /brand/). Rust reads it
@@ -180,7 +267,7 @@ nonisolated enum SpiralAppCatalog {
     }
 
     static func fetch(from base: URL, languages: [String], titles: SpiralAppTemplateTitles) async -> Fetched {
-        guard let index = await data(at: "index.json", from: base) else { return .unavailable }
+        guard let index = await data(at: "index.json", from: base, upTo: Int(clamping: spiralCatalogMaxBytes())) else { return .unavailable }
         do {
             let catalog = try spiralCatalogParse(indexJson: String(decoding: index, as: UTF8.self), languages: languages)
             titles.store(titlesJSON: catalog.titlesJson())
@@ -219,14 +306,30 @@ nonisolated enum SpiralAppCatalog {
     }
 
     /// A template packed exactly as `publish(template:)` will pack it, for a
-    /// preview that is the post the room would get (§ 5.60).
-    static func artifact(of template: SpiralCatalogItem, from base: URL) async -> SpiralAppArtifact? {
-        guard let files = await files(of: template, from: base),
-              let manifest = SpiralAppManifest(json: Data(files.manifestJSON.utf8)) else {
+    /// preview that is the post the room would get (§ 5.60): Rust's pack (`spiralPostPackTemplate`), opened by Rust
+    /// under the digest its post names (AGENT-PLATFORM 1.0.5, as Android's catalogue). Nil while its files aren't here
+    /// or when Rust packs no post from them.
+    static func artifact(of template: SpiralCatalogItem, from base: URL) async -> SpiralAppTemplatePacking? {
+        guard let files = await files(of: template, from: base) else { return nil }
+        return packing(manifestJSON: files.manifestJSON, module: files.module, title: template.title)
+    }
+
+    /// A template's files as Rust packs and opens them (`artifact(of:)` once they are here).
+    nonisolated static func packing(manifestJSON: String, module: String, title: String) -> SpiralAppTemplatePacking? {
+        let packed: SpiralPackedPost
+        do {
+            packed = try spiralPostPackTemplate(manifestJson: manifestJSON, module: module, title: title)
+        } catch SpiralPackRefusal.TooLarge {
+            return .tooLarge
+        } catch {
+            MXLog.error("[SpiralApp] Rust didn't pack the template \(title): \(error)")
             return nil
         }
-        let packed = SpiralAppContainer.pack(manifestJSON: files.manifestJSON, entry: manifest.entry, source: files.module)
-        return SpiralAppArtifact.verified(packed: packed, claimedDigest: SpiralAppArtifact.digest(of: packed))
+        switch SpiralAppArtifact.open(packed: packed.packed, claimedDigest: packed.post.sha256) {
+        case .success(let artifact): return .ready(artifact)
+        case .failure(.TooLarge): return .tooLarge
+        case .failure: return nil
+        }
     }
 
     /// A template's module and manifest text, as they are published: the
@@ -257,6 +360,26 @@ nonisolated enum SpiralAppCatalog {
             return nil
         }
         return body(data, response, path: path)
+    }
+
+    /// A catalogue file's bytes, or nil when it couldn't be read or is larger than `maxBytes`: the download stops there.
+    @concurrent static func data(at path: String, from base: URL, upTo maxBytes: Int, session: URLSession = .shared) async -> Data? {
+        do {
+            let (bytes, response) = try await session.bytes(from: base.appending(path: path))
+            defer { bytes.task.cancel() }
+            var data = Data()
+            for try await byte in bytes {
+                guard data.count < maxBytes else {
+                    MXLog.error("[SpiralApp] catalogue \(path) is larger than \(maxBytes) bytes")
+                    return nil
+                }
+                data.append(byte)
+            }
+            return body(data, response, path: path)
+        } catch {
+            MXLog.error("[SpiralApp] catalogue \(path) could not be read")
+            return nil
+        }
     }
 
     /// The bytes of a response that is the file: an HTTP status other than

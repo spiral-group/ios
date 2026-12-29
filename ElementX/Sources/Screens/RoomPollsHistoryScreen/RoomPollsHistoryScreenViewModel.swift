@@ -16,9 +16,12 @@ typealias RoomPollsHistoryScreenViewModelType = StateStoreViewModel<RoomPollsHis
 class RoomPollsHistoryScreenViewModel: RoomPollsHistoryScreenViewModelType, RoomPollsHistoryScreenViewModelProtocol {
     private enum Constants {
         static let backPaginationEventLimit: UInt16 = 250
+        static let toastErrorID = "RoomPollsHistoryScreenToastError" // AGENT-PLATFORM (1.0.5)
     }
     
     private let pollInteractionHandler: PollInteractionHandlerProtocol
+    private let roomProxy: JoinedRoomProxyProtocol // AGENT-PLATFORM (1.0.5): whom a refused vote's resolve sheet names
+    private let pollVotes: SpiralPollVotes // AGENT-PLATFORM (1.0.5): shared with the room's timelines
     private let timelineController: TimelineControllerProtocol
     private let userIndicatorController: UserIndicatorControllerProtocol
     
@@ -32,9 +35,12 @@ class RoomPollsHistoryScreenViewModel: RoomPollsHistoryScreenViewModelType, Room
     }
     
     init(pollInteractionHandler: PollInteractionHandlerProtocol,
+         roomProxy: JoinedRoomProxyProtocol, // AGENT-PLATFORM (1.0.5)
          timelineController: TimelineControllerProtocol,
          userIndicatorController: UserIndicatorControllerProtocol) {
         self.pollInteractionHandler = pollInteractionHandler
+        self.roomProxy = roomProxy // AGENT-PLATFORM (1.0.5)
+        pollVotes = .of(roomProxy) // AGENT-PLATFORM (1.0.5)
         self.timelineController = timelineController
         self.userIndicatorController = userIndicatorController
         
@@ -66,6 +72,13 @@ class RoomPollsHistoryScreenViewModel: RoomPollsHistoryScreenViewModelType, Room
     // MARK: - Private
     
     private func setupSubscriptions() {
+        // AGENT-PLATFORM (1.0.5): a vote or an end on its way shows on every screen of the room that has the poll.
+        pollVotes.pendingPublisher
+            .sink { [weak self] pending in
+                self?.state.spiralPendingPolls = pending
+            }
+            .store(in: &cancellables)
+        
         timelineController.callbacks
             .receive(on: DispatchQueue.main)
             .sink { [weak self] callback in
@@ -79,7 +92,7 @@ class RoomPollsHistoryScreenViewModel: RoomPollsHistoryScreenViewModelType, Room
                     if self.state.canBackPaginate != canBackPaginate {
                         self.state.canBackPaginate = canBackPaginate
                     }
-                case .isLive, .messageSentOrEdited:
+                case .isLive, .messageSentOrEdited, .fullyReadEventID:
                     break
                 }
             }
@@ -100,37 +113,55 @@ class RoomPollsHistoryScreenViewModel: RoomPollsHistoryScreenViewModelType, Room
             .store(in: &cancellables)
     }
     
+    // AGENT-PLATFORM (1.0.5): a toast, as in the timeline, not this screen's alert: a slow send can fail after the list
+    // closed, and by then the timeline has shown the choice as made.
     private func displayError(message: String) {
-        state.bindings.alertInfo = .init(id: .alert, title: message)
+        userIndicatorController.submitIndicator(UserIndicator(id: Constants.toastErrorID, type: .toast, title: message, icon: \.close))
     }
     
     // MARK: - Poll Interaction Handler
     
+    // AGENT-PLATFORM (1.0.5): a vote and a poll's end are sent directly. A verified user's refusal asks through
+    // Element's resolve sheet and sends again on the person's word; other failures say why. With no local echo, the
+    // poll shows the person's choice, or its end on its way, until it was sent and the poll counts it; one not sent
+    // shows the poll's own.
     private func endPoll(pollStartID: String) {
+        guard pollVotes.pending.startEnding(pollStartID) else { return }
         Task {
-            do {
-                try await pollInteractionHandler.endPoll(pollStartID: pollStartID).get()
-            } catch {
-                MXLog.error("Failed to end poll. \(error)")
-                displayError(message: L10n.errorUnknown)
+            if await sendDirectly({ await self.pollInteractionHandler.endPoll(pollStartID: pollStartID) }) != .sent {
+                pollVotes.pending.dropEnding(pollStartID)
             }
         }
     }
     
     private func sendPollResponse(pollStartID: String, answerIDs: [String]) {
+        let vote = pollVotes.pending.vote(answerIDs, in: pollStartID)
         Task {
-            do {
-                try await pollInteractionHandler.sendPollResponse(pollStartID: pollStartID, answerIDs: answerIDs).get()
-            } catch {
-                MXLog.error("Failed to send poll response. \(error)")
-                displayError(message: L10n.errorUnknown)
+            switch await sendDirectly({ await self.pollInteractionHandler.sendPollResponse(pollStartID: pollStartID, answerIDs: answerIDs) }) {
+            case .sent:
+                pollVotes.pending.markSent(vote, in: pollStartID, polls: SpiralPendingPolls.polls(in: timelineController.timelineItems))
+            case .superseded, .notNow, .failed:
+                pollVotes.pending.dropVote(vote, in: pollStartID) // Nothing goes when a newer vote has its place.
             }
         }
+    }
+    
+    private func sendDirectly(_ attempt: () async -> Result<Void, SpiralDirectSendFailure>) async -> SpiralDirectSendOutcome {
+        let outcome = await SpiralDirectSendResolution.send(roomProxy: roomProxy,
+                                                            present: { actionsSubject.send(.presentResolveSendFailure(failure: $0, resolver: $1)) },
+                                                            attempt: attempt)
+        if case .failed(let message) = outcome {
+            displayError(message: message)
+        }
+        return outcome
     }
     
     // MARK: - Timeline
     
     private func updatePollsList(filter: RoomPollsHistoryFilter) {
+        if !pollVotes.pending.isEmpty { // AGENT-PLATFORM (1.0.5)
+            pollVotes.pending.settle(with: SpiralPendingPolls.polls(in: timelineController.timelineItems))
+        }
         // Get the poll timeline items to display
         var items: [PollRoomTimelineItem] = []
         for timelineItem in timelineController.timelineItems {

@@ -57,6 +57,14 @@ struct ResolveVerifiedUserSendFailureScreen: View {
             }
             .buttonStyle(.compound(.secondary))
             
+            // AGENT-PLATFORM (1.0.5): drops a refused edit, removal or reaction, which otherwise blocks the room.
+            if let discardButtonTitle = context.viewState.discardButtonTitle {
+                Button(discardButtonTitle, role: .destructive) {
+                    context.send(viewAction: .discard)
+                }
+                .buttonStyle(.compound(.tertiary))
+            }
+            
             Button { context.send(viewAction: .cancel) } label: {
                 Text(L10n.actionCancelForNow)
             }
@@ -71,6 +79,13 @@ struct ResolveVerifiedUserSendFailureScreen_Previews: PreviewProvider, TestableP
     static let unsignedDeviceViewModel = makeViewModel(failure: .hasUnsignedDevice(devices: ["@alice:matrix.org": []]))
     static let ownUnsignedDeviceViewModel = makeViewModel(failure: .hasUnsignedDevice(devices: [RoomMemberProxyMock.mockMe.userID: []]))
     static let changedIdentityViewModel = makeViewModel(failure: .changedIdentity(users: ["@alice:matrix.org"]))
+    // AGENT-PLATFORM (1.0.5): a sent message's refused reaction, which can be discarded.
+    static let reactionViewModel = ResolveVerifiedUserSendFailureScreenViewModel(failure: .changedIdentity(users: ["@alice:matrix.org"]),
+                                                                                 resolver: .pendingSend(roomProxy: JoinedRoomProxyMock(.init()),
+                                                                                                        discardTitle: L10n.actionDiscard,
+                                                                                                        retry: { .success(()) },
+                                                                                                        discard: { .success(()) }),
+                                                                                 userIndicatorController: UserIndicatorControllerMock())
     
     static var previews: some View {
         ResolveVerifiedUserSendFailureScreen(context: unsignedDeviceViewModel.context)
@@ -81,6 +96,9 @@ struct ResolveVerifiedUserSendFailureScreen_Previews: PreviewProvider, TestableP
         
         ResolveVerifiedUserSendFailureScreen(context: changedIdentityViewModel.context)
             .previewDisplayName("Identity Changed")
+        
+        ResolveVerifiedUserSendFailureScreen(context: reactionViewModel.context)
+            .previewDisplayName("Pending Reaction")
     }
     
     static func makeViewModel(failure: TimelineItemSendFailure.VerifiedUser) -> ResolveVerifiedUserSendFailureScreenViewModel {

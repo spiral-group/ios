@@ -48,8 +48,6 @@ class ChatsTabFlowCoordinatorStateMachine {
         /// Showing the report room screen, for the given room identrifier
         case reportRoomScreen(detailState: DetailState?)
         
-        case shareExtensionRoomList(sharePayload: ShareExtensionPayload)
-        
         /// AGENT-PLATFORM (decision 111): asking which chat a catalogue link's template goes to.
         case catalogRoomList(templateID: String)
         
@@ -60,7 +58,7 @@ class ChatsTabFlowCoordinatorStateMachine {
         /// The state of the currently selected room
         var detailState: DetailState? {
             switch self {
-            case .initial, .userProfileScreen, .shareExtensionRoomList,
+            case .initial, .userProfileScreen,
                  .catalogRoomList: // AGENT-PLATFORM (decision 111)
                 nil
             case .roomList(let detailState),
@@ -74,6 +72,32 @@ class ChatsTabFlowCoordinatorStateMachine {
                  .transferOwnershipScreen(let detailState),
                  .declineAndBlockUserScreen(let detailState):
                 detailState
+            }
+        }
+        
+        /// AGENT-PLATFORM (1.0.5): a sheet of the chats' own that a route leaves up, a chat opening under it. Whether it
+        /// is really kept is the sheet's to say (`HoldsItsModalAboveACall`); the coordinator asks it.
+        var keepsItsSheetOverTheRoomList: Bool {
+            switch self {
+            case .recoveryKeyScreen, .encryptionResetFlow, .feedbackScreen: true
+            default: false
+            }
+        }
+        
+        /// AGENT-PLATFORM (1.0.5): the room list, or a kept sheet over it: where a chat or a space can open and close.
+        var keepsTheRoomList: Bool {
+            if case .roomList = self { return true }
+            return keepsItsSheetOverTheRoomList
+        }
+        
+        /// AGENT-PLATFORM (1.0.5): this state with another chat, or space, under it.
+        func withDetailState(_ detailState: DetailState?) -> State? {
+            switch self {
+            case .roomList: .roomList(detailState: detailState)
+            case .recoveryKeyScreen: .recoveryKeyScreen(detailState: detailState)
+            case .encryptionResetFlow: .encryptionResetFlow(detailState: detailState)
+            case .feedbackScreen: .feedbackScreen(detailState: detailState)
+            default: nil
             }
         }
     }
@@ -133,9 +157,6 @@ class ChatsTabFlowCoordinatorStateMachine {
         /// The user profile screen has been dismissed.
         case dismissedUserProfileScreen
         
-        case showShareExtensionRoomList(sharePayload: ShareExtensionPayload)
-        case dismissedShareExtensionRoomList
-        
         // AGENT-PLATFORM (decision 111)
         case showCatalogRoomList(templateID: String)
         case dismissedCatalogRoomList
@@ -166,16 +187,17 @@ class ChatsTabFlowCoordinatorStateMachine {
         
         stateMachine.addRouteMapping { event, fromState, _ in
             switch (fromState, event) {
-            case (.roomList, .selectRoom(let roomID, _, _)):
-                return .roomList(detailState: .room(roomID: roomID))
-            case (.roomList(let detailState), .deselectRoom):
+            // AGENT-PLATFORM (1.0.5): from under a kept sheet too (`withDetailState`), which stays.
+            case (_, .selectRoom(let roomID, _, _)):
+                return fromState.withDetailState(.room(roomID: roomID))
+            case (_, .deselectRoom):
                 // Ignore the flow's dismissal if it has already been replaced with a space.
-                return detailState == .space ? nil : .roomList(detailState: nil)
+                return fromState.detailState == .space ? nil : fromState.withDetailState(nil)
                 
-            case (.roomList, .startSpaceFlow):
-                return .roomList(detailState: .space)
-            case (.roomList, .finishedSpaceFlow):
-                return .roomList(detailState: nil)
+            case (_, .startSpaceFlow):
+                return fromState.withDetailState(.space)
+            case (_, .finishedSpaceFlow):
+                return fromState.withDetailState(nil)
                 
             case (.roomList(let detailState), .feedbackScreen):
                 return .feedbackScreen(detailState: detailState)
@@ -205,11 +227,6 @@ class ChatsTabFlowCoordinatorStateMachine {
             case (_, .showUserProfileScreen):
                 return .userProfileScreen
             case (.userProfileScreen, .dismissedUserProfileScreen):
-                return .roomList(detailState: nil)
-                
-            case (.roomList, .showShareExtensionRoomList(let sharePayload)):
-                return .shareExtensionRoomList(sharePayload: sharePayload)
-            case (.shareExtensionRoomList, .dismissedShareExtensionRoomList):
                 return .roomList(detailState: nil)
                 
             // AGENT-PLATFORM (decision 111)

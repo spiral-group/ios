@@ -1,4 +1,5 @@
 "NSCameraUsageDescription" = "Video qoʻngʻiroqlar qilish hamda rasmlar yoki videolar olib, ularni xabar sifatida yuborish uchun Spiral kameraga ruxsat talab qiladi.";
+"NSContactsUsageDescription" = "Spiral kontaktlaringizdan kim bu yerda ekanini ko'rsatadi. U faqat raqamlarining xeshlarini yuboradi, ismlarni yoki raqamlarning o'zini hech qachon yubormaydi.";
 "NSFaceIDUsageDescription" = "Face ID ilovangizdan foydalanish uchun ishlatiladi.";
 "NSMicrophoneUsageDescription" = "Qoʻngʻiroqlar qilish hamda audio xabarlarni yozib olish va yuborish uchun Spiral mikrofondan foydalanishga ruxsat olishi kerak.";
 "NSPhotoLibraryUsageDescription" = "Bu sizga rasm va videolarni fotosuratlar kutubxonangizga saqlash imkonini beradi.";

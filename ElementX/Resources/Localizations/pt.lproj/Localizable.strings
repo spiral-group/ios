@@ -25,6 +25,7 @@
 "a11y_jump_to_bottom" = "Saltar para o fundo";
 "a11y_jump_to_unread" = "Jump to unread";
 "a11y_jump_to_unread_messages" = "Jump to first unread message";
+"a11y_link" = "Link";
 "a11y_notifications_mentions_only" = "Apenas menções";
 "a11y_notifications_muted" = "Silenciado";
 "a11y_notifications_new_mentions" = "Novas menções";
@@ -52,6 +53,7 @@
 "a11y_remove_reaction" = "Remover reação com %1$@";
 "a11y_remove_reaction_with" = "Remover reação com %1$@";
 "a11y_send_files" = "Enviar ficheiros";
+"a11y_send_sticker" = "Send sticker: %1$@";
 "a11y_sender_location" = "Sender location";
 "a11y_session_verification_time_limited_action_required" = "Necessária ação em tempo limitado, tens um minuto para verificares";
 "a11y_settings_with_required_action" = "Settings, action required";
@@ -62,6 +64,7 @@
 "a11y_state_collapsed" = "Collapsed";
 "a11y_state_expanded" = "Expanded";
 "a11y_status" = "Status";
+"a11y_timeline_jumped_to_bottom" = "Jumped to newest message";
 "a11y_tombstoned_room" = "Sala antiga";
 "a11y_user_menu" = "Menu de utilizador";
 "a11y_video_preview" = "Video preview";
@@ -195,6 +198,7 @@
 "action_tap_for_options" = "Toca para ver as opções";
 "action_translate" = "Translate";
 "action_try_again" = "Tentar novamente";
+"action_undo" = "Undo";
 "action_unpin" = "Desafixar";
 "action_video_call" = "Video call";
 "action_view" = "Ver";
@@ -269,6 +273,7 @@
 "common_file" = "Ficheiro";
 "common_file_deleted" = "Ficheiro eliminado";
 "common_file_saved" = "Ficheiro guardado";
+"common_forever" = "Forever";
 "common_forward_message" = "Reencaminhar mensagem";
 "common_forward_to" = "Forward to";
 "common_frequently_used" = "Frequentemente utilizado";
@@ -282,6 +287,7 @@
 "common_leaving_room" = "A sair da sala";
 "common_leaving_space" = "A sair do espaço";
 "common_line_copied_to_clipboard" = "Linha copiada para a área de transferência";
+"common_link" = "Link";
 "common_link_copied_to_clipboard" = "Ligação copiada para a área de transferência";
 "common_link_new_device" = "Link new device";
 "common_live_location" = "Live location";
@@ -320,7 +326,7 @@
 "common_please_wait" = "Por favor, aguarda…";
 "common_poll_end_confirmation" = "Tens a certeza que queres concluir esta sondagem?";
 "common_poll_summary" = "Sondagem: %1$@";
-"common_poll_summary_prefix" = "Poll";
+"common_poll_summary_prefix" = "Sondagem";
 "common_poll_total_votes" = "Total de votos: %1$@";
 "common_poll_undisclosed_text" = "Os resultados serão apresentados após o fim da sondagem";
 "common_preparing" = "A preparar…";
@@ -378,6 +384,7 @@
 "common_spoiler" = "Spoiler";
 "common_starting_chat" = "A iniciar conversa…";
 "common_sticker" = "Autocolante";
+"common_stickers" = "Stickers";
 "common_success" = "Sucesso";
 "common_suggested" = "Suggested";
 "common_suggestions" = "Sugestões";
@@ -540,7 +547,7 @@
 "notification_mentioned_you_body" = "Mencionou-te: %1$@";
 "notification_reaction_body" = "Reagiu com %1$@";
 "notification_received_while_offline_ios" = "You received one or more notifications while offline.";
-"notification_room_action_mark_as_read" = "Marcar como lida";
+"notification_room_action_mark_as_read" = "Mark as read";
 "notification_room_action_quick_reply" = "Resposta rápida";
 "notification_room_invite_body" = "Convidou-te a entrar na sala";
 "notification_room_invite_body_with_sender" = "%1$@ convidou-te a entrares na sala";
@@ -585,7 +592,7 @@
 "rich_text_editor_quote" = "Pôr/tirar aspas";
 "rich_text_editor_remove_link" = "Remover ligação";
 "rich_text_editor_unindent" = "Desindentar";
-"rich_text_editor_url_placeholder" = "Ligação";
+"rich_text_editor_url_placeholder" = "Link";
 "screen_account_provider_signin_title" = "Irás iniciar sessão em %@";
 "screen_advanced_settings_element_call_base_url" = "URL base para Element Call personalizado";
 "screen_advanced_settings_element_call_base_url_description" = "Define um URL base para a Element Call.";
@@ -778,7 +785,7 @@
 "screen_create_room_room_access_section_restricted_option_title" = "Standard";
 "screen_create_room_room_access_section_title" = "Who has access";
 "screen_create_room_room_address_section_footer" = "Para que esta sala seja visível no diretório público, precisa de ter um endereço.";
-"screen_create_room_room_address_section_title" = "Endereço";
+"screen_create_room_room_address_section_title" = "Address";
 "screen_create_room_room_visibility_section_title" = "Visibilidade da sala";
 "screen_create_room_space_selection_no_space_description" = "(no space)";
 "screen_create_room_space_selection_no_space_option" = "Do not add to a space";
@@ -842,16 +849,15 @@
 "screen_encryption_reset_bullet_3" = "Necessitarás de verificar todos os teus dispositivos e contactos novamente.";
 "screen_encryption_reset_bullet_4" = "Any devices you’re signed in to will need to be reconfirmed";
 "screen_encryption_reset_footer" = "Repõe a tua identidade apenas se não tiveres acesso a mais nenhum dispositivo com sessão iniciada e se tiveres perdido a tua chave de recuperação.";
-"screen_encryption_reset_no_chats_message" = "It looks like you don’t have any chats yet. If this is correct, you can safely proceed with resetting your digital identity";
+"screen_encryption_reset_no_chats_message" = "It looks like you don’t have any encrypted chats yet. If this is correct, you can safely proceed with resetting your digital identity.";
 "screen_encryption_reset_no_options_subtitle" = "You don’t have access to any other verified devices or a recovery key, so you’ll need to reset your digital identity to continue using the app.";
 "screen_encryption_reset_no_options_title" = "You need to reset your digital identity";
 "screen_encryption_reset_subtitle" = "If you don’t have access to any other verified devices and you don’t have your recovery key, then you’ll need to reset your digital identity to continue using the app.";
 "screen_encryption_reset_title" = "Repõe a tua identidade caso não consigas confirmar de outra forma";
-"screen_home_tab_chats" = "Conversas";
+"screen_home_tab_chats" = "Chats";
 "screen_home_tab_search" = "Search";
 "screen_home_tab_spaces" = "Espaços";
 "screen_identity_confirmation_cannot_confirm" = "Não é possível confirmar?";
-"screen_identity_confirmation_create_new_recovery_key" = "Criar uma nova chave de recuperação";
 "screen_identity_confirmation_sign_out" = "Sign out";
 "screen_identity_confirmation_subtitle" = "Verifica este dispositivo para configurar o envio seguro de mensagens.";
 "screen_identity_confirmation_title" = "Confirma a tua identidade digital";
@@ -910,7 +916,7 @@
 "screen_join_room_subtitle_no_preview" = "Apenas os participantes podem ver o histórico de mensagens.";
 "screen_join_room_title_knock" = "Queres entrar nesta sala?";
 "screen_join_room_title_no_preview" = "Pré-visualização indisponível";
-"screen_key_backup_disable_confirmation_action_turn_off" = "Eliminar";
+"screen_key_backup_disable_confirmation_action_turn_off" = "Delete";
 "screen_key_backup_disable_confirmation_description" = "Perderás os históricos de conversas cifradas e terás que repor a tua identidade digital caso removas todos os teus dispositivos.";
 "screen_key_backup_disable_confirmation_title" = "Tens a certeza que queres eliminar o armazenamento de chaves?";
 "screen_key_backup_disable_description" = "Eliminar o armazenamento de chaves irá remover a tua identidade digital e chaves de mensagem do servidor. Irá também desativar as seguintes funcionalidades de segurança:";
@@ -946,6 +952,8 @@
 "screen_labs_enable_gallery_description" = "Send multiple images or videos in one go. Stable on mobile, but not yet supported by web.";
 "screen_labs_enable_knocking" = "Ask to join";
 "screen_labs_enable_knocking_description" = "Users can request access to a room that is not open for anyone to join. Stable on mobile, web implementation exists but is experimental.";
+"screen_labs_enable_native_calls" = "Enable native Element Call";
+"screen_labs_enable_native_calls_description_ios" = "Get the latest calling features and an updated interface developed specifically for iOS.";
 "screen_labs_enable_threads" = "Ativar respostas em tópicos";
 "screen_labs_enable_threads_description" = "A aplicação será reiniciada para aplicar esta alteração.";
 "screen_labs_header_description" = "Experimenta as nossas mais recentes ideias ainda em desenvolvimento. Estas funcionalidades não estão finalizadas e por isso podem ser instáveis ou acabarem alteradas.";
@@ -1029,6 +1037,12 @@
 "screen_media_details_uploaded_on" = "Enviado a";
 "screen_media_picker_error_failed_selection" = "Falha ao selecionar multimédia, por favor tente novamente.";
 "screen_media_upload_preview_a11y_draw" = "Draw";
+"screen_media_upload_preview_a11y_markup_blur" = "Blur";
+"screen_media_upload_preview_a11y_markup_color" = "Pick a colour";
+"screen_media_upload_preview_a11y_markup_open" = "Draw on image";
+"screen_media_upload_preview_a11y_markup_pen_regular" = "Regular pen";
+"screen_media_upload_preview_a11y_markup_pen_thick" = "Thick pen";
+"screen_media_upload_preview_a11y_markup_pen_thin" = "Thin pen";
 "screen_media_upload_preview_caption_warning" = "As legendas poderão não ser visíveis em versões mais antigas da aplicação.";
 "screen_media_upload_preview_change_video_quality_prompt" = "Toca para alterar a qualidade de carregamento do vídeo";
 "screen_media_upload_preview_error_could_not_be_uploaded" = "Não foi possível enviar o ficheiro";
@@ -1048,7 +1062,7 @@
 "screen_missing_key_backup_step_4" = "Follow the instructions to enable your key storage";
 "screen_missing_key_backup_step_5" = "Come back to %1$@";
 "screen_missing_key_backup_title" = "Enable your key storage before proceeding to %1$@";
-"screen_moderation_and_safety_invites_heading" = "Invites";
+"screen_moderation_and_safety_invites_heading" = "Convites";
 "screen_moderation_and_safety_other_users_heading" = "Other users";
 "screen_moderation_and_safety_share_presence_heading" = "Your appearance";
 "screen_multi_account_announcement_action" = "Add account";
@@ -1198,7 +1212,6 @@
 "screen_recovery_key_check_subtitle" = "Enter the recovery key you’ve saved to make sure that it’s correct and active.";
 "screen_recovery_key_check_success_title" = "Your recovery key is active";
 "screen_recovery_key_check_title" = "Check your recovery key";
-"screen_recovery_key_confirm_create_new_recovery_key" = "Criar nova chave de recuperação";
 "screen_recovery_key_confirm_description" = "Certifica-te de que ninguém consegue ver esta página!";
 "screen_recovery_key_confirm_error_content" = "Tenta novamente para confirmar o acesso ao teu armazenamento de chaves.";
 "screen_recovery_key_confirm_error_title" = "Chave de recuperação incorreta";
@@ -1299,9 +1312,6 @@
 "screen_room_confirm_removal_reason_supporting_text" = "(Optional)";
 "screen_room_confirm_removal_title" = "Remove message?";
 "screen_room_details_add_topic_title" = "Adicionar descrição";
-"screen_room_details_audio_push_to_talk" = "Push to talk";
-"screen_room_details_audio_title" = "Room Audio";
-"screen_room_details_audio_video_calls" = "Video calls";
 "screen_room_details_badge_encrypted" = "Cifrada";
 "screen_room_details_badge_not_encrypted" = "Não cifrada";
 "screen_room_details_badge_public" = "Sala pública";
@@ -1320,6 +1330,7 @@
 "screen_room_details_leave_conversation_title" = "Sair da conversa";
 "screen_room_details_leave_room_title" = "Sair da sala";
 "screen_room_details_media_gallery_title" = "Multimédia e ficheiros";
+"screen_room_details_message_retention_title" = "Message retention";
 "screen_room_details_notification_mode_custom" = "Personalizado";
 "screen_room_details_notification_mode_default" = "Predefinição";
 "screen_room_details_notification_title" = "Notificações";
@@ -1342,6 +1353,9 @@
 "screen_room_error_failed_retrieving_user_details" = "Não foi possível obter os detalhes de utilizador.";
 "screen_room_grouped_state_events_expand" = "Expandir";
 "screen_room_grouped_state_events_reduce" = "Reduzir";
+"screen_room_image_packs_title" = "Emoji and stickers";
+"screen_room_image_packs_usage_emoji" = "Emoji";
+"screen_room_image_packs_usage_stickers" = "Stickers";
 "screen_room_invite_again_alert_message" = "Gostarias de convidá-lo de volta?";
 "screen_room_invite_again_alert_title" = "Estás sozinho nesta conversa";
 "screen_room_live_location_banner" = "Sharing live location";
@@ -1413,6 +1427,7 @@
 "screen_room_roles_and_permissions_space_details" = "Detalhes do espaço";
 "screen_room_roles_and_permissions_title" = "Cargos e permissões";
 "screen_room_select_error_cannot_load_rooms" = "The room list associated with this account cannot be loaded.";
+"screen_room_select_search_placeholder" = "Search chats…";
 "screen_room_single_knock_request_accept_button_title" = "Aceitar";
 "screen_room_single_knock_request_title" = "%1$@ quer entrar nesta sala";
 "screen_room_single_knock_request_view_button_title" = "Ver";
@@ -1460,8 +1475,8 @@
 "screen_roomlist_filter_unreads" = "Por ler";
 "screen_roomlist_filter_unreads_empty_state_title" = "Parabéns!\nNão tens nenhuma mensagem por ler!";
 "screen_roomlist_knock_event_sent_description" = "Pedido de adesão enviado";
-"screen_roomlist_main_space_title" = "Conversas";
-"screen_roomlist_mark_as_read" = "Marcar como lida";
+"screen_roomlist_main_space_title" = "Chats";
+"screen_roomlist_mark_as_read" = "Mark as read";
 "screen_roomlist_mark_as_unread" = "Marcar como não lida";
 "screen_roomlist_tombstoned_room_description" = "Esta sala foi atualizada";
 "screen_roomlist_your_spaces" = "Your spaces";
@@ -1499,7 +1514,7 @@
 "screen_security_and_privacy_room_access_space_members_option_title" = "Space members";
 "screen_security_and_privacy_room_access_space_members_option_unavailable_description" = "Os espaços ainda não estão implementados";
 "screen_security_and_privacy_room_address_section_footer" = "É necessário um endereço para tornar a sala visível no diretório público.";
-"screen_security_and_privacy_room_address_section_header" = "Endereço";
+"screen_security_and_privacy_room_address_section_header" = "Address";
 "screen_security_and_privacy_room_directory_visibility_section_footer" = "Permite que esta sala seja encontrada através do diretório público do %1$@.";
 "screen_security_and_privacy_room_directory_visibility_toggle_description" = "Permite que a sala seja encontrada pesquisando no diretório público.";
 "screen_security_and_privacy_room_directory_visibility_toggle_title" = "Visível no diretório público";
@@ -1549,10 +1564,13 @@
 "screen_session_verification_waiting_subtitle" = "Uma vez aceite, poderás continuar com a verificação.";
 "screen_session_verification_waiting_to_accept_title" = "À aguardar a aceitação do pedido";
 "screen_settings_add_account" = "Add account";
+"screen_settings_message_text_size_adjust_size" = "Adjust size";
+"screen_settings_message_text_size_default_description" = "Default text size is %1$d.";
+"screen_settings_message_text_size_title" = "Message text size";
 "screen_settings_user_status_away" = "Away";
 "screen_settings_user_status_be_right_back" = "Be right back";
 "screen_settings_user_status_custom" = "Custom…";
-"screen_settings_user_status_custom_hint" = "Custom status…";
+"screen_settings_user_status_custom_hint" = "Status (required)";
 "screen_settings_user_status_focus_time" = "Focus time";
 "screen_settings_user_status_in_a_meeting" = "In a meeting";
 "screen_settings_user_status_on_the_road" = "On the road";
@@ -1583,13 +1601,13 @@
 "screen_signout_key_backup_ongoing_subtitle" = "Por favor, aguarda a conclusão desta operação antes de removeres o dispositivo.";
 "screen_signout_key_backup_ongoing_title" = "As tuas chaves ainda estão a ser guardadas";
 "screen_signout_other_verified_device_dialog_content" = "Make sure you always have access to another verified device or your recovery key to avoid losing your encrypted chat history.";
-"screen_signout_other_verified_device_dialog_title" = "Are you sure you want to remove this device?";
+"screen_signout_other_verified_device_dialog_title" = "Remove this device from your account?";
 "screen_signout_preference_item" = "Remover este dispositivo";
 "screen_signout_recovery_disabled_subtitle" = "Este é o teu único dispositivo. Se o removeres, da próxima vez que iniciares sessão, precisarás da chave de recuperação para confirmares a tua identidade digital e recuperares as tuas conversas cifradas.";
 "screen_signout_recovery_disabled_title" = "Estás prestes a perder o acesso às tuas conversas cifradas";
 "screen_signout_save_recovery_key_action_check" = "Check your recovery key";
 "screen_signout_save_recovery_key_action_continue" = "Continue to remove this device";
-"screen_signout_save_recovery_key_action_generate" = "Generate new recovery key";
+"screen_signout_save_recovery_key_action_generate" = "Create new recovery key";
 "screen_signout_save_recovery_key_subtitle" = "Este é o teu único dispositivo. Se o removeres, da próxima vez que iniciares sessão, precisarás da chave de recuperação para confirmares a tua identidade digital e recuperares as tuas conversas cifradas.";
 "screen_signout_save_recovery_key_title" = "Certifica-te de que tens acesso à tua chave de recuperação antes de removeres este dispositivo";
 "screen_space_add_room_action" = "Room";
@@ -1618,6 +1636,10 @@
 "screen_timeline_item_menu_send_failure_changed_identity" = "Mensagem não enviada porque a identidade verificada de %1$@ foi reposta.";
 "screen_timeline_item_menu_send_failure_unsigned_device" = "Mensagem não enviada porque %1$@ não verificou todos os dispositivos.";
 "screen_timeline_item_menu_send_failure_you_unsigned_device" = "Mensagem não enviada porque não verificou um ou mais dos seus dispositivos.";
+"screen_timeline_sample_answer" = "That’s because I ate one 🍪";
+"screen_timeline_sample_question" = "I baked a dozen cookies, but there are only 11 here 👀";
+"screen_timeline_sample_recipient" = "Sally";
+"screen_timeline_sample_sender" = "Bob";
 "screen_view_location_title" = "Localização";
 "settings_rageshake" = "Rageshake";
 "settings_rageshake_detection_threshold" = "Limiar de deteção";

@@ -207,18 +207,15 @@ Version 2.0 (LICENSE).
 
 The Spiral authors modified it in 2026. Their changes are licensed under the
 Apache License, Version 2.0, too. They sit on top of the upstream commit
-1278a0d747d772b387fd301afbf7ac788c3dfae8 (matrix-rust-sdk main of
-2026-11-16, the commit Element's matrix-rust-components-swift 26.11.16 is
-built from; its 26.11.17 adds only two CI workflow bumps), so
-`git diff 1278a0d747d772b387fd301afbf7ac788c3dfae8` lists every file they
+997dd25af8db25ae7464a55f9bef20052bfb8185 (matrix-rust-sdk main of
+2026-12-17, the commit Element's components 26.12.17 are built from), so
+`git diff 997dd25af8db25ae7464a55f9bef20052bfb8185` lists every file they
 added or changed. The files they added carry the header
 "Copyright 2026 the Spiral authors.". Every upstream file they changed says
 so in its header ("Modified by the Spiral authors, 2026: ..."), except
-Cargo.lock, which Cargo generates, and the files that differ from the base
-only by upstream's own later commits, applied unchanged: #7269 (4de78209f),
-#7341 (9df73603d) and #7551 (381f1126a, c74c8b3df, e6ac35eea, 99f28f066,
-5ffe807a2, e36116f11). The manifests, test data and changelog entries they
-added (Cargo.toml, *.json, SHA256, *.sse, changelog.d) carry no header.
+Cargo.lock, which Cargo generates. The manifests, test data and changelog
+entries they added (Cargo.toml, *.json, SHA256, *.sse, changelog.d) carry no
+header.
 </string>
 			<key>Title</key>
 			<string>NOTICE</string>

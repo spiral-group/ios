@@ -445,7 +445,7 @@
 			<string>Araçlar %1$d kez değiştirildi</string>
 		</dict>
 	</dict>
-	<key>screen_agent_detail_verification_banner</key>
+	<key>screen_calls_delete_several_title</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
 		<string>%#@COUNT@</string>
@@ -456,9 +456,25 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>d</string>
 			<key>one</key>
-			<string>%1$d doğrulama isteği sizi bekliyor</string>
+			<string>%1$d arama silinsin mi?</string>
 			<key>other</key>
-			<string>%1$d doğrulama isteği sizi bekliyor</string>
+			<string>Bu %1$d arama silinsin mi?</string>
+		</dict>
+	</dict>
+	<key>screen_invite_people_invited_total</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@COUNT@</string>
+		<key>COUNT</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%1$d kişi davet edildi</string>
+			<key>other</key>
+			<string>%1$d kişi davet edildi</string>
 		</dict>
 	</dict>
 </dict>

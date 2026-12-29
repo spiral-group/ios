@@ -256,7 +256,7 @@ private struct Generator {
     }
 
     private func formatted(_ html: String) -> TextRoomTimelineItem {
-        let attributedString = AttributedStringBuilder(mentionBuilder: MentionBuilder()).fromHTML(html)
+        let attributedString = AttributedStringBuilder(mentionBuilder: MentionBuilder(), permalinkBuilder: .mock).fromHTML(html)
         return TextRoomTimelineItem(id: id, timestamp: date, isOutgoing: isOutgoing, isEditable: isOutgoing, canBeRepliedTo: true,
                                     sender: sender, content: .init(body: "", formattedBody: attributedString, formattedBodyHTMLString: html))
     }
@@ -306,11 +306,11 @@ private struct Generator {
         let thumbnailHeight = 800 * shape.height / shape.width
         return ImageRoomTimelineItemContent(filename: "\(name).jpg",
                                             caption: caption,
-                                            imageInfo: ImageInfoProxy(source: mediaSource(name, mimeType: "image/jpeg"), width: shape.width, height: shape.height,
-                                                                      mimeType: "image/jpeg", fileSize: 717_000),
-                                            thumbnailInfo: ImageInfoProxy(source: mediaSource("\(name)-thumbnail", mimeType: "image/jpeg"), width: 800, height: thumbnailHeight,
-                                                                          mimeType: "image/jpeg", fileSize: 84000),
-                                            blurhash: "L%KUc%kqS$RP?Ks,WEf8OlrqaekW",
+                                            source: mediaSource(name, mimeType: "image/jpeg"),
+                                            imageInfo: ImageInfo(width: shape.width, height: shape.height, mimeType: "image/jpeg", fileSize: 717_000,
+                                                                 thumbnailInfo: ThumbnailInfo(width: 800, height: thumbnailHeight, mimeType: "image/jpeg", fileSize: 84000),
+                                                                 thumbnailSource: mediaSource("\(name)-thumbnail", mimeType: "image/jpeg"),
+                                                                 blurhash: "L%KUc%kqS$RP?Ks,WEf8OlrqaekW"),
                                             contentType: .jpeg)
     }
 
@@ -330,10 +330,10 @@ private struct Generator {
     private func video() -> VideoRoomTimelineItem {
         VideoRoomTimelineItem(id: id, timestamp: date, isOutgoing: isOutgoing, isEditable: false, canBeRepliedTo: true, sender: sender,
                               content: .init(filename: "video-\(rowNumber).mp4",
-                                             videoInfo: VideoInfoProxy(source: mediaSource("video-\(rowNumber)", mimeType: "video/mp4").underlyingSource,
-                                                                       duration: 42, width: 1920, height: 1080, mimeType: "video/mp4", fileSize: 12_000_000),
-                                             thumbnailInfo: ImageInfoProxy(source: mediaSource("video-\(rowNumber)-thumbnail", mimeType: "image/jpeg"), width: 800, height: 450,
-                                                                           mimeType: "image/jpeg", fileSize: 98000),
+                                             videoInfo: TimelineVideoInfo(source: mediaSource("video-\(rowNumber)", mimeType: "video/mp4").underlyingSource,
+                                                                          duration: 42, width: 1920, height: 1080, mimeType: "video/mp4", fileSize: 12_000_000),
+                                             thumbnailSource: mediaSource("video-\(rowNumber)-thumbnail", mimeType: "image/jpeg"),
+                                             thumbnailInfo: ThumbnailInfo(width: 800, height: 450, mimeType: "image/jpeg", fileSize: 98000),
                                              blurhash: "KtI~70X5V?yss9oyrYs:t6"))
     }
 
@@ -361,9 +361,11 @@ private struct Generator {
 
     private mutating func call() -> CallNotificationRoomTimelineItem {
         let outcomes: [CallNotificationRoomTimelineItem.TombstonedOutcome] = [.answered(duration: 310), .missed, .cancelled,
-                                                                              .groupCall(duration: 754, ownUserJoined: true), .declined(byMe: false)]
-        return CallNotificationRoomTimelineItem(id: id, timestamp: date, sender: sender, isDM: false, isVoiceCall: random.chance(70),
-                                                callState: .tombstoned(outcome: outcomes[random.next(below: outcomes.count)]), isOutgoing: isOutgoing)
+                                                                              .groupCall(duration: 754, ownUserJoined: true), .groupDeclined(byMe: false)]
+        let isVoiceCall = random.chance(70)
+        let outcome = outcomes[random.next(below: outcomes.count)]
+        return CallNotificationRoomTimelineItem(id: id, timestamp: date, sender: sender, isDM: false, isVoiceCall: isVoiceCall,
+                                                callState: .tombstoned(outcome: outcome), isOutgoing: isOutgoing, isMissed: outcome == .missed)
     }
 
     private mutating func notice() -> RoomTimelineItemProtocol {
@@ -382,8 +384,7 @@ private struct Generator {
     private func draft() -> InteractiveDraftRoomTimelineItem {
         InteractiveDraftRoomTimelineItem(id: id, body: "Where do we eat?", timestamp: date, isOutgoing: false, isEditable: false, canBeRepliedTo: false,
                                          sender: Fixture.assistant,
-                                         draft: SpiralAppDraft(InteractiveDraftContent(body: "Where do we eat?", title: "Where do we eat?", aspect: "16:9", manifestJson: "{}",
-                                                                                       source: "", sha256: String(repeating: "0", count: 64), version: 1,
+                                         draft: SpiralAppDraft(InteractiveDraftContent(body: "Where do we eat?", title: "Where do we eat?", aspect: "16:9", source: .inline(manifestJson: "{}", source: "", sha256: String(repeating: "0", count: 64)), version: 1,
                                                                                        generatedByAgentId: nil, targetRoomId: nil)))
     }
 
@@ -431,9 +432,8 @@ private struct Generator {
 
     private func sticker() -> StickerRoomTimelineItem {
         StickerRoomTimelineItem(id: id, body: "A thumbs up", timestamp: date, isOutgoing: isOutgoing, isEditable: false, canBeRepliedTo: true, sender: sender,
-                                imageInfo: ImageInfoProxy(source: mediaSource("sticker-\(rowNumber)", mimeType: "image/jpeg"), width: 512, height: 512,
-                                                          mimeType: "image/jpeg", fileSize: 40000),
-                                blurhash: "L%KUc%kqS$RP?Ks,WEf8OlrqaekW")
+                                source: mediaSource("sticker-\(rowNumber)", mimeType: "image/jpeg"),
+                                imageInfo: ImageInfo(width: 512, height: 512, mimeType: "image/jpeg", fileSize: 40000, blurhash: "L%KUc%kqS$RP?Ks,WEf8OlrqaekW"))
     }
 
     private mutating func post() -> InteractivePostRoomTimelineItem {

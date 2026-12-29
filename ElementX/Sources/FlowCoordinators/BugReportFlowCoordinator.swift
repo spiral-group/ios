@@ -134,6 +134,8 @@ class BugReportFlowCoordinator: FlowCoordinatorProtocol {
         case .push(let navigationStackCoordinator):
             navigationStackCoordinator.pop()
         case .sheet(let navigationStackCoordinator):
+            // AGENT-PLATFORM (1.0.5): only its own sheet, still up, not whatever the stack (Chats' split) shows now.
+            guard let internalNavigationStackCoordinator, navigationStackCoordinator.sheetCoordinator === internalNavigationStackCoordinator else { return }
             navigationStackCoordinator.setSheetCoordinator(nil)
         }
     }

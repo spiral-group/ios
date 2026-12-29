@@ -429,7 +429,7 @@
 			<string>Ferramentas alteradas %1$d vezes</string>
 		</dict>
 	</dict>
-	<key>screen_agent_detail_verification_banner</key>
+	<key>screen_calls_delete_several_title</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
 		<string>%#@COUNT@</string>
@@ -440,9 +440,25 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>d</string>
 			<key>one</key>
-			<string>%1$d pedido de verificação precisa de ti</string>
+			<string>Eliminar %1$d chamada?</string>
 			<key>other</key>
-			<string>%1$d pedidos de verificação precisam de ti</string>
+			<string>Eliminar estas %1$d chamadas?</string>
+		</dict>
+	</dict>
+	<key>screen_invite_people_invited_total</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@COUNT@</string>
+		<key>COUNT</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>Convidou %1$d pessoa</string>
+			<key>other</key>
+			<string>Convidou %1$d pessoas</string>
 		</dict>
 	</dict>
 </dict>

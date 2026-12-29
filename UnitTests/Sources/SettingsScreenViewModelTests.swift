@@ -7,13 +7,16 @@
 //
 
 import Combine
+import Foundation
 @testable import Spiral
+import SwiftUI // AGENT-PLATFORM (1.0.5): UIDevice, for the mail body.
 import Testing
 
 @MainActor
 struct SettingsScreenViewModelTests {
     private var clientProxy: ClientProxyMock!
     private var viewModel: SettingsScreenViewModelProtocol!
+    private var userIndicatorController: UserIndicatorControllerMock! // AGENT-PLATFORM (1.0.5)
     private var context: SettingsScreenViewModelType.Context {
         viewModel.context
     }
@@ -172,13 +175,183 @@ struct SettingsScreenViewModelTests {
         #expect(context.viewState.userStatusRowMode == .customStatusInput(emoji: "😄"))
     }
     
-    @Test("Reporting a bug sends the report bug action")
+    @Test("With a rageshake server, reporting a bug opens Element's report screen")
     mutating func reportBug() async throws {
-        setupViewModel()
+        // AGENT-PLATFORM (1.0.5): Element's path needs a rageshake server, which Spiral's builds don't have.
+        let userSettings = UserSettings.mock()
+        userSettings.account.bugReportRageshakeConfiguration.applyRemoteValue(.url("https://rageshake.example.org/submit"))
+        setupViewModel(userSettings: userSettings, logReporter: Self.logReporter(canSendMail: true))
         
         let deferred = deferFulfillment(viewModel.actions) { $0.isReportBug }
         context.send(viewAction: .reportBug)
         try await deferred.fulfill()
+        #expect(context.logReport == nil)
+    }
+    
+    // MARK: - Report a problem by email (AGENT-PLATFORM, 1.0.5)
+    
+    @Test("Without a rageshake server, Report a problem mails the zipped logs to support, attached")
+    mutating func reportProblemByMail() async throws {
+        setupViewModel(logReporter: Self.logReporter(canSendMail: true))
+        
+        let noElementScreen = deferFailure(viewModel.actions, timeout: .milliseconds(100)) { $0.isReportBug }
+        let deferred = deferFulfillment(context.observe(\.viewState.bindings.logReport)) { $0 != nil }
+        context.send(viewAction: .reportBug)
+        try await deferred.fulfill()
+        try await noElementScreen.fulfill()
+        
+        #expect(context.logReport == SpiralLogReport(archiveURL: Self.archiveURL,
+                                                     delivery: .mail(recipient: "support@spiral.md", attachment: Self.archiveBytes)))
+    }
+    
+    @Test("Without Mail on the phone, the zipped logs go to the share sheet")
+    mutating func reportProblemByShareSheet() async throws {
+        setupViewModel(logReporter: Self.logReporter(canSendMail: false))
+        
+        let deferred = deferFulfillment(context.observe(\.viewState.bindings.logReport)) { $0 != nil }
+        context.send(viewAction: .reportBug)
+        try await deferred.fulfill()
+        
+        #expect(context.logReport == SpiralLogReport(archiveURL: Self.archiveURL, delivery: .share))
+    }
+    
+    @Test("Logs that can't be zipped open nothing and say it failed")
+    mutating func reportProblemWithoutArchive() async throws {
+        setupViewModel(logReporter: SpiralLogReporter(canSendMail: { true },
+                                                      makeArchive: { throw SpiralLogArchive.ArchiveError.noLogFiles },
+                                                      readArchive: { _ in Self.archiveBytes }))
+        
+        let deferred = deferFailure(context.observe(\.viewState.bindings.logReport), timeout: .milliseconds(200)) { $0 != nil }
+        context.send(viewAction: .reportBug)
+        try await deferred.fulfill()
+        #expect(userIndicatorController.submitIndicatorDelayReceivedInvocations.contains { $0.indicator.title == L10n.commonFailed })
+    }
+    
+    @Test("An archive that can't be read opens no mail claiming the logs are attached")
+    mutating func reportProblemUnreadableArchive() async throws {
+        setupViewModel(logReporter: SpiralLogReporter(canSendMail: { true },
+                                                      makeArchive: { Self.archiveURL },
+                                                      readArchive: { _ in throw CocoaError(.fileReadNoSuchFile) }))
+        
+        let deferred = deferFailure(context.observe(\.viewState.bindings.logReport), timeout: .milliseconds(200)) { $0 != nil }
+        context.send(viewAction: .reportBug)
+        try await deferred.fulfill()
+        #expect(userIndicatorController.submitIndicatorDelayReceivedInvocations.contains { $0.indicator.title == L10n.commonFailed })
+    }
+    
+    @Test("A second tap while the logs are zipping does nothing")
+    mutating func reportProblemSecondTap() async throws {
+        let archive = PendingArchive()
+        setupViewModel(logReporter: SpiralLogReporter(canSendMail: { false },
+                                                      makeArchive: { try await archive.make() },
+                                                      readArchive: { _ in Self.archiveBytes }))
+        
+        context.send(viewAction: .reportBug)
+        try await archive.waitForCalls(1)
+        context.send(viewAction: .reportBug)
+        context.send(viewAction: .reportBug)
+        await Task.yield()
+        #expect(archive.calls == 1)
+        
+        let deferred = deferFulfillment(context.observe(\.viewState.bindings.logReport)) { $0 != nil }
+        archive.finish(with: Self.archiveURL)
+        try await deferred.fulfill()
+        #expect(archive.calls == 1)
+    }
+    
+    @Test("Closing Mail or the share sheet removes the archive")
+    mutating func reportProblemClosedRemovesArchive() async throws {
+        let folder = URL.temporaryDirectory.appending(path: "\(SpiralLogArchive.workDirectoryPrefix)test-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let archiveURL = folder.appending(path: "Spiral-logs.zip")
+        try Data("zip".utf8).write(to: archiveURL)
+        setupViewModel(logReporter: SpiralLogReporter(canSendMail: { false }, makeArchive: { archiveURL }, readArchive: { _ in Data() }))
+        
+        let deferred = deferFulfillment(context.observe(\.viewState.bindings.logReport)) { $0 != nil }
+        context.send(viewAction: .reportBug)
+        try await deferred.fulfill()
+        #expect(FileManager.default.fileExists(atPath: archiveURL.path(percentEncoded: false)))
+        
+        context.logReport = nil
+        context.send(viewAction: .logReportClosed)
+        #expect(!FileManager.default.fileExists(atPath: folder.path(percentEncoded: false)))
+    }
+    
+    @Test("The mail asks what happened and names the build and the system, no account")
+    func reportProblemMailBody() {
+        let body = SpiralLogReport.mailBody
+        #expect(body.hasPrefix(UntranslatedL10n.screenReportProblemMailBody))
+        #expect(body.contains(InfoPlistReader.main.bundleShortVersionString))
+        #expect(body.contains("(\(InfoPlistReader.main.bundleVersion))"))
+        #expect(body.contains(UIDevice.current.systemVersion))
+        #expect(!body.contains("@"), "an account or address in the body")
+        #expect(SpiralLogReport.mailSubject == UntranslatedL10n.screenReportProblemMailSubject)
+    }
+    
+    @Test("The archive holds every log file, in one zip, and goes with its folder")
+    func logArchive() async throws {
+        let directory = try Self.logDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let logs = try Self.writeLogs(["console.log", "console.1.log"], in: directory)
+        
+        let archiveURL = try await SpiralLogArchive.make(from: logs)
+        defer { SpiralLogArchive.remove(archiveURL) }
+        
+        #expect(archiveURL.pathExtension == "zip")
+        let data = try await SpiralLogArchive.read(archiveURL)
+        #expect(data.starts(with: [0x50, 0x4B, 0x03, 0x04]), "not a zip")
+        for name in ["console.log", "console.1.log"] {
+            #expect(data.range(of: Data(name.utf8)) != nil, "\(name) is missing")
+        }
+        
+        SpiralLogArchive.remove(archiveURL)
+        #expect(!FileManager.default.fileExists(atPath: archiveURL.deletingLastPathComponent().path(percentEncoded: false)))
+    }
+    
+    @Test("No log file, or none that can be copied, is no archive")
+    func logArchiveEmpty() async throws {
+        await #expect(throws: SpiralLogArchive.ArchiveError.noLogFiles) { try await SpiralLogArchive.make(from: []) }
+        let missing = URL.temporaryDirectory.appending(path: "missing-\(UUID().uuidString).log")
+        await #expect(throws: SpiralLogArchive.ArchiveError.noLogFiles) { try await SpiralLogArchive.make(from: [missing]) }
+        let leftovers = try FileManager.default.contentsOfDirectory(atPath: URL.temporaryDirectory.path(percentEncoded: false))
+            .filter { $0.hasPrefix(SpiralLogArchive.workDirectoryPrefix) }
+        #expect(leftovers.isEmpty, "a failed archive left its folder")
+    }
+    
+    @Test("An archive over the limit leaves out the oldest files and keeps the newest")
+    func logArchiveTrimmed() async throws {
+        let directory = try Self.logDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        // Newest first, as Tracing lists them; random bytes don't compress, so each file weighs about 40 kB in the zip.
+        let names = ["newest.log", "middle.log", "oldest.log"]
+        let logs = try names.map { name in
+            let url = directory.appending(path: name)
+            try Data((0..<40000).map { _ in UInt8.random(in: 0...255) }).write(to: url)
+            return url
+        }
+        
+        let archiveURL = try await SpiralLogArchive.make(from: logs, maxBytes: 100_000)
+        defer { SpiralLogArchive.remove(archiveURL) }
+        
+        let data = try await SpiralLogArchive.read(archiveURL)
+        #expect(data.count <= 100_000)
+        #expect(data.range(of: Data("newest.log".utf8)) != nil)
+        #expect(data.range(of: Data("oldest.log".utf8)) == nil)
+    }
+    
+    @Test("A new archive first removes the ones an earlier run left behind")
+    func logArchiveSweepsLeftovers() async throws {
+        let leftover = URL.temporaryDirectory.appending(path: "\(SpiralLogArchive.workDirectoryPrefix)killed-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: leftover, withIntermediateDirectories: true)
+        try Data("old".utf8).write(to: leftover.appending(path: "Spiral-logs.zip"))
+        let directory = try Self.logDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        
+        let archiveURL = try await SpiralLogArchive.make(from: Self.writeLogs(["console.log"], in: directory))
+        defer { SpiralLogArchive.remove(archiveURL) }
+        
+        #expect(!FileManager.default.fileExists(atPath: leftover.path(percentEncoded: false)))
+        #expect(FileManager.default.fileExists(atPath: archiveURL.path(percentEncoded: false)))
     }
     
     @Test("Opening analytics sends the analytics action")
@@ -344,23 +517,60 @@ struct SettingsScreenViewModelTests {
     private static let studio = "@alice.studio:spiral.md"
     private static let bob = "@bob:spiral.md"
     
+    /// AGENT-PLATFORM (1.0.5, Brief 0088): the row is there from the first frame, and never before the server said it has phone numbers.
+    @Test(arguments: [(nil, false), (OwnPhoneNumberState.unknown, false), (.unavailable, false), (.missing(isReconfirmNeeded: false), true),
+                      (.added(nil, canLookUp: true), true)])
+    mutating func phoneNumberRow(state: OwnPhoneNumberState?, isShown: Bool) async throws {
+        setupViewModel(phoneNumber: state)
+        #expect(context.viewState.showPhoneNumber == isShown)
+        let opened = deferFulfillment(viewModel.actions) { $0.isPhoneNumber }
+        context.send(viewAction: .phoneNumber)
+        try await opened.fulfill()
+    }
+    
     private mutating func setupViewModel(userID: String = "",
                                          status: UserStatus = .init(),
                                          isUserStatusSupported: Result<Bool, ClientProxyError> = .success(true),
                                          userSettings: UserSettings = .mock(),
                                          securityState: SessionSecurityState = .init(verificationState: .verified, recoveryState: .enabled),
-                                         otherAccountUserIDs: [String] = []) { // AGENT-PLATFORM (1.0.4)
+                                         otherAccountUserIDs: [String] = [], // AGENT-PLATFORM (1.0.4)
+                                         phoneNumber: OwnPhoneNumberState? = nil, // AGENT-PLATFORM (1.0.5)
+                                         logReporter: SpiralLogReporter = Self.logReporter(canSendMail: true)) { // AGENT-PLATFORM (1.0.5)
         clientProxy = ClientProxyMock(.init(userID: userID, status: status))
         clientProxy.isUserStatusSupportedReturnValue = isUserStatusSupported
         let userSession = UserSessionMock(.init(clientProxy: clientProxy, userSettings: userSettings))
         userSession.sessionSecurityStatePublisher = CurrentValueSubject(securityState).asCurrentValuePublisher()
+        userSession.contacts = phoneNumber.map(SpiralContacts.mock) // AGENT-PLATFORM (1.0.5)
         let otherAccounts = otherAccountUserIDs.map { // AGENT-PLATFORM (1.0.4)
             UserSessionDetails(userProfile: .init(userID: $0), unreadCount: 0, mediaProvider: MediaProviderMock(.init()))
         }
+        userIndicatorController = UserIndicatorControllerMock()
         viewModel = SettingsScreenViewModel(userSession: userSession,
                                             availableSessionsPublisher: .init([.init(userSession: userSession)] + otherAccounts),
                                             isInSecondaryWindow: false,
-                                            userIndicatorController: UserIndicatorControllerMock())
+                                            userIndicatorController: userIndicatorController,
+                                            logReporter: logReporter)
+    }
+    
+    /// AGENT-PLATFORM (1.0.5): a stand-in archive (never on disk), and Mail set up or not.
+    private static let archiveURL = URL.temporaryDirectory.appending(path: "stand-in/Spiral-logs.zip")
+    private static let archiveBytes = Data("PK zip".utf8)
+    private static func logReporter(canSendMail: Bool) -> SpiralLogReporter {
+        SpiralLogReporter(canSendMail: { canSendMail }, makeArchive: { archiveURL }, readArchive: { _ in archiveBytes })
+    }
+    
+    private static func logDirectory() throws -> URL {
+        let directory = URL.temporaryDirectory.appending(path: "log-archive-test-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        return directory
+    }
+    
+    private static func writeLogs(_ names: [String], in directory: URL) throws -> [URL] {
+        try names.map { name in
+            let url = directory.appending(path: name)
+            try Data("line in \(name)\n".utf8).write(to: url)
+            return url
+        }
     }
     
     /// AGENT-PLATFORM (1.0.4): Alice shown, with Studio and Bob, through subjects a test changes.
@@ -384,15 +594,15 @@ struct SettingsScreenViewModelTests {
     
     /// Shows the emoji picker and selects the provided emoji through its continuation.
     private func selectCustomStatusEmoji(_ emoji: String) async throws {
-        let pickerPresented = deferFulfillment(viewModel.actions) { $0.isUserStatusEmojiPicker }
+        let pickerPresented = deferFulfillment(viewModel.actions) { $0.isUserStatusExpressionPicker }
         context.send(viewAction: .userStatus(.pickCustomEmoji))
-        guard case let .userStatusEmojiPicker(continuation) = try await pickerPresented.fulfill() else {
+        guard case let .userStatusExpressionPicker(continuation) = try await pickerPresented.fulfill() else {
             Issue.record("Expected the emoji picker to be presented.")
             return
         }
         
         let emojiUpdated = deferFulfillment(context.observe(\.viewState.bindings.customStatusEmoji)) { $0 == Character(emoji) }
-        continuation.yield(emoji)
+        continuation.yield(.emoji(emoji))
         try await emojiUpdated.fulfill()
     }
 }
@@ -407,9 +617,9 @@ private extension SettingsScreenViewModelAction {
         if case .addAccount = self { true } else { false }
     }
     
-    var isUserStatusEmojiPicker: Bool {
+    var isUserStatusExpressionPicker: Bool {
         switch self {
-        case .userStatusEmojiPicker: true
+        case .userStatusExpressionPicker: true
         default: false
         }
     }
@@ -442,6 +652,13 @@ private extension SettingsScreenViewModelAction {
         }
     }
     
+    var isPhoneNumber: Bool {
+        switch self {
+        case .phoneNumber: true
+        default: false
+        }
+    }
+    
     var isPrivacy: Bool {
         switch self {
         case .privacy: true
@@ -454,5 +671,29 @@ private extension SettingsScreenViewModelAction {
         case .appearanceAndMedia: true
         default: false
         }
+    }
+}
+
+/// AGENT-PLATFORM (1.0.5): an archive that is still zipping until the test finishes it.
+@MainActor
+private final class PendingArchive {
+    private(set) var calls = 0
+    private var continuation: CheckedContinuation<URL, Error>?
+    
+    func make() async throws -> URL {
+        calls += 1
+        return try await withCheckedThrowingContinuation { continuation = $0 }
+    }
+    
+    func waitForCalls(_ count: Int) async throws {
+        for _ in 0..<200 where calls < count {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        try #require(calls == count)
+    }
+    
+    func finish(with url: URL) {
+        continuation?.resume(returning: url)
+        continuation = nil
     }
 }

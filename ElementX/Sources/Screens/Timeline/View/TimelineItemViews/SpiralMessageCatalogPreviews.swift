@@ -6,7 +6,6 @@
 //
 
 import Compound
-import LinkPresentation
 import MatrixRustSDK
 import SwiftUI
 
@@ -224,9 +223,10 @@ enum SpiralMessageCatalog {
         label("Ended, not joined")
         call(.tombstoned(outcome: .groupCall(duration: 754, ownUserJoined: false)), isDM: false)
         label("Going on now")
-        call(.active(activeMembers: [helena.id, jacob.id], isJoined: false, callStartTimestamp: .mock), isDM: false)
+        call(.active(activeMembers: [helena.id, jacob.id], callStartTimestamp: .mock, isGroup: true, isCallerAlone: false, canJoin: true), isDM: false)
         label("Going on now, joined")
-        call(.active(activeMembers: [helena.id, me.id], isJoined: true, callStartTimestamp: .mock), isDM: false)
+        call(.active(activeMembers: [helena.id, me.id], callStartTimestamp: .mock, isGroup: true, isCallerAlone: false, canJoin: true), isDM: false)
+            .environment(\.isInRoomCallOnThisDevice, true) // AGENT-PLATFORM (1.0.5): joined from this device
         label("The old call card")
         CallInviteRoomTimelineView()
     }
@@ -248,7 +248,7 @@ enum SpiralMessageCatalog {
         label("Declined by me")
         call(.tombstoned(outcome: .declined(byMe: true)), isDM: true)
         label("Going on now")
-        call(.active(activeMembers: [helena.id], isJoined: false, callStartTimestamp: .mock), isDM: true)
+        call(.active(activeMembers: [helena.id], callStartTimestamp: .mock, isGroup: false, isCallerAlone: true, canJoin: true), isDM: true)
     }
     
     @ViewBuilder
@@ -509,9 +509,8 @@ enum SpiralMessageCatalog {
                                                   sender: sender(own),
                                                   content: .init(filename: "lake.jpg",
                                                                  caption: caption,
-                                                                 imageInfo: .mockImage,
-                                                                 thumbnailInfo: .mockThumbnail,
-                                                                 blurhash: blurhash,
+                                                                 source: .mockImage,
+                                                                 imageInfo: .mockImage(blurhash: blurhash),
                                                                  contentType: .jpeg),
                                                   properties: properties))
     }
@@ -526,6 +525,7 @@ enum SpiralMessageCatalog {
                                                   content: .init(filename: "take-2.mp4",
                                                                  caption: caption,
                                                                  videoInfo: .mockVideo,
+                                                                 thumbnailSource: .mockVideoThumbnail,
                                                                  thumbnailInfo: .mockVideoThumbnail,
                                                                  blurhash: blurhash),
                                                   properties: properties))
@@ -606,8 +606,8 @@ enum SpiralMessageCatalog {
                                                     isEditable: false,
                                                     canBeRepliedTo: true,
                                                     sender: sender(own),
-                                                    imageInfo: .init(source: ImageInfoProxy.mockImage.source, width: 160, height: 160, mimeType: nil, fileSize: nil),
-                                                    blurhash: blurhash))
+                                                    source: .mockImage,
+                                                    imageInfo: .init(width: 160, height: 160, blurhash: blurhash)))
     }
     
     // MARK: - Locations and polls
@@ -697,9 +697,7 @@ enum SpiralMessageCatalog {
                                          draft: SpiralAppDraft(InteractiveDraftContent(body: "Where do we eat?",
                                                                                        title: "Where do we eat?",
                                                                                        aspect: "16:9",
-                                                                                       manifestJson: "{}",
-                                                                                       source: "",
-                                                                                       sha256: String(repeating: "0", count: 64),
+                                                                                       source: .inline(manifestJson: "{}", source: "", sha256: String(repeating: "0", count: 64)),
                                                                                        version: 1,
                                                                                        generatedByAgentId: nil,
                                                                                        targetRoomId: nil)))
@@ -727,7 +725,8 @@ enum SpiralMessageCatalog {
                                                              isDM: isDM,
                                                              isVoiceCall: isVoiceCall,
                                                              callState: state,
-                                                             isOutgoing: own))
+                                                             isOutgoing: own,
+                                                             isMissed: state == .tombstoned(outcome: .missed)))
     }
     
     private static func notice(own: Bool) -> some View {
@@ -811,7 +810,7 @@ enum SpiralMessageCatalog {
     
     // MARK: - Sample content
     
-    private static let attributedStringBuilder = AttributedStringBuilder(cacheKey: "SpiralMessageCatalog", mentionBuilder: MentionBuilder())
+    private static let attributedStringBuilder = AttributedStringBuilder(cacheKey: "SpiralMessageCatalog", mentionBuilder: MentionBuilder(), permalinkBuilder: .mock)
     private static let blurhash = "L%KUc%kqS$RP?Ks,WEf8OlrqaekW"
     private static let rome = GeoURI(latitude: 41.902782, longitude: 12.496366)
     private static let longText = """
@@ -838,9 +837,8 @@ enum SpiralMessageCatalog {
     private static var photoContent: TimelineEventContent {
         .message(.image(.init(filename: "lake.jpg",
                               caption: nil,
-                              imageInfo: .mockImage,
-                              thumbnailInfo: .mockThumbnail,
-                              blurhash: blurhash,
+                              source: .mockImage,
+                              imageInfo: .mockImage(blurhash: blurhash),
                               contentType: .jpeg)))
     }
     
@@ -894,7 +892,8 @@ enum SpiralMessageCatalog {
                                                   members: isDirect ? [.mockMe, .mockAlice] : [.mockMe, .mockAlice, .mockBob, .mockCharlie]))
         let userSettings = UserSettings.mock()
         userSettings.app.threadsEnabled = true
-        userSettings.app.linkPreviewsEnabled = true
+        userSettings.app.unencryptedRoomsLinkPreviewsEnabled = true // Element X 26.12.3: link previews per room type.
+        userSettings.app.encryptedRoomsLinkPreviewsMode = .apple
         userSettings.account.sharePresence = true
         
         return TimelineViewModel(roomProxy: roomProxy,
@@ -913,16 +912,13 @@ enum SpiralMessageCatalog {
 /// A link's preview with no network.
 private final class CatalogLinkMetadataProvider: LinkMetadataProviderProtocol {
     let metadataItems: [URL: LinkMetadataProviderItem]
+    let failedURLs: Set<URL> = []
     
     init(url: URL) {
-        let metadata = LPLinkMetadata()
-        metadata.originalURL = url
-        metadata.url = url
-        metadata.title = "The programme for Friday"
-        metadataItems = [url: .init(metadata: metadata)]
+        metadataItems = [url: .init(metadata: LinkMetadata(siteName: url.host(), title: "The programme for Friday", image: nil))]
     }
     
-    func fetchMetadataFor(url: URL) async -> Result<LinkMetadataProviderItem, Error> {
+    func fetchMetadataFor(url: URL, mode: LinkPreviewMode) async -> Result<LinkMetadataProviderItem, Error> {
         .success(metadataItems[url] ?? .init(metadata: nil))
     }
 }

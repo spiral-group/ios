@@ -453,7 +453,7 @@ final class RoomFlowCoordinatorTests {
         #expect(catalogue.assistant == .unknown)
         
         agentPlatformService?.listMyPersonalAgentsReturnValue = AgentsRead.agents(count: 1).result
-        let deferredNotClosed = deferFailure(navigationStackCoordinator.observe(\.sheetCoordinatorID), timeout: .seconds(1)) { $0 == nil }
+        let deferredNotClosed = deferFailure(navigationStackCoordinator.observe(\.sheetCoordinatorID), timeout: .milliseconds(300)) { $0 == nil }
         let deferredRead = deferFulfillment(catalogue.viewModel.context.observe(\.viewState.assistant)) { $0 == .available }
         catalogue.viewModel.context.send(viewAction: .retryAgents)
         #expect(catalogue.viewModel.context.viewState.isReadingAgents)
@@ -480,7 +480,7 @@ final class RoomFlowCoordinatorTests {
         setupRoomFlowCoordinator(agentsRead: .agents(count: 1))
         try await processExpectingNewRootCoordinator(route: .room(roomID: "1", via: []))
         
-        let deferredNoSheet = deferFailure(navigationStackCoordinator.observe(\.sheetCoordinatorID), timeout: .seconds(1)) { $0 != nil }
+        let deferredNoSheet = deferFailure(navigationStackCoordinator.observe(\.sheetCoordinatorID), timeout: .milliseconds(300)) { $0 != nil }
         roomFlowCoordinator.handleAppRoute(.catalogTemplate(templateID: "poll", roomID: "2"), animated: true)
         roomFlowCoordinator.handleAppRoute(.catalogTemplate(templateID: "poll", roomID: nil), animated: true)
         try await deferredNoSheet.fulfill()
@@ -539,7 +539,7 @@ final class RoomFlowCoordinatorTests {
         catalogue.viewModel.context.send(viewAction: .openThread(Self.yoursThread))
         try await deferredFirst.fulfill()
         
-        let deferredNoSecond = deferFailure(threadBuilt, timeout: .seconds(1)) { _ in true }
+        let deferredNoSecond = deferFailure(threadBuilt, timeout: .milliseconds(300)) { _ in true }
         try await deferredNoSecond.fulfill()
         #expect(timelineControllerFactory.buildThreadTimelineControllerThreadRootEventIDInitialFocussedEventIDRoomProxyTimelineItemFactoryMediaProviderCallsCount == 1)
         
@@ -558,7 +558,8 @@ final class RoomFlowCoordinatorTests {
         let threadBuilt = recordThreadBuilds { _ in true }
         let toasts = recordToasts()
         let catalogue = try await openCatalogue()
-        let source = "export default function App() { return null }\n// " + String(repeating: "x", count: Int(spiralPostContentMaxBytes()))
+        // AGENT-PLATFORM (1.0.5, SDK spiral.7): a seed's code goes in its own file, up to `spiralPostSeedSourceMaxBytes`.
+        let source = "export default function App() { return null }\n// " + String(repeating: "x", count: Int(spiralPostSeedSourceMaxBytes()))
         let poll = try await catalogueTemplateWithSource(source)
         
         let deferredToast = deferFulfillment(toasts) { $0 == UntranslatedL10n.screenRoomInteractivePostChangeTooLarge }
@@ -570,7 +571,7 @@ final class RoomFlowCoordinatorTests {
         #expect(agentPlatformService?.fetchAgentReadModelAgentIDCalled == false, "nor the agent's page read")
         #expect(agentPlatformService?.inviteOwnerToAgentDMAgentIDCalled == false, "nor the platform asked")
         #expect(!clientProxy.createRoomCalled)
-        try await deferFailure(threadBuilt, timeout: .seconds(1)) { _ in true }.fulfill()
+        try await deferFailure(threadBuilt, timeout: .milliseconds(300)) { _ in true }.fulfill()
     }
     
     /// No code is refused the same way, with the line a seed Rust didn't write used to give after its root went.
@@ -600,11 +601,11 @@ final class RoomFlowCoordinatorTests {
         try await processExpectingNewRootCoordinator(route: .room(roomID: "1", via: []))
         let room = try #require(navigationStackCoordinator.rootCoordinator as? RoomScreenCoordinator)
         let manifestJSON = #"{"app_id":"gen-abc","runtime":"1","entry":"app.jsx","capabilities":[]}"#
-        let source = "export default () => null;\n// " + String(repeating: "x", count: Int(spiralPostContentMaxBytes()))
-        let packed = SpiralAppContainer.pack(manifestJSON: manifestJSON, entry: "app.jsx", source: source)
+        let source = "export default () => null;\n// " + String(repeating: "x", count: Int(spiralPostSeedSourceMaxBytes()))
+        let packed = SpiralAppTestContainer.pack(manifestJSON: manifestJSON, entry: "app.jsx", source: source)
         clientProxy.spiralPostArtifactSourceReturnValue = .success(packed)
         let post = SpiralAppPost(InteractivePostContent(body: "Табло", appId: "gen-abc", runtime: "1", title: "Табло", aspect: "1:1",
-                                                        stateChannel: "matrix", sha256: SpiralAppArtifact.digest(of: packed),
+                                                        stateChannel: "matrix", sha256: spiralPostDigest(packed: packed),
                                                         url: "mxc://spiral.md/post", fileJson: nil))
         let deferredToast = deferFulfillment(toasts) { $0 == UntranslatedL10n.screenRoomInteractivePostChangeTooLarge }
         room.changeInteractivePostForTesting(eventID: "$post", post: post, title: "Табло")
@@ -618,6 +619,86 @@ final class RoomFlowCoordinatorTests {
         #expect(dm.sendSpiralRawEventReturningEventIDTypeContentTransactionIDCallsCount == 0, "no root, no Editing marker, no seed")
     }
     
+    /// AGENT-PLATFORM (1.0.5, `fix/1.0.5-post-reader-in-rust`): only a post this build would run seeds a thread from its
+    /// code, by its row's verdict (Rust's `spiralPostMountVerdict`): one asking for a capability outside the nine, or
+    /// written for a newer runtime, says the error and opens, sends and looks for nothing.
+    @Test("«Change» on a post whose verdict doesn't mount says the error and sends nothing", arguments: [
+        #"{"app_id":"gen-abc","runtime":"1","entry":"app.jsx","capabilities":["state.future.read"]}"#,
+        #"{"app_id":"gen-abc","runtime":"9","entry":"app.jsx","capabilities":[]}"#
+    ])
+    func changingAPostWhoseVerdictDoesNotMountSendsNothing(manifestJSON: String) async throws {
+        let dm = setupCatalogueWithAgentDM()
+        let toasts = recordToasts()
+        try await processExpectingNewRootCoordinator(route: .room(roomID: "1", via: []))
+        let room = try #require(navigationStackCoordinator.rootCoordinator as? RoomScreenCoordinator)
+        let packed = SpiralAppTestContainer.pack(manifestJSON: manifestJSON, entry: "app.jsx", source: "export default () => null;")
+        try #require(!packed.isEmpty)
+        clientProxy.spiralPostArtifactSourceReturnValue = .success(packed)
+        let post = SpiralAppPost(InteractivePostContent(body: "Табло", appId: "gen-abc", runtime: "1", title: "Табло", aspect: "1:1",
+                                                        stateChannel: "matrix", sha256: spiralPostDigest(packed: packed),
+                                                        url: "mxc://spiral.md/post", fileJson: nil))
+
+        let deferredToast = deferFulfillment(toasts) { $0 == L10n.errorUnknown }
+        room.changeInteractivePostForTesting(eventID: "$post", post: post, title: "Табло")
+        try await deferredToast.fulfill()
+
+        #expect(clientProxy.spiralPostArtifactSourceCallsCount == 1, "the post's own code was read")
+        #expect(!clientProxy.directRoomOrPendingInviteForUserIDCalled, "the DM isn't even looked for")
+        #expect(agentPlatformService?.fetchAgentReadModelAgentIDCalled == false)
+        expectNothingSentOrMade(into: dm)
+    }
+
+    /// AGENT-PLATFORM (1.0.5, large posts): the seed's file goes up once the DM is found and before anything is sent;
+    /// when it doesn't, nothing is: no request root, no seed (1.0.4's rule for a seed that can't go).
+    @Test("«Change» whose code's file doesn't upload sends nothing and says so")
+    func aSeedWhoseFileDoesNotUploadSendsNothing() async throws {
+        let dm = setupCatalogueWithAgentDM()
+        clientProxy.uploadEncryptedMediaReturnValue = .failure(.invalidMedia)
+        let toasts = recordToasts()
+        let catalogue = try await openCatalogue()
+        let poll = try await catalogueTemplateWithSource()
+
+        let deferredToast = deferFulfillment(toasts) { $0 == UntranslatedL10n.screenRoomInteractivePostCodeNotSent }
+        catalogue.viewModel.context.send(viewAction: .changeTemplate(poll))
+        try await deferredToast.fulfill()
+
+        #expect(clientProxy.uploadEncryptedMediaCallsCount == 1)
+        expectNothingSentOrMade(into: dm)
+    }
+
+    /// AGENT-PLATFORM (1.0.5, large posts): the DM is looked up before the seed's file goes up, so a DM that is still an
+    /// invite, where nothing is sent, uploads no file either.
+    @Test("«Change» while the agent's DM is still an invite uploads no file")
+    func aSeedForADMStillAnInviteUploadsNothing() async throws {
+        let dm = setupCatalogueWithAgentDM()
+        setupAgentDMInvite()
+        let catalogue = try await openCatalogue()
+        let poll = try await catalogueTemplateWithSource()
+
+        let deferredJoinScreen = deferJoinScreen()
+        catalogue.viewModel.context.send(viewAction: .changeTemplate(poll))
+        try await deferredJoinScreen.fulfill()
+
+        #expect(!clientProxy.uploadEncryptedMediaCalled, "no file for a thread that doesn't start")
+        expectNothingSentOrMade(into: dm)
+    }
+
+    /// A file on another server than the person's is refused before anything goes, as a failed upload is.
+    @Test("«Change» whose code's file isn't on the person's server sends nothing")
+    func aSeedFileOnAnotherServerSendsNothing() async throws {
+        let dm = setupCatalogueWithAgentDM()
+        clientProxy.userIDServerName = "elsewhere.org"
+        let toasts = recordToasts()
+        let catalogue = try await openCatalogue()
+        let poll = try await catalogueTemplateWithSource()
+
+        let deferredToast = deferFulfillment(toasts) { $0 == UntranslatedL10n.screenRoomInteractivePostCodeNotSent }
+        catalogue.viewModel.context.send(viewAction: .changeTemplate(poll))
+        try await deferredToast.fulfill()
+
+        expectNothingSentOrMade(into: dm)
+    }
+
     /// Within the budget the thread opens as before: the request's root first, then the seed on it.
     @Test("«Change» on code within the budget sends the root, then the seed")
     func aSeedWithinTheBudgetSendsTheRootThenTheSeed() async throws {
@@ -653,8 +734,8 @@ final class RoomFlowCoordinatorTests {
 
         #expect(navigationStackCoordinator.sheetCoordinator == nil, "the catalogue closed")
         expectNothingSentOrMade(into: dm)
-        #expect(log.toastTitles == [UntranslatedL10n.screenRoomInteractivePostAcceptInviteFirst], "the person is told why, once")
-        #expect(log.waitingToastTitles == log.toastTitles, "the join screen's loader doesn't use up the toast's time")
+        // AGENT-PLATFORM (1.0.5, D11): no «make the post again» toast; the accept carries on (the PostInvite tests).
+        #expect(log.toastTitles.isEmpty)
         let shown = log.events.filter { $0 == "show:\(Self.loadingID)" }.count
         #expect(shown > 0)
         #expect(log.events.filter { $0 == "hide:\(Self.loadingID)" }.count == shown, "no spinner left over the join screen")
@@ -681,7 +762,7 @@ final class RoomFlowCoordinatorTests {
         
         #expect(navigationStackCoordinator.sheetCoordinator == nil)
         expectNothingSentOrMade(into: dm)
-        #expect(log.toastTitles == [UntranslatedL10n.screenRoomInteractivePostAcceptInviteFirst])
+        #expect(log.toastTitles.isEmpty) // AGENT-PLATFORM (1.0.5, D11): the accept carries on, no toast
     }
     
     /// «Change» on a published post with no origin thread: the agent's DM is still an invite, so it opens, and neither
@@ -693,10 +774,10 @@ final class RoomFlowCoordinatorTests {
         try await processExpectingNewRootCoordinator(route: .room(roomID: "1", via: []))
         let room = try #require(navigationStackCoordinator.rootCoordinator as? RoomScreenCoordinator)
         let manifestJSON = #"{"app_id":"gen-abc","runtime":"1","entry":"app.jsx","capabilities":[]}"#
-        let packed = SpiralAppContainer.pack(manifestJSON: manifestJSON, entry: "app.jsx", source: "export default () => null;")
+        let packed = SpiralAppTestContainer.pack(manifestJSON: manifestJSON, entry: "app.jsx", source: "export default () => null;")
         clientProxy.spiralPostArtifactSourceReturnValue = .success(packed)
         let post = SpiralAppPost(InteractivePostContent(body: "Табло", appId: "gen-abc", runtime: "1", title: "Табло", aspect: "1:1",
-                                                        stateChannel: "matrix", sha256: SpiralAppArtifact.digest(of: packed),
+                                                        stateChannel: "matrix", sha256: spiralPostDigest(packed: packed),
                                                         url: "mxc://spiral.md/post", fileJson: nil))
         
         let log = recordIndicators()
@@ -705,7 +786,7 @@ final class RoomFlowCoordinatorTests {
         try await deferredJoinScreen.fulfill()
         
         expectNothingSentOrMade(into: dm)
-        #expect(log.toastTitles == [UntranslatedL10n.screenRoomInteractivePostAcceptInviteFirst])
+        #expect(log.toastTitles.isEmpty) // AGENT-PLATFORM (1.0.5, D11): the accept carries on, no toast
     }
 
     /// A DM lookup that fails is no answer: the error is said, and nothing is sent or made.
@@ -753,7 +834,7 @@ final class RoomFlowCoordinatorTests {
         catalogue.viewModel.context.send(viewAction: .publishTemplate(big))
         try await deferredToast.fulfill()
 
-        #expect(clientProxy.uploadEncryptedMediaCallsCount == 1, "the content needs the upload's file")
+        #expect(clientProxy.uploadEncryptedMediaCallsCount == 0, "refused before the upload")
         #expect(room.sendSpiralRawEventReturningEventIDTypeContentTransactionIDCallsCount == 0)
     }
     
@@ -771,7 +852,7 @@ final class RoomFlowCoordinatorTests {
         let sheet = try await resolveSheet(on: navigationStackCoordinator)
         #expect(sheet.failure == Self.refusal)
         navigationStackCoordinator.setSheetCoordinator(nil) // a swipe
-        try await deferFailure(log.toasts, timeout: .seconds(1)) { _ in true }.fulfill()
+        try await deferFailure(log.toasts, timeout: .milliseconds(300)) { _ in true }.fulfill()
         
         #expect(room.sendSpiralRawEventReturningEventIDTypeContentTransactionIDCallsCount == 1)
     }
@@ -817,7 +898,7 @@ final class RoomFlowCoordinatorTests {
         catalogue.viewModel.context.send(viewAction: .changeTemplate(poll))
         _ = try await resolveSheet(on: catalogueStack)
         catalogueStack.setSheetCoordinator(nil)
-        try await deferFailure(threadBuilt, timeout: .seconds(1)) { _ in true }.fulfill()
+        try await deferFailure(threadBuilt, timeout: .milliseconds(300)) { _ in true }.fulfill()
         
         #expect(dm.sendSpiralRawEventReturningEventIDTypeContentTransactionIDCallsCount == 1, "no seed on a root never sent")
         #expect(log.toastTitles.isEmpty)
@@ -832,7 +913,8 @@ final class RoomFlowCoordinatorTests {
             log.events.append("send")
             return dm.sendSpiralRawEventReturningEventIDTypeContentTransactionIDCallsCount == 1 ? .failure(.verifiedUser(Self.refusal)) : .success("$root")
         }
-        let threadBuilt = recordThreadBuilds { _ in true }
+        // The test's thread build fails, and says so: only what was said before it counts.
+        let threadBuilt = recordThreadBuilds { _ in !log.toastTitles.contains(L10n.errorUnknown) }
         let catalogue = try await openCatalogue()
         let poll = try await catalogueTemplateWithSource()
         let catalogueStack = try #require(navigationStackCoordinator.sheetCoordinator as? NavigationStackCoordinator)
@@ -842,13 +924,13 @@ final class RoomFlowCoordinatorTests {
         let deferredBuilt = deferFulfillment(threadBuilt) { _ in true }
         #expect(await (try? sheet.resolver.resolve(Self.refusal, Self.refusal, true).get()) != nil)
         catalogueStack.setSheetCoordinator(nil)
-        try await deferredBuilt.fulfill()
+        let saidNoErrorBeforeTheThread = try await deferredBuilt.fulfill()
         
         let sent = dm.sendSpiralRawEventReturningEventIDTypeContentTransactionIDReceivedInvocations.map(\.content)
         try #require(sent.count == 3)
         #expect(sent[0] == sent[1], "the same root, sent again")
         #expect(sent[2].contains("com.spiral.seed"), "then the seed on it")
-        #expect(!log.toastTitles.contains(L10n.errorUnknown))
+        #expect(saidNoErrorBeforeTheThread)
         let resend = try #require(log.events.indices.filter { log.events[$0] == "send" }.dropFirst().first)
         #expect(log.events[..<resend].last == "show:\(Self.loadingID)", "the progress is back before the resend")
     }
@@ -859,6 +941,7 @@ final class RoomFlowCoordinatorTests {
     func aRefusedTemplateWhoseSheetNeverAppearsSaysItFailed() async throws {
         let room = setupTemplateRoom { _ in .failure(.verifiedUser(Self.refusal)) }
         let log = recordIndicators()
+        roomFlowCoordinator.resolveSheetAppearanceDeadline = .milliseconds(500)
         let catalogue = try await openCatalogue()
         let poll = try await catalogueTemplateWithManifest()
         let deferredToast = deferFulfillment(log.toasts, timeout: .seconds(10)) { _ in true }
@@ -878,6 +961,7 @@ final class RoomFlowCoordinatorTests {
         let dm = setupCatalogueWithAgentDM()
         dm.sendSpiralRawEventReturningEventIDTypeContentTransactionIDReturnValue = .failure(.verifiedUser(Self.refusal))
         let log = recordIndicators()
+        roomFlowCoordinator.resolveSheetAppearanceDeadline = .milliseconds(500)
         let catalogue = try await openCatalogue()
         let poll = try await catalogueTemplateWithSource()
         let catalogueStack = try #require(navigationStackCoordinator.sheetCoordinator as? NavigationStackCoordinator)
@@ -1327,6 +1411,134 @@ final class RoomFlowCoordinatorTests {
                 showsBanner ? "the DM's own banner wasn't set" : "another room's banner was set")
     }
     
+    // MARK: - AGENT-PLATFORM (1.0.5): a report closes only itself
+    
+    /// Report a message, report the room (from its details), and report the sender while declining an invite: only the
+    /// first is kept over a call and a route, and each one's Cancel takes down its own sheet only, never one that
+    /// replaced it.
+    @Test(arguments: ["message", "room", "invite"])
+    func aReportClosesOnlyItsOwnSheet(report: String) async throws {
+        switch report {
+        case "message":
+            setupRoomFlowCoordinator()
+            try await processExpectingNewRootCoordinator(route: .room(roomID: "1", via: []))
+            roomFlowCoordinator.stateMachine.tryEvent(.presentReportContent(itemID: .randomEvent, senderID: "@bob:matrix.org"))
+        case "room":
+            setupRoomFlowCoordinator()
+            try await processExpectingNewRootCoordinator(route: .roomDetails(roomID: "1"))
+            roomFlowCoordinator.stateMachine.tryEvent(.presentReportRoomScreen)
+        default:
+            setupRoomFlowCoordinator(roomType: .invited(roomID: "InvitedRoomID"))
+            try await processExpectingNewRootCoordinator(route: .room(roomID: "InvitedRoomID", via: []))
+            roomFlowCoordinator.stateMachine.tryEvent(.presentDeclineAndBlockScreen(userID: "@bob:matrix.org"))
+        }
+        let sheet = try #require(navigationStackCoordinator.sheetCoordinator as? NavigationStackCoordinator)
+        #expect(NavigationTabCoordinator<UserSessionFlowCoordinator.HomeTab>.modalRefusesToBeClosedByACall(sheet) == (report == "message"),
+                "only a message's report is kept over a call")
+        let screen = sheet.rootCoordinator // Taken first: the replaced sheet's stack lets it go.
+        let other = NavigationStackCoordinator()
+        other.setRootCoordinator(BlankFormCoordinator())
+        navigationStackCoordinator.setSheetCoordinator(other)
+        
+        switch screen {
+        case let screen as ReportContentScreenCoordinator:
+            try #require(Mirror(reflecting: screen).descendant("viewModel") as? ReportContentScreenViewModelProtocol).context.send(viewAction: .cancel)
+        case let screen as ReportRoomScreenCoordinator:
+            try #require(Mirror(reflecting: screen).descendant("viewModel") as? ReportRoomScreenViewModelProtocol).context.send(viewAction: .dismiss)
+        case let screen as DeclineAndBlockScreenCoordinator:
+            try #require(Mirror(reflecting: screen).descendant("viewModel") as? DeclineAndBlockScreenViewModelProtocol).context.send(viewAction: .dismiss)
+        default:
+            Issue.record("Not the \(report) report: \(String(describing: screen))")
+        }
+        try await Task.sleep(for: .milliseconds(50))
+        
+        #expect(navigationStackCoordinator.sheetCoordinator === other)
+    }
+    
+    /// AGENT-PLATFORM (1.0.5): a flow that ends (left or banned) takes down the report it presented, at any level: a
+    /// child flow's parent only drops it, and the form's buttons would do nothing. Report the room isn't kept from
+    /// routes or calls; the flow still takes it down.
+    @Test(arguments: [(false, false), (true, false), (false, true), (true, true)])
+    func aFlowThatEndsTakesItsReportWithIt(asChildFlow: Bool, reportsTheRoom: Bool) async throws {
+        setupRoomFlowCoordinator(asChildFlow: asChildFlow)
+        let route: AppRoute = reportsTheRoom ? .roomDetails(roomID: "1") : .room(roomID: "1", via: [])
+        if asChildFlow {
+            navigationStackCoordinator.setRootCoordinator(BlankFormCoordinator()) // the parent's
+            try await process(route: .room(roomID: "1", via: []), expectedStackCount: 1)
+            if reportsTheRoom {
+                try await process(route: route, expectedStackCount: 2)
+            }
+        } else {
+            try await processExpectingNewRootCoordinator(route: route)
+        }
+        roomFlowCoordinator.stateMachine.tryEvent(reportsTheRoom ? .presentReportRoomScreen : .presentReportContent(itemID: .randomEvent, senderID: "@bob:matrix.org"))
+        let sheet = try #require(navigationStackCoordinator.sheetCoordinator as? NavigationStackCoordinator)
+        #expect(reportsTheRoom ? sheet.rootCoordinator is ReportRoomScreenCoordinator : sheet.rootCoordinator is ReportContentScreenCoordinator)
+        
+        roomFlowCoordinator.stateMachine.tryEvent(.dismissFlow) // As the room's membership turning `.left` or `.banned` does.
+        #expect(navigationStackCoordinator.sheetCoordinator == nil, "the ended chat's report stayed")
+    }
+    
+    /// AGENT-PLATFORM (1.0.5): an invite that becomes a joined space while Decline and block is open: the form goes
+    /// with the room flow as it hands over to the space flow, rather than staying up with dead buttons.
+    @Test
+    func anInviteBecomingASpaceTakesDeclineAndBlockWithIt() async throws {
+        setupRoomFlowCoordinator(roomType: .invited(roomID: "InvitedRoomID"))
+        try await processExpectingNewRootCoordinator(route: .room(roomID: "InvitedRoomID", via: []))
+        roomFlowCoordinator.stateMachine.tryEvent(.presentDeclineAndBlockScreen(userID: "@bob:matrix.org"))
+        #expect(navigationStackCoordinator.sheetCoordinator != nil)
+        
+        let space = SpaceRoomListProxyMock(.init(spaceServiceRoom: SpaceServiceRoom.mock(isSpace: true)))
+        roomFlowCoordinator.stateMachine.tryEvent(.joinedSpace, userInfo: RoomFlowCoordinator.EventUserInfo(animated: false, spaceRoomListProxy: space))
+        #expect(navigationStackCoordinator.sheetCoordinator == nil, "the form stayed over the space")
+    }
+    
+    @Test
+    func aFlowThatEndsLeavesASheetThatIsntItsOwn() async throws {
+        setupRoomFlowCoordinator()
+        try await processExpectingNewRootCoordinator(route: .room(roomID: "1", via: []))
+        roomFlowCoordinator.stateMachine.tryEvent(.presentReportContent(itemID: .randomEvent, senderID: "@bob:matrix.org"))
+        let other = NavigationStackCoordinator()
+        other.setRootCoordinator(BlankFormCoordinator())
+        navigationStackCoordinator.setSheetCoordinator(other)
+        
+        roomFlowCoordinator.stateMachine.tryEvent(.dismissFlow)
+        #expect(navigationStackCoordinator.sheetCoordinator === other)
+    }
+    
+    /// The review's reset, cancelled, takes down its own sheet only, over the chooser.
+    @Test
+    func theReviewsResetCancelClosesOnlyItsOwnSheet() async throws {
+        setupRoomFlowCoordinator()
+        let security = CurrentValueSubject<SessionSecurityState, Never>(.init(verificationState: .unverified, recoveryState: .enabled))
+        userSession.sessionSecurityStatePublisher = security.asCurrentValuePublisher()
+        try await processExpectingNewRootCoordinator(route: .room(roomID: "1", via: []))
+        let room = try #require(navigationStackCoordinator.rootCoordinator as? RoomScreenCoordinator)
+        room.showSpiralMovesPaused(.sessionNotVerified)
+        let deferredReview = deferFulfillment(navigationStackCoordinator.observe(\.sheetCoordinatorID)) { $0 != nil }
+        room.reviewSpiralMovesPausedForTesting()
+        try await deferredReview.fulfill()
+        let review = try #require(navigationStackCoordinator.sheetCoordinator as? NavigationStackCoordinator)
+        let chooser = try #require(review.rootCoordinator as? IdentityConfirmationScreenCoordinator)
+        let deferredReset = deferFulfillment(review.observe(\.sheetCoordinatorID)) { $0 != nil }
+        chooser.resetForTesting()
+        try await deferredReset.fulfill()
+        let resetStack = try #require(review.sheetCoordinator) // Alive, so only its identity tells them apart.
+        let roomFlow = try #require(roomFlowCoordinator)
+        let resetFlow = try #require(Mirror(reflecting: roomFlow).descendant("spiralIdentityReview", "some", "resetFlow") as? EncryptionResetFlowCoordinator)
+        let resetActions = try #require(Mirror(reflecting: resetFlow).descendant("actionsSubject") as? PassthroughSubject<EncryptionResetFlowCoordinatorAction, Never>)
+        let other = NavigationStackCoordinator()
+        other.setRootCoordinator(BlankFormCoordinator())
+        review.setSheetCoordinator(other)
+        
+        resetActions.send(.cancel)
+        
+        #expect(review.sheetCoordinator === other)
+        #expect(navigationStackCoordinator.sheetCoordinator === review)
+        withExtendedLifetime(resetStack) { }
+        withExtendedLifetime(security) { }
+    }
+    
     // MARK: - Private
     
     /// A flow whose details can open an own agent's row.
@@ -1378,7 +1590,7 @@ final class RoomFlowCoordinatorTests {
     
     /// Handles the route and waits for the navigation stack's root coordinator to be replaced,
     /// which happens asynchronously after the route has been handled.
-    private func processExpectingNewRootCoordinator(route: AppRoute) async throws {
+    func processExpectingNewRootCoordinator(route: AppRoute) async throws {
         // Keep the previous coordinator alive while waiting, otherwise a newly presented
         // coordinator could be allocated at the same address and be mistaken for it below.
         let previousRootCoordinator = navigationStackCoordinator.rootCoordinator
@@ -1477,11 +1689,14 @@ final class RoomFlowCoordinatorTests {
     /// A flow over room "1" whose one agent has the DM `dmID` ("dm", or "1" for a flow over the DM itself), where a
     /// thread's root sends. The agent's page can't be read, so its DM is the one on the device (`OwnAgentDM.roomToOpen`).
     @discardableResult
-    private func setupCatalogueWithAgentDM(dmID: String = "dm") -> JoinedRoomProxyMock {
+    func setupCatalogueWithAgentDM(dmID: String = "dm") -> JoinedRoomProxyMock {
         setupRoomFlowCoordinator(agentsRead: .agents(count: 1), hasAgentsStore: true)
         agentPlatformService?.fetchAgentReadModelAgentIDReturnValue = .failure(.serverError(status: 503))
         agentPlatformService?.fetchAgentRoomsAgentIDReturnValue = .success([])
-        agentPlatformService?.listVerificationsForAgentAgentIDReturnValue = .success([])
+        // AGENT-PLATFORM (1.0.5, large posts): a seed's code goes up as an encrypted file on the person's own server.
+        clientProxy.userIDServerName = "spiral.md"
+        clientProxy.uploadEncryptedMediaReturnValue = .success(EncryptedUpload(mxcUri: "mxc://spiral.md/wYxZvUtSrQpOnMlKjIhGfEdC",
+                                                                               fileJson: Self.seedFileJSON))
         let dm = JoinedRoomProxyMock(.init(id: dmID, isDirect: true))
         dm.sendSpiralRawEventReturningEventIDTypeContentTransactionIDReturnValue = .success("$root")
         dm.threadListServiceReturnValue = RoomThreadListServiceProxyMock(.init()) // «Yours» lists the DM's threads
@@ -1494,8 +1709,11 @@ final class RoomFlowCoordinatorTests {
         return dm
     }
     
+    /// An encrypted file as the upload answers it (the posts vectors' `seed_content` file), on `spiral.md`.
+    private static let seedFileJSON = #"{"v":"v2","url":"mxc://spiral.md/wYxZvUtSrQpOnMlKjIhGfEdC","key":{"kty":"oct","alg":"A256CTR","ext":true,"k":"yMnKy8zNzs_Q0dLT1NXW19jZ2tvc3d7f4OHi4-Tl5uc","key_ops":["encrypt","decrypt"]},"iv":"8PHy8/T19vcAAAAAAAAAAA","hashes":{"sha256":"MFUx3MUOvKMc8dWzHp/HbtUfZrO23VoDDGU5rmUy+Xk"}}"#
+
     /// The agent's DM is the invite "!invite:spiral.md", not yet accepted: the client gives it, and the join screen shows it.
-    private func setupAgentDMInvite() {
+    func setupAgentDMInvite() {
         let invite = "!invite:spiral.md"
         clientProxy.directRoomOrPendingInviteForUserIDClosure = { _ in .success(invite) }
         let roomForIdentifier = clientProxy.roomForIdentifierClosure
@@ -1507,21 +1725,21 @@ final class RoomFlowCoordinatorTests {
     }
     
     /// Fulfilled once the join screen is the top of the room's stack.
-    private func deferJoinScreen() -> DeferredFulfillment<Int> {
+    func deferJoinScreen() -> DeferredFulfillment<Int> {
         deferFulfillment(navigationStackCoordinator.observe(\.stackCoordinators.count)) { [navigationStackCoordinator] _ in
             navigationStackCoordinator?.stackCoordinators.last is JoinRoomScreenCoordinator
         }
     }
     
     /// Nothing went into the agent's DM, and no DM was made or joined.
-    private func expectNothingSentOrMade(into dm: JoinedRoomProxyMock) {
+    func expectNothingSentOrMade(into dm: JoinedRoomProxyMock) {
         #expect(dm.sendSpiralRawEventReturningEventIDTypeContentTransactionIDCallsCount == 0)
         #expect(!clientProxy.createRoomCalled)
         #expect(!clientProxy.joinRoomViaCalled)
     }
     
     /// AGENT-PLATFORM (1.0.4, SDK spiral.29): each toast's title, as it is shown.
-    private func recordToasts() -> PassthroughSubject<String, Never> {
+    func recordToasts() -> PassthroughSubject<String, Never> {
         let toasts = PassthroughSubject<String, Never>()
         userIndicatorController.submitIndicatorDelayClosure = { indicator, _ in
             if indicator.type == .toast {
@@ -1532,7 +1750,7 @@ final class RoomFlowCoordinatorTests {
     }
     
     /// What `observation` says of the DM each time a thread's timeline is built; the build itself fails.
-    private func recordThreadBuilds(_ observation: @escaping (JoinedRoomProxyProtocol) -> Bool) -> PassthroughSubject<Bool, Never> {
+    func recordThreadBuilds(_ observation: @escaping (JoinedRoomProxyProtocol) -> Bool) -> PassthroughSubject<Bool, Never> {
         let threadBuilt = PassthroughSubject<Bool, Never>()
         timelineControllerFactory.buildThreadTimelineControllerThreadRootEventIDInitialFocussedEventIDRoomProxyTimelineItemFactoryMediaProviderClosure = { _, _, roomProxy, _, _ in
             threadBuilt.send(observation(roomProxy))
@@ -1541,14 +1759,14 @@ final class RoomFlowCoordinatorTests {
         return threadBuilt
     }
     
-    private func openCatalogue() async throws -> InteractivePostCatalogScreenCoordinator {
+    func openCatalogue() async throws -> InteractivePostCatalogScreenCoordinator {
         let deferredSheet = deferFulfillment(navigationStackCoordinator.observe(\.sheetCoordinatorID)) { $0 != nil }
         try await processExpectingNewRootCoordinator(route: .catalogTemplate(templateID: "poll", roomID: "1"))
         try await deferredSheet.fulfill()
         return try #require((navigationStackCoordinator.sheetCoordinator as? NavigationStackCoordinator)?.rootCoordinator as? InteractivePostCatalogScreenCoordinator)
     }
     
-    private static let refusal = TimelineItemSendFailure.VerifiedUser.changedIdentity(users: ["@bob:spiral.md"])
+    static let refusal = TimelineItemSendFailure.VerifiedUser.changedIdentity(users: ["@bob:spiral.md"])
     private static let loadingID = "\(RoomFlowCoordinator.self)-Loading"
     
     /// AGENT-PLATFORM (1.0.4): the room "1" a template publishes into, its sends answered by `send` with the count so far.
@@ -1578,7 +1796,7 @@ final class RoomFlowCoordinatorTests {
     }
     
     /// AGENT-PLATFORM (1.0.4): the resolve sheet once it is on `stack`.
-    private func resolveSheet(on stack: NavigationStackCoordinator) async throws -> ResolveVerifiedUserSendFailureScreenCoordinator {
+    func resolveSheet(on stack: NavigationStackCoordinator) async throws -> ResolveVerifiedUserSendFailureScreenCoordinator {
         for _ in 0..<500 where !(stack.sheetCoordinator is ResolveVerifiedUserSendFailureScreenCoordinator) {
             try await Task.sleep(for: .milliseconds(10))
         }
@@ -1603,7 +1821,7 @@ final class RoomFlowCoordinatorTests {
     }
     
     /// The fixture's poll, with the source a thread starts from.
-    private func catalogueTemplateWithSource(_ source: String = "export default function App() { return null }") async throws -> SpiralCatalogItem {
+    func catalogueTemplateWithSource(_ source: String = "export default function App() { return null }") async throws -> SpiralCatalogItem {
         let catalogURL = userSettings.app.interactiveCatalogURL
         try FileManager.default.createDirectory(at: catalogURL.appending(path: "poll"), withIntermediateDirectories: true)
         try source.write(to: catalogURL.appending(path: "poll/app.jsx"), atomically: true, encoding: .utf8)
@@ -1661,7 +1879,7 @@ final class RoomFlowCoordinatorTests {
                                                   callKitService: CallKitServiceMock(.init()),
                                                   timelineControllerFactory: timelineControllerFactory,
                                                   emojiProvider: EmojiProvider(userSettings: userSettings),
-                                                  linkMetadataProvider: LinkMetadataProvider(),
+                                                  linkMetadataProvider: LinkMetadataProvider(userSession: UserSessionMock(.init())),
                                                   appMediator: AppMediatorMock(.init()),
                                                   analytics: AnalyticsServiceMock(.init()),
                                                   userIndicatorController: userIndicatorController,

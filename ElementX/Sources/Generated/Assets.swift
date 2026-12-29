@@ -53,7 +53,11 @@ internal enum Asset {
     internal static let sparkShield = ImageAsset(name: "images/spark-shield")
     internal static let sparkTranslate = ImageAsset(name: "images/spark-translate")
     internal static let pollWinner = ImageAsset(name: "images/poll-winner")
+    internal static let sparkInvite = ImageAsset(name: "images/spark-invite")
+    internal static let sparkOffline = ImageAsset(name: "images/spark-offline")
+    internal static let sparkPhone = ImageAsset(name: "images/spark-phone")
   }
+  internal static let spiralCallsFill = SymbolAsset(name: "spiral.calls.fill")
   internal static let spiralChatsFill = SymbolAsset(name: "spiral.chats.fill")
   internal static let spiralFeedCrestFill = SymbolAsset(name: "spiral.feed.crest.fill")
   internal static let spiralPeekFill = SymbolAsset(name: "spiral.peek.fill")

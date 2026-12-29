@@ -41,11 +41,29 @@ import SwiftUI
         }
     }
     
-    // periphery:ignore - might be useful to have
     // The currently presented sheet coordinator
     // Sheets will be presented through the NavigationSplitCoordinator if provided
     var sheetCoordinator: (any CoordinatorProtocol)? {
         sheetModule?.coordinator
+    }
+    
+    fileprivate var fullScreenCoverModule: NavigationModule? {
+        didSet {
+            if let oldValue {
+                logPresentationChange("Remove fullscreen cover", oldValue)
+                oldValue.tearDown()
+            }
+            
+            if let fullScreenCoverModule {
+                logPresentationChange("Set fullscreen cover", fullScreenCoverModule)
+                fullScreenCoverModule.coordinator?.start()
+            }
+        }
+    }
+    
+    /// The currently presented fullscreen cover coordinator
+    var fullScreenCoverCoordinator: (any CoordinatorProtocol)? {
+        fullScreenCoverModule?.coordinator
     }
     
     fileprivate var overlayModule: NavigationModule? {
@@ -69,6 +87,10 @@ import SwiftUI
     
     enum OverlayPresentationMode { case fullScreen, minimized }
     fileprivate var overlayPresentationMode: OverlayPresentationMode = .minimized
+    
+    fileprivate var isOverlayFullScreen: Bool {
+        overlayModule?.coordinator != nil && overlayPresentationMode == .fullScreen
+    }
     
     /// The lowest-level `AlertInfo`, directly available to the root of the app.
     var alertInfo: AlertInfo<UUID>?
@@ -97,6 +119,13 @@ import SwiftUI
     // AGENT-PLATFORM (1.0.4 cold start): the hand-off waiting to start, see `handOffLaunchScreen`.
     @ObservationIgnored private var pendingLaunchHandOff: Task<Void, Never>?
     
+    // AGENT-PLATFORM (1.0.5, operator 2026-12-13): a slow cold start says «Loading» once, see `announceSlowLaunch`.
+    /// How long the launch screen is up before VoiceOver hears «Loading»: Android's wait mark appears then too.
+    static let slowLaunchDelay: Duration = .seconds(3)
+    @ObservationIgnored private let launchClock: any Clock<Duration>
+    @ObservationIgnored private let announce: (String) -> Void
+    @ObservationIgnored private var pendingSlowLaunchAnnouncement: Task<Void, Never>?
+    
     // AGENT-PLATFORM (1.0.4 cold start): the launch screen's logo, drawn over everything the root shows until the first
     // root comes; then it hands off to that root and goes.
     fileprivate var launchModule: NavigationModule? {
@@ -120,6 +149,13 @@ import SwiftUI
     
     /// AGENT-PLATFORM (1.0.4 cold start): where the launch screen's logo lands on the first root.
     let launchLogoLanding = LaunchLogoLanding()
+    
+    /// AGENT-PLATFORM (1.0.5): `launchClock` and `announce` are injected so a test moves a clock and hears what VoiceOver would.
+    init(launchClock: any Clock<Duration> = ContinuousClock(),
+         announce: @escaping (String) -> Void = { UIAccessibility.post(notification: .announcement, argument: $0) }) {
+        self.launchClock = launchClock
+        self.announce = announce
+    }
     
     /// Sets or replaces the presented coordinator
     /// - Parameter coordinator: the coordinator to display
@@ -153,6 +189,8 @@ import SwiftUI
             launchLogoLanding.isAwaitingLogo = true
             launchModule = NavigationModule(coordinator)
         }
+        
+        announceSlowLaunch(coordinator) // AGENT-PLATFORM (1.0.5)
     }
     
     /// AGENT-PLATFORM (1.0.3): sets or removes the coordinator drawn over the root, see `coverModule`.
@@ -165,10 +203,14 @@ import SwiftUI
         }
     }
     
-    ///   - dismissalCallback: called when the sheet has been dismissed, programatically or otherwise
     func setSheetCoordinator(_ coordinator: (any CoordinatorProtocol)?, animated: Bool = true, dismissalCallback: (() -> Void)? = nil) {
         guard let coordinator else {
-            sheetModule = nil
+            // AGENT-PLATFORM (1.0.5): a close honours `animated` too, so a call's ring can present in the same pass.
+            var transaction = Transaction()
+            transaction.disablesAnimations = !animated
+            withTransaction(transaction) {
+                sheetModule = nil
+            }
             return
         }
         
@@ -181,6 +223,29 @@ import SwiftUI
         
         withTransaction(transaction) {
             sheetModule = NavigationModule(coordinator, dismissalCallback: dismissalCallback)
+        }
+    }
+    
+    func setFullScreenCoverCoordinator(_ coordinator: (any CoordinatorProtocol)?, animated: Bool = true, dismissalCallback: (() -> Void)? = nil) {
+        guard let coordinator else {
+            // AGENT-PLATFORM (1.0.5): a close honours `animated` too, as the sheet's, so a call's ring can present in the same pass.
+            var transaction = Transaction()
+            transaction.disablesAnimations = !animated
+            withTransaction(transaction) {
+                fullScreenCoverModule = nil
+            }
+            return
+        }
+        
+        if fullScreenCoverModule?.coordinator === coordinator {
+            fatalError("Cannot use the same coordinator more than once")
+        }
+        
+        var transaction = Transaction()
+        transaction.disablesAnimations = !animated
+        
+        withTransaction(transaction) {
+            fullScreenCoverModule = NavigationModule(coordinator, dismissalCallback: dismissalCallback)
         }
     }
     
@@ -212,6 +277,13 @@ import SwiftUI
         }
     }
     
+    /// AGENT-PLATFORM (1.0.5): `coordinator` is the root, with nothing of the root's own over it: no sheet (a share into the
+    /// app, the choice of an account), no cover (the closed account's, a sign-in's logo) and no overlay full screen.
+    /// Observable: what makes it false is read, and all of it while it is true.
+    func isShowing(_ coordinator: any CoordinatorProtocol) -> Bool {
+        rootCoordinator === coordinator && sheetCoordinator == nil && fullScreenCoverCoordinator == nil && coverCoordinator == nil && !isOverlayFullScreen
+    }
+    
     /// Updates the presentation of the overlay coordinator.
     /// - Parameters:
     ///   - mode: The type of presentation to use.
@@ -226,6 +298,13 @@ import SwiftUI
     }
     
     // MARK: - CoordinatorProtocol
+    
+    func stop() {
+        rootModule?.tearDown()
+        sheetModule?.tearDown()
+        fullScreenCoverModule?.tearDown()
+        overlayModule?.tearDown()
+    }
     
     func toPresentable() -> AnyView {
         AnyView(NavigationRootCoordinatorView(rootCoordinator: self))
@@ -252,6 +331,9 @@ import SwiftUI
     private func handOffLaunchScreen() {
         guard let launchCoordinator, !launchCoordinator.isHandingOff else { return }
         
+        // AGENT-PLATFORM (1.0.5): the real screen is on its way, so «Loading» would only talk over it.
+        pendingSlowLaunchAnnouncement?.cancel()
+        pendingSlowLaunchAnnouncement = nil
         pendingLaunchHandOff?.cancel()
         pendingLaunchHandOff = Task { [weak self] in
             await OnTimeFrames.wait(atMost: .milliseconds(500))
@@ -266,8 +348,22 @@ import SwiftUI
                 launchLogoLanding.isAwaitingLogo = false
                 launchModule = nil
             }
+            Signposter.markLaunchMoment(.launchScreenGone) // AGENT-PLATFORM (1.0.5)
             // The content beneath was hidden from VoiceOver while the launch screen covered it.
             UIAccessibility.post(notification: .screenChanged, argument: nil)
+        }
+    }
+    
+    /// AGENT-PLATFORM (1.0.5, operator 2026-12-13): the content is hidden from VoiceOver while the launch screen covers it,
+    /// so a start slower than `slowLaunchDelay` says «Loading», once; focus still lands on the real screen with the hand-off's
+    /// `.screenChanged`. A first root set sooner cancels it, even while its hand-off waits for frames.
+    private func announceSlowLaunch(_ coordinator: SplashScreenCoordinator) {
+        pendingSlowLaunchAnnouncement?.cancel()
+        pendingSlowLaunchAnnouncement = Task { [weak self, launchClock = self.launchClock] in
+            guard await (try? launchClock.sleep(for: Self.slowLaunchDelay)) != nil,
+                  let self, launchCoordinator === coordinator, !coordinator.isHandingOff else { return }
+            pendingSlowLaunchAnnouncement = nil
+            announce(L10n.commonLoading)
         }
     }
     
@@ -280,6 +376,8 @@ import SwiftUI
 
 private struct NavigationRootCoordinatorView: View {
     @Bindable var rootCoordinator: NavigationRootCoordinator
+    
+    @State private var window: UIWindow?
     
     var body: some View {
         ZStack {
@@ -305,7 +403,18 @@ private struct NavigationRootCoordinatorView: View {
         .alert(item: $rootCoordinator.alertInfo)
         .animation(.elementDefault, value: rootCoordinator.rootModule)
         .animation(.elementDefault, value: rootCoordinator.coverModule) // AGENT-PLATFORM (1.0.3)
-        .accessibilityHidden(rootCoordinator.overlayModule?.coordinator != nil && rootCoordinator.overlayPresentationMode == .fullScreen)
+        .accessibilityHidden(rootCoordinator.isOverlayFullScreen)
+        .introspect(.window, on: .supportedVersions) { window in
+            guard self.window !== window else { return }
+            DispatchQueue.main.async { self.window = window }
+        }
+        // The overlay is drawn over the root rather than presented, so a text field underneath
+        // (e.g. the composer) would keep first responder and its keyboard would cover the overlay.
+        .onChange(of: rootCoordinator.isOverlayFullScreen) { _, isFullScreen in
+            if isFullScreen {
+                window?.endEditing(true)
+            }
+        }
         .overlay {
             Group {
                 if let coordinator = rootCoordinator.overlayModule?.coordinator {
@@ -320,33 +429,51 @@ private struct NavigationRootCoordinatorView: View {
         .sheet(item: $rootCoordinator.sheetModule) { module in
             module.coordinator?.toPresentable()
         }
+        .fullScreenCover(item: $rootCoordinator.fullScreenCoverModule) { module in
+            module.coordinator?.toPresentable()
+        }
     }
 }
 
 /// AGENT-PLATFORM (1.0.4 cold start): waits for a few display frames drawn on time in a row, or `atMost`.
-private final class OnTimeFrames: NSObject {
+final class OnTimeFrames: NSObject {
     private static let framesInARow = 3
     
     private var displayLink: CADisplayLink?
     private var previousTimestamp: CFTimeInterval?
     private var onTimeCount = 0
-    private var deadline: CFTimeInterval = 0
+    private var timeout: Task<Void, Never>?
     private var continuation: CheckedContinuation<Void, Never>?
     
-    static func wait(atMost limit: Duration) async {
+    /// - Parameter countsFrames: whether frames are watched at all; off in tests, which then see the time limit alone.
+    static func wait(atMost limit: Duration, countsFrames: Bool = true) async {
         let frames = OnTimeFrames()
         await withCheckedContinuation { continuation in
-            frames.start(deadline: CACurrentMediaTime() + Double(limit.components.seconds) + Double(limit.components.attoseconds) / 1e18,
-                         continuation: continuation)
+            frames.start(limit: limit, countsFrames: countsFrames, continuation: continuation)
         }
     }
     
-    private func start(deadline: CFTimeInterval, continuation: CheckedContinuation<Void, Never>) {
-        self.deadline = deadline
+    private func start(limit: Duration, countsFrames: Bool, continuation: CheckedContinuation<Void, Never>) {
         self.continuation = continuation
+        // AGENT-PLATFORM (1.0.5): a timer of its own, since a display link doesn't tick without a display (an app
+        // launched in the background), which left the wait, and the link, until the app came to the foreground.
+        timeout = Task { // Holds the wait until it ends: nothing else may, without a display link.
+            try? await Task.sleep(for: limit)
+            self.finish()
+        }
+        guard countsFrames else { return }
         let displayLink = CADisplayLink(target: self, selector: #selector(tick))
         displayLink.add(to: .main, forMode: .common)
         self.displayLink = displayLink
+    }
+    
+    private func finish() {
+        displayLink?.invalidate()
+        displayLink = nil
+        timeout?.cancel()
+        timeout = nil
+        continuation?.resume()
+        continuation = nil
     }
     
     @objc private func tick(_ displayLink: CADisplayLink) {
@@ -358,10 +485,7 @@ private final class OnTimeFrames: NSObject {
         }
         previousTimestamp = displayLink.timestamp
         
-        guard onTimeCount >= Self.framesInARow || CACurrentMediaTime() >= deadline else { return }
-        displayLink.invalidate()
-        self.displayLink = nil
-        continuation?.resume()
-        continuation = nil
+        guard onTimeCount >= Self.framesInARow else { return }
+        finish()
     }
 }

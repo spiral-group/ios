@@ -43,7 +43,10 @@ struct InteractivePostRoomTimelineView: View {
     @State private var reclaimCount = 0
 
     var body: some View {
-        TimelineStyler(timelineItem: timelineItem) {
+        // AGENT-PLATFORM (1.0.5, posts in clear): a post that isn't to be opened mounts no surface: the registry never
+        // hears of it. While the room's encryption isn't known it waits as a loading card; sent in the clear it is refused.
+        let opens = opening == .opens
+        return TimelineStyler(timelineItem: timelineItem) {
             // Corners are the styler's, as they are for a photo.
             //
             // No `onAppear`/`onDisappear` here, on purpose. Visibility is
@@ -51,15 +54,16 @@ struct InteractivePostRoomTimelineView: View {
             // UIKit fact — because SwiftUI's hints drifted from the screen
             // and cost two days of blank rows (§5.28, §5.30).
             SpiralAppPostFrame(aspectRatio: timelineItem.post.displayAspectRatio,
-                               isReady: slot.phase == .ready,
-                               isLoading: slot.phase == .loading,
-                               cardTitle: slot.summaryLine ?? timelineItem.body,
+                               isReady: opens && slot.phase == .ready,
+                               isLoading: opening == .roomNotKnown || (opens && slot.phase == .loading),
+                               cardTitle: summaryLine ?? timelineItem.body,
                                cardSubtitle: cardSubtitle,
-                               cardCountdown: slot.summaryCountdown,
+                               cardCountdown: opens ? slot.summaryCountdown : nil,
                                accessibilityLabel: accessibilityLabel,
                                // A reader who hid media hid this too.
-                               standIn: mayRunAutomatically ? slot.standIn : nil,
+                               standIn: mayRunAutomatically && opens ? slot.standIn : nil,
                                onRetry: onRetry,
+                               isRefused: opening == .sentInClear,
                                onExpandedClosing: {
                                    if let eventID = timelineItem.id.eventID {
                                        registry?.viewerWillClose(eventID: eventID)
@@ -83,7 +87,7 @@ struct InteractivePostRoomTimelineView: View {
                 // the app's controls back into a single element.
                 // A post from a runtime this build does not carry keeps its
                 // card and never mounts: no surface, no registry, no boot.
-                if timelineItem.post.isRuntimeSupported {
+                if timelineItem.post.isRuntimeSupported, opens {
                     SpiralAppSurfaceView(eventID: timelineItem.id.eventID,
                                          post: timelineItem.post,
                                          registry: registry,
@@ -97,14 +101,31 @@ struct InteractivePostRoomTimelineView: View {
                 SpiralAppExpandedView(title: timelineItem.body,
                                       author: SpiralAppViewerAuthor(timelineItem.sender),
                                       mediaProvider: context?.mediaProvider) {
-                    SpiralAppSurfaceView(eventID: timelineItem.id.eventID,
-                                         post: timelineItem.post,
-                                         registry: registry,
-                                         mayRunAutomatically: true,
-                                         viewportMode: .expanded)
+                    if opens {
+                        SpiralAppSurfaceView(eventID: timelineItem.id.eventID,
+                                             post: timelineItem.post,
+                                             registry: registry,
+                                             mayRunAutomatically: true,
+                                             viewportMode: .expanded)
+                    }
                 }
             }
         }
+        // A post running when its room turns out encrypted stops and goes back to its card (§ B3).
+        .onChange(of: opening, initial: true) { _, opening in
+            guard opening == .sentInClear, let eventID = timelineItem.id.eventID else { return }
+            registry?.refuse(eventID: eventID)
+        }
+    }
+
+    /// Rust's answer for this post in this room, now (1.0.5).
+    private var opening: SpiralPostOpening {
+        context?.viewState.postOpening(cameInClear: timelineItem.cameInClear) ?? .roomNotKnown
+    }
+
+    /// The newest summary line, only from a post that opens: a refused one's moves don't count.
+    private var summaryLine: String? {
+        opening == .opens ? slot.summaryLine : nil
     }
 
     private var registry: SpiralAppHostRegistry? {
@@ -116,7 +137,7 @@ struct InteractivePostRoomTimelineView: View {
     private var cardSubtitle: String {
         // AGENT-PLATFORM (1.0.4, lane AY): a failure says which one, never Element's generic error (operator, 2026-12-05).
         if let problem { return problem.line }
-        guard slot.summaryLine != nil else { return UntranslatedL10n.spiralAppNotRunning }
+        guard summaryLine != nil else { return UntranslatedL10n.spiralAppNotRunning }
         return Self.lineAttribution(writer: slot.summaryWriter, author: timelineItem.sender.id) ?? timelineItem.body
     }
 
@@ -128,7 +149,8 @@ struct InteractivePostRoomTimelineView: View {
 
     /// A reader who hid media runs no post here, so a failure from before isn't theirs to retry.
     private var problem: Problem? {
-        Self.problem(isRuntimeSupported: timelineItem.post.isRuntimeSupported,
+        Self.problem(opening: opening,
+                     isRuntimeSupported: timelineItem.post.isRuntimeSupported,
                      needsNewerApp: slot.needsNewerApp,
                      failure: mayRunAutomatically ? slot.failure : nil)
     }
@@ -140,7 +162,12 @@ struct InteractivePostRoomTimelineView: View {
     }
 
     /// A phone that can't play the post says only that: no retry changes it. A failure says which kind it was.
-    static func problem(isRuntimeSupported: Bool, needsNewerApp: Bool, failure: SpiralAppSlot.Failure?) -> Problem? {
+    static func problem(opening: SpiralPostOpening = .opens,
+                        isRuntimeSupported: Bool, needsNewerApp: Bool, failure: SpiralAppSlot.Failure?) -> Problem? {
+        // AGENT-PLATFORM (1.0.5, posts in clear): sent in the clear in an encrypted room; nothing to retry.
+        if opening == .sentInClear {
+            return Problem(line: UntranslatedL10n.screenPostNotOpenedUnencrypted, offersRetry: false)
+        }
         if !isRuntimeSupported || needsNewerApp {
             return Problem(line: UntranslatedL10n.spiralAppNeedsUpdate, offersRetry: false)
         }
@@ -148,6 +175,8 @@ struct InteractivePostRoomTimelineView: View {
         case .failedToStart: return Problem(line: UntranslatedL10n.screenPostFailedToStart, offersRetry: true)
         // Its words ask the reader to try again, and this card has no other way to.
         case .temporary: return Problem(line: UntranslatedL10n.screenPostTryAgainLater, offersRetry: true)
+        // AGENT-PLATFORM (1.0.5, D10): the server no longer has the file; no retry brings it back.
+        case .fileGone: return Problem(line: UntranslatedL10n.screenRoomInteractivePostFileGone, offersRetry: false)
         case nil: return nil
         }
     }
@@ -172,10 +201,10 @@ struct InteractivePostRoomTimelineView: View {
     /// it is exactly what `summary.line` exists to be read as.
     private var accessibilityLabel: String {
         // AGENT-PLATFORM (1.0.4, lane AY): what the card says about a failure is heard too.
-        let line = [slot.summaryLine ?? timelineItem.body, problem?.line].compactMap(\.self).joined(separator: ", ")
+        let line = [summaryLine ?? timelineItem.body, problem?.line].compactMap(\.self).joined(separator: ", ")
         // The countdown the card shows, as words — «in 3 days» — while it
         // still counts (§ 5.79).
-        guard let moment = slot.summaryCountdown, moment > .now else {
+        guard opening == .opens, let moment = slot.summaryCountdown, moment > .now else {
             return UntranslatedL10n.a11ySpiralAppPost(line)
         }
         let relative = RelativeDateTimeFormatter().localizedString(for: moment, relativeTo: .now)

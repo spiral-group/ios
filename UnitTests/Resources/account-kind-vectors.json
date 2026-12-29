@@ -1,0 +1,330 @@
+{
+ "about": "Golden vectors of who an account is, by its Matrix ID, to a client of one server (spiral-platform account_kind; the FFI's spiral_account_kind). The rule is iOS's SpiralServiceAccount.isService, which Android's PeopleSearch.isServiceAccount equals, with the family named; moved into Rust for 1.0.5 (shared rules are decided once in Rust). A service account of either app is whatever isn't a person here. Both apps' isBridgeUser differed: it ignored the server and minded the case. Written by hand from the rule, not computed by the code under test.",
+ "format": "cases: {name, user_id, own_server_name, expect}. `own_server_name` is the server this session lives on; `expect` is person | assistant | agent | bridge | service.",
+ "cases": [
+  {
+   "name": "a person",
+   "user_id": "@alice:spiral.md",
+   "own_server_name": "spiral.md",
+   "expect": "person"
+  },
+  {
+   "name": "a personal assistant",
+   "user_id": "@assistant-alice:spiral.md",
+   "own_server_name": "spiral.md",
+   "expect": "assistant"
+  },
+  {
+   "name": "a company's agent",
+   "user_id": "@agent-shop-2:spiral.md",
+   "own_server_name": "spiral.md",
+   "expect": "agent"
+  },
+  {
+   "name": "the platform's own sender is in the agents' namespace",
+   "user_id": "@agent-platform-bot:spiral.md",
+   "own_server_name": "spiral.md",
+   "expect": "agent"
+  },
+  {
+   "name": "a bridge's bot: telegrambot",
+   "user_id": "@telegrambot:spiral.md",
+   "own_server_name": "spiral.md",
+   "expect": "bridge"
+  },
+  {
+   "name": "a bridge's bot: whatsappbot",
+   "user_id": "@whatsappbot:spiral.md",
+   "own_server_name": "spiral.md",
+   "expect": "bridge"
+  },
+  {
+   "name": "a bridge's bot: instagrambot",
+   "user_id": "@instagrambot:spiral.md",
+   "own_server_name": "spiral.md",
+   "expect": "bridge"
+  },
+  {
+   "name": "a bridge's bot: instagram-login-bot",
+   "user_id": "@instagram-login-bot:spiral.md",
+   "own_server_name": "spiral.md",
+   "expect": "bridge"
+  },
+  {
+   "name": "a bridge's puppet: telegram",
+   "user_id": "@telegram_12345:spiral.md",
+   "own_server_name": "spiral.md",
+   "expect": "bridge"
+  },
+  {
+   "name": "a bridge's puppet: whatsapp",
+   "user_id": "@whatsapp_380501234567:spiral.md",
+   "own_server_name": "spiral.md",
+   "expect": "bridge"
+  },
+  {
+   "name": "a bridge's puppet: instagram",
+   "user_id": "@instagram_9876:spiral.md",
+   "own_server_name": "spiral.md",
+   "expect": "bridge"
+  },
+  {
+   "name": "LiveKit's token service",
+   "user_id": "@_lk_jwt_service:spiral.md",
+   "own_server_name": "spiral.md",
+   "expect": "service"
+  },
+  {
+   "name": "any localpart that starts with _",
+   "user_id": "@_anything:spiral.md",
+   "own_server_name": "spiral.md",
+   "expect": "service"
+  },
+  {
+   "name": "_ comes before a bridge's name",
+   "user_id": "@_telegram_1:spiral.md",
+   "own_server_name": "spiral.md",
+   "expect": "service"
+  },
+  {
+   "name": "the official feed account",
+   "user_id": "@spiral:spiral.md",
+   "own_server_name": "spiral.md",
+   "expect": "service"
+  },
+  {
+   "name": "case doesn't matter: an agent",
+   "user_id": "@Agent-X:spiral.md",
+   "own_server_name": "spiral.md",
+   "expect": "agent"
+  },
+  {
+   "name": "case doesn't matter: an assistant",
+   "user_id": "@ASSISTANT-alice:Spiral.md",
+   "own_server_name": "spiral.md",
+   "expect": "assistant"
+  },
+  {
+   "name": "case doesn't matter: a bot",
+   "user_id": "@TelegramBot:spiral.md",
+   "own_server_name": "spiral.md",
+   "expect": "bridge"
+  },
+  {
+   "name": "case doesn't matter: a puppet",
+   "user_id": "@Telegram_42:spiral.md",
+   "own_server_name": "spiral.md",
+   "expect": "bridge"
+  },
+  {
+   "name": "case doesn't matter: the feed account",
+   "user_id": "@Spiral:spiral.md",
+   "own_server_name": "spiral.md",
+   "expect": "service"
+  },
+  {
+   "name": "case doesn't matter: a service",
+   "user_id": "@_LK_JWT_Service:spiral.md",
+   "own_server_name": "spiral.md",
+   "expect": "service"
+  },
+  {
+   "name": "case doesn't matter: the server",
+   "user_id": "@agent-x:SPIRAL.MD",
+   "own_server_name": "spiral.md",
+   "expect": "agent"
+  },
+  {
+   "name": "case doesn't matter: the own server",
+   "user_id": "@telegrambot:spiral.md",
+   "own_server_name": "Spiral.MD",
+   "expect": "bridge"
+  },
+  {
+   "name": "a person with a name like one: telegramfan",
+   "user_id": "@telegramfan:spiral.md",
+   "own_server_name": "spiral.md",
+   "expect": "person"
+  },
+  {
+   "name": "a person with a name like one: spiralfan",
+   "user_id": "@spiralfan:spiral.md",
+   "own_server_name": "spiral.md",
+   "expect": "person"
+  },
+  {
+   "name": "a person with a name like one: myspiral",
+   "user_id": "@myspiral:spiral.md",
+   "own_server_name": "spiral.md",
+   "expect": "person"
+  },
+  {
+   "name": "a person with a name like one: assistant",
+   "user_id": "@assistant:spiral.md",
+   "own_server_name": "spiral.md",
+   "expect": "person"
+  },
+  {
+   "name": "a person with a name like one: agent",
+   "user_id": "@agent:spiral.md",
+   "own_server_name": "spiral.md",
+   "expect": "person"
+  },
+  {
+   "name": "a person with a name like one: agentsmith",
+   "user_id": "@agentsmith:spiral.md",
+   "own_server_name": "spiral.md",
+   "expect": "person"
+  },
+  {
+   "name": "a person with a name like one: bot_telegram",
+   "user_id": "@bot_telegram:spiral.md",
+   "own_server_name": "spiral.md",
+   "expect": "person"
+  },
+  {
+   "name": "a person with a name like one: whatsapp",
+   "user_id": "@whatsapp:spiral.md",
+   "own_server_name": "spiral.md",
+   "expect": "person"
+  },
+  {
+   "name": "a person with a name like one: telegram",
+   "user_id": "@telegram:spiral.md",
+   "own_server_name": "spiral.md",
+   "expect": "person"
+  },
+  {
+   "name": "a person with a name like one: telegrambot2",
+   "user_id": "@telegrambot2:spiral.md",
+   "own_server_name": "spiral.md",
+   "expect": "person"
+  },
+  {
+   "name": "a person with a name like one: instagram-login",
+   "user_id": "@instagram-login:spiral.md",
+   "own_server_name": "spiral.md",
+   "expect": "person"
+  },
+  {
+   "name": "a person with a name like one: my_assistant-x",
+   "user_id": "@my_assistant-x:spiral.md",
+   "own_server_name": "spiral.md",
+   "expect": "person"
+  },
+  {
+   "name": "another server's puppet is a person there (both apps used to call it a bridge's)",
+   "user_id": "@telegram_x:matrix.org",
+   "own_server_name": "spiral.md",
+   "expect": "person"
+  },
+  {
+   "name": "another server's bot is a person there (both apps used to call it a bridge's)",
+   "user_id": "@telegrambot:matrix.org",
+   "own_server_name": "spiral.md",
+   "expect": "person"
+  },
+  {
+   "name": "another server's assistant is a stranger",
+   "user_id": "@assistant-alice:matrix.org",
+   "own_server_name": "spiral.md",
+   "expect": "person"
+  },
+  {
+   "name": "another server's agent is a stranger",
+   "user_id": "@agent-shop-2:matrix.org",
+   "own_server_name": "spiral.md",
+   "expect": "person"
+  },
+  {
+   "name": "another server's service",
+   "user_id": "@_lk_jwt_service:matrix.org",
+   "own_server_name": "spiral.md",
+   "expect": "person"
+  },
+  {
+   "name": "another server's spiral",
+   "user_id": "@spiral:matrix.org",
+   "own_server_name": "spiral.md",
+   "expect": "person"
+  },
+  {
+   "name": "a server that only starts like ours",
+   "user_id": "@spiral:spiral.md.evil.org",
+   "own_server_name": "spiral.md",
+   "expect": "person"
+  },
+  {
+   "name": "our server with a port is another server",
+   "user_id": "@agent-x:spiral.md:8448",
+   "own_server_name": "spiral.md",
+   "expect": "person"
+  },
+  {
+   "name": "a server with a port, our own",
+   "user_id": "@agent-x:localhost:8448",
+   "own_server_name": "localhost:8448",
+   "expect": "agent"
+  },
+  {
+   "name": "not an ID: no sigil",
+   "user_id": "agent-x:spiral.md",
+   "own_server_name": "spiral.md",
+   "expect": "person"
+  },
+  {
+   "name": "not an ID: no server",
+   "user_id": "@agent-x",
+   "own_server_name": "spiral.md",
+   "expect": "person"
+  },
+  {
+   "name": "not an ID: an empty server",
+   "user_id": "@agent-x:",
+   "own_server_name": "spiral.md",
+   "expect": "person"
+  },
+  {
+   "name": "not an ID: no localpart",
+   "user_id": "@:spiral.md",
+   "own_server_name": "spiral.md",
+   "expect": "person"
+  },
+  {
+   "name": "not an ID: only a name",
+   "user_id": "spiral",
+   "own_server_name": "spiral.md",
+   "expect": "person"
+  },
+  {
+   "name": "not an ID: empty",
+   "user_id": "",
+   "own_server_name": "spiral.md",
+   "expect": "person"
+  },
+  {
+   "name": "not an ID: a room's ID",
+   "user_id": "!_x:spiral.md",
+   "own_server_name": "spiral.md",
+   "expect": "person"
+  },
+  {
+   "name": "not an ID: a space before it",
+   "user_id": " @agent-x:spiral.md",
+   "own_server_name": "spiral.md",
+   "expect": "person"
+  },
+  {
+   "name": "an empty server, though ours is unknown",
+   "user_id": "@agent-x:",
+   "own_server_name": "",
+   "expect": "person"
+  },
+  {
+   "name": "a KELVIN SIGN is no k: only ASCII letters fold",
+   "user_id": "@agent-x:Kiev.md",
+   "own_server_name": "kiev.md",
+   "expect": "person"
+  }
+ ]
+}

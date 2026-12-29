@@ -60,10 +60,11 @@ struct NavigationTabCoordinatorTests {
     @Test
     func boldTextAndIncreaseContrastRedrawTheTabImages() throws {
         let symbol = NavigationTabCoordinator<TestTab>.TabDetails(tag: .tab, title: "Chats", symbol: SpiralTabSymbol.chats)
+        let calls = NavigationTabCoordinator<TestTab>.TabDetails(tag: .tab, title: "Calls", symbol: SpiralTabSymbol.calls)
         let avatar = NavigationTabCoordinator<TestTab>.TabDetails(tag: .tab, title: "Settings", icon: \.userProfile, selectedIcon: \.userProfileSolid)
         avatar.avatar = SpiralTabAvatar(name: "Alice", contentID: "@alice:example.com")
         
-        for details in [symbol, avatar] {
+        for details in [symbol, calls, avatar] {
             let standard = try pixels(of: details, contrast: .standard, weight: .regular)
             #expect(try pixels(of: details, contrast: .standard, weight: .bold) != standard, "\(details.title) ignores Bold Text")
             #expect(try pixels(of: details, contrast: .increased, weight: .regular) != standard, "\(details.title) ignores Increase Contrast")

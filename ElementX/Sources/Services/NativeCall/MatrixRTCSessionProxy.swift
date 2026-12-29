@@ -61,6 +61,18 @@ class MatrixRTCSessionProxy: MatrixRTCSessionProtocol {
             case .TimedOut:
                 MXLog.error("Failed joining the MatrixRTC session: TimedOut")
                 return .failure(.joinConnection)
+            // AGENT-PLATFORM (1.0.5, SDK spiral.5/.6): a refused ring names one person, Rust's choice; one that names
+            // nobody, like a key that couldn't be shared, is the keys'. The case only: the ids stay out of the log.
+            case .RingRefused(let problem):
+                guard let refusal = NativeCallRingRefusal(problem) else {
+                    MXLog.error("Failed joining the MatrixRTC session: RingRefused naming nobody")
+                    return .failure(.ringKeysNotShared)
+                }
+                MXLog.error("Failed joining the MatrixRTC session: RingRefused (\(refusal.insecureDevices == nil ? "identity" : "devices"))")
+                return .failure(.ringRefused(refusal))
+            case .RingKeyShareFailed:
+                MXLog.error("Failed joining the MatrixRTC session: RingKeyShareFailed")
+                return .failure(.ringKeysNotShared)
             case .Client(let source):
                 MXLog.error("Failed joining the MatrixRTC session: \(source)")
                 return .failure(.sdkError(source))

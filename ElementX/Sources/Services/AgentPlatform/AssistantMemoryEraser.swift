@@ -16,7 +16,6 @@ nonisolated struct ContactErasure: Equatable, CustomStringConvertible {
     let outreachTargets: Int
     let approvals: Int
     let keyRelayRows: Int
-    let verifications: Int
     /// Entries kept with the contact's MXID taken out of them.
     let actionLogEntriesScrubbed: Int
     let sessionControlsScrubbed: Int
@@ -26,13 +25,13 @@ nonisolated struct ContactErasure: Equatable, CustomStringConvertible {
     let toolsTurnedOff: Int
 
     static let nothing = ContactErasure(memoryEntries: 0, relationships: 0, transcriptLines: 0, outreachTargets: 0,
-                                        approvals: 0, keyRelayRows: 0, verifications: 0, actionLogEntriesScrubbed: 0,
+                                        approvals: 0, keyRelayRows: 0, actionLogEntriesScrubbed: 0,
                                         sessionControlsScrubbed: 0, inviteRedemptionsScrubbed: 0,
                                         toolScopesRewritten: 0, toolsTurnedOff: 0)
 
     /// Whether anything about the contact was found, scrubs included.
     var erasedAnything: Bool {
-        [memoryEntries, relationships, transcriptLines, outreachTargets, approvals, keyRelayRows, verifications,
+        [memoryEntries, relationships, transcriptLines, outreachTargets, approvals, keyRelayRows,
          actionLogEntriesScrubbed, sessionControlsScrubbed, inviteRedemptionsScrubbed, toolScopesRewritten, toolsTurnedOff]
             .contains { $0 > 0 }
     }
@@ -40,7 +39,7 @@ nonisolated struct ContactErasure: Equatable, CustomStringConvertible {
     /// Counts only — never who the contact was.
     var description: String {
         "memory \(memoryEntries), relationships \(relationships), transcript lines \(transcriptLines), "
-            + "outreach \(outreachTargets), approvals \(approvals), key relay \(keyRelayRows), verifications \(verifications), "
+            + "outreach \(outreachTargets), approvals \(approvals), key relay \(keyRelayRows), "
             + "scrubbed: action log \(actionLogEntriesScrubbed), controls \(sessionControlsScrubbed), "
             + "invites \(inviteRedemptionsScrubbed), tool scopes \(toolScopesRewritten), tools off \(toolsTurnedOff)"
     }
@@ -88,7 +87,7 @@ struct AssistantMemoryEraser {
         switch await agentPlatformService.eraseAssistantMemory(aboutContact: contactMXID) {
         case .success(let erasure):
             MXLog.info("Erased a contact from the assistants: \(erasure)")
-            // Memory is one count of twelve: a contact with no notes can still
+            // Memory is one count of eleven: a contact with no notes can still
             // have had transcript lines or a place in a room tool.
             outcome = erasure.erasedAnything ? .erased : .nothingSaved
         case .failure(.validation(let detail)):

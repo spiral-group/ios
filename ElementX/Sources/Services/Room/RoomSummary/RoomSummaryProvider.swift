@@ -25,7 +25,6 @@ class RoomSummaryProvider: RoomSummaryProviderProtocol {
     
     private let visibleItemRangePublisher = CurrentValueSubject<Range<Int>, Never>(0..<0)
     
-    // periphery:ignore - retaining purpose
     private var roomList: RoomListProtocol?
     
     private var cancellables = Set<AnyCancellable>()
@@ -52,6 +51,24 @@ class RoomSummaryProvider: RoomSummaryProviderProtocol {
         stateSubject.asCurrentValuePublisher()
     }
     
+    // AGENT-PLATFORM (1.0.5): Rust shows `min(limit, rooms)` with a limit in whole pages, so a list short of a
+    // whole page is complete; a full one may be complete too, unless the server's count says it is.
+    var mayHaveMoreRooms: Bool {
+        guard !rooms.isEmpty, rooms.count.isMultiple(of: Int(roomListPageSize)) else { return false }
+        return stateSubject.value.totalNumberOfRooms.map { rooms.count < $0 } ?? true
+    }
+    
+    /// AGENT-PLATFORM (1.0.5): the list has been read since it loaded: a reading published with the loaded state or
+    /// after it. The reading Rust gives at once on a sign-in, empty, before the first sync, doesn't count; the first
+    /// sync's rooms come in a reading of their own. When no reading follows the loaded state (`loaded(0)`, or rooms the
+    /// list leaves out, such as one the person was removed from), the list counts as read once none is on its way:
+    /// at once for none, after `unreadLoadLimit` for some.
+    private(set) var hasReadRooms = false
+    private var hasAnyReading = false // AGENT-PLATFORM (1.0.5)
+    private var readingsInFlight = 0 // AGENT-PLATFORM (1.0.5)
+    private var unreadLoad: Task<Void, Never>? // AGENT-PLATFORM (1.0.5)
+    private let unreadLoadLimit: Duration // AGENT-PLATFORM (1.0.5)
+    
     private var rooms: [RoomSummary] = [] {
         didSet {
             roomListSubject.send(rooms)
@@ -73,7 +90,9 @@ class RoomSummaryProvider: RoomSummaryProviderProtocol {
          includesJoinedSpaces: Bool = false, // AGENT-PLATFORM (decision 301)
          roomListPageSize: UInt32 = 100,
          notificationSettings: NotificationSettingsProxyProtocol,
-         userSettings: UserSettings) {
+         userSettings: UserSettings,
+         unreadLoadLimit: Duration = .seconds(1)) { // AGENT-PLATFORM (1.0.5)
+        self.unreadLoadLimit = unreadLoadLimit
         self.roomListService = roomListService
         self.eventStringBuilder = eventStringBuilder
         self.name = name
@@ -113,6 +132,11 @@ class RoomSummaryProvider: RoomSummaryProviderProtocol {
         setupVisibleRangeObservers()
         
         setupNotificationSettingsSubscription()
+        
+        // AGENT-PLATFORM (1.0.5)
+        stateSubject
+            .sink { [weak self] state in self?.loadingStateChanged(state) }
+            .store(in: &cancellables)
     }
     
     deinit {
@@ -188,7 +212,72 @@ class RoomSummaryProvider: RoomSummaryProviderProtocol {
         }
     }
     
+    // AGENT-PLATFORM (1.0.5): a second reading of the same list, with the search's filters and no page. It takes only the
+    // IDs, so no summary is built for it.
+    func matchingRoomIDs(for query: String) -> AsyncStream<Set<String>> {
+        let filters = nameFilter(for: query) + baseFilter
+        let (roomIDs, continuation) = AsyncStream<Set<String>>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        
+        let task = Task { [weak self] in
+            guard let roomList = await self?.roomListWhenSet(), !Task.isCancelled else {
+                continuation.finish()
+                return
+            }
+            
+            let (diffs, diffsContinuation) = AsyncStream<[RoomListEntriesUpdate]>.makeStream()
+            let entries = roomList.entriesWithDynamicAdapters(pageSize: .max, listener: SDKListener { diffsContinuation.yield($0) })
+            _ = entries.controller().setFilter(kind: .all(filters: filters))
+            await Self.yieldRoomIDs(from: diffs, to: continuation)
+            // Rust stops the updates when this is released.
+            withExtendedLifetime(entries) { }
+        }
+        continuation.onTermination = { _ in task.cancel() }
+        
+        return roomIDs
+    }
+    
     // MARK: - Private
+    
+    /// AGENT-PLATFORM (1.0.5): the room list, waiting for it on a cold start: `setRoomList` publishes a state once it's set.
+    private func roomListWhenSet() async -> RoomListProtocol? {
+        for await _ in stateSubject.values {
+            if let roomList {
+                return roomList
+            }
+        }
+        return nil
+    }
+    
+    /// AGENT-PLATFORM (1.0.5): follows `diffs` by the rooms' IDs alone, yielding them when they change.
+    @concurrent
+    private static func yieldRoomIDs(from diffs: AsyncStream<[RoomListEntriesUpdate]>, to continuation: AsyncStream<Set<String>>.Continuation) async {
+        var roomIDs = [String]()
+        var yieldedRoomIDs: Set<String>?
+        
+        for await updates in diffs {
+            for update in updates {
+                switch update {
+                case .append(let rooms): roomIDs.append(contentsOf: rooms.map { $0.id() })
+                case .clear: roomIDs.removeAll()
+                case .pushFront(let room): roomIDs.insert(room.id(), at: 0)
+                case .pushBack(let room): roomIDs.append(room.id())
+                case .popFront: roomIDs.removeFirst()
+                case .popBack: roomIDs.removeLast()
+                case .insert(let index, let room): roomIDs.insert(room.id(), at: Int(index))
+                case .set(let index, let room): roomIDs[Int(index)] = room.id()
+                case .remove(let index): roomIDs.remove(at: Int(index))
+                case .truncate(let length): roomIDs.removeLast(max(roomIDs.count - Int(length), 0))
+                case .reset(let rooms): roomIDs = rooms.map { $0.id() }
+                }
+            }
+            
+            let uniqueRoomIDs = Set(roomIDs)
+            if uniqueRoomIDs != yieldedRoomIDs {
+                yieldedRoomIDs = uniqueRoomIDs
+                continuation.yield(uniqueRoomIDs)
+            }
+        }
+    }
     
     private func nameFilter(for query: String) -> [RoomListEntriesDynamicFilterKind] {
         userSettings.app.fuzzyRoomListSearchEnabled ? [.fuzzyMatchRoomName(pattern: query)] : [.normalizedMatchRoomName(pattern: query)]
@@ -271,7 +360,40 @@ class RoomSummaryProvider: RoomSummaryProviderProtocol {
         // Building the room summaries (SDK fetches + string building) and applying the
         // CollectionDifference can be expensive, so compute off the main actor and only
         // hop back to publish the result.
-        rooms = await Self.updatedRooms(from: diffs, on: rooms, eventStringBuilder: eventStringBuilder, name: name)
+        // AGENT-PLATFORM (1.0.5): the first reading's cost, on a cold launch: once, rooms or none.
+        let firstRoomsStep = shouldUpdateVisibleRange && !hasAnyReading ? Signposter.beginLaunchStep(.firstRooms) : nil
+        readingsInFlight += 1
+        let updatedRooms = await Self.updatedRooms(from: diffs, on: rooms, eventStringBuilder: eventStringBuilder, name: name)
+        readingsInFlight -= 1
+        firstRoomsStep?.end()
+        hasAnyReading = true
+        if stateSubject.value.isLoaded {
+            hasReadRooms = true // AGENT-PLATFORM (1.0.5): before the rooms are published, for who reads it then.
+        }
+        rooms = updatedRooms
+    }
+    
+    /// AGENT-PLATFORM (1.0.5): a loaded state no reading has followed (see `hasReadRooms`).
+    private func loadingStateChanged(_ state: RoomSummaryProviderState) {
+        unreadLoad?.cancel()
+        unreadLoad = nil
+        guard !hasReadRooms, let total = state.totalNumberOfRooms else { return }
+        guard total > 0 else {
+            // None to come; a reading still on its way, or the first one, comes with the loaded state.
+            if hasAnyReading, readingsInFlight == 0 { markAsRead() }
+            return
+        }
+        unreadLoad = Task { [weak self, unreadLoadLimit] in
+            try? await Task.sleep(for: unreadLoadLimit)
+            guard !Task.isCancelled, let self, !hasReadRooms, hasAnyReading, readingsInFlight == 0 else { return }
+            MXLog.info("\(name): loaded with \(total) rooms, none read since; the list leaves them out.")
+            markAsRead()
+        }
+    }
+    
+    private func markAsRead() {
+        hasReadRooms = true
+        roomListSubject.send(rooms) // Those waiting for a reading read it again.
     }
     
     @concurrent
@@ -325,12 +447,15 @@ class RoomSummaryProvider: RoomSummaryProviderProtocol {
         var attributedLastMessage: AttributedString?
         var lastMessageDate: Date?
         var lastMessageState: RoomSummary.LastMessageState?
+        var lastCall: RoomListCallLine? // AGENT-PLATFORM (1.0.5)
         
         if let latestRoomMessage = roomDetails.latestEvent {
             switch latestRoomMessage {
             case .local(let timestamp, let senderID, let profile, let content, let state):
                 let sender = TimelineItemSender(senderID: senderID, senderProfile: profile)
                 attributedLastMessage = eventStringBuilder.buildAttributedString(for: content, sender: sender, isOutgoing: true)
+                // AGENT-PLATFORM (1.0.5, spiral.38): our own ring, still sending, reads as Rust's answer for it.
+                lastCall = await eventStringBuilder.buildLatestCallLine(for: content, sender: sender) { await room.spiralLatestCall() }
                 lastMessageDate = Date(timeIntervalSince1970: TimeInterval(timestamp / 1000))
                 
                 switch state {
@@ -355,9 +480,10 @@ class RoomSummaryProvider: RoomSummaryProviderProtocol {
                     }
                 attributedLastMessage = line.text
                 lastMessageDate = Date(timeIntervalSince1970: TimeInterval(line.timestamp / 1000))
-            case .remoteInvite(let timestamp, let senderID, let profile):
-                lastMessageDate = Date(timeIntervalSince1970: TimeInterval(timestamp / 1000))
-                
+                // AGENT-PLATFORM (1.0.5, spiral.38): a call reads how it went. The SDK emits the room again when a
+                // decline, a join or a leave changes Rust's answer, so the row re-reads it here.
+                lastCall = await eventStringBuilder.buildLatestCallLine(for: content, sender: sender) { await room.spiralLatestCall() }
+            case .remoteInvite(let senderID, let profile): // Element X 26.12.3's SDK: an invite has no date.
                 if let senderID {
                     let sender = TimelineItemSender(senderID: senderID, senderProfile: profile)
                     let senderDisplayName = sender.displayName ?? sender.id
@@ -391,27 +517,33 @@ class RoomSummaryProvider: RoomSummaryProviderProtocol {
             nil
         }
         
+        let emptyTitle = roomInfo.spiralEmptyTitle // AGENT-PLATFORM (1.0.5)
+        
         return RoomSummary(room: room,
                            id: roomInfo.id,
                            joinRequestType: joinRequestType,
                            isJoined: roomInfo.membership == .joined,
-                           name: roomInfo.displayName ?? roomInfo.id,
+                           name: emptyTitle ?? roomInfo.displayName ?? roomInfo.id, // AGENT-PLATFORM (1.0.5)
+                           emptyTitle: emptyTitle, // AGENT-PLATFORM (1.0.5)
                            isDirect: roomInfo.isDirect,
                            isSpace: roomInfo.isSpace,
                            avatarURL: roomInfo.avatarUrl.flatMap(URL.init(string:)),
                            heroes: roomInfo.heroes.map(UserProfile.init),
                            activeMembersCount: UInt(roomInfo.activeMembersCount),
                            activeServiceMembersCount: UInt(roomInfo.activeServiceMembersCount), // AGENT-PLATFORM (1.0.4, lane AZ)
+                           canOwnUserInvite: roomInfo.powerLevels?.canOwnUserInvite() ?? false, // AGENT-PLATFORM (1.0.5)
                            lastMessage: attributedLastMessage,
                            lastMessageDate: lastMessageDate,
                            lastMessageState: lastMessageState,
+                           lastCall: lastCall,
                            unreadMessagesCount: UInt(roomInfo.numUnreadMessages),
                            unreadMentionsCount: UInt(roomInfo.numUnreadMentions),
                            unreadNotificationsCount: UInt(roomInfo.numUnreadNotifications),
                            notificationMode: notificationMode,
                            canonicalAlias: roomInfo.canonicalAlias,
                            alternativeAliases: .init(roomInfo.alternativeAliases),
-                           hasOngoingCall: roomInfo.hasRoomCall,
+                           // AGENT-PLATFORM (1.0.5): by the header's rule (`hasCallToJoin`): an assistant or one's own device left alone isn't a call.
+                           hasOngoingCall: roomInfo.hasRoomCall && !spiralCallStartRings(isAnswer: false, participantUserIds: roomInfo.activeRoomCallParticipants, ownUserId: room.ownUserId()),
                            activeCallIntent: activeCallIntent.map { .init(rustCallIntent: $0) },
                            isMarkedUnread: roomInfo.isMarkedUnread,
                            isFavourite: roomInfo.isFavourite,

@@ -26,7 +26,7 @@ Tools/Scripts/generate-acknowledgements.py           # rewrite the bundle
 Tools/Scripts/generate-acknowledgements.py --check   # exit 1 if it is stale
 ```
 
-Re-run it after any change to `project.yml` packages, `Package.resolved`, or a sibling package (`../client-sdk-swift`, `../spiral-app-shell`, `../matrix-rust-components-swift`, `../compound-design-tokens`), and commit the result. `preflight-archive.sh` runs the check.
+Re-run it after any change to `project.yml` packages, `Package.resolved`, or a sibling package (`../spiral-app-shell`, `../matrix-rust-components-swift`, `../compound-design-tokens`), and commit the result. `preflight-archive.sh` runs the check.
 
 The list is the whole package graph: what `project.yml` declares, the local packages those reach, every pin in `Package.resolved`, the app itself and `matrix-rust-sdk` (built into `MatrixRustSDK`'s binary). Each entry is its licence files verbatim (`LICENSE*`, `LICENCE*`, `COPYING*`, `NOTICE*`), plus any a downloaded binary artifact carries (WebRTC's binary is BSD, its packaging repository MIT); a package with none says so. Remote licences are read from the SwiftPM checkouts of a build of this project, which must be at their pinned revisions — build or resolve the packages first, or pass `--source-packages <DerivedData>/SourcePackages`. Needs `xcodegen` and `swift`.
 

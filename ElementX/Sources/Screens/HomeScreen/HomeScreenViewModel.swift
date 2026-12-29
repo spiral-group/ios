@@ -18,7 +18,6 @@ class HomeScreenViewModel: HomeScreenViewModelType, HomeScreenViewModelProtocol 
     private let availableSessionsPublisher: CurrentValuePublisher<[UserSessionDetails], Never>
     private let spaceFilterSubject: CurrentValueSubject<SpaceServiceFilter?, Never>
     private let analyticsService: AnalyticsServiceProtocol
-    private let bugReportService: BugReportServiceProtocol
     private let userSettings: UserSettings
     private let userIndicatorController: UserIndicatorControllerProtocol
     
@@ -29,6 +28,11 @@ class HomeScreenViewModel: HomeScreenViewModelType, HomeScreenViewModelProtocol 
     // AGENT-PLATFORM (1.0.3): the decline alert on screen and its room, taken down if the answer forbids declining.
     private var declineAlertID: UUID?
     private var declineAlertRoomID: String?
+    
+    // AGENT-PLATFORM (1.0.5): a loaded list that has stayed without rooms says so, though the server still counts some.
+    private let emptinessDelay: Duration
+    private var emptinessTask: Task<Void, Never>?
+    private var isEmptinessSettled = false
     
     private var actionsSubject: PassthroughSubject<HomeScreenViewModelAction, Never> = .init()
     var actions: AnyPublisher<HomeScreenViewModelAction, Never> {
@@ -42,11 +46,12 @@ class HomeScreenViewModel: HomeScreenViewModelType, HomeScreenViewModelProtocol 
          analyticsService: AnalyticsServiceProtocol,
          bugReportService: BugReportServiceProtocol,
          userIndicatorController: UserIndicatorControllerProtocol,
-         assistantInviteUnconfirmedLimit: Duration = .seconds(30)) { // AGENT-PLATFORM (1.0.3): tests shorten the bound
+         assistantInviteUnconfirmedLimit: Duration = .seconds(30), // AGENT-PLATFORM (1.0.3): tests shorten the bound
+         emptinessDelay: Duration = .seconds(2)) { // AGENT-PLATFORM (1.0.5): Android's `emptinessDelay`
+        self.emptinessDelay = emptinessDelay
         self.userSession = userSession
         self.availableSessionsPublisher = availableSessionsPublisher
         self.analyticsService = analyticsService
-        self.bugReportService = bugReportService
         userSettings = userSession.userSettings
         self.userIndicatorController = userIndicatorController
         
@@ -85,12 +90,17 @@ class HomeScreenViewModel: HomeScreenViewModelType, HomeScreenViewModelProtocol 
             .sink { [weak self] _ in self?.updateRooms() }
             .store(in: &cancellables)
         
+        // AGENT-PLATFORM (1.0.5): the first run comes here with the recovery still going, so the banner waits for its end. The
+        // flag takes the same two hops as the state, which is sent before it.
         userSession.sessionSecurityStatePublisher
+            .combineLatest(userSession.clientProxy.secureBackupController.isConfirmingRecoveryKey.receive(on: DispatchQueue.main))
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] securityState in
+            .sink { [weak self] securityState, isConfirmingRecoveryKey in
                 guard let self else { return }
                 
                 switch securityState.recoveryState {
+                case .incomplete where isConfirmingRecoveryKey: // AGENT-PLATFORM (1.0.5)
+                    state.securityBannerMode = .none
                 case .disabled:
                     if !state.securityBannerMode.isDismissed {
                         state.securityBannerMode = .show(.setUpRecovery)
@@ -162,6 +172,16 @@ class HomeScreenViewModel: HomeScreenViewModelType, HomeScreenViewModelProtocol 
             }
             .store(in: &cancellables)
         
+        // AGENT-PLATFORM (1.0.5, Q9 group 5): upstream's rule, only with several accounts until it's dismissed; the long
+        // press on the Settings tab it teaches dismisses it too (`UserSessionFlowCoordinator.presentAccountSwitcher`).
+        availableSessionsPublisher
+            .combineLatest(userSettings.app.hasSeenMultiAccountGestureBannerPublisher)
+            .map { sessions, hasSeenMultiAccountGestureBanner in sessions.count > 1 && !hasSeenMultiAccountGestureBanner }
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .weakAssign(to: \.state.shouldShowMultiAccountGestureBanner, on: self)
+            .store(in: &cancellables)
+        
         // AGENT-PLATFORM (operator 2026-12-12): «Connecting…» as the title while sync isn't live.
         userSession.clientProxy.isConnectingPublisher
             .receive(on: DispatchQueue.main)
@@ -227,6 +247,7 @@ class HomeScreenViewModel: HomeScreenViewModelType, HomeScreenViewModelProtocol 
     
     // MARK: - Public
     
+    // swiftlint:disable:next function_body_length // AGENT-PLATFORM: Spiral's actions on top of upstream's.
     override func process(viewAction: HomeScreenViewAction) {
         switch viewAction {
         case .selectRoom(let roomIdentifier):
@@ -252,13 +273,18 @@ class HomeScreenViewModel: HomeScreenViewModelType, HomeScreenViewModelProtocol 
             state.securityBannerMode = .dismissed
         case .dismissNewSoundBanner:
             userSettings.app.hasSeenNewSoundBanner = true
+        case .dismissMultiAccountGestureBanner: // AGENT-PLATFORM (1.0.5, Q9 group 5)
+            userSettings.app.hasSeenMultiAccountGestureBanner = true
         case .screenAppeared:
             screenAppeared() // AGENT-PLATFORM (1.0.3 A2)
         case .multiAccountAnnouncementAppeared:
             MXLog.info("The multi-account announcement has been seen.")
             userSettings.app.hasSeenMultiAccountAnnouncement = true
-        case .dismissMultiAccountAnnouncement, .addAccount: // There is no add account flow to start yet.
+        case .dismissMultiAccountAnnouncement:
             state.bindings.isPresentingMultiAccountAnnouncement = false
+        case .addAccount:
+            state.bindings.isPresentingMultiAccountAnnouncement = false
+            actionsSubject.send(.addAccount)
         case .updateVisibleItemRange(let range):
             roomSummaryProvider?.updateVisibleRange(range)
             // AGENT-PLATFORM (Brief 0072, ADR-0083): the DMs on screen are the
@@ -339,8 +365,7 @@ class HomeScreenViewModel: HomeScreenViewModelType, HomeScreenViewModelProtocol 
         }
     }
     
-    // perphery: ignore - used in release mode
-    func presentCrashedLastRunAlert() {
+    private func presentCrashedLastRunAlert() {
         guard userSettings.account.bugReportRageshakeConfiguration.publisher.value.isEnabled else { return }
         
         // Delay setting the alert otherwise it automatically gets dismissed. Same as the force logout one.
@@ -409,12 +434,16 @@ class HomeScreenViewModel: HomeScreenViewModelType, HomeScreenViewModelProtocol 
     private func updateRoomListMode(with roomSummaryProviderState: RoomSummaryProviderState, hasRooms: Bool) {
         let isFiltering = state.bindings.filtersState.isFiltering || state.selectedSpaceFilter != nil || state.bindings.isSearchFieldFocused
         
+        settleEmptiness(isLoaded: roomSummaryProviderState.isLoaded, hasRooms: hasRooms, isFiltering: isFiltering) // AGENT-PLATFORM (1.0.5)
+        
         let roomListMode: HomeScreenRoomListMode = if !roomSummaryProviderState.isLoaded {
             .skeletons // Still loading.
         } else if roomSummaryProviderState.totalNumberOfRooms == 0 {
             .empty // Loaded, there are no rooms at all.
         } else if hasRooms || isFiltering {
             .rooms // Loaded and the summaries have published (or filtered down to nothing).
+        } else if isEmptinessSettled {
+            .empty // AGENT-PLATFORM (1.0.5): the server counts a room the list leaves out (one the person was removed from).
         } else if state.roomListMode == .skeletons || state.roomListMode == .awaitingCachedRooms {
             state.roomListMode // Loaded but nothing published yet, flipping to .rooms would flash an empty list.
         } else {
@@ -427,6 +456,11 @@ class HomeScreenViewModel: HomeScreenViewModelType, HomeScreenViewModelProtocol 
         
         if roomListMode == .rooms, state.roomListMode == .skeletons || state.roomListMode == .awaitingCachedRooms {
             analyticsService.signpost.finishTransaction(.cachedRoomList)
+            // AGENT-PLATFORM (1.0.5): the rooms are drawn once frames come on time again.
+            Task {
+                await OnTimeFrames.wait(atMost: .seconds(5))
+                Signposter.markLaunchMoment(.chatsShown)
+            }
         }
         
         state.roomListMode = roomListMode
@@ -437,6 +471,32 @@ class HomeScreenViewModel: HomeScreenViewModelType, HomeScreenViewModelProtocol 
             Task {
                 await self.userSession.clientProxy.loadUserProfileIfNeeded()
             }
+        }
+    }
+    
+    /// AGENT-PLATFORM (1.0.5): Synapse counts a room the person was removed or banned from, and a withdrawn invite, which
+    /// Rust's `nonLeft` filter leaves out, so the list can be loaded and counted, and stay empty. Its first reading being
+    /// empty for `emptinessDelay`, with no filter on, settles it as empty, as on Android (`ChatsPresenter`). The state is
+    /// loaded only once the sync's rooms are in Rust's store (`SlidingSync::handle_response`), so the delay covers
+    /// building their summaries, not the network. A room that comes later replaces the empty state at once.
+    private func settleEmptiness(isLoaded: Bool, hasRooms: Bool, isFiltering: Bool) {
+        guard isLoaded, !hasRooms, roomSummaryProvider?.hasReadRooms == true else {
+            emptinessTask?.cancel()
+            emptinessTask = nil
+            isEmptinessSettled = false
+            return
+        }
+        guard !isEmptinessSettled, emptinessTask == nil || isFiltering else { return }
+        emptinessTask?.cancel()
+        emptinessTask = nil
+        guard !isFiltering else { return } // Settled once the filters are off again for the whole delay.
+        
+        emptinessTask = Task { [weak self, emptinessDelay] in
+            try? await Task.sleep(for: emptinessDelay)
+            guard !Task.isCancelled, let self, let roomSummaryProvider else { return }
+            emptinessTask = nil
+            isEmptinessSettled = true
+            updateRoomListMode(with: roomSummaryProvider.statePublisher.value, hasRooms: !roomSummaryProvider.roomListPublisher.value.isEmpty)
         }
     }
     
@@ -541,6 +601,7 @@ class HomeScreenViewModel: HomeScreenViewModelType, HomeScreenViewModelProtocol 
             if !roomProxy.infoPublisher.value.isDM {
                 if case let .success(ownMember) = await roomProxy.getMember(userID: roomProxy.ownUserID),
                    ownMember.role.isOwner {
+                    // Manually check that the room's members are up to date before continuing.
                     await roomProxy.updateMembers()
                     var isLastOwner = true
                     for member in roomProxy.membersPublisher.value where member.userID != roomProxy.ownUserID && member.membership == .join {

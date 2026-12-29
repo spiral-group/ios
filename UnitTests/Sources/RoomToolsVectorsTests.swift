@@ -10,6 +10,8 @@
 // - `callTranslation`: `SpiralCallTranslationWrite` driven step by step, the
 //   room's reads built as `tools.rs`' `call_room` builds them and read by
 //   `spiralRoomToolsParse`; the screen's first read by `spiralCallTranslationRead`.
+// - `callTranslationReason`: `spiralCallTranslationReason`, the reason beside the
+//   assistant's row after a store.
 // - `disableResult`: a turn-off's raw answer, given to `disabled(status:body:)`
 //   in a store that turns translation off: off reads the room again, not off
 //   fails the store.
@@ -28,14 +30,13 @@ import MatrixRustSDK
 @testable import Spiral
 import Testing
 
-@Suite
 struct RoomToolsVectorsTests {
     // MARK: - Areas
 
     @Test
     func theVectorsAreTheSDKs() throws {
         let vectors = try Self.vectors.get()
-        #expect(vectors.count == 285)
+        #expect(vectors.count == 372) // spiral.14: which reason stands beside «my assistant translates» after a store
         let ids = vectors.compactMap { $0["id"] as? String }
         #expect(Set(ids).count == vectors.count, "every vector has its own id")
         for vector in vectors {
@@ -45,7 +46,12 @@ struct RoomToolsVectorsTests {
 
     @Test
     func callTranslationVectors() throws {
-        try each("callTranslation", count: 50, checkCallTranslation)
+        try each("callTranslation", count: 126, checkCallTranslation)
+    }
+
+    @Test
+    func callTranslationReasonVectors() throws {
+        try each("callTranslationReason", count: 19, checkCallTranslationReason)
     }
 
     @Test
@@ -153,7 +159,8 @@ struct RoomToolsVectorsTests {
     private func checkDisableResult(_ vector: [String: Any]) throws {
         let write = SpiralCallTranslationWrite(wanted: SpiralCallTranslationTool(isEnabled: false, language: "",
                                                                                  translatesIfNobodyDoes: false,
-                                                                                 toolId: nil, agentId: "a1", isEditable: true))
+                                                                                 toolId: nil, agentId: "a1", isEditable: true, blocked: nil),
+                                               gesture: .assistantRow)
         try check("start", write.start(), .readRoom)
         let room = try roomTools(agents: [ownAgent("a1", userID: "@assistant-ann:h", name: "A",
                                                    tools: liveTranslate(["id": "t1", "language": "en"]))])
@@ -165,6 +172,28 @@ struct RoomToolsVectorsTests {
         case let other: "\(other)"
         }
         try check("result", got, text(vector, "expect"))
+    }
+
+    // MARK: - callTranslationReason
+
+    private func checkCallTranslationReason(_ vector: [String: Any]) throws {
+        let blocked = try block(vector["blocked"])
+        let step: SpiralCallTranslationStep = switch try text(vector, "step") {
+        case "stored": .store(listenLanguage: "uk", blocked: blocked, remembersNotNow: false)
+        case "refused": try .refused(block: blocked.orThrow("a refusal without its reason"), remembersNotNow: false)
+        default: .failed(remembersNotNow: false)
+        }
+        let chat = try (vector["chat"] as? [String: Any]).map { chat in
+            try SpiralCallTranslationTool(isEnabled: bool(chat, "on"), language: "uk", translatesIfNobodyDoes: bool(chat, "fallback"),
+                                          toolId: nil, agentId: nil, isEditable: true, blocked: block(chat["blocked"]))
+        }
+        let reason = try spiralCallTranslationReason(step: step, shown: block(vector["shown"]), gesture: gesture(vector, turnsOn: true), chat: chat)
+        try check("reason", reason.map { "\($0)" }, vector["out"] as? String)
+    }
+
+    private func block(_ value: Any?) throws -> SpiralCallTranslationBlock? {
+        guard let word = value as? String else { return nil }
+        return try [SpiralCallTranslationBlock.aiNotAllowed, .noAssistant, .capReached, .notHere].first { word == "\($0)" }.orThrow("no reason \(word)")
     }
 
     // MARK: - callTranslation
@@ -189,7 +218,7 @@ struct RoomToolsVectorsTests {
         let armAgent = vector["armAgent"] as? String ?? "a1"
         let wanted = try SpiralCallTranslationTool(isEnabled: bool(want, "on"), language: text(want, "language"),
                                                    translatesIfNobodyDoes: bool(want, "fallback"),
-                                                   toolId: nil, agentId: wantAgent, isEditable: true)
+                                                   toolId: nil, agentId: wantAgent, isEditable: true, blocked: nil)
         let listen = vector["listen"] as? String
         let armed = vector["armed"] ?? NSNull()
 
@@ -202,16 +231,21 @@ struct RoomToolsVectorsTests {
             try check("read.fallback", read.translatesIfNobodyDoes, expected["fallback"] as? Bool)
             try check("read.tool", read.toolId, expected["tool"] as? String)
             try check("read.agent", read.agentId, expected["agent"] as? String)
+            try check("read.blocked", read.blocked.map { "\($0)" }, expected["blocked"] as? String)
         }
 
         var reads = try (vector["reads"] as? [Any]).orThrow("no `reads`").makeIterator()
-        var arms = try texts(vector["arms"]).makeIterator()
+        var arms = try (vector["arms"] as? [Any]).orThrow("no `arms`").makeIterator()
+        // Each arm's `asksForAi`; why the last step says nobody translates; whether it has the «Not now» remembered.
+        var asks: [Bool] = []
+        var blocked: SpiralCallTranslationBlock?
+        var remembers = false
         // Without `disables` every turn-off is answered `200 applied`; with
         // it, every answer is used.
         let disableAnswers = vector["disables"] as? [Any]
         var disables = (disableAnswers ?? []).makeIterator()
         var calls: [[String?]] = []
-        let write = SpiralCallTranslationWrite(wanted: wanted)
+        let write = try SpiralCallTranslationWrite(wanted: wanted, gesture: gesture(vector, turnsOn: wanted.isEnabled))
         var step = write.start()
         var first = true
         var lastRoom: SpiralRoomTools?
@@ -239,18 +273,11 @@ struct RoomToolsVectorsTests {
                     first = false
                     lastRoom = room
                     step = write.roomRead(roomTools: room, listenLanguage: listen)
-                case let .arm(agentID, language, replacesToolID):
+                case let .arm(agentID, language, replacesToolID, asksForAi):
                     try check("the arm's agent", agentID, armAgent)
                     calls.append(["arm", language, replacesToolID])
-                    let arm: SpiralCallTranslationArm = switch arms.next() ?? "ok" {
-                    case "ok": .armed
-                    case "ai_not_allowed": .aiNotAllowed
-                    case "duplicate": .failed(error: .duplicate)
-                    case "replaced_gone": .failed(error: .replacedGone)
-                    case "cap_reached": .failed(error: .capReached)
-                    case let other: throw VectorFailure("no arm answer \(other)")
-                    }
-                    step = write.armed(arm: arm)
+                    asks.append(asksForAi)
+                    step = try write.armed(arm: arms.next().map(armAnswer) ?? .armed)
                 case let .disable(agentID, toolID):
                     // Each turn-off is for the own agent the tool is armed for.
                     let owner = lastRoom?.agents.first { agent in
@@ -262,11 +289,14 @@ struct RoomToolsVectorsTests {
                         ? (UInt16(200), #"{"status":"applied","action_log_id":"l"}"#)
                         : answer((disables.next() as? [String: Any]).orThrow("a turn-off with no answer left"))
                     step = write.disabled(status: status, body: body)
-                case let .store(listenLanguage):
+                case let .store(listenLanguage, block, remembersNotNow):
+                    (blocked, remembers) = (block, remembersNotNow)
                     return ("stored", listenLanguage)
-                case .aiNotAllowed:
-                    return ("aiNotAllowed", "unchanged")
-                case .failed:
+                case let .refused(block, remembersNotNow):
+                    (blocked, remembers) = (block, remembersNotNow)
+                    return ("refused", "unchanged")
+                case let .failed(remembersNotNow):
+                    remembers = remembersNotNow
                     return ("failed", "unchanged")
                 }
             }
@@ -274,9 +304,48 @@ struct RoomToolsVectorsTests {
         let (outcome, device) = try drive()
         if disables.next() != nil { throw VectorFailure("turn-off answers left over") }
         if reads.next() != nil { throw VectorFailure("reads left over") }
+        if arms.next() != nil { throw VectorFailure("arm answers left over") }
         try check("calls", calls, expectedCalls(vector["calls"]))
         try check("outcome", outcome, text(vector, "outcome"))
+        try check("asks", asks, vector["asks"] as? [Bool] ?? [])
+        try check("blocked", blocked.map { "\($0)" }, vector["blocked"] as? String)
+        try check("remembers", remembers, vector["remembers"] as? Bool ?? false)
         try check("device", device, vector["device"] as? String)
+    }
+
+    /// What the person did; a case that turns translation off says none, as that makes no difference.
+    private func gesture(_ vector: [String: Any], turnsOn: Bool) throws -> SpiralCallTranslationGesture {
+        switch vector["gesture"] as? String {
+        case "turnedOn": .turnedOn(neverAnswered: false)
+        case "turnedOnNeverAnswered": .turnedOn(neverAnswered: true)
+        case "assistantRow": .assistantRow
+        case "language": .language(neverAnswered: false)
+        case "languageNeverAnswered": .language(neverAnswered: true)
+        case "inCall": .inCall(isLanguage: false)
+        case "languageInCall": .inCall(isLanguage: true)
+        case "afterNotNow": .afterNotNow(wasRow: false)
+        case "afterNotNowToTheRow": .afterNotNow(wasRow: true)
+        case nil where !turnsOn: .assistantRow
+        case let other: throw VectorFailure("no gesture \(other ?? "nil")")
+        }
+    }
+
+    /// An arm's answer: a word, or `{status, body}` as the backend or a proxy sent it, read as the app reads it.
+    private func armAnswer(_ given: Any) throws -> SpiralCallTranslationArm {
+        guard let word = given as? String else {
+            let (status, body) = try answer((given as? [String: Any]).orThrow("no arm answer"))
+            guard case .failed(let error) = spiralToolWriteResult(status: status, body: body, kind: .liveTranslate) else { return .armed }
+            return .failed(error: error)
+        }
+        return switch word {
+        case "ok": .armed
+        case "not_now": .notNow
+        case "not_asked": .notAsked
+        case "duplicate": .failed(error: .duplicate)
+        case "replaced_gone": .failed(error: .replacedGone)
+        case "cap_reached": .failed(error: .capReached)
+        default: throw VectorFailure("no arm answer \(word)")
+        }
     }
 
     /// The room as `tools.rs`' `call_room` has it: another's agent `b1`, then
@@ -354,7 +423,7 @@ struct RoomToolsVectorsTests {
     // MARK: - Helpers
 
     /// `tests/vectors/SHA256` of the SDK the components were built from.
-    private static let vectorsSHA256 = "7db754e1c0a96d36fce45665bb0b1d6bf2ea1fc6e25d8be74b5a586feb92ad0b"
+    private static let vectorsSHA256 = "972584e979fc5cafd00068d9996b3e2898b72393f4e3acd063e41fbfa3e741e0"
 
     private static let vectors: Result<[[String: Any]], Error> = Result {
         let url = try Bundle(for: RoomToolsVectorsBundleToken.self).url(forResource: "room-tools", withExtension: "json")

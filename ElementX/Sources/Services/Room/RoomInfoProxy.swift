@@ -23,7 +23,12 @@ nonisolated struct RoomInfoProxy: RoomInfoProxyProtocol {
     }
     
     var displayName: String? {
-        roomInfo.displayName
+        roomInfo.spiralDisplayName // AGENT-PLATFORM (1.0.5): an emptied chat in the reader's language
+    }
+    
+    /// AGENT-PLATFORM (1.0.5)
+    var editableName: String? {
+        roomInfo.spiralEditableName
     }
     
     // periphery:ignore - might be useful to have
@@ -48,6 +53,15 @@ nonisolated struct RoomInfoProxy: RoomInfoProxyProtocol {
     /// state before any message is sent.
     var isEncrypted: Bool {
         roomInfo.encryptionState == .encrypted
+    }
+    
+    // AGENT-PLATFORM (1.0.5, posts in clear): «unknown» kept, which `isEncrypted` reads as not encrypted.
+    var encryptionState: EncryptionState {
+        roomInfo.encryptionState
+    }
+    
+    var isKnownUnencrypted: Bool {
+        roomInfo.encryptionState == .notEncrypted
     }
     
     var isDirect: Bool {
@@ -177,10 +191,6 @@ nonisolated struct RoomInfoProxy: RoomInfoProxyProtocol {
     
     var unreadMentionsCount: UInt {
         UInt(roomInfo.numUnreadMentions)
-    }
-    
-    var fullyReadEventID: String? {
-        roomInfo.fullyReadEventId
     }
     
     var pinnedEventIDs: Set<String> {

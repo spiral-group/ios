@@ -15,6 +15,7 @@
 // what says out loud what the agent is doing.
 
 import Compound
+import MatrixRustSDK
 import SpiralTokens
 import SwiftUI
 
@@ -96,10 +97,12 @@ struct NativeCallAgentBlock: View {
                         .padding(.horizontal, CompoundDesignTokens.space4X)
                         .frame(minHeight: 36)
                         .foregroundStyle(Color.compound.textOnSolidPrimary)
-                        .background(Color.compound.bgAccentRest, in: Capsule())
+                        .background(event.isActionEnabled ? Color.compound.bgAccentRest : Color.compound.bgActionPrimaryDisabled, in: Capsule())
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
+                // «Продолжить» waits, in its place, until your assistants are read.
+                .disabled(!event.isActionEnabled)
                 .fixedSize()
             }
         }
@@ -112,7 +115,8 @@ struct NativeCallAgentBlock: View {
     }
 
     /// Over any picture, so glass rather than a card. The words take the primary style, which glass makes vibrant: it
-    /// stays legible as the glass lightens over a bright picture and darkens over a dark one (question 383).
+    /// stays legible as the glass lightens over a bright picture and darkens over a dark one (question 383). A failure's
+    /// words too: the critical ink fell to 2.7:1 there, and the slot's red glyph says it.
     private func pill(_ content: NativeCallAgentPillContent) -> some View {
         HStack(spacing: CompoundDesignTokens.space3X) {
             NativeCallAgentSlot(slot: content.slot,
@@ -131,7 +135,7 @@ struct NativeCallAgentBlock: View {
                 // The line gives way last: the chip is a few glyphs wide and never truncates.
                 Text(content.line)
                     .font(.compound.bodyMDSemibold)
-                    .foregroundStyle(content.isCritical ? AnyShapeStyle(.compound.textCriticalPrimary) : AnyShapeStyle(.primary))
+                    .foregroundStyle(.primary)
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
                     .layoutPriority(1)
 
@@ -174,22 +178,24 @@ struct NativeCallAgentCapsule: View {
     }
 }
 
-/// The one glyph beside the line, in the quiet style inside the same glass: no second surface, no tint (decision 346).
+/// The one glyph beside the line, in the quiet style inside the same glass: no second surface, no tint (decision 346). The
+/// languages beside it are text, which the quiet style leaves at 3:1 on the glass, so they take the line's ink.
 private struct NativeCallAgentPillChip: View {
-    let chip: NativeCallAgentPillContent.Chip
+    let chip: SpiralPillChip
 
     var body: some View {
         HStack(spacing: CompoundDesignTokens.space1X) {
             Image(systemName: symbol)
+                .foregroundStyle(.secondary)
             if case .translation(let codes, let more) = chip {
                 // Codes read left to right in every layout direction.
                 Text((codes + (more > 0 ? ["+\(more)"] : [])).joined(separator: " · "))
                     .monospacedDigit()
+                    .foregroundStyle(.primary)
                     .environment(\.layoutDirection, .leftToRight)
             }
         }
         .font(.compound.bodySMSemibold)
-        .foregroundStyle(.secondary)
         .lineLimit(1)
     }
 
@@ -209,7 +215,7 @@ private struct NativeCallAgentPillChip: View {
 /// it — the `SpiralAgentDock` rule of one footprint and one accent at a time.
 /// A second agent sits stacked behind it, its own Aura showing when it speaks.
 private struct NativeCallAgentSlot: View {
-    let slot: NativeCallAgentPillContent.Slot
+    let slot: SpiralPillSlot
     let agentUserID: String
     let name: String
     let otherAgentUserIDs: [String]
@@ -299,17 +305,17 @@ struct NativeCallAgentBlock_Previews: PreviewProvider, TestablePreview, SpiralGa
     static var previews: some View {
         // Few enough in each to stay whole at accessibility sizes.
         states([.init(name: "Alex Sample · assistant", event: .idle(role: nil, languages: []), isOwn: true),
-                .init(name: "Mira Testova · assistant", event: .airing(.conversation)),
+                .init(name: "Mira Testova · assistant", event: .airing(airing: .conversation)),
                 .init(name: "Alex Sample · assistant", event: .idle(role: .conversation, languages: []), isOwn: true)])
             .previewDisplayName("Agent pill at rest")
 
-        states([.init(name: "Alex Sample · assistant", event: .airing(.translation(languages: ["en", "de", "uk"])), isOwn: true),
+        states([.init(name: "Alex Sample · assistant", event: .airing(airing: .translation(languages: ["en", "de", "uk"])), isOwn: true),
                 .init(name: "Alex Sample · assistant", event: .paused, isOwn: true),
                 .init(name: "Alex Sample · assistant", event: .original, isOwn: true),
                 .init(name: "Alex Sample · assistant", event: .idle(role: .summary, languages: []), isOwn: true, isTakingNotes: true)])
             .previewDisplayName("Agent pill functions")
 
-        states([.init(name: "Alex Sample · assistant", event: .failure(.deliveryFailed), isOwn: true, failedDelivery: .summary),
+        states([.init(name: "Alex Sample · assistant", event: .failure, isOwn: true, failedDelivery: .summary),
                 .init(name: "Alex Sample · assistant", event: .idle(role: nil, languages: []), isOwn: true, isLeaving: true),
                 .init(name: "Alex Sample · assistant", event: .idle(role: nil, languages: []), isOwn: true,
                       otherAgentUserIDs: ["@assistant-mira:matrix.org"])])

@@ -6,6 +6,7 @@
 
 import AVFoundation
 import Combine
+import MatrixRustSDK
 @testable import Spiral
 import Testing
 
@@ -21,9 +22,9 @@ struct NativeCallTranslationLabTests {
         await waitUntil { lab.viewModel.context.viewState.agentCenter.isAvailable }
         await waitUntil { lab.viewModel.context.viewState.translation.isButtonVisible }
 
-        #expect(lab.viewModel.context.viewState.agentCenter.translationFacts.languages[NativeCallAssistantsLabBackend.john] == "en")
+        #expect(lab.viewModel.context.viewState.callAgents.roster.languages[NativeCallAssistantsLabBackend.john] == "en")
         let state = lab.viewModel.context.viewState
-        #expect(state.translation.speakers == [NativeCallAssistantsLabBackend.john])
+        #expect(state.callAgents.roster.speakers.contains(NativeCallAssistantsLabBackend.john))
         #expect(state.translation.myLanguage == "uk")
         #expect(state.scope == .direct)
         #expect(state.translation.isButtonVisible)
@@ -49,13 +50,14 @@ struct NativeCallTranslationLabTests {
     /// "Continue".
     @Test
     func someoneElsesLaneOffersListenAndItsStopOffersContinue() async {
-        let lab = makeLab(.group)
+        let clock = CallTestClock()
+        let lab = makeLab(.group, clock: clock)
         await waitUntil { lab.viewModel.context.viewState.agentCenter.isAvailable }
 
         lab.backend.startForeignTranslation()
         await waitUntil { lab.viewModel.context.viewState.capsule.current != nil }
         #expect(lab.viewModel.context.viewState.capsule.current
-            == .translationAvailable(language: "uk", producer: NativeCallAssistantsLabBackend.bohdanAgent, owner: NativeCallAssistantsLabBackend.bohdan))
+            == .available(language: "uk", producer: NativeCallAssistantsLabBackend.bohdanAgent, owner: NativeCallAssistantsLabBackend.bohdan))
 
         lab.viewModel.context.send(viewAction: .runCapsuleAction)
         #expect(lab.viewModel.context.viewState.translation.listeningLanguage == "uk")
@@ -64,29 +66,32 @@ struct NativeCallTranslationLabTests {
         lab.backend.stopForeignTranslation(reason: .aiLimit)
         await waitUntil { lab.viewModel.context.viewState.capsule.current != nil }
         // D10: the language holds for the takeover window first; nobody takes it over here.
-        await waitUntil(seconds: 6) { lab.viewModel.context.viewState.listeningChoice == .original }
+        await runOutTheHold(of: lab, on: clock)
+        await waitUntil { lab.viewModel.context.viewState.listeningChoice == .original }
         #expect(lab.viewModel.context.viewState.listeningChoice == .original)
         #expect(lab.viewModel.context.viewState.capsule.current
-            == .translationStopped(language: "uk", producer: NativeCallAssistantsLabBackend.bohdanAgent,
-                                   owner: NativeCallAssistantsLabBackend.bohdan, reason: .limitReached))
+            == .stopped(language: "uk", producer: NativeCallAssistantsLabBackend.bohdanAgent,
+                                   owner: NativeCallAssistantsLabBackend.bohdan, reason: .limit))
     }
 
     /// Row 6 (ADR-0094 D6): the owner of the lane you hear left the call; its assistant leaves too, and you are back on
     /// the original with "The owner left · Continue", from its last document.
     @Test
     func theOwnerLeavingStopsTheLaneYouHearWithItsReason() async {
-        let lab = makeLab(.group)
+        let clock = CallTestClock()
+        let lab = makeLab(.group, clock: clock)
         await waitUntil { lab.viewModel.context.viewState.agentCenter.isAvailable }
         lab.backend.startForeignTranslation()
         await waitUntil { lab.viewModel.context.viewState.translation.options.contains { $0.language == "uk" } }
         lab.viewModel.context.send(viewAction: .setListeningChoice(.language("uk")))
 
         lab.backend.stopForeignTranslation(reason: .ownerLeft)
-        await waitUntil(seconds: 6) { lab.viewModel.context.viewState.listeningChoice == .original }
+        await runOutTheHold(of: lab, on: clock)
+        await waitUntil { lab.viewModel.context.viewState.listeningChoice == .original }
         await waitUntil { lab.viewModel.context.viewState.capsule.current?.action == .continueTranslation(language: "uk") }
 
         #expect(lab.viewModel.context.viewState.capsule.current
-            == .translationStopped(language: "uk", producer: NativeCallAssistantsLabBackend.bohdanAgent,
+            == .stopped(language: "uk", producer: NativeCallAssistantsLabBackend.bohdanAgent,
                                    owner: NativeCallAssistantsLabBackend.bohdan, reason: .ownerLeft))
     }
 
@@ -103,6 +108,95 @@ struct NativeCallTranslationLabTests {
         #expect(lab.viewModel.context.viewState.capsule.current == .toolSwitchedOn(language: "uk"))
         await waitUntil { lab.viewModel.context.viewState.translation.listeningLanguage == "uk" }
         #expect(lab.viewModel.context.viewState.translation.ownLanguage == "uk")
+    }
+
+    /// Agreed with Android, 2026-12-22: «Original» picked while the chat's tool waits for a translation ends the
+    /// tool's say. One that comes is offered, and never starts playing by itself.
+    @Test
+    func pickingTheOriginalWithdrawsWhatTheChatsToolWaitsToPlay() async {
+        NativeCallAssistantsLiveLab.myLanguageStore.clearChoice()
+        let backend = NativeCallAssistantsLabBackend(cast: .group, role: .moderator, latency: .none,
+                                                     tool: NativeCallTranslationTool(isEnabled: true, language: "uk", translatesIfNobodyDoes: false))
+        let lab = NativeCallAssistantsLiveLab(backend: backend)
+        let context = lab.viewModel.context
+        await waitUntil { context.viewState.listeningFollow.pendingListen == "uk" }
+        #expect(context.viewState.listeningFollow.pendingListen == "uk")
+
+        context.send(viewAction: .setListeningChoice(.original))
+        #expect(context.viewState.listeningFollow.pendingListen == nil)
+
+        lab.backend.startForeignTranslation()
+        await waitUntil { context.viewState.translation.options.contains { $0.language == "uk" } }
+        #expect(context.viewState.translation.options.contains { $0.language == "uk" })
+        #expect(context.viewState.listeningChoice == .original)
+    }
+
+    /// D10: the language you hear went before its stop was told: its speaker left the call first. The stop answers for it
+    /// once: a later one mustn't.
+    @Test
+    func aStopToldLaterAnswersForTheLanguageYouHeardOnce() {
+        let lab = makeLab(.group)
+        let context = lab.viewModel.context
+        let (speaker, owner) = (NativeCallAssistantsLabBackend.mira, NativeCallAssistantsLabBackend.bohdan)
+        func look(_ translation: SpiralAgentTranslation, isSpeakerThere: Bool) {
+            var agents = NativeCallAgents.make(participants: context.viewState.participants,
+                                               documents: [NativeCallAssistantsLabBackend.bohdanAgent: .make(translation: translation)])
+            if !isSpeakerThere { agents.roster.speakers.removeAll { $0 == speaker } }
+            lab.viewModel.nativeCallSession(lab.session, didChangeAgents: agents)
+        }
+        let producing = SpiralAgentTranslation.producing("uk", speakers: [speaker], owner: owner)
+        look(producing, isSpeakerThere: true)
+        context.send(viewAction: .setListeningChoice(.language("uk")))
+        look(producing, isSpeakerThere: true) // The look that follows a pick.
+        #expect(context.viewState.translation.listeningLanguage == "uk")
+
+        look(producing, isSpeakerThere: false)
+        #expect(context.viewState.listeningFollow.droppedLanguage == "uk")
+        #expect(context.viewState.stoppedTrackLanguages.isEmpty)
+
+        look(.make(isActive: false, forLanguage: "uk", owner: owner, stoppedReason: .ownerStopped), isSpeakerThere: false)
+        #expect(context.viewState.listeningFollow.droppedLanguage == nil)
+        #expect(context.viewState.stoppedTrackLanguages == ["uk"])
+    }
+
+    /// 1.0.5 (SDK spiral.12): a language tapped just as its assistant stopped is held a moment for a standby, then goes back
+    /// to the original; when somebody translates into it later, it is offered and never starts by itself.
+    @Test
+    func aLanguagePickedAsItStopsGoesBackToTheOriginal() async {
+        let clock = CallTestClock()
+        let lab = makeLab(.group, clock: clock)
+        let context = lab.viewModel.context
+        await waitUntil { context.viewState.agentCenter.isAvailable }
+        lab.backend.startForeignTranslation()
+        await waitUntil { context.viewState.translation.options.contains { $0.language == "uk" } }
+        lab.backend.stopForeignTranslation(reason: .ownerStopped)
+        await waitUntil { !context.viewState.translation.options.contains { $0.language == "uk" } }
+
+        context.send(viewAction: .setListeningChoice(.language("uk")))
+        #expect(context.viewState.listeningChoice == .language("uk"))
+        #expect(context.viewState.listeningFollow.takeoverLanguage == "uk")
+
+        await runOutTheHold(of: lab, on: clock)
+        await waitUntil { context.viewState.listeningChoice == .original }
+        #expect(context.viewState.listeningChoice == .original)
+        #expect(context.viewState.listeningFollow.pendingListen == nil)
+
+        lab.backend.startForeignTranslation()
+        await waitUntil { context.viewState.translation.options.contains { $0.language == "uk" } }
+        #expect(context.viewState.listeningChoice == .original)
+    }
+
+    /// REC through a whole call: someone else's recorder lights it, and it goes when that one stops.
+    @Test
+    func recGoesWithTheRecorder() async {
+        let lab = makeLab(.group)
+        let context = lab.viewModel.context
+        await waitUntil { context.viewState.isRecording }
+        #expect(context.viewState.isRecording)
+
+        lab.backend.stopForeignRecording()
+        await waitUntil { !context.viewState.isRecording }
+        #expect(!context.viewState.isRecording)
     }
 
     /// L2: in a group, the capsule shows the assistant producing what you hear — Bohdan's Ukrainian, not Mira's English.
@@ -123,7 +217,7 @@ struct NativeCallTranslationLabTests {
     @Test
     func changingYourLanguageMovesYourTranslationToIt() async {
         let lab = makeLab(.onePerson)
-        await waitUntil { lab.viewModel.context.viewState.translation.isButtonVisible }
+        await waitForYourAssistant(lab.viewModel.context)
         lab.viewModel.context.send(viewAction: .produceTranslation)
         await waitUntil(seconds: 8) { lab.viewModel.context.viewState.translation.listeningLanguage == "uk" }
 
@@ -228,25 +322,28 @@ struct NativeCallTranslationLabTests {
     /// stopped track; its «Продолжить» brings your own assistant, and the track goes once its lane runs.
     @Test
     func aStoppedLaneStaysInTheMenuAfterTheEventAndContinues() async {
-        let lab = makeLab(.group)
+        let clock = CallTestClock()
+        let lab = makeLab(.group, clock: clock)
         await waitUntil { lab.viewModel.context.viewState.agentCenter.isAvailable }
         lab.backend.startForeignTranslation()
         await waitUntil { lab.viewModel.context.viewState.translation.options.contains { $0.language == "uk" } }
         lab.viewModel.context.send(viewAction: .setListeningChoice(.language("uk")))
-        await waitUntil(seconds: 6) { lab.viewModel.context.viewState.capsule.current == nil }
+        clock.advance(by: NativeCallCapsuleQueue.duration)
+        await waitUntil { lab.viewModel.context.viewState.capsule.current == nil }
 
         lab.backend.stopForeignTranslation(reason: .aiLimit)
         await waitUntil { lab.viewModel.context.viewState.capsule.current?.action == .continueTranslation(language: "uk") }
-        await waitUntil(seconds: 7) { lab.viewModel.context.viewState.capsule.current == nil }
+        clock.advance(by: NativeCallCapsuleQueue.duration)
+        await waitUntil { lab.viewModel.context.viewState.capsule.current == nil }
         #expect(lab.viewModel.context.viewState.capsule.current == nil)
-        #expect(NativeCallTranslateMenuItem.items(lab.viewModel.context.viewState.translation).contains(.stopped(language: "uk")))
+        #expect(lab.viewModel.context.viewState.translation.menu.contains(.stopped(language: "uk", canContinue: true)))
 
         lab.viewModel.context.send(viewAction: .continueTranslation(language: "uk"))
         await waitUntil(seconds: 8) { lab.viewModel.context.viewState.translation.ownLanguage == "uk" }
         let state = lab.viewModel.context.viewState
         #expect(state.translation.ownLanguage == "uk")
         #expect(state.stoppedTrackLanguages.isEmpty)
-        #expect(!NativeCallTranslateMenuItem.items(state.translation).contains(.stopped(language: "uk")))
+        #expect(!state.translation.menu.contains(.stopped(language: "uk", canContinue: true)))
     }
 
     /// D6 with 403 b (pre-merge review): «Продолжить» on a stopped track in a language that isn't yours produces THAT
@@ -254,7 +351,8 @@ struct NativeCallTranslationLabTests {
     /// at all (a dead tap). The track goes once acted on.
     @Test
     func continuingAStoppedTrackInAnotherLanguageProducesThatLanguage() async {
-        let lab = makeLab(.group)
+        let clock = CallTestClock()
+        let lab = makeLab(.group, clock: clock)
         let context = lab.viewModel.context
         await waitUntil { context.viewState.agentCenter.isAvailable }
         context.send(viewAction: .setMyLanguage("de"))
@@ -264,7 +362,8 @@ struct NativeCallTranslationLabTests {
         context.send(viewAction: .setListeningChoice(.language("de")))
         lab.backend.stopForeignTranslation(reason: .aiLimit)
         await waitUntil { context.viewState.stoppedTrackLanguages == ["de"] }
-        await waitUntil(seconds: 6) { context.viewState.listeningChoice == .original }
+        await runOutTheHold(of: lab, on: clock)
+        await waitUntil { context.viewState.listeningChoice == .original }
         context.send(viewAction: .setMyLanguage(nil))
         #expect(context.viewState.myLanguage == "uk")
 
@@ -283,13 +382,17 @@ struct NativeCallTranslationLabTests {
     /// takes over; you stay on the language throughout, the button keeps its code, and its lane is no "free" news.
     @Test
     func stoppingYourOwnTranslationKeepsTheLanguageWhileAStandbyTakesOver() async {
-        let lab = makeLab(.group)
+        let clock = CallTestClock()
+        let lab = makeLab(.group, clock: clock)
         await waitUntil { lab.viewModel.context.viewState.agentCenter.isAvailable }
+        lab.backend.takeoverDuration = .milliseconds(300)
         lab.backend.startForeignStandby()
         lab.viewModel.context.send(viewAction: .produceTranslation)
         await waitUntil(seconds: 8) { lab.viewModel.context.viewState.translation.ownLanguage == "uk" }
         await waitUntil { lab.viewModel.context.viewState.translation.listeningLanguage == "uk" }
-        await waitUntil(seconds: 6) { lab.viewModel.context.viewState.capsule.current == nil }
+        await waitUntil { lab.viewModel.context.viewState.capsule.current != nil }
+        clock.advance(by: NativeCallCapsuleQueue.duration)
+        await waitUntil { lab.viewModel.context.viewState.capsule.current == nil }
 
         lab.viewModel.context.send(viewAction: .toggleAssistantJob(.translation))
         await waitUntil { lab.viewModel.context.viewState.translation.ownLanguage == nil }
@@ -302,7 +405,7 @@ struct NativeCallTranslationLabTests {
         #expect(state.translation.options.first { $0.language == "uk" }?.producers == [NativeCallAssistantsLabBackend.bohdanAgent])
         #expect(state.listeningChoice == .language("uk"))
         #expect(state.translation.listeningLanguage == "uk")
-        #expect(state.takeoverLanguage == nil)
+        #expect(state.listeningFollow.takeoverLanguage == nil)
         #expect(state.capsule.current == nil)
         // Its lane is no news: you were already on the language (Mira's English is, never having been seen).
         #expect(state.translation.options.first { $0.language == "uk" }?.isNew == false)
@@ -315,6 +418,7 @@ struct NativeCallTranslationLabTests {
         let lab = makeLab(.group)
         let context = lab.viewModel.context
         await waitUntil { context.viewState.agentCenter.isAvailable }
+        lab.backend.takeoverDuration = .milliseconds(300)
         lab.backend.startOwnStandby()
         await waitUntil { context.viewState.agents.ownAgents.first?.live.isStandby == true }
         await waitUntil { context.viewState.translation.options.contains { $0.language == "uk" } }
@@ -336,9 +440,10 @@ struct NativeCallTranslationLabTests {
     /// back to the original meanwhile, and its lanes bring you back to the language.
     @Test
     func yourStandbyTakingOverLateBringsYouBackToTheLanguage() async {
-        let lab = makeLab(.group)
+        let clock = CallTestClock()
+        let lab = makeLab(.group, clock: clock)
         let context = lab.viewModel.context
-        lab.backend.takeoverDuration = .seconds(4)
+        lab.backend.takeoverDuration = .seconds(1)
         await waitUntil { context.viewState.agentCenter.isAvailable }
         lab.backend.startOwnStandby()
         await waitUntil { context.viewState.agents.ownAgents.first?.live.isStandby == true }
@@ -346,7 +451,8 @@ struct NativeCallTranslationLabTests {
         context.send(viewAction: .setListeningChoice(.language("uk")))
 
         lab.backend.stopForeignTranslation(reason: .ownerStopped)
-        await waitUntil(seconds: 6) { context.viewState.listeningChoice == .original }
+        await runOutTheHold(of: lab, on: clock)
+        await waitUntil { context.viewState.listeningChoice == .original }
         #expect(context.viewState.listeningChoice == .original)
 
         await waitUntil(seconds: 6) { context.viewState.listeningChoice == .language("uk") }
@@ -357,7 +463,8 @@ struct NativeCallTranslationLabTests {
     /// D10: with nobody to take over, your own stop falls back to the original once the takeover window runs out.
     @Test
     func stoppingYourOwnTranslationWithNobodyToTakeOverFallsBackToTheOriginal() async {
-        let lab = makeLab(.group)
+        let clock = CallTestClock()
+        let lab = makeLab(.group, clock: clock)
         await waitUntil { lab.viewModel.context.viewState.agentCenter.isAvailable }
         lab.viewModel.context.send(viewAction: .produceTranslation)
         await waitUntil(seconds: 8) { lab.viewModel.context.viewState.translation.listeningLanguage == "uk" }
@@ -366,7 +473,8 @@ struct NativeCallTranslationLabTests {
         await waitUntil { lab.viewModel.context.viewState.translation.ownLanguage == nil }
         #expect(lab.viewModel.context.viewState.listeningChoice == .language("uk"))
 
-        await waitUntil(seconds: 6) { lab.viewModel.context.viewState.listeningChoice == .original }
+        await runOutTheHold(of: lab, on: clock)
+        await waitUntil { lab.viewModel.context.viewState.listeningChoice == .original }
         #expect(lab.viewModel.context.viewState.listeningChoice == .original)
         #expect(lab.viewModel.context.viewState.translation.listeningLanguage == nil)
     }
@@ -483,6 +591,59 @@ struct NativeCallTranslationLabTests {
         NativeCallAssistantsLiveLab.myLanguageStore.setNeighbourLanguage("fr")
     }
 
+    /// The pair is told to the Agent Center while the sheet shows it, and taken back once a person ends the assistant's
+    /// page: a write that lands later must not send it again. Not before the roster has told Rust of that person, or Rust
+    /// would drop a pair it still owes; the session tells the participants first.
+    @Test
+    func thePairIsTakenBackWhenThePageEnds() async {
+        let lab = makeLab(.privateCall)
+        let context = lab.viewModel.context
+        await waitUntil { context.viewState.agentCenter.isAvailable && context.viewState.agents.ownAgents.first?.control != nil }
+        context.send(viewAction: .setNeighbourLanguage("fr"))
+        #expect(lab.viewModel.toldPocketPair?.pair == ["uk", "fr"])
+
+        let person = NativeCallParticipant(id: "@john:DEVICE", userID: NativeCallAssistantsLabBackend.john, role: .human, mediaState: .connected,
+                                           isSpeaking: false, isAudioEnabled: true, isLocal: false)
+        lab.viewModel.nativeCallSession(lab.session, didChangeParticipants: context.viewState.participants + [person])
+        #expect(!context.viewState.isAssistantPage)
+        #expect(lab.viewModel.toldPocketPair?.pair == ["uk", "fr"], "the roster hasn't told of them yet")
+
+        lab.viewModel.nativeCallSession(lab.session, didChangeAgents: .make(participants: context.viewState.participants))
+        #expect(lab.viewModel.toldPocketPair == nil)
+        NativeCallAssistantsLiveLab.myLanguageStore.setNeighbourLanguage("fr")
+    }
+
+    /// What Rust is told, and in which order, when a person joins the assistant's page and leaves it: of them first, by
+    /// `settle`, then once that the pair is gone; and the pair again when they left. In another order Rust drops a pair it
+    /// still owes.
+    @Test
+    func rustHearsOfAPersonBeforeThePairIsGone() async {
+        NativeCallAssistantsLiveLab.myLanguageStore.clearChoice()
+        let center = ListeningAgentCenter(config: .init(roomId: NativeCallAssistantsLabBackend.roomID, isConfigured: true))
+        let lab = NativeCallAssistantsLiveLab(backend: NativeCallAssistantsLabBackend(cast: .privateCall, role: .moderator, latency: .none, joinDuration: .milliseconds(10)),
+                                              center: center)
+        let context = lab.viewModel.context
+        await waitUntil { context.viewState.agentCenter.isAvailable && context.viewState.agents.ownAgents.first?.control != nil }
+        context.send(viewAction: .setNeighbourLanguage("fr"))
+        #expect(center.told.last == "pair uk fr")
+
+        // From here nothing waits, so the lab's own roster doesn't come in between.
+        let alone = context.viewState.participants
+        let person = NativeCallParticipant(id: "@john:DEVICE", userID: NativeCallAssistantsLabBackend.john, role: .human, mediaState: .connected,
+                                           isSpeaking: false, isAudioEnabled: true, isLocal: false)
+        center.told = []
+        lab.viewModel.nativeCallSession(lab.session, didChangeParticipants: alone + [person])
+        #expect(center.told.isEmpty, "not before Rust has heard of them")
+        lab.viewModel.nativeCallSession(lab.session, didChangeAgents: .make(participants: alone + [person]))
+        #expect(center.told == ["settle", "pair none"])
+
+        center.told = []
+        lab.viewModel.nativeCallSession(lab.session, didChangeParticipants: alone)
+        lab.viewModel.nativeCallSession(lab.session, didChangeAgents: .make(participants: alone))
+        #expect(center.told == ["pair uk fr", "settle"], "told again, once")
+        NativeCallAssistantsLiveLab.myLanguageStore.setNeighbourLanguage("fr")
+    }
+
     /// DEBT B21: two quick «Я говорю» picks while the interpreter runs — the second arrives while the first is written,
     /// and the in-flight write takes no second one — end on the last pick, not the first.
     @Test
@@ -523,7 +684,7 @@ struct NativeCallTranslationLabTests {
 
         let several = makeLab(.onePerson)
         several.backend.hasSeveralAssistants = true
-        await several.controller.reload()
+        await several.controller.reloaded()
         await waitUntil { several.viewModel.context.viewState.agents.panel.candidates.count > 1 }
         several.viewModel.context.send(viewAction: .toggleAssistantJob(.summary))
         #expect(several.viewModel.context.viewState.bindings.assistantPickerJob == .summary)
@@ -560,7 +721,7 @@ struct NativeCallTranslationLabTests {
     /// ends the switch — no write lands after it.
     @Test
     func aSwitchDoesntOutliveTheCall() async {
-        let lab = makeLab(.privateCall)
+        let lab = makeLab(.privateCall, syncDuration: .milliseconds(300))
         let context = lab.viewModel.context
         await waitUntil { context.viewState.agentCenter.isAvailable && context.viewState.agents.ownAgents.first?.shown.isConversationActive == true }
         context.send(viewAction: .setNeighbourLanguage("fr"))
@@ -572,7 +733,10 @@ struct NativeCallTranslationLabTests {
         await waitUntil { lab.backend.writeLog.count == 3 }
         #expect(context.viewState.switchingAssistantJob == .conversation, "the switch waits for the runtime to leave the interpreter")
         lab.viewModel.stop()
-        await waitUntil(seconds: 4) { lab.backend.writeLog.count == 4 }
+        #expect(lab.backend.ownSession?.isModeTranslating == true, "the call ended first")
+        // Once the runtime has left the interpreter, a switch still going would write the talk on.
+        await waitUntil { lab.backend.ownSession?.isModeTranslating == false }
+        try? await Task.sleep(for: .milliseconds(200))
 
         #expect(lab.backend.writeLog == ["conversation off", "translation pocket uk fr", "translation off"])
         #expect(context.viewState.switchingAssistantJob == nil)
@@ -583,7 +747,7 @@ struct NativeCallTranslationLabTests {
     /// translation stops.
     @Test
     func thePrivateCallsAvatarCarriesTheNeighboursLanguageOnly() async {
-        let lab = makeLab(.privateCall)
+        let lab = makeLab(.privateCall, syncDuration: .milliseconds(1200))
         let context = lab.viewModel.context
         await waitUntil { context.viewState.agentCenter.isAvailable && context.viewState.agents.ownAgents.first?.shown.isConversationActive == true }
         #expect(context.viewState.interpreterBadge == nil)
@@ -605,7 +769,7 @@ struct NativeCallTranslationLabTests {
     }
 
     /// Question 407: the person beside you must hear the translation. Moved to the earpiece, the call goes back to
-    /// the speaker when the pocket interpreter starts — once; the translation running never moves it again.
+    /// the speaker once the pocket interpreter runs (1.0.5: not at the tap), and the translation running never moves it again.
     @Test
     func thePocketInterpreterMovesTheCallFromTheEarpieceToTheSpeakerOnce() async {
         let routing = NativeCallAudioRoutingRecorder()
@@ -617,15 +781,16 @@ struct NativeCallTranslationLabTests {
         #expect(!context.viewState.isSpeakerEnabled)
 
         context.send(viewAction: .setNeighbourLanguage("fr"))
-        #expect(context.viewState.isSpeakerEnabled)
-        await waitUntil(seconds: 8) { context.viewState.agents.ownAgents.first?.shown.languages == ["uk", "fr"] && context.viewState.switchingAssistantJob == nil }
+        #expect(!context.viewState.isSpeakerEnabled, "asked for, it doesn't run yet")
+        await waitUntil(seconds: 8) { context.viewState.isSpeakerEnabled && context.viewState.switchingAssistantJob == nil }
 
         #expect(lab.backend.writeLog == ["conversation off", "translation pocket uk fr"])
         #expect(routing.speakerRequests == [false, true])
         #expect(context.viewState.isSpeakerEnabled)
     }
 
-    /// Question 407: the earpiece picked after the interpreter started is kept while it runs.
+    /// Question 407: the earpiece picked after the interpreter started is kept while it runs, another neighbour's
+    /// language picked included.
     @Test
     func anEarpiecePickedAfterTheInterpreterStartsIsKept() async {
         let routing = NativeCallAudioRoutingRecorder()
@@ -634,15 +799,61 @@ struct NativeCallTranslationLabTests {
         await waitUntil { context.viewState.agentCenter.isAvailable && context.viewState.agents.ownAgents.first?.shown.isConversationActive == true }
         context.send(viewAction: .toggleSpeaker)
         context.send(viewAction: .setNeighbourLanguage("fr"))
+        await waitUntil(seconds: 8) { context.viewState.isSpeakerEnabled && context.viewState.switchingAssistantJob == nil }
         context.send(viewAction: .toggleSpeaker)
         #expect(!context.viewState.isSpeakerEnabled)
 
+        context.send(viewAction: .setNeighbourLanguage("de"))
         await waitUntil(seconds: 8) {
-            context.viewState.agents.ownAgents.first?.control?.translation.isSyncing == false && context.viewState.switchingAssistantJob == nil
+            let own = context.viewState.agents.ownAgents.first
+            return own?.live.languages == ["uk", "de"] && own?.control?.translation.isSyncing == false
         }
 
-        #expect(context.viewState.agents.ownAgents.first?.shown.languages == ["uk", "fr"])
+        #expect(context.viewState.agents.ownAgents.first?.shown.languages == ["uk", "de"])
         #expect(routing.speakerRequests == [false, true, false])
+        #expect(!context.viewState.isSpeakerEnabled)
+        NativeCallAssistantsLiveLab.myLanguageStore.setNeighbourLanguage("fr")
+    }
+
+    /// 1.0.5: the output picked while the interpreter is on its way stands, another neighbour's language picked after it
+    /// included.
+    @Test
+    func anOutputPickedWhileTheInterpreterStartsStandsThroughAnotherPick() async {
+        let routing = NativeCallAudioRoutingRecorder()
+        let lab = makeLab(.privateCall, latency: .short, audioRouting: routing)
+        let context = lab.viewModel.context
+        await waitUntil { context.viewState.agentCenter.isAvailable && context.viewState.agents.ownAgents.first?.shown.isConversationActive == true }
+
+        context.send(viewAction: .setNeighbourLanguage("fr"))
+        context.send(viewAction: .toggleSpeaker)
+        #expect(!context.viewState.isSpeakerEnabled, "the earpiece, picked meanwhile")
+        context.send(viewAction: .setNeighbourLanguage("de"))
+        await waitUntil(seconds: 8) {
+            let own = context.viewState.agents.ownAgents.first
+            return own?.live.languages == ["uk", "de"] && own?.control?.translation.isSyncing == false
+        }
+
+        #expect(context.viewState.agents.ownAgents.first?.live.languages == ["uk", "de"])
+        #expect(routing.speakerRequests == [false])
+        #expect(!context.viewState.isSpeakerEnabled)
+        NativeCallAssistantsLiveLab.myLanguageStore.setNeighbourLanguage("fr")
+    }
+
+    /// 1.0.5: a start that is refused leaves the assistant talking, and the call at the ear.
+    @Test
+    func aRefusedInterpreterLeavesTheCallAtTheEar() async {
+        let routing = NativeCallAudioRoutingRecorder()
+        let lab = makeLab(.privateCall, audioRouting: routing)
+        let context = lab.viewModel.context
+        await waitUntil { context.viewState.agentCenter.isAvailable && context.viewState.agents.ownAgents.first?.shown.isConversationActive == true }
+        context.send(viewAction: .toggleSpeaker)
+        lab.backend.nextFailure = .network
+        context.send(viewAction: .setNeighbourLanguage("fr"))
+        await waitUntil { context.viewState.agentCenter.lastError != nil }
+
+        #expect(context.viewState.agentCenter.lastError != nil)
+        #expect(context.viewState.agents.ownAgents.first?.live.isConversationActive == true)
+        #expect(routing.speakerRequests == [false])
         #expect(!context.viewState.isSpeakerEnabled)
     }
 
@@ -709,13 +920,13 @@ struct NativeCallTranslationLabTests {
         let lab = makeLab(.group)
         await waitUntil { lab.viewModel.context.viewState.recordingCover != nil }
         #expect(lab.viewModel.context.viewState.recordingCover
-            == NativeCallRecordingCover(agentMxid: NativeCallAssistantsLabBackend.miraAgent, ownerMxid: NativeCallAssistantsLabBackend.mira, phase: .recording))
+            == SpiralRecordingCover(agent: NativeCallAssistantsLabBackend.miraAgent, owner: NativeCallAssistantsLabBackend.mira, phase: .recording))
 
         lab.backend.stopForeignRecording()
         await waitUntil { lab.viewModel.context.viewState.recordingCover?.phase == .stopped }
 
         #expect(lab.viewModel.context.viewState.recordingCover
-            == NativeCallRecordingCover(agentMxid: NativeCallAssistantsLabBackend.miraAgent, ownerMxid: NativeCallAssistantsLabBackend.mira, phase: .stopped))
+            == SpiralRecordingCover(agent: NativeCallAssistantsLabBackend.miraAgent, owner: NativeCallAssistantsLabBackend.mira, phase: .stopped))
     }
 
     /// Question 404, layout C: a tap on the covered «Записує» puts the card in the buttons' place — Mira by name, as
@@ -760,7 +971,7 @@ struct NativeCallTranslationLabTests {
 
         #expect(context.assistantConfirmation == nil)
         #expect(NativeCallAssistantsCopy.recordingCoveredCard(context.viewState.recordingCover, context: context) == nil)
-        let button = NativeCallAssistantDockState(.init(recordingCover: context.viewState.recordingCover?.phase)).buttons.first { $0.job == .recording }
+        let button = dock(cover: context.viewState.recordingCover?.phase).first { $0.job == .recording }
         #expect(button?.cover == .stopped)
     }
 
@@ -776,9 +987,9 @@ struct NativeCallTranslationLabTests {
 
     /// The platform's 409 for an assistant that has left is final: its notice offers no «Try again», while a refusal a
     /// retry can help still does (review, 2026-11-30).
-    @Test(arguments: [(NativeAgentCenterError.agentLeft, false), (.conflict, true), (.gone, true), (.unavailable("x"), true),
-                      (.rejected("x"), true)])
-    func onlyARefusalARetryCanHelpOffersTryAgain(error: NativeAgentCenterError, offersRetry: Bool) {
+    @Test(arguments: [(SpiralAgentCenterError.agentLeft, false), (.conflict, true), (.gone, true), (.unavailable, true),
+                      (.rejected(detail: "x"), true)])
+    func onlyARefusalARetryCanHelpOffersTryAgain(error: SpiralAgentCenterError, offersRetry: Bool) {
         #expect(NativeCallAssistantsCopy.offersRetry(error) == offersRetry)
     }
 
@@ -812,8 +1023,8 @@ struct NativeCallTranslationLabTests {
     func theRecordingConfirmationsLineFollowsTheCover() async {
         let lab = makeLab(.group)
         let context = lab.viewModel.context
-        let stopped = NativeCallRecordingCover(agentMxid: NativeCallAssistantsLabBackend.miraAgent, ownerMxid: nil, phase: .stopped)
-        let covering = NativeCallRecordingCover(agentMxid: NativeCallAssistantsLabBackend.miraAgent, ownerMxid: nil, phase: .recording)
+        let stopped = SpiralRecordingCover(agent: NativeCallAssistantsLabBackend.miraAgent, owner: nil, phase: .stopped)
+        let covering = SpiralRecordingCover(agent: NativeCallAssistantsLabBackend.miraAgent, owner: nil, phase: .recording)
 
         #expect(NativeCallAssistantsCopy.recordingConfirmationDetail(nil, context: context) == UntranslatedL10n.screenNativeCallAssistantsRecordConfirmMessage)
         #expect(NativeCallAssistantsCopy.recordingConfirmationDetail(stopped, context: context) == UntranslatedL10n.screenNativeCallAssistantsRecordConfirmMessageAfterSomeone)
@@ -833,7 +1044,8 @@ struct NativeCallTranslationLabTests {
         await waitUntil { context.viewState.agentCenter.recordingRefusal != nil }
 
         let state = context.viewState
-        #expect(state.agentCenter.recordingRefusal?.cover == VoiceRecordingCover(agentMxid: NativeCallAssistantsLabBackend.miraAgent, ownerMxid: NativeCallAssistantsLabBackend.mira))
+        #expect(state.agentCenter.recordingRefusal?.agent == NativeCallAssistantsLabBackend.miraAgent)
+        #expect(state.agentCenter.recordingRefusal?.owner == NativeCallAssistantsLabBackend.mira)
         #expect(state.agentCenter.joinFailures.isEmpty)
         #expect(state.recordingCover?.phase == .recording)
         #expect(lab.backend.ownSession == nil)
@@ -868,7 +1080,7 @@ struct NativeCallTranslationLabTests {
         await waitUntil { context.viewState.capsule.current != nil }
         #expect(context.viewState.capsule.current
             == .translatingYou(language: "uk", producer: NativeCallAssistantsLabBackend.miraAgent, owner: NativeCallAssistantsLabBackend.mira, isConfirmation: false))
-        #expect(NativeCallTranslateMenuItem.items(context.viewState.translation).contains(.spokenLanguage("uk")))
+        #expect(context.viewState.translation.menu.contains(.spokenLanguage(language: "uk")))
 
         context.send(viewAction: .runCapsuleAction)
         #expect(context.isAgentCenterPresented)
@@ -945,7 +1157,7 @@ struct NativeCallTranslationLabTests {
         await waitUntil { context.viewState.translation.yourTranslator != nil }
 
         #expect(context.viewState.capsule.current == nil)
-        #expect(NativeCallTranslateMenuItem.items(context.viewState.translation).contains(.spokenLanguage("uk")))
+        #expect(context.viewState.translation.menu.contains(.spokenLanguage(language: "uk")))
         NativeCallAssistantsLiveLab.myLanguageStore.clearChoice()
     }
 
@@ -962,7 +1174,7 @@ struct NativeCallTranslationLabTests {
 
         #expect(context.viewState.translation.yourTranslator == nil)
         #expect(context.viewState.capsule.current == nil)
-        #expect(!NativeCallTranslateMenuItem.items(context.viewState.translation).contains { if case .spokenLanguage = $0 { true } else { false } })
+        #expect(!context.viewState.translation.menu.contains { if case .spokenLanguage = $0 { true } else { false } })
     }
 
     // MARK: - The capsule's tap (operator, 2026-11-12)
@@ -1071,22 +1283,24 @@ struct NativeCallTranslationLabTests {
         #expect(context.viewState.capsule.current?.action == .changeSpokenLanguage)
         #expect(taps.count == 2)
     }
+}
 
-    // MARK: How translation starts (1.0.3, the operator's pick B)
+// MARK: - How translation starts (1.0.3, the operator's pick B)
 
+extension NativeCallTranslationLabTests {
     /// Off: a language picked in «Translate into» is yours at once, and «Start translation» starts it; then Stop.
     @Test
     func aLanguagePickedWhileOffIsStartedByStartThenStopShows() async {
         let lab = makeLab(.onePerson)
         let context = lab.viewModel.context
-        await waitUntil { context.viewState.translation.isButtonVisible }
+        await waitForYourAssistant(context)
         context.send(viewAction: .showAgentCenter)
-        #expect(translationAction(context) == .start)
+        #expect(translationAction(context) == .start(disabled: nil))
 
         context.send(viewAction: .pickTranslationLanguage("de"))
         #expect(context.viewState.myLanguage == "de")
         #expect(context.viewState.pickedTranslationLanguage == nil)
-        #expect(translationAction(context) == .start)
+        #expect(translationAction(context) == .start(disabled: nil))
 
         context.send(viewAction: .produceTranslation)
         await waitUntil(seconds: 8) { context.viewState.translation.ownLanguage == "de" }
@@ -1145,8 +1359,8 @@ struct NativeCallTranslationLabTests {
         context.send(viewAction: .tapAssistantJob(.translation))
         #expect(context.viewState.pickedTranslationLanguage == nil)
         await waitUntil(seconds: 8) { context.viewState.translation.ownLanguage == nil }
-        await waitUntil { translationAction(context) == .start }
-        #expect(translationAction(context) == .start)
+        await waitUntil { translationAction(context) == .start(disabled: nil) }
+        #expect(translationAction(context) == .start(disabled: nil))
         #expect(context.viewState.myLanguage == "uk")
     }
 
@@ -1179,7 +1393,7 @@ struct NativeCallTranslationLabTests {
     func translateIntoWaitsForAWriteStillOut() async {
         let lab = await makeLabTranslating()
         let context = lab.viewModel.context
-        lab.backend.latencyOverride = .milliseconds(500)
+        lab.backend.latencyOverride = .milliseconds(100)
         lab.backend.latency = .short
         context.send(viewAction: .pickTranslationLanguage("de"))
         context.send(viewAction: .applyPickedTranslationLanguage)
@@ -1214,7 +1428,7 @@ struct NativeCallTranslationLabTests {
     func aFailedStartIsStartAgain() async {
         let lab = makeLab(.onePerson)
         let context = lab.viewModel.context
-        await waitUntil { context.viewState.translation.isButtonVisible }
+        await waitForYourAssistant(context)
         context.send(viewAction: .showAgentCenter)
         // The assistant comes for notes first, so the start is a write on its session.
         context.send(viewAction: .toggleAssistantJob(.summary))
@@ -1229,7 +1443,7 @@ struct NativeCallTranslationLabTests {
         #expect(context.viewState.agentCenter.lastError != nil)
         #expect(context.viewState.agentActionsInFlight.isEmpty)
         #expect(context.viewState.agents.ownAgents.first?.shown.isTranslating != true)
-        #expect(translationAction(context) == .start)
+        #expect(translationAction(context) == .start(disabled: nil))
     }
 
     /// The private call's interpreter moves with «Я говорю» at once: nothing is held there (L11).
@@ -1262,7 +1476,9 @@ struct NativeCallTranslationLabTests {
                          latency: NativeCallAssistantsLabBackend.Latency = .none,
                          audioRouting: NativeCallAudioRoutingRecorder? = nil,
                          haptics: NativeCallHaptics = .none,
-                         output: AVAudioSession.Port? = nil) -> NativeCallAssistantsLiveLab {
+                         output: AVAudioSession.Port? = nil,
+                         syncDuration: Duration = .milliseconds(10),
+                         clock: CallTestClock? = nil) -> NativeCallAssistantsLiveLab {
         NativeCallAssistantsLiveLab.myLanguageStore.clearChoice()
         let routing = output.map { port in
             NativeCallAudioRouting(availableRoutes: {
@@ -1275,17 +1491,21 @@ struct NativeCallTranslationLabTests {
                                    followRouteChange: { _ in },
                                    speakerChanges: Empty().eraseToAnyPublisher())
         }
-        return NativeCallAssistantsLiveLab(backend: NativeCallAssistantsLabBackend(cast: cast, role: .moderator, latency: latency,
-                                                                                   joinDuration: latency == .none ? .milliseconds(10) : .milliseconds(2500)),
+        let backend = NativeCallAssistantsLabBackend(cast: cast, role: .moderator, latency: latency,
+                                                     joinDuration: latency == .none ? .milliseconds(10) : .milliseconds(300))
+        backend.syncDuration = syncDuration
+        if latency != .none { backend.latencyOverride = .milliseconds(100) }
+        return NativeCallAssistantsLiveLab(backend: backend,
                                            audioRouting: routing ?? audioRouting?.routing ?? .inert,
-                                           haptics: haptics)
+                                           haptics: haptics,
+                                           clock: clock?.callClock ?? .real)
     }
 
     /// A 1:1 call with your assistant translating into Ukrainian, the sheet open.
     private func makeLabTranslating() async -> NativeCallAssistantsLiveLab {
         let lab = makeLab(.onePerson)
         let context = lab.viewModel.context
-        await waitUntil { context.viewState.translation.isButtonVisible }
+        await waitForYourAssistant(context)
         context.send(viewAction: .showAgentCenter)
         context.send(viewAction: .produceTranslation)
         await waitUntil(seconds: 8) { context.viewState.translation.ownLanguage == "uk" }
@@ -1305,8 +1525,30 @@ struct NativeCallTranslationLabTests {
         return lab
     }
 
-    private func translationAction(_ context: NativeCallScreenViewModel.Context) -> NativeCallTranslationAction? {
-        NativeCallTranslationAction(stage: NativeCallOwnAssistantStage(context), viewState: context.viewState)
+    private func translationAction(_ context: NativeCallScreenViewModel.Context) -> SpiralTranslationAction? {
+        NativeCallOwnAssistantStage(context).translationAction(viewState: context.viewState).action
+    }
+
+    private func dock(cover: SpiralRecordingCoverPhase?) -> [SpiralDockButton] {
+        var facts = SpiralDockFacts.idle
+        facts.recordingCover = cover
+        return facts.buttons
+    }
+
+    /// The 文A button and your assistant offered: the button shows from the roster, the assistant once the agents are
+    /// read, and a start before that has no one to ask, as the sheet's Start isn't there yet.
+    private func waitForYourAssistant(_ context: NativeCallScreenViewModel.Context) async {
+        await waitUntil { context.viewState.translation.isButtonVisible && context.viewState.agentCenter.isAvailable }
+    }
+
+    /// The language you hear is held for a standby (D10) for its whole window, and then no longer.
+    private func runOutTheHold(of lab: NativeCallAssistantsLiveLab, on clock: CallTestClock) async {
+        let context = lab.viewModel.context
+        await waitUntil { context.viewState.listeningFollow.takeoverLanguage != nil }
+        clock.advance(by: .milliseconds(2900))
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(context.viewState.listeningChoice != .original)
+        clock.advance(by: .milliseconds(200))
     }
 
     private func waitUntil(seconds: Int = 3, _ condition: () -> Bool) async {
@@ -1316,13 +1558,39 @@ struct NativeCallTranslationLabTests {
     }
 }
 
+/// Rust's own Agent Center, which also notes what the call's screen tells it of the people, the pair and the languages.
+private nonisolated final class ListeningAgentCenter: SpiralAgentCenter, @unchecked Sendable {
+    var told: [String] = []
+    var languages: [String] = []
+
+    override func myLanguageChanged(language: String) {
+        languages.append("changed \(language)")
+        super.myLanguageChanged(language: language)
+    }
+
+    override func setTranslation(sessionId: String, params: SpiralVoiceTranslationParams, nowMs: UInt64) -> SpiralAgentCenterStep {
+        if case .forLanguage(let language) = params { languages.append("translate \(language)") }
+        return super.setTranslation(sessionId: sessionId, params: params, nowMs: nowMs)
+    }
+
+    override func settle(roster: SpiralCallRoster, nowMs: UInt64) -> SpiralAgentCenterStep {
+        told.append("settle")
+        return super.settle(roster: roster, nowMs: nowMs)
+    }
+
+    override func pocketPairChanged(sessionId: String, pair: [String]?) {
+        told.append("pair \(pair?.joined(separator: " ") ?? "none")")
+        super.pocketPairChanged(sessionId: sessionId, pair: pair)
+    }
+}
+
 // MARK: - 1.0.3: each job asks before it starts
 
 extension NativeCallTranslationLabTests {
     /// 1.0.3, the call lab's pick C: Notes and Talk ask before they start, under the buttons; a second tap on the ringed
     /// button takes the question back; the platform hears nothing until the question's action.
-    @Test(arguments: [NativeCallAssistantJob.summary, .conversation])
-    func notesAndTalkAskBeforeTheyStart(job: NativeCallAssistantJob) async {
+    @Test(arguments: [SpiralAssistantJob.summary, .conversation])
+    func notesAndTalkAskBeforeTheyStart(job: SpiralAssistantJob) async {
         let lab = makeLab(.onePerson)
         let context = lab.viewModel.context
         await waitUntil { context.viewState.agentCenter.isAvailable }
@@ -1487,7 +1755,7 @@ extension NativeCallTranslationLabTests {
         func own() -> NativeCallAgentPresentation.Agent? {
             context.viewState.agents.ownAgents.first
         }
-        await waitUntil { context.viewState.translation.isButtonVisible }
+        await waitForYourAssistant(context)
         context.send(viewAction: .showAgentCenter)
         // Started from its button, so the last job write on record is Translation turned on.
         context.send(viewAction: .toggleAssistantJob(.translation))
@@ -1504,7 +1772,7 @@ extension NativeCallTranslationLabTests {
         await waitUntil { context.viewState.agentCenter.lastError != nil }
         await waitUntil { context.viewState.agentActionsInFlight.isEmpty }
 
-        #expect(context.viewState.agents.panel.lastErrorScope == .session(sessionID, .translation))
+        #expect(context.viewState.agents.panel.lastErrorScope == .session(sessionId: sessionID, row: .translation))
         let refused = refusedJob(context)
         #expect(refused == .translation, "the sheet shows the reason and «Try again» on Translation, not on Talk")
         #expect(own()?.isTranslationOn == true, "nothing was stopped yet")
@@ -1544,18 +1812,51 @@ extension NativeCallTranslationLabTests {
         await waitUntil { context.viewState.agentCenter.lastError != nil }
         await waitUntil { context.viewState.agentActionsInFlight.isEmpty }
 
-        #expect(context.viewState.agents.panel.lastErrorScope == .session(sessionID, .translation))
+        #expect(context.viewState.agents.panel.lastErrorScope == .session(sessionId: sessionID, row: .translation))
         let refused = refusedJob(context)
         #expect(refused == .translation, "on Translation, not on Talk")
 
         context.send(viewAction: .retryAssistantJob(refused ?? .translation))
         await waitUntil(seconds: 8) { own()?.isTranslationOn == false && context.viewState.switchingAssistantJob == nil }
-        // Long enough for a wrongly started switch to write the talk on once the runtime leaves the interpreter.
-        try? await Task.sleep(for: .seconds(2))
+        // Once the runtime has left the interpreter, a wrongly started switch would write the talk on.
+        await waitUntil { lab.backend.ownSession?.isModeTranslating == false }
+        try? await Task.sleep(for: .milliseconds(200))
 
         #expect(lab.backend.writeLog == ["conversation off", "translation pocket uk fr", "translation off"])
         #expect(own()?.isTranslationOn == false)
         #expect(own()?.shown.isConversationActive != true)
+    }
+
+    /// The private call: a language picked while the interpreter runs, on either side, whose write fails. «Try again» sends
+    /// the pair the sheet shows, and never a one-way translation: the person beside you is translated too.
+    @Test(arguments: [(NativeCallScreenViewAction.setMyLanguage("de"), "de fr"), (.setNeighbourLanguage("de"), "uk de")])
+    func inThePrivateCallTryAgainOnAFailedLanguageMoveKeepsThePair(pick: NativeCallScreenViewAction, pair: String) async {
+        let lab = makeLab(.privateCall)
+        let context = lab.viewModel.context
+        func own() -> NativeCallAgentPresentation.Agent? {
+            context.viewState.agents.ownAgents.first
+        }
+        await waitUntil { context.viewState.agentCenter.isAvailable && own()?.shown.isConversationActive == true }
+        context.send(viewAction: .setNeighbourLanguage("fr"))
+        await waitUntil(seconds: 8) {
+            own()?.shown.languages == ["uk", "fr"] && own()?.control?.translation.isSyncing == false && context.viewState.switchingAssistantJob == nil
+        }
+        await waitUntil { context.viewState.agentActionsInFlight.isEmpty }
+
+        lab.backend.nextFailure = .network
+        context.send(viewAction: pick)
+        await waitUntil { context.viewState.agentCenter.lastError != nil }
+        await waitUntil { context.viewState.agentActionsInFlight.isEmpty }
+        #expect(lab.backend.writeLog == ["conversation off", "translation pocket uk fr"])
+        #expect(refusedJob(context) == .translation)
+
+        context.send(viewAction: .retryAssistantJob(.translation))
+        await waitUntil(seconds: 8) { lab.backend.writeLog.count == 3 && context.viewState.agentActionsInFlight.isEmpty }
+
+        #expect(lab.backend.writeLog == ["conversation off", "translation pocket uk fr", "translation pocket \(pair)"])
+        #expect(own()?.isTranslationOn == true)
+        NativeCallAssistantsLiveLab.myLanguageStore.clearChoice()
+        NativeCallAssistantsLiveLab.myLanguageStore.setNeighbourLanguage("fr")
     }
 
     /// The trap (guard): in the private call «Разговор» while interpreting first stops the interpreter; when that stop
@@ -1582,7 +1883,7 @@ extension NativeCallTranslationLabTests {
         context.send(viewAction: .toggleAssistantJob(.conversation))
         await waitUntil { context.viewState.agentCenter.lastError != nil && context.viewState.switchingAssistantJob == nil }
 
-        #expect(context.viewState.agents.panel.lastErrorScope == .session(sessionID, .mainJob))
+        #expect(context.viewState.agents.panel.lastErrorScope == .session(sessionId: sessionID, row: .mainJob))
         #expect(refusedJob(context) == .conversation, "the switch's failure is Talk's")
         #expect(lab.backend.writeLog == ["conversation off", "translation pocket uk fr"])
         #expect(own()?.shown.isConversationActive != true)
@@ -1610,7 +1911,7 @@ extension NativeCallTranslationLabTests {
         }
         let writesBefore = lab.backend.writeLog.count
         lab.backend.latency = .short
-        lab.backend.latencyOverride = .milliseconds(500)
+        lab.backend.latencyOverride = .milliseconds(100)
 
         lab.backend.nextFailure = .network
         context.send(viewAction: .disableAgentTranslation(sessionID: sessionID))
@@ -1644,7 +1945,7 @@ extension NativeCallTranslationLabTests {
         }
         let writesBefore = lab.backend.writeLog.count
         lab.backend.latency = .short
-        lab.backend.latencyOverride = .milliseconds(500)
+        lab.backend.latencyOverride = .milliseconds(100)
 
         context.send(viewAction: .setAgentSwitch(sessionID: sessionID, control: .recording, enabled: true))
         #expect(context.viewState.agentActionsInFlight.contains(.session(sessionID, .recording)))
@@ -1724,17 +2025,18 @@ extension NativeCallTranslationLabTests {
         let writesBefore = lab.backend.writeLog.count
         lab.backend.latency = .short
         lab.backend.latencyOverride = .milliseconds(500)
+        // The stop and Notes are held at the backend until the test lets each through, whatever the load.
+        let stop = HeldLabWrite()
+        let notes = HeldLabWrite()
+        lab.backend.holds = [.disableTranslation: stop.wait, .voiceSwitch(.summary): notes.wait]
 
         lab.backend.nextFailure = .network
         context.send(viewAction: .disableAgentTranslation(sessionID: sessionID))
         context.send(viewAction: .setMyLanguage("de"))
-        // Each write reads the backend's latency when it reaches it: the stop takes half a second, Notes three.
-        try? await Task.sleep(for: .milliseconds(100))
-        lab.backend.latencyOverride = .seconds(3)
         context.send(viewAction: .toggleAssistantJob(.summary))
-        try? await Task.sleep(for: .milliseconds(100))
-        lab.backend.latencyOverride = .milliseconds(500)
-        #expect(context.viewState.agentActionsInFlight.contains(.session(sessionID, .summary)))
+        await waitUntil { stop.hasArrived && notes.hasArrived }
+        #expect(stop.hasArrived && notes.hasArrived, "both writes are out")
+        stop.release()
         await waitUntil { context.viewState.agentCenter.lastError != nil }
         await waitUntil { !context.viewState.agentActionsInFlight.contains(.session(sessionID, .translation)) }
 
@@ -1744,6 +2046,10 @@ extension NativeCallTranslationLabTests {
         #expect(own()?.isTranslationOn == true)
 
         context.send(viewAction: .retryAssistantJob(.translation))
+        // Notes answers after the retried stop has gone through.
+        await waitUntil { lab.backend.writeLog.dropFirst(writesBefore).contains("translation off") }
+        #expect(context.viewState.agentActionsInFlight.contains(.session(sessionID, .summary)), "Notes is still out after the retried stop")
+        notes.release()
         await waitUntil(seconds: 8) { own()?.isTranslationOn == false && context.viewState.agentActionsInFlight.isEmpty }
 
         let writes = Array(lab.backend.writeLog.dropFirst(writesBefore))
@@ -1814,9 +2120,12 @@ extension NativeCallTranslationLabTests {
         await waitUntil { context.viewState.agentCenter.lastError != nil }
         await waitUntil { context.viewState.agentActionsInFlight.isEmpty }
 
-        #expect(context.viewState.agents.panel.lastErrorScope == .session(sessionID, .translation))
+        #expect(context.viewState.agents.panel.lastErrorScope == .session(sessionId: sessionID, row: .translation))
         #expect(refusedJob(context) == .translation)
         #expect(own()?.isTranslationOn == true)
+        // It runs on, on the person's limit: said again where they tapped (agreed with Android, 2026-12-23).
+        let capsule = context.viewState.capsule
+        #expect(([capsule.current].compactMap(\.self) + capsule.pending).contains { $0.action == .cancelTool })
 
         context.send(viewAction: .retryAssistantJob(.translation))
         await waitUntil(seconds: 8) { own()?.isTranslationOn == false && context.viewState.agentActionsInFlight.isEmpty }
@@ -1826,12 +2135,138 @@ extension NativeCallTranslationLabTests {
         NativeCallAssistantsLiveLab.myLanguageStore.clearChoice()
     }
 
+    /// «Отменить» tapped before the assistant's session is known: the wish is kept, and what the tool turned on goes off as
+    /// soon as it is. The capsule doesn't come back meanwhile.
+    @Test
+    func aCapsuleCancelBeforeTheSessionIsKnownIsKept() async {
+        NativeCallAssistantsLiveLab.myLanguageStore.clearChoice()
+        let backend = NativeCallAssistantsLabBackend(cast: .onePerson, role: .moderator, latency: .none,
+                                                     tool: NativeCallTranslationTool(isEnabled: true, language: "uk", translatesIfNobodyDoes: true),
+                                                     joinDuration: .milliseconds(10))
+        backend.isSessionsReadFailing = true
+        let lab = NativeCallAssistantsLiveLab(backend: backend)
+        let context = lab.viewModel.context
+        await waitUntil(seconds: 5) { context.viewState.capsule.current?.action == .cancelTool }
+        #expect(context.viewState.capsule.current?.action == .cancelTool)
+        #expect(context.viewState.agentCenter.sessions.isEmpty)
+
+        context.send(viewAction: .runCapsuleAction)
+        await waitUntil { !context.viewState.agentCenter.isLoading }
+        #expect(backend.writeLog.isEmpty)
+        #expect(context.viewState.capsule.current?.action != .cancelTool)
+
+        // Any read that names the session will do; Rust's own comes after its pause (its vectors, `undo`).
+        backend.isSessionsReadFailing = false
+        await lab.controller.reloaded()
+        await waitUntil { !backend.writeLog.isEmpty }
+        #expect(backend.writeLog == ["translation off"])
+        NativeCallAssistantsLiveLab.myLanguageStore.clearChoice()
+    }
+
+    /// Every change of the person's language is told, before a translation that runs is moved to it: an assistant still being
+    /// added for the one before gets this one.
+    @Test
+    func everyChangeOfMyLanguageIsToldBeforeItsTranslationMoves() async {
+        let center = ListeningAgentCenter(config: .init(roomId: NativeCallAssistantsLabBackend.roomID, isConfigured: true))
+        NativeCallAssistantsLiveLab.myLanguageStore.clearChoice()
+        let lab = NativeCallAssistantsLiveLab(backend: NativeCallAssistantsLabBackend(cast: .onePerson, role: .moderator, latency: .none,
+                                                                                      joinDuration: .milliseconds(10)),
+                                              haptics: .none,
+                                              center: center)
+        let context = lab.viewModel.context
+        await waitForYourAssistant(context)
+        context.send(viewAction: .produceTranslation)
+        await waitUntil(seconds: 8) { context.viewState.agents.ownAgents.first?.shown.isTranslating == true }
+        await waitUntil { context.viewState.agentActionsInFlight.isEmpty }
+
+        center.languages = []
+        context.send(viewAction: .setMyLanguage("de"))
+        #expect(center.languages == ["changed de", "translate de"])
+        context.send(viewAction: .setMyLanguage("de"))
+        #expect(center.languages.count == 2, "no change")
+        NativeCallAssistantsLiveLab.myLanguageStore.clearChoice()
+    }
+
+    /// The private call: a refused switch from the talk to the interpreter is tried again as that switch, its pair not asked
+    /// for a second time.
+    @Test
+    func inThePrivateCallTryAgainOnAFailedSwitchToTheInterpreterSwitches() async {
+        let lab = makeLab(.privateCall)
+        let context = lab.viewModel.context
+        func own() -> NativeCallAgentPresentation.Agent? {
+            context.viewState.agents.ownAgents.first
+        }
+        await waitUntil { context.viewState.agentCenter.isAvailable && own()?.shown.isConversationActive == true }
+        await waitUntil { context.viewState.agentActionsInFlight.isEmpty }
+
+        lab.backend.nextFailure = .network
+        context.send(viewAction: .setNeighbourLanguage("fr"))
+        await waitUntil { context.viewState.agentCenter.lastError != nil && context.viewState.switchingAssistantJob == nil }
+        #expect(lab.backend.writeLog.isEmpty)
+        guard let refused = refusedJob(context) else {
+            Issue.record("Nothing says that the switch was refused")
+            return
+        }
+
+        context.send(viewAction: .retryAssistantJob(refused))
+        #expect(!context.isNeighbourLanguagePresented)
+        await waitUntil(seconds: 15) { lab.backend.writeLog.count == 2 && context.viewState.switchingAssistantJob == nil }
+        #expect(lab.backend.writeLog == ["conversation off", "translation pocket uk fr"])
+        NativeCallAssistantsLiveLab.myLanguageStore.setNeighbourLanguage("fr")
+    }
+
     /// The job whose row carries the sheet's error: the rule `NativeCallAssistantGroups.refusal(_:)` shows the reason,
     /// the red button and «Try again» by.
-    private func refusedJob(_ context: NativeCallScreenViewModel.Context) -> NativeCallAssistantJob? {
+    private func refusedJob(_ context: NativeCallScreenViewModel.Context) -> SpiralAssistantJob? {
         let panel = context.viewState.agents.panel
         guard panel.lastError != nil, let control = context.viewState.agents.ownAgents.first?.control else { return nil }
-        return NativeCallAssistantJob.allCases.first { panel.lastErrorScope == .session(control.sessionID, $0.row) }
+        return SpiralAssistantJob.allCases.first { panel.lastErrorScope == .session(sessionId: control.sessionID, row: $0.row) }
+    }
+}
+
+// MARK: - 1.0.5
+
+extension NativeCallTranslationLabTests {
+    /// 1.0.5 (review): your assistants' read failed, so «Продолжить» finds none to bring. It opens the sheet on
+    /// its unavailable card, which reads again, rather than doing nothing.
+    @Test
+    func continuingAfterAFailedReadOpensTheSheet() async {
+        NativeCallAssistantsLiveLab.myLanguageStore.clearChoice()
+        let backend = NativeCallAssistantsLabBackend(cast: .group, role: .moderator, latency: .none)
+        backend.isSessionsReadFailing = true
+        let lab = NativeCallAssistantsLiveLab(backend: backend)
+        let context = lab.viewModel.context
+        await waitUntil { !context.viewState.agentCenter.isLoading && context.viewState.agentCenter.lastError != nil }
+        #expect(!context.viewState.agentCenter.isAvailable)
+        #expect(!context.isAgentCenterPresented)
+
+        context.send(viewAction: .continueTranslation(language: "uk"))
+        #expect(context.isAgentCenterPresented)
+
+        // The sheet's own read fails too, and closing the sheet clears the error: «Continue» stays enabled.
+        await lab.controller.reloaded() // Waits for the sheet's read, then reads once more.
+        await waitUntil { context.viewState.agentCenter.lastError != nil && !context.viewState.agentCenter.isLoading }
+        #expect(context.viewState.agentCenter.lastError != nil)
+        context.send(viewAction: .dismissAgentCenter)
+        await waitUntil { context.viewState.agentCenter.lastError == nil }
+        #expect(context.viewState.agentCenter.lastError == nil)
+        #expect(!context.viewState.agentCenter.isAvailable)
+        #expect(context.viewState.translation.canContinueStoppedTracks)
+    }
+}
+
+/// A write the lab's backend holds (`NativeCallAssistantsLabBackend.holds`) until the test releases it.
+private final class HeldLabWrite {
+    private(set) var hasArrived = false
+    private let gate = AsyncStream<Void>.makeStream()
+
+    func wait() async {
+        hasArrived = true
+        for await _ in gate.stream { }
+    }
+
+    func release() {
+        gate.continuation.finish()
     }
 }
 

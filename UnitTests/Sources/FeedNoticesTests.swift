@@ -192,6 +192,7 @@ struct FeedNoticeContentTests {
 }
 
 @MainActor
+@Suite(.streamedStores)
 struct FeedNoticesScreenViewModelTests {
     private let service = FeedServiceMock()
     private static let unread = FeedPreviewData.notices[0]
@@ -374,6 +375,7 @@ struct FeedNoticesScreenViewModelTests {
 
 /// The badge on the Feed tab: the server's unread count, kept when a read fails.
 @MainActor
+@Suite(.streamedStores)
 struct FeedScreenNoticesBadgeTests {
     private let service = FeedServiceMock()
     private let unread = PassthroughSubject<Int, Never>()

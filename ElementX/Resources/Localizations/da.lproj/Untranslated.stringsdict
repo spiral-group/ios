@@ -429,7 +429,7 @@
 			<string>Værktøjer ændret %1$d gange</string>
 		</dict>
 	</dict>
-	<key>screen_agent_detail_verification_banner</key>
+	<key>screen_calls_delete_several_title</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
 		<string>%#@COUNT@</string>
@@ -440,9 +440,25 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>d</string>
 			<key>one</key>
-			<string>%1$d verifikationsanmodning har brug for dig</string>
+			<string>Vil du slette %1$d opkald?</string>
 			<key>other</key>
-			<string>%1$d verifikationsanmodninger har brug for dig</string>
+			<string>Vil du slette disse %1$d opkald?</string>
+		</dict>
+	</dict>
+	<key>screen_invite_people_invited_total</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@COUNT@</string>
+		<key>COUNT</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>Inviteret %1$d person</string>
+			<key>other</key>
+			<string>Inviteret %1$d personer</string>
 		</dict>
 	</dict>
 </dict>

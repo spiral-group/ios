@@ -305,6 +305,24 @@ extension FeedPostScreenViewModel {
 
     // MARK: - Send
 
+    /// What was typed under the post before, here or on another screen of it: a post open twice has one comment on its way
+    /// out, and one sent on the upper screen is gone from the lower.
+    func takeUnsentComment() {
+        let unsent = store.unsentComment(on: storeID)
+        knownUnsentComment = unsent
+        guard unsent != state.unsentComment else { return }
+        state.bindings.commentText = unsent.text
+        state.replyingTo = unsent.replyingTo.map(FeedCommentItem.init(comment:))
+    }
+
+    /// A page under another of the same post holds what was there before; it takes what is kept now, and never puts back a
+    /// comment sent on the upper one.
+    func keepUnsentComment() {
+        guard store.unsentComment(on: storeID) == knownUnsentComment else { return takeUnsentComment() }
+        knownUnsentComment = state.unsentComment
+        store.setUnsentComment(knownUnsentComment, on: storeID)
+    }
+
     /// The field clears at once: the comment shows under the others as sending.
     func sendComment() async {
         guard state.canSendComment else { return }
@@ -312,6 +330,8 @@ extension FeedPostScreenViewModel {
         let replyTo = state.replyingTo.map { FeedCommentReply(id: $0.id, author: $0.comment.author) }
         state.bindings.commentText = ""
         state.replyingTo = nil
+        knownUnsentComment = FeedUnsentComment()
+        store.setUnsentComment(knownUnsentComment, on: storeID)
 
         let key = UUID()
         // The store shows it as sending before it awaits the answer.
@@ -349,6 +369,8 @@ extension FeedPostScreenViewModel {
             return
         case .notFound:
             Task { await load() }
+        case .unprocessable:
+            letGoOfReply(ofComment: key)
         case .rateLimited(let seconds?) where seconds > Self.dailyCapRetryThreshold:
             await loadStanding()
         case _ where Self.isConnectionFailure(error):
@@ -360,6 +382,21 @@ extension FeedPostScreenViewModel {
 
         let message = Self.commentMessage(for: error, dailyCap: state.standing?.commentsPerDay)
         presentCommentAlert(.commentRefused, title: message.title, message: message.message)
+    }
+
+    /// The server says the comment answered is gone, and would say so to every Retry: the text goes back into the field, without
+    /// the reply. With another comment begun there meanwhile neither is lost: the row stays, and its Retry sends it without the reply.
+    private func letGoOfReply(ofComment key: UUID) {
+        guard let pending = store.pendingComments(on: storeID).first(where: { $0.key == key }), pending.replyTo != nil else { return }
+        keepUnsentComment()
+        if store.unsentComment(on: storeID).isEmpty {
+            store.discardComment(key)
+            store.setUnsentComment(FeedUnsentComment(text: pending.text), on: storeID)
+            takeUnsentComment()
+        } else {
+            store.dropReply(ofComment: key)
+        }
+        rebuild()
     }
 
     /// No answer, or one that says nothing of the comment: Retry is the way on.

@@ -98,8 +98,8 @@ nonisolated enum NativeCallAudioRoutes {
 
 /// Where a call's sound starts, and the pocket interpreter's one move (OPEN_QUESTIONS 407). Pure, like the route list.
 enum NativeCallSpeakerPolicy {
-    /// A video call starts on the loudspeaker, and so does a call with one's own assistant: a voice assistant is
-    /// talked to with the phone away from the ear. Headphones, Bluetooth or a car keep the sound.
+    /// A video call starts on the loudspeaker, and so does a call with an assistant, one's own (question 407) or,
+    /// as since 1.0.4, somebody else's: a voice agent is talked to with the phone away from the ear. Headphones, Bluetooth or a car keep the sound.
     static func startsOnSpeaker(media: NativeCallMedia, scope: NativeCallScope, hasExternalRoute: Bool) -> Bool {
         !hasExternalRoute && (media == .video || scope == .assistant)
     }
@@ -156,7 +156,7 @@ struct NativeCallSpeakerRegister {
     }
 
     private var states: [NativeCallAudioOwner: State] = [:]
-    /// Calls with one's own assistant: the loudspeaker is where they go back to when a device goes.
+    /// Calls with an assistant: the loudspeaker is where they go back to when a device goes.
     private var assistantCalls: Set<NativeCallAudioOwner> = []
     /// Calls in which the person picked the earpiece. Sticky until they pick the speaker: picking AirPods afterwards
     /// doesn't undo it, so a call taken off the speaker on purpose never comes back to it by itself.
@@ -182,7 +182,7 @@ struct NativeCallSpeakerRegister {
     }
 
     /// Whether the call in use goes back to the loudspeaker when a device goes (operator, 2026-11-12): a voice call with
-    /// one's own assistant, unless the person picked the earpiece in it. A video call keeps following the system.
+    /// an assistant, unless the person picked the earpiece in it. A video call keeps following the system.
     func returnsToSpeaker(isVideo: Bool) -> Bool {
         guard let current, !isVideo else { return false }
         return assistantCalls.contains(current) && !earpiecePicks.contains(current)
@@ -402,7 +402,7 @@ enum NativeCallAudio {
     /// that can give it back — see `NativeCallAudioOwnership`.
     ///
     /// The video mode and the speaker go in first: CallKit activates whatever is configured at fulfil time. A video
-    /// call and a call with one's own assistant start on the speaker, unless headphones, Bluetooth or a car are
+    /// call and a call with an assistant start on the speaker, unless headphones, Bluetooth or a car are
     /// there (question 407), read under the call's category so a hands-free-only device counts.
     static func prepareForCallKit(media: NativeCallMedia, scope: NativeCallScope) -> NativeCallAudioOwner {
         // The outgoing owner's cue belongs to a call that is over, and its own
@@ -714,7 +714,8 @@ enum NativeCallAudio {
                 do {
                     try session.setPreferredInput(port)
                 } catch {
-                    MXLog.error("Failed selecting the \(port.portName) audio route: \(error)")
+                    // The kind, never the name: a headset is often named after its owner.
+                    MXLog.error("Failed selecting the \(port.portType.rawValue) audio route: \(error)")
                 }
             }
             applyOutputRoute()
@@ -741,7 +742,7 @@ enum NativeCallAudio {
     }
 
     /// A device came or went: the call in use follows the output the system chose for it — or, when the device went
-    /// from a call with one's own assistant, goes back to the loudspeaker (operator, 2026-11-12). The screen of a held
+    /// from a call with an assistant, goes back to the loudspeaker (operator, 2026-11-12). The screen of a held
     /// call doesn't ask: it waits for its resume.
     static func followRouteChange(reason: AVAudioSession.RouteChangeReason) {
         guard isSessionActive else { return }
@@ -754,7 +755,7 @@ enum NativeCallAudio {
         switch change {
         case .returnsToSpeaker:
             // The system put the call on the earpiece; the override is ours to re-assert.
-            MXLog.info("A device went from a call with one's own assistant; back to the loudspeaker")
+            MXLog.info("A device went from a call with an assistant; back to the loudspeaker")
             applyOutputRoute()
         case .follows(let speaker):
             if didChange {
@@ -832,11 +833,47 @@ enum NativeCallAudio {
     private(set) static var isEngineAvailable = false
 
     private static func setEngineAvailability(_ availability: AudioEngineAvailability) {
+        engineAvailability = availability
         isEngineAvailable = availability.isInputAvailable || availability.isOutputAvailable
         do {
-            try AudioManager.shared.setEngineAvailability(availability)
+            try AudioManager.shared.setEngineAvailability(.init(isInputAvailable: availability.isInputAvailable && !(isInputWithheld && inputWithholder == speakers.current),
+                                                                isOutputAvailable: availability.isOutputAvailable))
         } catch {
             MXLog.error("Failed changing the call audio engine availability: \(error)")
+        }
+    }
+
+    // MARK: A microphone published muted (AGENT-PLATFORM (1.0.5))
+
+    /// What the call last asked of the engine, the input's withholding aside.
+    private static var engineAvailability = AudioEngineAvailability.default
+    private static var isInputWithheld = false
+    /// The call whose publish it is: another one that takes the audio meanwhile has its input at once.
+    private static var inputWithholder: NativeCallAudioOwner?
+
+    /// Publishes a muted microphone so that its capture starts muted, as a muted call's is, and never open.
+    ///
+    /// Every start of the recording unmutes the engine ("Always unmute", webrtc `audio_engine_device.mm`), and it is
+    /// muted again only once the publish is negotiated: nothing would be sent, but iOS would show an open microphone for
+    /// that long. So the input stays out of the engine while the recording is asked for, and comes in muted. LiveKit
+    /// asks no permission and waits for no first sound meanwhile, and what the call plays goes on.
+    static func startingInputMuted(_ publish: @MainActor () async throws -> Void) async throws {
+        let owner = speakers.current
+        inputWithholder = owner
+        isInputWithheld = true
+        setEngineAvailability(engineAvailability)
+        defer {
+            isInputWithheld = false
+            setEngineAvailability(engineAvailability)
+        }
+        do {
+            try await publish()
+            // Another call took the audio meanwhile: its microphone decides.
+            if owner == speakers.current { AudioManager.shared.isMicrophoneMuted = true }
+        } catch {
+            // The recording was asked for and nobody records.
+            if owner == speakers.current { try? AudioManager.shared.stopLocalRecording() }
+            throw error
         }
     }
 }

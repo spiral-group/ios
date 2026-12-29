@@ -25,6 +25,7 @@
 "a11y_jump_to_bottom" = "Mine lõppu";
 "a11y_jump_to_unread" = "Mine lugemata sõnumite juurde";
 "a11y_jump_to_unread_messages" = "Suundu esimese lugemata sõnumi juurde";
+"a11y_link" = "Link";
 "a11y_notifications_mentions_only" = "Ainult mainimised";
 "a11y_notifications_muted" = "Summutatud";
 "a11y_notifications_new_mentions" = "Uued mainimised";
@@ -52,6 +53,7 @@
 "a11y_remove_reaction" = "Eemalda reageerimine %1$@ emotikoniga";
 "a11y_remove_reaction_with" = "Eemalda reageerimine: %1$@";
 "a11y_send_files" = "Saada faile";
+"a11y_send_sticker" = "Saada kleeps: %1$@";
 "a11y_sender_location" = "Saatja asukoht";
 "a11y_session_verification_time_limited_action_required" = "Palun tee see ajapiiranguga toiming, sul on aega üks minut";
 "a11y_settings_with_required_action" = "Seaded, vajalik on tegevus";
@@ -62,6 +64,7 @@
 "a11y_state_collapsed" = "Ahendatud";
 "a11y_state_expanded" = "Laiendatud";
 "a11y_status" = "Olek";
+"a11y_timeline_jumped_to_bottom" = "Suundusid ajaliselt viimase sõnumi juurde";
 "a11y_tombstoned_room" = "Lõpetatuks märgitud jututuba";
 "a11y_user_menu" = "Kasutajamenüü";
 "a11y_video_preview" = "Video eelvaade";
@@ -195,6 +198,7 @@
 "action_tap_for_options" = "Valikuteks klõpsa";
 "action_translate" = "Tõlgi";
 "action_try_again" = "Proovi uuesti";
+"action_undo" = "Võta tegevus tagasi";
 "action_unpin" = "Eemalda esiletõstmine";
 "action_video_call" = "Videokõne";
 "action_view" = "Vaata";
@@ -269,6 +273,7 @@
 "common_file" = "Fail";
 "common_file_deleted" = "Fail on kustutatud";
 "common_file_saved" = "Fail on salvestatud";
+"common_forever" = "Igavesti";
 "common_forward_message" = "Edasta sõnum";
 "common_forward_to" = "Edasta saajale";
 "common_frequently_used" = "Sagedasti kasutatud";
@@ -282,6 +287,7 @@
 "common_leaving_room" = "Oled lahkumas jututoast";
 "common_leaving_space" = "Oled lahkumas kogukonnast";
 "common_line_copied_to_clipboard" = "Rida on kopeeritud lõikelauale";
+"common_link" = "Link";
 "common_link_copied_to_clipboard" = "Link on kopeeritud lõikelauale";
 "common_link_new_device" = "Seo uus seade";
 "common_live_location" = "Asukoha jagamine reaalajas";
@@ -378,6 +384,7 @@
 "common_spoiler" = "Spoiler";
 "common_starting_chat" = "Alustame vestlust…";
 "common_sticker" = "Kleeps";
+"common_stickers" = "Kleepsud";
 "common_success" = "Õnnestus";
 "common_suggested" = "Soovitatud";
 "common_suggestions" = "Soovitused";
@@ -838,11 +845,11 @@
 "screen_edit_room_address_title" = "Muuda aadressi";
 "screen_encryption_reset_action_continue_reset" = "Jätka";
 "screen_encryption_reset_bullet_1" = "Sinu kasutajakonto andmed, kontaktid, eelistused ja vestluste loend säiluvad";
-"screen_encryption_reset_bullet_2" = "Sa kaotad seniste sõnumite ajaloo";
+"screen_encryption_reset_bullet_2" = "Sa kaotad kogu krüptitud sõnumite ajaloo, mis on salvestatud vaid serveris";
 "screen_encryption_reset_bullet_3" = "Muud kasutajad näevad, et sinu digitaalne identiteet on lähtestatud";
 "screen_encryption_reset_bullet_4" = "Kõik oma sisselogitud seadmed pead uuesti üle kinnitama";
 "screen_encryption_reset_footer" = "Lähtesta oma digitaalne identiteet vaid siis, kui sul pole ligipääsu mitte ühelegi oma seadmele ja sa oled kaotanud oma taastevõtme.";
-"screen_encryption_reset_no_chats_message" = "Tundub, et sul pole veel ühtegi vestlust. Kui see on õige, võid oma digitaalse identiteedi lähtestamisega turvaliselt jätkata.";
+"screen_encryption_reset_no_chats_message" = "Tundub, et sul pole veel ühtegi krüptitud vestlust. Kui see on õige, võid oma digitaalse identiteedi lähtestamisega turvaliselt jätkata.";
 "screen_encryption_reset_no_options_subtitle" = "Sul pole juurdepääsu ühelegi teisele verifitseeritud seadmele ega oma taastevõtmele, seega pead selle rakenduse kasutamise jätkamiseks oma digitaalse identiteedi lähtestama.";
 "screen_encryption_reset_no_options_title" = "Sa pead oma digitaalse identiteedi lähtestama";
 "screen_encryption_reset_subtitle" = "Kui sul pole juurdepääsu ühelegi teisele verifitseeritud seadmele ja sul pole oma kasutajakonto taastevõtit, peate rakenduse kasutamise jätkamiseks oma digitaalse identiteedi lähtestama.";
@@ -851,7 +858,6 @@
 "screen_home_tab_search" = "Otsi";
 "screen_home_tab_spaces" = "Kogukonnad";
 "screen_identity_confirmation_cannot_confirm" = "Kas kinnitamine pole võimalik?";
-"screen_identity_confirmation_create_new_recovery_key" = "Loo uus taastevõti";
 "screen_identity_confirmation_sign_out" = "Logi välja";
 "screen_identity_confirmation_subtitle" = "Turvalise sõnumiside seadistamiseks vali verifitseerimise viis.";
 "screen_identity_confirmation_title" = "Kinnita oma digitaalne identiteet";
@@ -946,6 +952,8 @@
 "screen_labs_enable_gallery_description" = "Saada korraga mitu pilti või videot. Töötab stabiilselt nutiseadmes, kuid veebirakenduses pole see veel toetatud.";
 "screen_labs_enable_knocking" = "Küsi võimalust liitumiseks";
 "screen_labs_enable_knocking_description" = "Kasutajad saavad paluda ligipääsu jututoale, mis ei ole kõigile liitumiseks avatud. Töötab stabiilselt nutiseadmes, katseline variant on olemas ka veebirakenduse jaoks.";
+"screen_labs_enable_native_calls" = "Kasuta Element Calli liidestust";
+"screen_labs_enable_native_calls_description_ios" = "Saad kasutada just iOS-i jaoks loodud viimaseid helistamise võimalusi ja uuendatud kasutajaliidest.";
 "screen_labs_enable_threads" = "Võta kasutusele vastamine jutulõngas";
 "screen_labs_enable_threads_description" = "Selle muudatuse jõustamiseks käivitub rakendus uuesti.";
 "screen_labs_header_description" = "Katseta meie uusimaid arendusideid. Need funktsionaalsused pole veel lõplikud, nad ei pruugi toimida parimal viisil ning võivad veel muutuda.";
@@ -1029,6 +1037,12 @@
 "screen_media_details_uploaded_on" = "Üleslaaditud";
 "screen_media_picker_error_failed_selection" = "Meediafaili valimine ei õnnestunud. Palun proovi uuesti.";
 "screen_media_upload_preview_a11y_draw" = "Joonista";
+"screen_media_upload_preview_a11y_markup_blur" = "Hägusta";
+"screen_media_upload_preview_a11y_markup_color" = "Vali värv";
+"screen_media_upload_preview_a11y_markup_open" = "Joonista pildile";
+"screen_media_upload_preview_a11y_markup_pen_regular" = "Tavaline pliiats";
+"screen_media_upload_preview_a11y_markup_pen_thick" = "Paks pliiats";
+"screen_media_upload_preview_a11y_markup_pen_thin" = "Peenike pliiats";
 "screen_media_upload_preview_caption_warning" = "Selgitused ja alapealkirjad ei pruugi olla nähtavad vanemate rakenduste kasutajatele.";
 "screen_media_upload_preview_change_video_quality_prompt" = "Klõpsa üleslaaditava video kvaliteedi muutmiseks";
 "screen_media_upload_preview_error_could_not_be_uploaded" = "Faili üleslaadimine ei õnnestunud.";
@@ -1198,7 +1212,6 @@
 "screen_recovery_key_check_subtitle" = "Sisesta varem salvestatud taastevõti, et veenduda selle õigsuses ja toimivuses.";
 "screen_recovery_key_check_success_title" = "Sinu taastevõti on aktiivne";
 "screen_recovery_key_check_title" = "Kontrolli oma taastevõtit";
-"screen_recovery_key_confirm_create_new_recovery_key" = "Loo uus taastevõti";
 "screen_recovery_key_confirm_description" = "Palun vaata, et keegi teine ei näeks seda ekraanivaadet!";
 "screen_recovery_key_confirm_error_content" = "Kinnitamaks ligipääsu sinu krüptovõtmete varundusele, palun proovi uuesti";
 "screen_recovery_key_confirm_error_title" = "Vigane taastevõti";
@@ -1299,9 +1312,6 @@
 "screen_room_confirm_removal_reason_supporting_text" = "(Kui soovid)";
 "screen_room_confirm_removal_title" = "Kas eemaldad sõnumi?";
 "screen_room_details_add_topic_title" = "Lisa teema";
-"screen_room_details_audio_push_to_talk" = "Rääkimiseks vajuta";
-"screen_room_details_audio_title" = "Heli jututoas";
-"screen_room_details_audio_video_calls" = "Videokõned";
 "screen_room_details_badge_encrypted" = "Krüptitud jututuba";
 "screen_room_details_badge_not_encrypted" = "Krüptimata jututuba";
 "screen_room_details_badge_public" = "Avalik jututuba";
@@ -1320,6 +1330,7 @@
 "screen_room_details_leave_conversation_title" = "Lahku vestlusest";
 "screen_room_details_leave_room_title" = "Lahku jututoast";
 "screen_room_details_media_gallery_title" = "Meedia ja failid";
+"screen_room_details_message_retention_title" = "Sõnumite säilitamine";
 "screen_room_details_notification_mode_custom" = "Kohandatud";
 "screen_room_details_notification_mode_default" = "Vaikimisi";
 "screen_room_details_notification_title" = "Teavitused";
@@ -1342,6 +1353,9 @@
 "screen_room_error_failed_retrieving_user_details" = "Kasutaja andmete laadimine ei õnnestunud";
 "screen_room_grouped_state_events_expand" = "Näita rohkem";
 "screen_room_grouped_state_events_reduce" = "Näita vähem";
+"screen_room_image_packs_title" = "Emoji ja kleepsud";
+"screen_room_image_packs_usage_emoji" = "Emoji";
+"screen_room_image_packs_usage_stickers" = "Kleepsud";
 "screen_room_invite_again_alert_message" = "Kas sa sooviksid neid tagasi kutsuda?";
 "screen_room_invite_again_alert_title" = "Sa oled selles vestluses üksinda";
 "screen_room_live_location_banner" = "Asukoht on jagamisel reaalajas";
@@ -1413,6 +1427,7 @@
 "screen_room_roles_and_permissions_space_details" = "Kogukonna üksikasjad";
 "screen_room_roles_and_permissions_title" = "Rollid ja õigused";
 "screen_room_select_error_cannot_load_rooms" = "Selle kasutajakontoga seotud jututubade loendi laadimine ei õnnestu.";
+"screen_room_select_search_placeholder" = "Otsi vestlusi…";
 "screen_room_single_knock_request_accept_button_title" = "Nõustu";
 "screen_room_single_knock_request_title" = "%1$@ soovib selle jututoaga liituda";
 "screen_room_single_knock_request_view_button_title" = "Vaata";
@@ -1451,7 +1466,7 @@
 "screen_roomlist_filter_low_priority_empty_state_title" = "Sul pole veel ühtegi olulist vestlust";
 "screen_roomlist_filter_mention" = "Mainimine";
 "screen_roomlist_filter_mention_empty_state_title" = "Sul pole ühtegi lugemata mainimist";
-"screen_roomlist_filter_mixed_empty_state_subtitle" = "Oma teiste vestluste nägemiseks sa pead filtrid eemaldama";
+"screen_roomlist_filter_mixed_empty_state_subtitle" = "Oma teiste vestluste nägemiseks pead sa filtrid eemaldama";
 "screen_roomlist_filter_mixed_empty_state_title" = "Selle valiku jaoks sul veel pole vestlusi";
 "screen_roomlist_filter_people" = "Inimesed";
 "screen_roomlist_filter_people_empty_state_title" = "Sul pole veel otsevestlusi";
@@ -1549,10 +1564,13 @@
 "screen_session_verification_waiting_subtitle" = "Kui oled nõustunud, siis saad sa verifitseerimist jätkata.";
 "screen_session_verification_waiting_to_accept_title" = "Ootame nõustumist verifitseerimispäringuga";
 "screen_settings_add_account" = "Lisa kasutajakonto";
+"screen_settings_message_text_size_adjust_size" = "Kohenda suurust";
+"screen_settings_message_text_size_default_description" = "Teksti vaikimisi suurus on %1$d.";
+"screen_settings_message_text_size_title" = "Sõnumi teksti suurus";
 "screen_settings_user_status_away" = "Eemal";
 "screen_settings_user_status_be_right_back" = "Tulen kohe tagasi";
 "screen_settings_user_status_custom" = "Kohandatud…";
-"screen_settings_user_status_custom_hint" = "Kohandatud olek…";
+"screen_settings_user_status_custom_hint" = "Olek võrgus (nõutav)";
 "screen_settings_user_status_focus_time" = "Keskendumisaeg";
 "screen_settings_user_status_in_a_meeting" = "Koosolekul";
 "screen_settings_user_status_on_the_road" = "Olen liikumises";
@@ -1583,7 +1601,7 @@
 "screen_signout_key_backup_ongoing_subtitle" = "Enne selle seadme eemaldamist palun oota, et pooleliolev toiming lõppeb.";
 "screen_signout_key_backup_ongoing_title" = "Sinu krüptovõtmed on veel varundamisel";
 "screen_signout_other_verified_device_dialog_content" = "Krüptitud vestlusajaloo kaotamise vältimiseks veendu, et sul on alati juurdepääs mõnele muule verifitseeritud seadmele või oma taastevõtmele.";
-"screen_signout_other_verified_device_dialog_title" = "Kas sa oled kindel, et soovid selle seadme eemaldada?";
+"screen_signout_other_verified_device_dialog_title" = "Kas sa oled kindel, et soovid selle seadme oma kasutajakonto juurest eemaldada?";
 "screen_signout_preference_item" = "Eemalda see seade";
 "screen_signout_recovery_disabled_subtitle" = "See on sinu ainus seade. Kui sa selle eemaldad, vajad taastamisvõtit, et kinnitada oma digitaalset identiteeti ja taastada järgmisel sisselogimisel oma krüptitud vestlused.";
 "screen_signout_recovery_disabled_title" = "Andmete taastamine on seadistamata";
@@ -1618,6 +1636,10 @@
 "screen_timeline_item_menu_send_failure_changed_identity" = "Sõnum on saatmata, kuna kasutaja %1$@ digitaalse identiteet on lähtestatud.";
 "screen_timeline_item_menu_send_failure_unsigned_device" = "Sõnum on saatmata, kuna %1$@ pole verifitseerinud kõiki oma seadmeid.";
 "screen_timeline_item_menu_send_failure_you_unsigned_device" = "Kuna sa pole üks või enamgi oma seadet verifitseerinud, siis sinu sõnum on saatmata.";
+"screen_timeline_sample_answer" = "Nojah, panin ühe pintslisse 🍪";
+"screen_timeline_sample_question" = "Küpsetasin tosin küpsist, aga siin on neid kõigest 11 👀";
+"screen_timeline_sample_recipient" = "Kati";
+"screen_timeline_sample_sender" = "Mati";
 "screen_view_location_title" = "Asukoht";
 "settings_rageshake" = "Seadme äge raputamine";
 "settings_rageshake_detection_threshold" = "Tuvastamise lävi";

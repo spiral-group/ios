@@ -9,8 +9,9 @@
 import Foundation
 
 protocol PollInteractionHandlerProtocol {
-    func sendPollResponse(pollStartID: String, answerIDs: [String]) async -> Result<Void, Error>
-    func endPoll(pollStartID: String) async -> Result<Void, Error>
+    // AGENT-PLATFORM (1.0.5): sent directly (`SpiralDirectSend`); typed, so a verified user's refusal can be resolved.
+    func sendPollResponse(pollStartID: String, answerIDs: [String]) async -> Result<Void, SpiralDirectSendFailure>
+    func endPoll(pollStartID: String) async -> Result<Void, SpiralDirectSendFailure>
 }
 
 // sourcery: AutoMockable

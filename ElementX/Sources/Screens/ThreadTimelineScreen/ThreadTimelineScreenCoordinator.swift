@@ -38,7 +38,7 @@ enum ThreadTimelineScreenCoordinatorAction {
     case presentLocationViewer(StaticLocationData)
     case presentLiveLocationViewer(sender: TimelineItemSender, initialLiveLocationShare: LiveLocationShare)
     case presentPollForm(mode: PollFormMode)
-    case presentEmojiPicker(selectedEmojis: Set<String>, continuation: EmojiPickerScreenContinuation)
+    case presentExpressionPicker(mode: ExpressionPickerScreenMode, selectedEmojis: Set<String>, continuation: ExpressionPickerScreenContinuation)
     case presentRoomMemberDetails(userID: String)
     case presentMessageForwarding(forwardingPayload: MessageForwardingPayload)
     case presentResolveSendFailure(failure: TimelineItemSendFailure.VerifiedUser, resolver: VerifiedUserSendFailureResolver) // AGENT-PLATFORM: § 5.87
@@ -53,6 +53,7 @@ final class ThreadTimelineScreenCoordinator: CoordinatorProtocol {
     private let timelineViewModel: TimelineViewModelProtocol
     private var composerViewModel: ComposerToolbarViewModelProtocol
     private let userSettings: UserSettings
+    let chatShown: ChatOnScreen // AGENT-PLATFORM (1.0.5): its messages drop no banner while it is on the screen.
     
     private var cancellables = Set<AnyCancellable>()
     
@@ -63,6 +64,7 @@ final class ThreadTimelineScreenCoordinator: CoordinatorProtocol {
     
     init(parameters: ThreadTimelineScreenCoordinatorParameters) {
         userSettings = parameters.userSession.userSettings
+        chatShown = .init(roomID: parameters.roomProxy.id, threadRootEventID: parameters.timelineController.timelineKind.threadRootEventID) // AGENT-PLATFORM (1.0.5)
         
         viewModel = ThreadTimelineScreenViewModel(roomProxy: parameters.roomProxy, userSession: parameters.userSession)
         
@@ -93,7 +95,8 @@ final class ThreadTimelineScreenCoordinator: CoordinatorProtocol {
                                                      mentionDisplayHelper: ComposerMentionDisplayHelper(timelineContext: timelineViewModel.context),
                                                      userSettings: parameters.userSession.userSettings,
                                                      analyticsService: parameters.analytics,
-                                                     composerDraftService: parameters.composerDraftService)
+                                                     composerDraftService: parameters.composerDraftService,
+                                                     imagePackProvider: parameters.userSession.clientProxy.imagePackProvider(roomID: parameters.roomProxy.id))
     }
     
     func start() {
@@ -112,8 +115,8 @@ final class ThreadTimelineScreenCoordinator: CoordinatorProtocol {
                 guard let self else { return }
                 
                 switch action {
-                case .displayEmojiPicker(let selectedEmojis, let continuation):
-                    actionsSubject.send(.presentEmojiPicker(selectedEmojis: selectedEmojis, continuation: continuation))
+                case .displayExpressionPicker(let mode, let selectedEmojis, let continuation):
+                    actionsSubject.send(.presentExpressionPicker(mode: mode, selectedEmojis: selectedEmojis, continuation: continuation))
                 case .displayReportContent(let itemID, let senderID):
                     actionsSubject.send(.presentReportContent(itemID: itemID, senderID: senderID))
                 case .displayCameraPicker:

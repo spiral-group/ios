@@ -54,3 +54,63 @@ struct ClientProxyUserStatusTests {
                               analyticsService: AnalyticsServiceMock(.init()))
     }
 }
+
+// AGENT-PLATFORM (1.0.5, Q11, a scoped check): the saved account name follows only a profile the server gave. The
+// own-profile subscription's first value is the store's, an empty default before the first sync.
+@MainActor
+struct ClientProxyLoadedProfileTests {
+    let client = ClientSDKMock(.init(userID: "@alice:matrix.org"))
+
+    @Test("The store's empty default before the first sync isn't a loaded profile")
+    func emptyStoredProfileIsNotLoaded() async throws {
+        let (clientProxy, listener) = try await makeSubscribedClientProxy()
+
+        listener.onUpdate(profile: profile())
+        try await Task.sleep(for: .milliseconds(200))
+
+        #expect(!clientProxy.hasLoadedUserProfile)
+    }
+
+    @Test("A stored profile with a name is loaded")
+    func storedProfileWithANameIsLoaded() async throws {
+        let (clientProxy, listener) = try await makeSubscribedClientProxy()
+
+        listener.onUpdate(profile: profile(displayName: "Olena"))
+        try await waitFor { clientProxy.userProfilePublisher.value.displayName == "Olena" }
+
+        #expect(clientProxy.hasLoadedUserProfile)
+    }
+
+    @Test("A sync's profile is loaded, even with no name")
+    func syncedProfileIsLoaded() async throws {
+        let (clientProxy, listener) = try await makeSubscribedClientProxy()
+
+        listener.onUpdate(profile: profile())
+        listener.onUpdate(profile: profile())
+        try await Task.sleep(for: .milliseconds(200))
+
+        #expect(clientProxy.hasLoadedUserProfile)
+        #expect(clientProxy.userProfilePublisher.value.displayName == nil)
+    }
+
+    private func profile(displayName: String? = nil) -> MatrixRustSDK.UserProfile {
+        MatrixRustSDK.UserProfile(userId: "@alice:matrix.org", displayName: displayName, avatarUrl: nil, status: nil, call: nil)
+    }
+
+    private func makeSubscribedClientProxy() async throws -> (ClientProxy, ProfileListener) {
+        client.isProfilesSlidingSyncExtensionSupportedReturnValue = true
+        client.subscribeToOwnProfileListenerReturnValue = TaskHandleSDKMock()
+        let clientProxy = try await ClientProxy(client: client,
+                                                networkMonitor: NetworkMonitorMock(.init()),
+                                                userSettings: AppSettings.volatile().userSettings(for: "@alice:matrix.org"),
+                                                analyticsService: AnalyticsServiceMock(.init()))
+        try await waitFor { client.subscribeToOwnProfileListenerReceivedListener != nil }
+        return try (clientProxy, #require(client.subscribeToOwnProfileListenerReceivedListener))
+    }
+
+    private func waitFor(_ condition: () -> Bool) async throws {
+        for _ in 0..<300 where !condition() {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+    }
+}

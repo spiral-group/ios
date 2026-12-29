@@ -32,8 +32,14 @@ nonisolated struct SpiralNotice: Equatable {
         case appleLinked
         /// Sign in with Google was added to the account (1.0.4, G7); like `appleLinked`, it names no device.
         case googleLinked
+        /// AGENT-PLATFORM (1.0.5, ADR-0100): the person's phone number was confirmed on another account and left this one. It names
+        /// neither the number nor the account.
+        case phoneNumberMoved
         /// The agent could not answer the last message (ADR-0086).
         case replyFailed
+        /// AGENT-PLATFORM (1.0.5, decision 2026-12-19): the agent made the change it was asked for, then its reply failed;
+        /// sending again would make the change twice, so the card says it was done.
+        case actionDoneReplyFailed
         /// The automatic content check held the agent's reply back (coverage walk
         /// F7); resending meets the same check, so the card doesn't ask for it.
         case replyWithheld
@@ -55,7 +61,7 @@ nonisolated struct SpiralNotice: Equatable {
         /// In the owner DM: a note the assistant brings from another conversation
         /// (`messenger.dm_owner`, decision 38) — the model's words, whose message
         /// it was answering and where.
-        case relayedToOwner(note: String, fromUserID: String, roomID: String)
+        case relayedToOwner(note: String, fromUserID: String, fromDisplayName: String?, roomID: String)
         /// To a person who has not allowed third-party AI and wrote to an
         /// assistant (decision 150): nothing they write reaches it until they do.
         case aiConsentNeeded(agentDisplayName: String)
@@ -63,6 +69,17 @@ nonisolated struct SpiralNotice: Equatable {
         /// A notice that something went wrong, which reads red (question 359).
         var isFailure: Bool {
             self == .replyFailed
+        }
+        
+        /// Whether the phone is notified of it (the operator, 2026-12-27): somebody's words passed on, and a change to the
+        /// account that its owner may not have made. The rest answers what the person just did, or can wait in the chat.
+        var notifies: Bool {
+            switch self {
+            case .relayedToOwner, .phraseChanged, .appleLinked, .googleLinked, .phoneNumberMoved: true
+            case .referralJoined, .welcome, .replyFailed, .actionDoneReplyFailed, .replyWithheld, .aiBudgetReached,
+                 .aiCategoryPaused, .messagePassedToOwner, .introSuggestion, .summaryMovedToDM, .recordingMovedToDM,
+                 .aiConsentNeeded: false
+            }
         }
         
         /// The wire name of the kind, for the card's accessibility identifier.
@@ -73,7 +90,9 @@ nonisolated struct SpiralNotice: Equatable {
             case .phraseChanged: "phrase_changed"
             case .appleLinked: "apple_linked"
             case .googleLinked: "google_linked"
+            case .phoneNumberMoved: "phone_number_moved"
             case .replyFailed: "reply_failed"
+            case .actionDoneReplyFailed: "action_done_reply_failed"
             case .replyWithheld: "reply_withheld"
             case .aiBudgetReached: "ai_budget_reached"
             case .aiCategoryPaused: "ai_category_paused"
@@ -117,8 +136,12 @@ nonisolated struct SpiralNotice: Equatable {
             self.kind = .phraseChanged(deviceName: deviceName?.isEmpty == false ? deviceName : nil)
         case "apple_linked", "google_linked":
             self.kind = kind == "apple_linked" ? .appleLinked : .googleLinked
+        case "phone_number_moved":
+            self.kind = .phoneNumberMoved
         case "reply_failed":
             self.kind = .replyFailed
+        case "action_done_reply_failed":
+            self.kind = .actionDoneReplyFailed
         case "reply_withheld":
             self.kind = .replyWithheld
         case "ai_budget_reached":
@@ -152,7 +175,7 @@ nonisolated struct SpiralNotice: Equatable {
             guard let note = Self.nonBlank(facts["note"]),
                   let fromUserID = facts["from_user_id"] as? String, fromUserID.hasPrefix("@"),
                   let roomID = facts["room_id"] as? String, roomID.hasPrefix("!") else { return nil }
-            self.kind = .relayedToOwner(note: note, fromUserID: fromUserID, roomID: roomID)
+            self.kind = .relayedToOwner(note: note, fromUserID: fromUserID, fromDisplayName: facts["from_display_name"] as? String, roomID: roomID)
         case "ai_consent_needed":
             guard let agent = Self.nonBlank(facts["agent_display_name"]) else { return nil }
             self.kind = .aiConsentNeeded(agentDisplayName: agent)
@@ -184,6 +207,14 @@ nonisolated struct SpiralNotice: Equatable {
         AgentLimitWording.categoryPauseLine(category, pauseUntil.map(AILimitPause.until) ?? .untilChanged, now: now, calendar: calendar)
     }
 
+    /// "From you", "From Bob" — or the MXID until their name is known.
+    static func relayedTitle(fromUserID: String, ownUserID: String?, displayName: String?) -> String {
+        if fromUserID == ownUserID {
+            return UntranslatedL10n.noticeRelayedToOwnerTitleYou
+        }
+        return UntranslatedL10n.noticeRelayedToOwnerTitle(displayName ?? fromUserID)
+    }
+    
     /// The notice as one line, for the room-list preview and a reply quote.
     /// The timeline draws it as a card (`SpiralNoticeRoomTimelineView`).
     var plainText: String {
@@ -198,8 +229,12 @@ nonisolated struct SpiralNotice: Equatable {
             UntranslatedL10n.noticeAppleLinkedTitle
         case .googleLinked:
             UntranslatedL10n.noticeGoogleLinkedTitle
+        case .phoneNumberMoved:
+            UntranslatedL10n.noticePhoneNumberMovedTitle
         case .replyFailed:
             UntranslatedL10n.noticeReplyFailedTitle
+        case .actionDoneReplyFailed:
+            UntranslatedL10n.noticeActionDoneReplyFailedTitle
         case .replyWithheld:
             UntranslatedL10n.noticeReplyWithheldTitle
         case .aiBudgetReached:
@@ -215,7 +250,7 @@ nonisolated struct SpiralNotice: Equatable {
         case .recordingMovedToDM:
             UntranslatedL10n.noticeRecordingMovedTitle
         // The note itself: who and where are on the card.
-        case .relayedToOwner(let note, _, _):
+        case .relayedToOwner(let note, _, _, _):
             note
         case .aiConsentNeeded:
             UntranslatedL10n.noticeAiConsentNeededTitle

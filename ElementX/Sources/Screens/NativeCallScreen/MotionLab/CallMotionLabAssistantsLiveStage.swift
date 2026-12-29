@@ -54,6 +54,7 @@
 
 import Combine
 import Compound
+import MatrixRustSDK
 import SpiralTokens
 import SwiftUI
 
@@ -126,14 +127,14 @@ struct CallMotionLabAssistantsLiveStage: View {
 
     /// Lab round 2: what the launch does once the call is up, so each sheet screen can be captured.
     struct Script {
-        var jobs: [NativeCallAssistantJob] = []
+        var jobs: [SpiralAssistantJob] = []
         var sheet: String?
         var listen: String?
         var myLanguage: String?
 
         static func fromLaunchArguments() -> Script {
             let defaults = UserDefaults.standard
-            let jobs = (defaults.string(forKey: "SpiralCallMotionLabLiveJobs") ?? "").split(separator: ",").compactMap { name -> NativeCallAssistantJob? in
+            let jobs = (defaults.string(forKey: "SpiralCallMotionLabLiveJobs") ?? "").split(separator: ",").compactMap { name -> SpiralAssistantJob? in
                 switch name {
                 case "translation": .translation
                 case "summary": .summary
@@ -340,15 +341,19 @@ struct CallMotionLabAssistantsLiveStage: View {
 final class NativeCallAssistantsLiveLab {
     let backend: NativeCallAssistantsLabBackend
     let viewModel: NativeCallScreenViewModel
-    private let session: NativeCallSession
+    let session: NativeCallSession
     let controller: NativeAgentCenterController
     /// The lab's Agents store, held here: the controller holds the session's weakly.
     private let agentsStore: AgentsStore
     private let sessionDelegate: LabSessionDelegate
-    private var documents: [String: SpiralAgentStateReader.AgentClaim] = [:]
+    private var agents = NativeCallAgents()
     private var languages: [String: String] = [:]
 
-    init(backend: NativeCallAssistantsLabBackend, audioRouting: NativeCallAudioRouting = .inert, haptics: NativeCallHaptics = .system) {
+    init(backend: NativeCallAssistantsLabBackend,
+         audioRouting: NativeCallAudioRouting = .inert,
+         haptics: NativeCallHaptics = .system,
+         center: SpiralAgentCenter? = nil,
+         clock: SpiralCallClock = .real) {
         self.backend = backend
         let me = NativeCallAssistantsLabBackend.me
         let transport = NativeCallScreen_Previews.makePreviewTransport()
@@ -364,18 +369,20 @@ final class NativeCallAssistantsLiveLab {
         session = NativeCallSession(rtcSession: rtcSession,
                                     isRoomEncrypted: true,
                                     notifyRoom: false,
-                                    configuration: .init(media: .audio, scope: backend.scope),
+                                    configuration: .init(media: .audio, scope: backend.scope,
+                                                         chat: .init(joined: [me, NativeCallAssistantsLabBackend.myAgent], hinted: [])),
+                                    ownAgents: .read(agents: [NativeCallAssistantsLabBackend.myAgent]),
                                     transport: transport)
         let service = backend.makeService()
         agentsStore = AgentsStore.standalone(service: service)
         controller = NativeAgentCenterController(agentPlatformService: service,
                                                  agentsStore: agentsStore,
                                                  roomID: NativeCallAssistantsLabBackend.roomID,
-                                                 roomMemberMxids: { backend.roomMembers },
-                                                 inviteAgent: { _ in true },
-                                                 canKick: { backend.canKick },
-                                                 kickAgent: { await backend.kick($0) },
-                                                 translationPort: backend)
+                                                 room: NativeAgentCenterRoom {
+                                                     .init(members: Array(backend.roomMembers), canKick: backend.canKick)
+                                                 } invite: { _ in true } kick: { await (backend.kick($0), nil) },
+                                                 translationPort: backend,
+                                                 center: center)
         let peer = backend.peer
         viewModel = NativeCallScreenViewModel(session: session,
                                               callKitService: CallKitServiceMock(.init()),
@@ -383,6 +390,7 @@ final class NativeCallAssistantsLiveLab {
                                               appMediator: AppMediatorMock(.init()),
                                               haptics: haptics,
                                               audioRouting: audioRouting,
+                                              clock: clock,
                                               isVideoCall: false,
                                               roomID: NativeCallAssistantsLabBackend.roomID,
                                               roomName: backend.roomName,
@@ -543,9 +551,9 @@ final class NativeCallAssistantsLiveLab {
     /// rings the doorbell. What one hears is the screen's own pick here: the lab has no media.
     private func apply(_ roster: NativeCallAssistantsLabBackend.Roster, ringsDoorbell: Bool) {
         viewModel.nativeCallSession(session, didChangeParticipants: roster.participants)
-        viewModel.nativeCallSession(session, didChangeAgentClaims: roster.claims)
-        let changed = documents != roster.claims.documents || languages != roster.languages
-        documents = roster.claims.documents
+        viewModel.nativeCallSession(session, didChangeAgents: roster.agents)
+        let changed = agents != roster.agents || languages != roster.languages
+        agents = roster.agents
         languages = roster.languages
         if ringsDoorbell, changed {
             viewModel.nativeCallSessionDidChangeAgentState(session)
@@ -564,9 +572,8 @@ private final class LabSessionDelegate: NativeCallSessionDelegate {
 
     func nativeCallSession(_ session: NativeCallSession, didChangeState state: NativeCallSessionState) { }
     func nativeCallSession(_ session: NativeCallSession, didChangeParticipants participants: [NativeCallParticipant]) { }
-    func nativeCallSessionDidChangeParticipantLanguages(_ session: NativeCallSession) { }
-    func nativeCallSession(_ session: NativeCallSession, didChangeListening listening: NativeCallListeningState) { }
-    func nativeCallSession(_ session: NativeCallSession, didChangeAgentClaims claims: NativeCallAgentClaims) { }
+    func nativeCallSession(_ session: NativeCallSession, didChangeListening listening: SpiralCallListening) { }
+    func nativeCallSession(_ session: NativeCallSession, didChangeAgents agents: NativeCallAgents) { }
     func nativeCallSessionDidChangeAgentState(_ session: NativeCallSession) { }
 
     func nativeCallSession(_ session: NativeCallSession, didSendRingNotification eventID: String) {

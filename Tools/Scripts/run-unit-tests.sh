@@ -8,8 +8,16 @@
 # simulator named "Spiral-UnitTests-en-27" (iOS 27.2) and runs the whole
 # UnitTests scheme on it. BUILDING.md § Tests says what the tests need.
 #
-# Usage: Tools/Scripts/run-unit-tests.sh [extra xcodebuild args…]
+# Usage: Tools/Scripts/run-unit-tests.sh [--no-build | --build-only] [extra xcodebuild args…]
 #   e.g. Tools/Scripts/run-unit-tests.sh -only-testing:UnitTests/DateTests
+#        Tools/Scripts/run-unit-tests.sh --no-build -only-testing:UnitTests/FooTests
+#
+# --no-build tests what this script built last (with the same -derivedDataPath)
+# and says which commit that was. It refuses when a source has changed since.
+# --build-only builds and tests nothing. Tools/Scripts/test-products.sh has both.
+#
+# A run that executed no test fails: a typo in -only-testing: would otherwise
+# report success.
 
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -22,26 +30,31 @@ DEVICE_TYPE="iPhone 17 Pro"
 RUNTIME="com.apple.CoreSimulator.SimRuntime.iOS-27-2"
 
 source Tools/Scripts/test-simulator.sh
-prepare_test_simulator "$SIM_NAME" "$DEVICE_TYPE" "$RUNTIME"
+source Tools/Scripts/test-products.sh
+parse_test_arguments "$@"
 
+find_test_simulator "$SIM_NAME" "$DEVICE_TYPE" "$RUNTIME"
+if [ "$BUILD" = true ]; then
+    build_test_products unit UnitTests
+else
+    check_test_products unit
+fi
+if [ "$RUN" = false ]; then
+    # A simulator made just now gets its first boot here, so that the first run finds it in English.
+    [ "$CREATED" = false ] || start_test_simulator
+    exit 0
+fi
+
+start_test_simulator
 echo "Running UnitTests on $SIM_NAME ($UDID)…"
-LOG=$(mktemp -t spiral-unittests)
-
-set +e
-xcodebuild test \
-    -project ElementX.xcodeproj \
-    -scheme UnitTests \
-    -destination "platform=iOS Simulator,id=$UDID" \
-    -skipPackagePluginValidation \
-    -skipMacroValidation \
-    -collect-test-diagnostics never \
-    "$@" 2>&1 | tee "$LOG" | grep -E '✘ Test [a-zA-Z_]+\(\) recorded|Test run with|\*\* TEST' | sort -u
-STATUS=${PIPESTATUS[0]}
-set -e
+run_test_products unit
 
 echo
 echo "Full log: $LOG"
-if [ "$STATUS" -ne 0 ]; then
+if [ -z "$RAN" ] || [ "$RAN" -eq 0 ]; then
+    echo "❌ UnitTests ran no test (xcodebuild exit $STATUS): check the -only-testing: names."
+    [ "$STATUS" -ne 0 ] || STATUS=1
+elif [ "$STATUS" -ne 0 ]; then
     echo "❌ UnitTests FAILED (xcodebuild exit $STATUS)"
 else
     echo "✅ UnitTests PASSED"

@@ -96,12 +96,47 @@ struct SpiralNoticeTests {
         #expect(image.size.height > 40)
     }
     
+    // 1.0.5 (ADR-0100). The server sends no variables; a number or a name that came all the same is not on the card.
+    @Test("The phone_number_moved notice reads as its own card, in the approved words, with no number and nobody named")
+    @MainActor
+    func readsThePhoneNumberMovedNotice() throws {
+        let data = #"{"com.spiral.notice":{"kind":"phone_number_moved"}}"#
+        let notice = try #require(SpiralNotice(msgtype: "com.spiral.notice", data: data))
+        #expect(notice.kind.wireName == "phone_number_moved")
+        #expect(!notice.kind.isFailure)
+        #expect(notice.plainText == "Your phone number moved")
+        let withMore = #"{"com.spiral.notice":{"kind":"phone_number_moved","phone_number":"+380501112233","user_id":"@bob:spiral.md"}}"#
+        #expect(SpiralNotice(msgtype: "com.spiral.notice", data: withMore) == notice)
+
+        let card = SpiralNoticeRoomTimelineView(timelineItem: .init(id: .randomEvent,
+                                                                    timestamp: .mock,
+                                                                    sender: .init(id: "@assistant-alice:spiral.md", displayName: "Alice's Assistant"),
+                                                                    notice: notice))
+        let image = try #require(ImageRenderer(content: card.frame(width: 390)).uiImage)
+        #expect(image.size.height > 40)
+    }
+    
     // Brief 0079 — the notices the server used to write in English.
     @Test
     func readsTheReplyFailedNotice() throws {
         let notice = try #require(SpiralNotice(msgtype: "com.spiral.notice", data: #"{"com.spiral.notice":{"kind":"reply_failed"}}"#))
         #expect(notice.kind == .replyFailed)
         #expect(notice.plainText == UntranslatedL10n.noticeReplyFailedTitle)
+    }
+    
+    // Decision 2026-12-19: after the agent made the change, a failed reply says it was done, not "send it again".
+    @Test("A failed reply after a change reads as done, in the operator's words")
+    func readsTheActionDoneReplyFailedNotice() throws {
+        let notice = try #require(SpiralNotice(msgtype: "com.spiral.notice", data: #"{"com.spiral.notice":{"kind":"action_done_reply_failed"}}"#))
+        #expect(notice.kind == .actionDoneReplyFailed)
+        #expect(notice.kind.wireName == "action_done_reply_failed")
+        #expect(notice.plainText == UntranslatedL10n.noticeActionDoneReplyFailedTitle)
+        #expect(!notice.kind.isFailure, "the change was made, so the card isn't the failure's red")
+        
+        #expect(try untranslatedString("notice_action_done_reply_failed_title", language: "en") == "Done, no reply")
+        #expect(try untranslatedString("notice_action_done_reply_failed_title", language: "uk") == "Зроблено, без відповіді")
+        #expect(try untranslatedString("notice_action_done_reply_failed_body", language: "en") == "Done, but I couldn't reply. No need to send it again.")
+        #expect(try untranslatedString("notice_action_done_reply_failed_body", language: "uk") == "Зроблено, але я не зміг відповісти. Не надсилайте повторно.")
     }
     
     // Coverage walk F7: a reply the content check held back is its own card, not "send it again".
@@ -161,7 +196,7 @@ struct SpiralNoticeTests {
     @Test
     func aRelayedNoteReadsAsTheNote() throws {
         let notice = try #require(SpiralNotice(msgtype: "com.spiral.notice", data: relayed))
-        #expect(notice.kind == .relayedToOwner(note: "Bob will be late.", fromUserID: "@bob:spiral.md", roomID: "!dm:spiral.md"))
+        #expect(notice.kind == .relayedToOwner(note: "Bob will be late.", fromUserID: "@bob:spiral.md", fromDisplayName: nil, roomID: "!dm:spiral.md"))
         #expect(notice.plainText == "Bob will be late.")
     }
     
@@ -181,11 +216,11 @@ struct SpiralNoticeTests {
     /// Who: the owner themself, a name, or the MXID until the name is known.
     @Test
     func aRelayedNoteSaysWhoItIsFrom() {
-        #expect(SpiralNoticeRoomTimelineView.relayedTitle(fromUserID: "@bob:spiral.md", ownUserID: "@alice:spiral.md", displayName: "Bob")
+        #expect(SpiralNotice.relayedTitle(fromUserID: "@bob:spiral.md", ownUserID: "@alice:spiral.md", displayName: "Bob")
             == UntranslatedL10n.noticeRelayedToOwnerTitle("Bob"))
-        #expect(SpiralNoticeRoomTimelineView.relayedTitle(fromUserID: "@bob:spiral.md", ownUserID: "@alice:spiral.md", displayName: nil)
+        #expect(SpiralNotice.relayedTitle(fromUserID: "@bob:spiral.md", ownUserID: "@alice:spiral.md", displayName: nil)
             == UntranslatedL10n.noticeRelayedToOwnerTitle("@bob:spiral.md"))
-        #expect(SpiralNoticeRoomTimelineView.relayedTitle(fromUserID: "@alice:spiral.md", ownUserID: "@alice:spiral.md", displayName: "Alice")
+        #expect(SpiralNotice.relayedTitle(fromUserID: "@alice:spiral.md", ownUserID: "@alice:spiral.md", displayName: "Alice")
             == UntranslatedL10n.noticeRelayedToOwnerTitleYou)
     }
     
@@ -213,13 +248,101 @@ struct SpiralNoticeTests {
     @Test
     func theAIConsentNoticeAsksOnlyWhileAIIsNotAllowed() {
         #expect(SpiralNoticeRoomTimelineView.aiConsentBody(agentName: "Emmm", readerAllowsAI: false) == UntranslatedL10n.noticeAiConsentNeededBody("Emmm"))
-        #expect(SpiralNoticeRoomTimelineView.aiConsentBody(agentName: "Emmm", readerAllowsAI: nil) == UntranslatedL10n.noticeAiConsentNeededBody("Emmm"))
         #expect(SpiralNoticeRoomTimelineView.aiConsentBody(agentName: "Emmm", readerAllowsAI: true) == UntranslatedL10n.noticeAiConsentNeededAllowedBody("Emmm"))
         // The title agrees with the body: once AI is allowed it no longer says replies need it.
         #expect(SpiralNoticeRoomTimelineView.aiConsentTitle(readerAllowsAI: false) == UntranslatedL10n.noticeAiConsentNeededTitle)
-        #expect(SpiralNoticeRoomTimelineView.aiConsentTitle(readerAllowsAI: nil) == UntranslatedL10n.noticeAiConsentNeededTitle)
         #expect(SpiralNoticeRoomTimelineView.aiConsentTitle(readerAllowsAI: true) == UntranslatedL10n.noticeAiConsentNeededAllowedTitle)
         #expect(UntranslatedL10n.noticeAiConsentNeededAllowedTitle != UntranslatedL10n.noticeAiConsentNeededTitle)
+    }
+    
+    /// The card said «Open Settings» to a reader who allows AI until its own read answered, and every row read again.
+    /// Now a room reads once, and each of its cards, one that comes later included, starts from what is known.
+    @Test @MainActor
+    func theAIConsentNoticesOfARoomShareOneRead() async throws {
+        let userSession = UserSessionMock(.init())
+        let service = AgentProfileMock.configure(userSession)
+        service.fetchAIConsentReturnValue = .success(AIConsent(isGranted: true, currentVersion: "1", decidedVersion: "1"))
+        let controller = try TimelineControllerMock(.init(timelineItems: [aiConsentNotice(), aiConsentNotice()]))
+        let viewModel = timelineViewModel(controller: controller, userSession: userSession)
+        func shown() -> [SpiralReaderAI] {
+            viewModel.state.timelineState.itemViewStates.map(\.rowContext.spiralReaderAI)
+        }
+        #expect(shown().allSatisfy { $0 == .unknown }, "neither text shows before the answer")
+
+        try await waitUntil { shown().allSatisfy { $0 == .allowed } }
+        #expect(service.fetchAIConsentCallsCount == 1)
+
+        // The reader takes it back in Settings: the cards ask again, with no other read.
+        service.setAIConsentGrantedReturnValue = .success(AIConsent(isGranted: false, currentVersion: "1", decidedVersion: "1"))
+        _ = await userSession.agentsStore?.setAIConsent(granted: false)
+        try await waitUntil { shown().allSatisfy { $0 == .notAllowed } }
+        #expect(service.fetchAIConsentCallsCount == 1)
+    }
+    
+    /// The account's consent is known already: the first row starts from it.
+    @Test @MainActor
+    func theAIConsentNoticeStartsFromTheAnswerHeld() async throws {
+        let userSession = UserSessionMock(.init())
+        let service = AgentProfileMock.configure(userSession)
+        service.fetchAIConsentReturnValue = .success(AIConsent(isGranted: true, currentVersion: "1", decidedVersion: "1"))
+        await userSession.agentsStore?.reread(.aiConsent)
+
+        let viewModel = try timelineViewModel(controller: TimelineControllerMock(.init(timelineItems: [aiConsentNotice()])), userSession: userSession)
+        
+        #expect(viewModel.state.timelineState.itemViewStates.map(\.rowContext.spiralReaderAI) == [.allowed])
+    }
+    
+    /// A failed read, or no agent platform: the card still offers the way.
+    @Test @MainActor
+    func theAIConsentNoticeOffersTheWayAfterAFailedRead() async throws {
+        let userSession = UserSessionMock(.init())
+        AgentProfileMock.configure(userSession).fetchAIConsentReturnValue = .failure(.serverError(status: 503))
+        let viewModel = try timelineViewModel(controller: TimelineControllerMock(.init(timelineItems: [aiConsentNotice()])), userSession: userSession)
+        try await waitUntil { viewModel.state.spiralReaderAI == .notAllowed }
+
+        let withoutPlatform = try timelineViewModel(controller: TimelineControllerMock(.init(timelineItems: [aiConsentNotice()])), userSession: UserSessionMock(.init()))
+        #expect(withoutPlatform.state.spiralReaderAI == .notAllowed)
+    }
+    
+    /// The server posts a notice when it won't answer without consent: one that comes later may follow a consent taken back
+    /// on another device, which no sync event says.
+    @Test @MainActor
+    func aNewerAIConsentNoticeReadsTheConsentAgain() async throws {
+        let userSession = UserSessionMock(.init())
+        let service = AgentProfileMock.configure(userSession)
+        service.fetchAIConsentReturnValue = .success(AIConsent(isGranted: true, currentVersion: "1", decidedVersion: "1"))
+        let first = try aiConsentNotice()
+        let controller = TimelineControllerMock(.init(timelineItems: [first]))
+        let viewModel = timelineViewModel(controller: controller, userSession: userSession)
+        try await waitUntil { viewModel.state.spiralReaderAI == .allowed }
+        
+        // An older one loaded above it is no news.
+        let items = try [aiConsentNotice(), first]
+        controller.callbacks.send(.updatedTimelineItems(timelineItems: items, isSwitchingTimelines: false))
+        try await waitUntil { viewModel.state.timelineState.itemViewStates.count == 2 }
+        #expect(service.fetchAIConsentCallsCount == 1)
+        
+        service.fetchAIConsentReturnValue = .success(AIConsent(isGranted: false, currentVersion: "1", decidedVersion: "1"))
+        try controller.callbacks.send(.updatedTimelineItems(timelineItems: items + [aiConsentNotice()], isSwitchingTimelines: false))
+        try await waitUntil { viewModel.state.spiralReaderAI == .notAllowed }
+        #expect(service.fetchAIConsentCallsCount == 2)
+    }
+    
+    /// The first read failed: it is tried again while the room is open, and only then.
+    @Test @MainActor
+    func theAIConsentNoticeRecoversFromAFailedRead() async throws {
+        let userSession = UserSessionMock(.init())
+        let service = AgentProfileMock.configure(userSession)
+        service.fetchAIConsentReturnValue = .failure(.serverError(status: 503))
+        var viewModel: TimelineViewModel? = try timelineViewModel(controller: TimelineControllerMock(.init(timelineItems: [aiConsentNotice()])), userSession: userSession)
+        try await waitUntil { viewModel?.state.spiralReaderAI == .notAllowed }
+        
+        service.fetchAIConsentReturnValue = .success(AIConsent(isGranted: true, currentVersion: "1", decidedVersion: "1"))
+        try await waitUntil(atMost: .seconds(6)) { viewModel?.state.spiralReaderAI == .allowed }
+        
+        #expect(userSession.agentsStore?.isShown(.aiConsent) == true)
+        viewModel = nil
+        try await waitUntil { userSession.agentsStore?.isShown(.aiConsent) == false }
     }
     
     /// Review C1: a link in a message (`<a href="spiral:///settings/ai">`)
@@ -234,16 +357,7 @@ struct SpiralNoticeTests {
     /// The card's own action is the one way there: the timeline passes it on.
     @Test @MainActor
     func theAIConsentNoticeAsksForTheAIToggle() async throws {
-        let viewModel = TimelineViewModel(roomProxy: JoinedRoomProxyMock(.init(name: "")),
-                                          timelineController: TimelineControllerMock(.init()),
-                                          userSession: UserSessionMock(.init()),
-                                          mediaPlayerProvider: MediaPlayerProviderMock(),
-                                          userIndicatorController: UserIndicatorControllerMock(),
-                                          appMediator: AppMediatorMock(.init()),
-                                          analyticsService: AnalyticsServiceMock(.init()),
-                                          emojiProvider: EmojiProvider(userSettings: .mock()),
-                                          linkMetadataProvider: LinkMetadataProvider(),
-                                          timelineControllerFactory: TimelineControllerFactoryMock(.init()))
+        let viewModel = timelineViewModel(controller: TimelineControllerMock(.init()), userSession: UserSessionMock(.init()))
         let asked = deferFulfillment(viewModel.actions) { action in
             if case .displayAIConsentSettings = action { return true }
             return false
@@ -307,5 +421,42 @@ struct SpiralNoticeTests {
         #expect(!SpiralAgentID.isLocalAgent("@mallory:spiral.md", ownUserID: me))
         #expect(!SpiralAgentID.isLocalAgent("@agent-x:", ownUserID: me))
         #expect(SpiralAgentID.isLocalAgent("@agent-x:other.org", ownUserID: "@bob:other.org"), "its own server's reader")
+    }
+    
+    // MARK: - Helpers
+    
+    private func aiConsentNotice() throws -> SpiralNoticeRoomTimelineItem {
+        let notice = try #require(SpiralNotice(msgtype: "com.spiral.notice",
+                                               data: #"{"com.spiral.notice":{"kind":"ai_consent_needed","agent_display_name":"Alice's Assistant"}}"#))
+        return SpiralNoticeRoomTimelineItem(id: .randomEvent, timestamp: .mock, sender: .init(id: "@assistant-alice:spiral.md"), notice: notice)
+    }
+    
+    @MainActor
+    private func timelineViewModel(controller: TimelineControllerMock, userSession: UserSessionMock) -> TimelineViewModel {
+        TimelineViewModel(roomProxy: JoinedRoomProxyMock(.init(name: "")),
+                          timelineController: controller,
+                          userSession: userSession,
+                          mediaPlayerProvider: MediaPlayerProviderMock(),
+                          userIndicatorController: UserIndicatorControllerMock(),
+                          appMediator: AppMediatorMock(.init()),
+                          analyticsService: AnalyticsServiceMock(.init()),
+                          emojiProvider: EmojiProvider(userSettings: .mock()),
+                          linkMetadataProvider: LinkMetadataProvider(userSession: userSession),
+                          timelineControllerFactory: TimelineControllerFactoryMock(.init()))
+    }
+    
+    @MainActor
+    private func waitUntil(atMost timeout: Duration = .seconds(3), _ condition: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + timeout
+        while !condition(), ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try #require(condition())
+    }
+    
+    /// A Spiral string as one language's table has it, whatever the simulator's language.
+    private func untranslatedString(_ key: String, language: String) throws -> String? {
+        let path = try #require(Bundle.main.path(forResource: "Untranslated", ofType: "strings", inDirectory: nil, forLocalization: language))
+        return NSDictionary(contentsOfFile: path)?[key] as? String
     }
 }

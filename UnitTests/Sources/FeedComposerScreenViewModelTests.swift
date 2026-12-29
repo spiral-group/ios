@@ -709,7 +709,8 @@ struct FeedComposerScreenViewModelTests {
 
     /// Rules the server refuses without naming newer ones are not the app's
     /// fault: "Update Spiral" would send the person to an update that changes nothing.
-    @Test(arguments: [String?.none, "2000-01-01", FeedRules.version])
+    /// `2026-10-27` is a server from before the app's rules, which refuses them and names its own.
+    @Test(arguments: [String?.none, "2026-10-27", FeedRules.version])
     func aRefusedAgreeWithoutNewerRulesSaysPostingIsPaused(serverVersion: String?) async throws {
         let viewModel = makeViewModel()
         await setStanding(Self.rulesNotAccepted, on: viewModel)
@@ -722,8 +723,44 @@ struct FeedComposerScreenViewModelTests {
         viewModel.context.send(viewAction: .rulesSheetDismissed)
 
         #expect(viewModel.context.alertInfo?.id == .postingPaused)
+        #expect(viewModel.context.alertInfo?.title == UntranslatedL10n.screenFeedComposerErrorReadOnlyTitle)
         #expect(viewModel.context.alertInfo?.message == UntranslatedL10n.screenFeedComposerRulesPausedMessage)
         #expect(viewModel.context.text == "Hello feed")
+
+        viewModel.stop()
+        #expect(service.saveDraftReceivedDraft == FeedDraft(text: "Hello feed", idempotencyKey: viewModel.idempotencyKey))
+    }
+
+    @Test("A server that names the oldest rules shows the app's own sheet, and agreeing sends the app's version and the post")
+    func agreeingWhileTheServerNamesOlderRules() async throws {
+        let viewModel = makeViewModel()
+        await setStanding(FeedStanding(rulesVersion: "2026-10-27", rulesAccepted: false, postsPerDay: 30, postsToday: 0, suspendedUntil: nil), on: viewModel)
+        await viewModel.post()
+        #expect(viewModel.context.isPresentingRules)
+        #expect(viewModel.context.alertInfo == nil)
+
+        service.acceptRulesVersionReturnValue = .success(FeedStanding(rulesVersion: "2026-10-27", rulesAccepted: true,
+                                                                      postsPerDay: 30, postsToday: 0, suspendedUntil: nil))
+        let posted = deferFulfillment(viewModel.actionsPublisher) { action in
+            if case .send(let text, let key) = action { text == "Hello feed" && key == viewModel.idempotencyKey } else { false }
+        }
+        viewModel.context.send(viewAction: .acceptRules)
+        try await posted.fulfill()
+
+        #expect(service.acceptRulesVersionReceivedVersion == "2026-12-20")
+        #expect(viewModel.context.alertInfo == nil)
+    }
+
+    @Test("Someone who agreed to the oldest rules the server takes posts without seeing the sheet")
+    func postingWithOlderRulesAccepted() async {
+        let viewModel = makeViewModel()
+        await setStanding(FeedStanding(rulesVersion: "2026-10-27", rulesAccepted: true, postsPerDay: 30, postsToday: 0, suspendedUntil: nil), on: viewModel)
+
+        let sent = await sent(by: viewModel) { await viewModel.post() }
+
+        #expect(sent?.text == "Hello feed")
+        #expect(!viewModel.context.isPresentingRules)
+        #expect(viewModel.context.alertInfo == nil)
     }
 
     private func setStanding(_ standing: FeedStanding, on viewModel: FeedComposerScreenViewModel) async {
@@ -731,12 +768,12 @@ struct FeedComposerScreenViewModelTests {
         await viewModel.loadStanding()
     }
 
-    @Test
-    func theAppsRulesAreOutdatedOnlyWhenTheServersAreNewer() {
-        #expect(FeedRules.isOutdated(serverVersion: "2099-01-01"))
-        #expect(!FeedRules.isOutdated(serverVersion: FeedRules.version))
-        #expect(!FeedRules.isOutdated(serverVersion: "2000-01-01"))
-        #expect(!FeedRules.isOutdated(serverVersion: nil))
+    /// Android's `rulesOutdated` vectors (`w12-feed.json`), with the app's date at 2026-12-20.
+    @Test("The app's rules are outdated only when the server names newer ones",
+          arguments: [(String?.none, false), ("2026-10-27", false), ("2026-12-19", false), ("2026-12-20", false), ("2026-12-21", true)])
+    func rulesOutdated(serverVersion: String?, isOutdated: Bool) {
+        #expect(FeedRules.version == "2026-12-20")
+        #expect(FeedRules.isOutdated(serverVersion: serverVersion) == isOutdated)
     }
 
     // MARK: - Standing

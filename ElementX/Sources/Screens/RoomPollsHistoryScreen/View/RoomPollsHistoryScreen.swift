@@ -59,8 +59,11 @@ struct RoomPollsHistoryScreen: View {
                 Text(DateFormatter.pollTimestamp.string(from: pollTimelineItem.timestamp))
                     .font(.compound.bodySM)
                     .foregroundColor(.compound.textSecondary)
-                PollView(poll: pollTimelineItem.item.poll,
-                         state: .full(isEditable: pollTimelineItem.item.isEditable), sender: pollTimelineItem.item.sender) { action in
+                // AGENT-PLATFORM (1.0.5): the person's vote or end not counted yet shows, and the next tap builds on it.
+                let pending = pollTimelineItem.item.id.eventID.flatMap { context.viewState.spiralPendingPolls[$0] }
+                PollView(poll: pollTimelineItem.item.poll.applying(pending),
+                         state: .full(isEditable: pollTimelineItem.item.isEditable), sender: pollTimelineItem.item.sender,
+                         isEnding: pending?.isEnding == true) { action in
                     switch action {
                     case .sendResponse(let answerIDs):
                         guard let pollStartID = pollTimelineItem.item.id.eventID else { return }
@@ -75,8 +78,7 @@ struct RoomPollsHistoryScreen: View {
                 }
             }
             .padding(.init(top: 12, leading: 12, bottom: 12, trailing: 12))
-            .background(.compound.bgCanvasDefaultLevel1)
-            .cornerRadius(12, corners: .allCorners)
+            .background(.compound.bgCanvasDefaultLevel1, in: .rect(cornerRadius: 12, style: .circular))
         }
     }
     
@@ -118,6 +120,7 @@ struct RoomPollsHistoryScreen_Previews: PreviewProvider, TestablePreview {
         let timelineController = TimelineControllerMock(.init(timelineItems: []))
         let roomProxyMockConfiguration = JoinedRoomProxyMockConfiguration(name: "Polls")
         return RoomPollsHistoryScreenViewModel(pollInteractionHandler: PollInteractionHandlerMock(),
+                                               roomProxy: JoinedRoomProxyMock(roomProxyMockConfiguration), // AGENT-PLATFORM (1.0.5)
                                                timelineController: timelineController,
                                                userIndicatorController: UserIndicatorControllerMock())
     }()
@@ -139,6 +142,7 @@ struct RoomPollsHistoryScreen_Previews: PreviewProvider, TestablePreview {
         
         let roomProxyMockConfiguration = JoinedRoomProxyMockConfiguration(name: "Polls", timelineStartReached: true)
         return RoomPollsHistoryScreenViewModel(pollInteractionHandler: PollInteractionHandlerMock(),
+                                               roomProxy: JoinedRoomProxyMock(roomProxyMockConfiguration), // AGENT-PLATFORM (1.0.5)
                                                timelineController: timelineController,
                                                userIndicatorController: UserIndicatorControllerMock())
     }()

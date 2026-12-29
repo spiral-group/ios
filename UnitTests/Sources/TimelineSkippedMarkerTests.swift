@@ -208,7 +208,7 @@ struct TimelineSkippedMarkerTests {
                                             timelineProxy: TimelineProxyMock(.init(timelineItemProvider: provider)),
                                             initialFocussedEventID: nil,
                                             timelineItemFactory: RoomTimelineItemFactory(userID: Self.me,
-                                                                                         attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder()),
+                                                                                         attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder(), permalinkBuilder: .mock),
                                                                                          stateEventStringBuilder: RoomStateEventStringBuilder(userID: Self.me)),
                                             mediaProvider: MediaProviderMock(.init()),
                                             userSettings: .mock())

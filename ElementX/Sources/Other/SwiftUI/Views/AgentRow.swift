@@ -74,7 +74,8 @@ struct AgentRow: View {
         SpiralAgentCard(name: title,
                         role: role,
                         status: presence,
-                        details: description) {
+                        details: description,
+                        separator: .listSeparator) {
             LoadableAvatarImage(url: avatarURL,
                                 name: title,
                                 contentID: avatarContentID,
@@ -160,7 +161,8 @@ struct AgentRow_Previews: PreviewProvider, TestablePreview, SpiralGatedPreview {
                                 name: "Anna Sampleton · assistant",
                                 subtitle: "@assistant-owner:spiral.md",
                                 role: "Your personal assistant",
-                                status: .online("Online")) {
+                                status: .online("Online"),
+                                separator: .listSeparator) {
                     LoadableAvatarImage(url: nil, name: "Anna Sampleton", contentID: "@assistant-owner:spiral.md",
                                         avatarSize: .user(on: .memberDetails), mediaProvider: nil)
                 } actions: {

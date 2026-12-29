@@ -180,7 +180,8 @@ struct InteractivePostCatalogScreenViewState: BindableState {
     var newTemplates: [SpiralCatalogItem] = []
     /// Every template packed as the room would receive it, by id — read once
     /// the catalogue arrives, so the page runs the template itself (§ 5.61).
-    var artifacts: [String: SpiralAppArtifact] = [:]
+    /// AGENT-PLATFORM (1.0.5): Rust's packing (`SpiralAppCatalog.artifact(of:)`), a post past the limit included.
+    var artifacts: [String: SpiralAppTemplatePacking] = [:]
     var threads: [InteractivePostThreadItem] = []
     var threadsLoad = InteractivePostCatalogLoad.loading
 
@@ -194,10 +195,18 @@ struct InteractivePostCatalogScreenViewState: BindableState {
     /// the app's language — uk, ru, or English for everyone else (question 412).
     var catalogueStills: [String: UIImage] = [:]
 
-    var bindings = InteractivePostCatalogScreenViewStateBindings()
+    var bindings = InteractivePostCatalogScreenViewStateBindings() {
+        didSet {
+            if bindings != oldValue { updateContent() }
+        }
+    }
+
+    /// The chips' sections, then the search, decide what shows: found once per change of the words, the chip or the
+    /// catalogue, as every redraw reads it.
+    private(set) var content = InteractivePostCatalogContent.shelves([])
 }
 
-struct InteractivePostCatalogScreenViewStateBindings {
+struct InteractivePostCatalogScreenViewStateBindings: Equatable {
     var searchQuery = ""
     /// The section chip chosen, nil for «All».
     var sectionID: String?
@@ -222,11 +231,15 @@ extension InteractivePostCatalogScreenViewState {
         shelvesPeople = people
         introduction = catalog.introduction()
         newTemplates = catalog.newItems()
+        updateContent()
     }
 
-    /// The chips' sections, then the search, decide what shows. Rust searches
-    /// (`SpiralCatalog.search`): nil is no search, an empty list found nothing.
-    var content: InteractivePostCatalogContent {
+    private mutating func updateContent() {
+        content = findContent()
+    }
+
+    /// Rust searches (`SpiralCatalog.search`): nil is no search, an empty list found nothing.
+    private func findContent() -> InteractivePostCatalogContent {
         guard let catalog else {
             return trimmedQuery.isEmpty ? .shelves(shelves) : .noResults(query: trimmedQuery)
         }
@@ -292,13 +305,13 @@ extension InteractivePostCatalogScreenViewState {
 
     /// Send goes once the template's files are here and every reader would open the post (the posts crate's limit).
     func canSend(_ template: SpiralCatalogItem) -> Bool {
-        artifacts[template.id]?.opensForReaders ?? false
+        if case .ready = artifacts[template.id] { true } else { false }
     }
 
     /// What a Send that is off says because the post is past what readers open, nil otherwise. Files on their way
     /// are no refusal: Send waits without a line.
     func sendRefusal(for template: SpiralCatalogItem) -> String? {
-        guard let artifact = artifacts[template.id], !artifact.opensForReaders else { return nil }
+        guard artifacts[template.id] == .tooLarge else { return nil }
         return SpiralAppPublisher.tooLargeToSendMessage
     }
 

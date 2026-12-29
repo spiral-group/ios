@@ -35,7 +35,7 @@ class RoomDetailsEditScreenViewModel: RoomDetailsEditScreenViewModelType, RoomDe
         self.appMediator = appMediator
         
         let roomAvatar = roomProxy.infoPublisher.value.avatarURL
-        let roomName = roomProxy.infoPublisher.value.displayName
+        let roomName = roomProxy.infoPublisher.value.editableName // AGENT-PLATFORM (1.0.5): an emptied chat's shown name is the app's own words
         let roomTopic = roomProxy.infoPublisher.value.topic
         let isSpace = roomProxy.infoPublisher.value.isSpace
         
@@ -43,6 +43,7 @@ class RoomDetailsEditScreenViewModel: RoomDetailsEditScreenViewModelType, RoomDe
                                                                     isSpace: isSpace,
                                                                     initialAvatarURL: roomAvatar,
                                                                     initialName: roomName ?? "",
+                                                                    displayName: roomProxy.infoPublisher.value.displayName, // AGENT-PLATFORM (1.0.5)
                                                                     initialTopic: roomTopic ?? "",
                                                                     avatarURL: roomAvatar,
                                                                     bindings: .init(name: roomName ?? "", topic: roomTopic ?? "")),

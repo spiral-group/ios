@@ -33,6 +33,9 @@ extension View {
     }
     
     /// A surface for a line that sits straight on the canvas, such as the date, when the canvas is the picture.
+    ///
+    /// A line that is hidden from accessibility only at times says so before its chip. Round the chip, `accessibilityHidden(false)`
+    /// brings back the shadow hidden inside it, and VoiceOver finds an image with no description beside the line.
     func chatBackgroundChip() -> some View {
         modifier(ChatBackgroundChipModifier())
     }

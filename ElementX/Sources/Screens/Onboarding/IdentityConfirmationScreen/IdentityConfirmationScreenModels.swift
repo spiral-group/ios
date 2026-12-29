@@ -32,6 +32,9 @@ struct IdentityConfirmationScreenViewState: BindableState {
     /// AGENT-PLATFORM (1.0.4, SDK spiral.28): «Sign out» in the toolbar, as on the first run; opened over a room to
     /// review a post's paused moves it offers «Close» instead, the room's flow having no sign-out of its own.
     var canSignOut = true
+    /// AGENT-PLATFORM (1.0.5, Q9): the account being confirmed, always shown, as Element X 26.12.3's account info card
+    /// is (drawn as Spiral's account row).
+    var account: UserProfile
     
     var bindings = IdentityConfirmationScreenBindings() // AGENT-PLATFORM (decision 314): the sign-out alert.
 }

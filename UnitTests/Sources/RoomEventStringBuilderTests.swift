@@ -17,7 +17,7 @@ struct RoomEventStringBuilderTests {
     init() {
         ownUserID = "@alice:matrix.org"
         let stateEventStringBuilder = RoomStateEventStringBuilder(userID: ownUserID)
-        let attributedStringBuilder = AttributedStringBuilder(mentionBuilder: MentionBuilder())
+        let attributedStringBuilder = AttributedStringBuilder(mentionBuilder: MentionBuilder(), permalinkBuilder: .mock)
         
         stringBuilder = RoomEventStringBuilder(stateEventStringBuilder: stateEventStringBuilder,
                                                messageEventStringBuilder: RoomMessageEventStringBuilder(attributedStringBuilder: attributedStringBuilder,
@@ -134,7 +134,7 @@ extension RoomEventStringBuilderTests {
     func aNoticePreviewsAsANoticeOnlyFromThisServersAgent() throws {
         let notice = try #require(SpiralNotice(msgtype: SpiralNotice.msgtype, data: #"{"com.spiral.notice":{"kind":"phrase_changed","device_name":"iPhone"}}"#))
         let stringBuilder = RoomEventStringBuilder(stateEventStringBuilder: RoomStateEventStringBuilder(userID: "@alice:spiral.md"),
-                                                   messageEventStringBuilder: RoomMessageEventStringBuilder(attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder()),
+                                                   messageEventStringBuilder: RoomMessageEventStringBuilder(attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder(), permalinkBuilder: .mock),
                                                                                                             style: .senderPrefixed,
                                                                                                             ownUserID: "@alice:spiral.md"),
                                                    shouldPrefixSenderName: true)
@@ -155,7 +155,7 @@ extension RoomEventStringBuilderTests {
     /// A template's post previews under the title its card shows, in the reader's language.
     @Test
     func aTemplatePostPreviewsUnderTheReadersTitle() {
-        let builder = RoomMessageEventStringBuilder(attributedStringBuilder: AttributedStringBuilder(mentionBuilder: PlainMentionBuilder()),
+        let builder = RoomMessageEventStringBuilder(attributedStringBuilder: AttributedStringBuilder(mentionBuilder: PlainMentionBuilder(), permalinkBuilder: .mock),
                                                     style: .plain,
                                                     ownUserID: "@alice:spiral.md",
                                                     templateTitle: { $0 == "tpl-tug-of-war" ? "Tug of war" : nil })

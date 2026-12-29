@@ -10,6 +10,7 @@ import Foundation
 enum SearchScreenViewModelAction {
     case presentRoom(roomID: String, eventID: String?)
     case cancel
+    case searchClosed // AGENT-PLATFORM (1.0.5)
 }
 
 enum SearchScreenMode: CaseIterable, Identifiable {
@@ -37,6 +38,10 @@ struct SearchScreenViewState: BindableState {
     var isLoadingMessages = false
     /// The query each mode last searched, so switching modes only re-searches when the query changed.
     var searchedQueries: [SearchScreenMode: String] = [:]
+    /// AGENT-PLATFORM (1.0.5): people from the user directory, shown under the chats (`peopleSection`).
+    var people = SearchScreenPeople()
+    /// AGENT-PLATFORM (1.0.5): the rooms of the direct chats in the room list, by the other person's user ID.
+    var directChats: [String: [String]] = [:]
     var bindings: SearchScreenViewStateBindings
     
     var isSearching: Bool {
@@ -65,6 +70,9 @@ struct SearchScreenViewStateBindings {
     
     /// Whether an open field went off screen. The system focuses an active field when it comes back, which nobody asked for.
     var isFieldReturning = false // AGENT-PLATFORM (Brief 0083)
+    
+    /// AGENT-PLATFORM (1.0.5): a person to confirm a new direct chat with, as Start chat does.
+    var personToInvite: UserToInvite?
 }
 
 enum SearchScreenViewAction: CustomStringConvertible {
@@ -72,11 +80,15 @@ enum SearchScreenViewAction: CustomStringConvertible {
     case submitQuery
     case selectRoom(roomID: String)
     case selectMessage(roomID: String, eventID: String)
+    case selectPerson(SearchScreenPerson) // AGENT-PLATFORM (1.0.5)
+    case startDirectChat(UserProfile) // AGENT-PLATFORM (1.0.5)
     case removeBreadcrumb(SearchScreenBreadcrumb)
     case clearBreadcrumbs
     case reachedTop
     case reachedBottom
     case cancel
+    /// AGENT-PLATFORM (1.0.5): the search field's dismissal has finished, so nothing is animating in Chats' stack.
+    case searchClosed
     
     var description: String {
         switch self {
@@ -84,11 +96,14 @@ enum SearchScreenViewAction: CustomStringConvertible {
         case .submitQuery: "submitQuery"
         case .selectRoom(let roomID): "selectRoom(\(roomID))"
         case .selectMessage(let roomID, let eventID): "selectMessage(\(roomID), \(eventID))"
+        case .selectPerson(let person): "selectPerson(\(person.id))" // AGENT-PLATFORM (1.0.5)
+        case .startDirectChat(let user): "startDirectChat(\(user.id))" // AGENT-PLATFORM (1.0.5)
         case .removeBreadcrumb: "removeBreadcrumb"
         case .clearBreadcrumbs: "clearBreadcrumbs"
         case .reachedTop: "reachedTop"
         case .reachedBottom: "reachedBottom"
         case .cancel: "cancel"
+        case .searchClosed: "searchClosed" // AGENT-PLATFORM (1.0.5)
         }
     }
 }
@@ -192,12 +207,14 @@ struct SearchScreenMessage: Identifiable, Equatable {
                          kind: .audio)
         case .image(let content):
             return .init(title: content.caption ?? content.filename,
-                         details: mediaDetails(filename: content.filename, fileSize: content.imageInfo.fileSize),
-                         kind: .image(thumbnail: content.thumbnailInfo ?? content.imageInfo, blurhash: content.blurhash))
+                         details: mediaDetails(filename: content.filename, fileSize: content.imageInfo.fileSize.map(UInt.init)),
+                         kind: .image(thumbnail: content.imageInfo.thumbnailSource ?? content.source,
+                                      size: content.imageInfo.thumbnailInfo?.size ?? content.imageInfo.size,
+                                      blurhash: content.imageInfo.blurhash))
         case .video(let content):
             return .init(title: content.caption ?? content.filename,
                          details: mediaDetails(filename: content.filename, fileSize: content.videoInfo.fileSize),
-                         kind: .video(thumbnail: content.thumbnailInfo, blurhash: content.blurhash))
+                         kind: .video(thumbnail: content.thumbnailSource, size: content.thumbnailInfo?.size, blurhash: content.blurhash))
         case .text, .notice, .emote, .voice, .location, .gallery:
             return nil
         }
@@ -216,8 +233,8 @@ struct SearchScreenMediaPreview: Equatable {
     enum Kind: Equatable {
         case file
         case audio
-        case image(thumbnail: ImageInfoProxy?, blurhash: String?)
-        case video(thumbnail: ImageInfoProxy?, blurhash: String?)
+        case image(thumbnail: MediaSourceProxy, size: CGSize?, blurhash: String?)
+        case video(thumbnail: MediaSourceProxy?, size: CGSize?, blurhash: String?)
     }
     
     let title: String

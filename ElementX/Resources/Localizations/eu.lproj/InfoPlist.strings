@@ -1,4 +1,5 @@
 "NSCameraUsageDescription" = "Bideo-deiak egiteko, eta argazkiak edo bideoak egin eta mezu gisa bidaltzeko, Spiralek kamerarako sarbidea behar du.";
+"NSContactsUsageDescription" = "Spiralek zure kontaktuetatik nor dagoen hemen erakusten du. Haien zenbakien hashak bakarrik bidaltzen ditu, inoiz ez izenak edo zenbakiak berak.";
 "NSFaceIDUsageDescription" = "Aplikaziora sartzeko Face ID erabiltzen da.";
 "NSMicrophoneUsageDescription" = "To make calls, and to record and send messages with audio, Spiral needs to access the microphone.";
 "NSPhotoLibraryUsageDescription" = "This lets you save images and videos to your photo library.";

@@ -31,6 +31,13 @@ RUNTIME="com.apple.CoreSimulator.SimRuntime.iOS-27-2"
 source Tools/Scripts/test-simulator.sh
 prepare_test_simulator "$SIM_NAME" "$DEVICE_TYPE" "$RUNTIME"
 
+# AGENT-PLATFORM: iOS 26+ minimises the software keyboard whenever
+# CoreSimulator reports a hardware one, which nothing in the device decides:
+# four screenshots with a keyboard then fail on some days (2026-12-29). Read
+# at the app's launch, so no reboot is needed. Prediction stays on: the
+# references show its bar.
+xcrun simctl spawn "$UDID" defaults write com.apple.keyboard.preferences AutomaticMinimizationEnabled -bool false
+
 echo "Running UITests on $SIM_NAME ($UDID)…"
 xcodebuild test \
     -project ElementX.xcodeproj \

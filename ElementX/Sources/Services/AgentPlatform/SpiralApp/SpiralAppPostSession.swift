@@ -61,20 +61,24 @@ final class SpiralAppPostSession: SpiralAppSessionProtocol {
     /// asks, so a join or leave while a post is mounted reached nobody until
     /// this asked for it.
     var membersPublisher: AnyPublisher<[String: Any], Never> {
-        let mediaProvider = mediaProvider
+        Self.peopleChanges(in: roomProxy, mediaProvider: mediaProvider)
+    }
+
+    /// `membersPublisher` of any room: a preview's follows the room it is for (`SpiralAppPreviewPeople`).
+    static func peopleChanges(in roomProxy: JoinedRoomProxyProtocol, mediaProvider: MediaProviderProtocol?) -> AnyPublisher<[String: Any], Never> {
         let ownUserID = roomProxy.ownUserID
         let refreshOnCountChange = roomProxy.infoPublisher
             .map(\.joinedMembersCount)
             .removeDuplicates()
             .dropFirst()
-            .handleEvents(receiveOutput: { [roomProxy] _ in Task { await roomProxy.updateMembers() } })
+            .handleEvents(receiveOutput: { _ in Task { await roomProxy.updateMembers() } })
             .compactMap { _ -> [String]? in nil }
         let people = roomProxy.membersPublisher
             .map { members in Self.people(in: members, ownUserID: ownUserID).map(\.userID).sorted() }
             .removeDuplicates()
             .dropFirst()
         return people.merge(with: refreshOnCountChange)
-            .flatMap { [roomProxy] _ in
+            .flatMap { _ in
                 Future<[String: Any], Never> { promise in
                     Task {
                         let payload = await Self.membersPayload(roomProxy.membersPublisher.value, ownUserID: ownUserID, mediaProvider: mediaProvider)

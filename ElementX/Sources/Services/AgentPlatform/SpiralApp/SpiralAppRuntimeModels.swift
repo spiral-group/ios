@@ -6,72 +6,16 @@
 // scheme handler and the pool so those two files stay about one thing each.
 //
 
-import CryptoKit
 import Foundation
 import MatrixRustSDK
 
-/// A capability an app may be granted. v1 is exactly four, and none of them
-/// acts outside the post — which is what makes rendering without a tap safe
-/// (ADR-0007 § 4.6).
-nonisolated enum SpiralAppCapability: String, CaseIterable {
-    case appContextRead = "app.context.read"
-    case membersBasicRead = "members.basic.read"
-    case stateSharedRead = "state.shared.read"
-    case stateSharedWrite = "state.shared.write"
-    /// This phone's own corner of the post, for a sealed move (§ 5.78). Reads
-    /// nothing about the room and sends nothing to it.
-    case statePrivateRead = "state.private.read"
-    case statePrivateWrite = "state.private.write"
-    /// A clock the room agrees on, more or less. See `SpiralAppSessionProtocol.time`.
-    case timeRead = "time.read"
-
-    /// The tap answered in the hand. Writes nothing, reads nothing.
-    case uiHaptic = "ui.haptic"
-    /// "Give me the whole screen" — a board in a 322-point row becomes a game.
-    case uiExpand = "ui.expand"
-
-    #if DEBUG
-    /// Carries the Brief 0066 probe's findings out of the sandboxed frame.
-    ///
-    /// The frame is genuinely opaque — its report cannot be read from the
-    /// shell — so it travels the normal validated path instead of a side
-    /// channel. Never in ``production``, and the case does not exist at all
-    /// in a release build.
-    case spikeReport = "spike.report"
-    #endif
-
-    /// What a real post may be granted.
-    ///
-    /// Deliberately **not** `allCases`: in a DEBUG build that would include
-    /// `spikeReport`, and a mount built from it would hand a production app
-    /// the spike channel.
-    static var production: [SpiralAppCapability] {
-        [.appContextRead, .membersBasicRead, .stateSharedRead, .stateSharedWrite,
-         .statePrivateRead, .statePrivateWrite, .timeRead, .uiHaptic, .uiExpand]
-    }
-
-    /// Resolve what a manifest asks for against what the host will give.
-    ///
-    /// The manifest is a REQUEST (design § 5.12). Returning `nil` refuses the
-    /// whole mount rather than granting the intersection: an app written
-    /// against a capability it will not get would run half-working, and a
-    /// half-working app is harder to diagnose than one that did not start —
-    /// especially inside a frame whose console reaches nothing.
-    static func granted(requestedBy manifest: SpiralAppManifest,
-                        from allowed: [SpiralAppCapability]) -> [SpiralAppCapability]? {
-        var granted: [SpiralAppCapability] = []
-
-        for name in manifest.capabilities {
-            guard let capability = SpiralAppCapability(rawValue: name),
-                  allowed.contains(capability) else {
-                MXLog.error("[SpiralApp] \(manifest.appID) asks for \(name), which this runtime does not grant")
-                return nil
-            }
-            granted.append(capability)
-        }
-
-        return granted
-    }
+/// What a mount verdict reads as the post's runtime (`SpiralAppArtifact.mountVerdict`).
+// AGENT-PLATFORM (1.0.5, `fix/1.0.5-post-reader-in-rust`): explicit, so a fetched post can't be judged as a preview.
+nonisolated enum SpiralAppJudged: Equatable {
+    /// A post someone sent: its event's `runtime`, as the timeline read it.
+    case event(String)
+    /// A post this phone packed to look at (a draft, a template): no event, so the manifest's runtime stands for it.
+    case preview
 }
 
 /// An immutable artifact: a manifest and the module a model wrote, addressed
@@ -81,31 +25,67 @@ nonisolated enum SpiralAppCapability: String, CaseIterable {
 /// bytes hash to the value the Matrix event claimed, so a compromised media
 /// repository cannot swap the code out from under an approved post.
 ///
-/// The digest covers the PACKED container, not the module alone — otherwise a
-/// manifest could be swapped for one asking for different capabilities while
-/// the digest still matched the code.
-/// `nonisolated` because verifying is CPU work — a SHA-256 over the whole
-/// artifact and a container parse — that must not happen on the main actor,
-/// and because a mount is decided off it. Same reasoning as `SpiralAppPost`.
+/// AGENT-PLATFORM (1.0.5, `fix/1.0.5-post-reader-in-rust`): opened by Rust (`spiralPostOpen`: the size, the digest,
+/// only then the container and its manifest), as on Android. Which manifest runs, with what, is Rust's mount verdict
+/// (`mountVerdict`); nothing here reads the manifest's fields for a rule.
 nonisolated struct SpiralAppArtifact: Equatable {
     /// Lowercase hex SHA-256 of the packed container, as it appears in the event.
     let digest: String
-    /// What the artifact declares about itself.
-    let manifest: SpiralAppManifest
+    /// What the artifact declares about itself, as Rust read it. Which of its fields a post must have is the verdict's.
+    let manifest: SpiralPostManifest
     /// The entry module, UTF-8.
     let source: Data
-    /// The packed container's size: what a reader weighs before it opens it.
-    let packedByteCount: Int
+    /// Whether the module is compiled already, so the frame need not load
+    /// the compiler. Not trust: the frame checks its imports all the same.
+    let isCompiled: Bool
 
-    /// Whether every reader opens it (the posts crate's limit, 2 MiB). One
-    /// past it is a post nobody could open, so it is refused before Send.
-    var opensForReaders: Bool {
-        spiralPostArtifactOpens(byteCount: UInt64(packedByteCount))
+    init(_ artifact: SpiralPostArtifact) {
+        digest = artifact.digest
+        manifest = artifact.manifest
+        source = artifact.source
+        isCompiled = artifact.isCompiled
     }
 
-    /// Runtime contract the artifact declares. Matched against the shell's.
-    var runtimeVersion: String {
-        manifest.runtime
+    /// Open packed bytes under a claimed digest: Rust's `spiralPostOpen`. Digest first, parse second, so unverified
+    /// bytes never reach a reader. Every refusal is final: the same bytes are refused the same way every time.
+    static func open(packed: Data, claimedDigest: String) -> Result<SpiralAppArtifact, SpiralArtifactRefusal> {
+        do {
+            return try .success(SpiralAppArtifact(spiralPostOpen(packed: packed, claimedSha256: claimedDigest)))
+        } catch let refusal as SpiralArtifactRefusal {
+            MXLog.error("[SpiralApp] an artifact claiming \(claimedDigest) was refused: \(refusal)")
+            return .failure(refusal)
+        } catch {
+            // A Rust panic, not a refusal: the bytes said nothing.
+            MXLog.error("[SpiralApp] Rust failed to open an artifact: \(error)")
+            return .failure(.ManifestUnreadable)
+        }
+    }
+
+    /// Packed by Rust (`spiralPostPack`) under its own digest and opened: for a post this phone makes itself to look
+    /// at (the layout lab, previews, benches), never for what a reader receives. Nil when Rust packs nothing.
+    static func packedHere(manifestJSON: String, entry: String = "app.jsx", source: String) -> (packed: Data, artifact: SpiralAppArtifact)? {
+        guard let packed = try? spiralPostPack(manifestJson: manifestJSON, entry: entry, source: Data(source.utf8)),
+              case .success(let artifact) = open(packed: packed, claimedDigest: spiralPostDigest(packed: packed)) else {
+            return nil
+        }
+        return (packed, artifact)
+    }
+
+    /// Whether this build runs it, and with what: Rust's one rule for the event's runtime, the manifest's runtime,
+    /// its `app_id`, its capabilities and the grant (`spiralPostMountVerdict`). A fetched post is judged by its
+    /// event's runtime; a preview has no event, and its manifest stands for one (Rust's pack wrote the post's runtime
+    /// from it). No default: a caller says which it is.
+    func mountVerdict(_ judged: SpiralAppJudged) -> SpiralPostMountVerdict {
+        let eventRuntime = switch judged {
+        case .event(let runtime): runtime
+        case .preview: manifest.runtime ?? ""
+        }
+        return spiralPostMountVerdict(eventRuntime: eventRuntime, manifest: manifest)
+    }
+
+    /// The generation thread the post came from, when its manifest names one (inside the digest).
+    var origin: SpiralAppOrigin? {
+        manifest.origin.map { SpiralAppOrigin(roomID: $0.roomId, threadRootEventID: $0.threadRoot) }
     }
 
     /// Host component of the artifact's origin.
@@ -117,35 +97,6 @@ nonisolated struct SpiralAppArtifact: Equatable {
     var originHost: String {
         "a-\(digest)"
     }
-
-    /// Hex SHA-256 of packed bytes — an artifact's identity.
-    static func digest(of packed: Data) -> String {
-        SHA256.hash(data: packed).map { String(format: "%02x", $0) }.joined()
-    }
-
-    /// Verify packed bytes against a claimed digest, then read them.
-    ///
-    /// Digest first, parse second, and the order matters: parsing unverified
-    /// bytes means running a parser over whatever a media repository chose to
-    /// return.
-    ///
-    /// - Returns: the artifact, or `nil` when the bytes do not match or are
-    ///   not a container — the caller must treat `nil` as "refuse to run",
-    ///   never as "try anyway".
-    static func verified(packed: Data, claimedDigest: String) -> SpiralAppArtifact? {
-        let actual = digest(of: packed)
-        guard actual == claimedDigest.lowercased() else {
-            MXLog.error("[SpiralApp] artifact digest mismatch: claimed \(claimedDigest), got \(actual)")
-            return nil
-        }
-
-        guard let container = SpiralAppContainer.unpack(packed) else { return nil }
-
-        return SpiralAppArtifact(digest: actual,
-                                 manifest: container.manifest,
-                                 source: container.source,
-                                 packedByteCount: packed.count)
-    }
 }
 
 /// One app instance being mounted into a pooled web view.
@@ -154,7 +105,11 @@ nonisolated struct SpiralAppMount: Equatable {
     /// production, a synthetic value in the spike.
     let instanceID: String
     let artifact: SpiralAppArtifact
-    let capabilities: [SpiralAppCapability]
+    /// AGENT-PLATFORM (1.0.5): the wire names of what Rust's verdict granted (`spiralPostCapabilityName`); a test
+    /// harness may add its own channel (`spike.report`), which no post is ever granted.
+    let capabilities: [String]
+    /// The runtime the frame is told it runs on: the verdict's (the manifest's, a blank one read as `1`).
+    let runtime: String
     /// Whose phone this is. Handed to the app at mount rather than through a
     /// round trip, because it needs it in render to find its own namespace
     /// under `by.<viewerID>` (owned paths). The spike and the harness pass

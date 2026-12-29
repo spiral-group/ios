@@ -32,7 +32,7 @@ struct SpiralAppArtifactStoreTests {
         let result = await store.artifact(for: Self.post(digest: packed.digest))
 
         let artifact = try #require(try? result.get())
-        #expect(artifact.manifest.appID == "conformance")
+        #expect(artifact.manifest.appId == "conformance")
         #expect(artifact.digest == packed.digest)
     }
 
@@ -87,15 +87,16 @@ struct SpiralAppArtifactStoreTests {
         #expect(result.failure == .unavailable)
     }
 
-    /// The server has no such file: it won't come back, so the post can't open (operator 2026-12-07, as Android).
+    /// The server has no such file: it won't come back, so the post can't open (operator 2026-12-07, as Android), and
+    /// it says so apart from bytes that aren't the post's (D10, operator 2026-12-21).
     @Test
-    func aFileTheServerDoesNotHaveIsRefused() async throws {
+    func aFileTheServerDoesNotHaveIsNotFound() async throws {
         let packed = try #require(SpiralAppTestArtifacts.conformance)
         let store = SpiralAppArtifactStore(fetch: FetchSpy(failing: .NotFound).fetch)
 
         let result = await store.artifact(for: Self.post(digest: packed.digest))
 
-        #expect(result.failure == .refused)
+        #expect(result.failure == .notFound)
     }
 
     /// The key or the hash the post gives doesn't open the bytes: not this artifact.

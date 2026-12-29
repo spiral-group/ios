@@ -110,7 +110,7 @@ struct SpiralAgentMarkdownTests {
     
     private let factory = RoomTimelineItemFactory(userID: "@alice:spiral.md",
                                                   attributedStringBuilder: AttributedStringBuilder(cacheKey: "SpiralAgentMarkdownTests",
-                                                                                                   mentionBuilder: MentionBuilder()),
+                                                                                                   mentionBuilder: MentionBuilder(), permalinkBuilder: .mock),
                                                   stateEventStringBuilder: RoomStateEventStringBuilder(userID: "@alice:spiral.md"))
     
     @Test

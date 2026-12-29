@@ -1,4 +1,5 @@
 "NSCameraUsageDescription" = "Spiral でビデオ通話を行ったり、写真や動画を撮影して送信したりするには、カメラへのアクセス権限が必要です。";
+"NSContactsUsageDescription" = "Spiralは、連絡先の誰がここにいるかを表示します。送信するのは番号のハッシュだけで、名前や番号そのものは送信しません。";
 "NSFaceIDUsageDescription" = "アカウントのアクセスを保護するためにFace IDを使用します。";
 "NSMicrophoneUsageDescription" = "通話を行ったり、音声メッセージを録音して送信したりするためには、Spiral がマイクへのアクセスを許可されている必要があります。";
 "NSPhotoLibraryUsageDescription" = "端末のライブラリに画像と動画を保存することができるようになります。";

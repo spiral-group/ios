@@ -193,8 +193,8 @@ struct SpiralAppLayoutLabScreen: View {
         mounted = nil
 
         let manifest = #"{"app_id":"lab-\#(module.id)","runtime":"1","entry":"app.jsx","aspect":"\#(module.aspect)","state_channel":"matrix","capabilities":["app.context.read","members.basic.read","state.shared.read","state.shared.write","time.read","ui.haptic","ui.expand"],"limits":{"max_state_bytes":16384}}"#
-        let packed = SpiralAppContainer.pack(manifestJSON: manifest, entry: "app.jsx", source: module.source)
-        guard let artifact = SpiralAppArtifact.verified(packed: packed, claimedDigest: SpiralAppArtifact.digest(of: packed)) else {
+        // AGENT-PLATFORM (1.0.5): packed and opened by Rust.
+        guard let artifact = SpiralAppArtifact.packedHere(manifestJSON: manifest, source: module.source)?.artifact else {
             status = "\(module.id): could not build the artifact."
             return
         }

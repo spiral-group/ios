@@ -28,6 +28,8 @@ class DeactivateAccountScreenViewModel: DeactivateAccountScreenViewModelType, De
     private let clientProxy: ClientProxyProtocol
     private let userIndicatorController: UserIndicatorControllerProtocol
     private let spiralDeletion: SpiralAccountDeletion? // AGENT-PLATFORM (Brief 0078)
+    /// AGENT-PLATFORM (1.0.5, Q9 review): the account's removal, asked for while the request is out.
+    private let setRemovalExpected: @MainActor (_ expected: Bool) -> Void
     
     private let actionsSubject: PassthroughSubject<DeactivateAccountScreenViewModelAction, Never> = .init()
     var actionsPublisher: AnyPublisher<DeactivateAccountScreenViewModelAction, Never> {
@@ -37,10 +39,12 @@ class DeactivateAccountScreenViewModel: DeactivateAccountScreenViewModelType, De
     init(clientProxy: ClientProxyProtocol,
          mediaProvider: MediaProviderProtocol? = nil, // AGENT-PLATFORM (1.0.4): the account's avatar
          userIndicatorController: UserIndicatorControllerProtocol,
-         spiralDeletion: SpiralAccountDeletion? = nil) { // AGENT-PLATFORM (Brief 0078)
+         spiralDeletion: SpiralAccountDeletion? = nil, // AGENT-PLATFORM (Brief 0078)
+         setRemovalExpected: @escaping @MainActor (_ expected: Bool) -> Void = { _ in }) { // AGENT-PLATFORM (1.0.5, Q9 review)
         self.clientProxy = clientProxy
         self.userIndicatorController = userIndicatorController
         self.spiralDeletion = spiralDeletion
+        self.setRemovalExpected = setRemovalExpected
         
         super.init(initialViewState: DeactivateAccountScreenViewState(account: clientProxy.userProfilePublisher.value, // AGENT-PLATFORM (1.0.4)
                                                                       isSpiralAccount: spiralDeletion != nil),
@@ -129,7 +133,7 @@ class DeactivateAccountScreenViewModel: DeactivateAccountScreenViewModelType, De
     }
     
     /// «Alice (@alice:spiral.md)», or the ID alone when the account has no display name or only spaces: the row's
-    /// name (`DeactivateAccountScreenViewState.accountDisplayName`). The name is a bidi isolate, so a right-to-left
+    /// name (`SpiralAccountRow.name`). The name is a bidi isolate, so a right-to-left
     /// override in it can't reorder the ID after it.
     static func accountName(displayName: String?, userID: String) -> String {
         guard let displayName = DeactivateAccountScreenViewState.normalisedName(displayName) else {
@@ -168,6 +172,8 @@ class DeactivateAccountScreenViewModel: DeactivateAccountScreenViewModelType, De
                                                               persistent: true))
         MXLog.warning("Deleting the Spiral account.")
         deletion.platformSync?.stopForASignOutRequest()
+        // AGENT-PLATFORM (1.0.5, Q9 review): the server ends the session before it answers; that isn't a remote logout.
+        setRemovalExpected(true)
         
         switch await deletion.agentPlatformService.deleteAccount() {
         case .success:
@@ -177,6 +183,7 @@ class DeactivateAccountScreenViewModel: DeactivateAccountScreenViewModelType, De
             deletion.accountDeleted()
         case .failure(let error):
             MXLog.error("Spiral account deletion failed: \(error)")
+            setRemovalExpected(false) // AGENT-PLATFORM (1.0.5, Q9 review)
             deletion.platformSync?.startAgainAfterAFailedSignOutRequest()
             userIndicatorController.retractIndicatorWithId(deactivatingIndicatorID)
             state.bindings.alertInfo = .init(id: .deactivationFailed,
@@ -192,6 +199,7 @@ class DeactivateAccountScreenViewModel: DeactivateAccountScreenViewModelType, De
                                                               persistent: true))
         
         MXLog.warning("Deactivating account.")
+        setRemovalExpected(true) // AGENT-PLATFORM (1.0.5, Q9 review): as the Spiral account's deletion.
         
         switch await clientProxy.deactivateAccount(password: state.bindings.password, eraseData: state.bindings.eraseData) {
         case .success:
@@ -200,6 +208,7 @@ class DeactivateAccountScreenViewModel: DeactivateAccountScreenViewModelType, De
             return
         case .failure(let failure):
             MXLog.info("Deactivation failed \(failure).")
+            setRemovalExpected(false) // AGENT-PLATFORM (1.0.5, Q9 review)
             state.bindings.alertInfo = .init(id: .deactivationFailed,
                                              title: L10n.errorUnknown,
                                              message: String(describing: failure))

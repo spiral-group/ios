@@ -15,13 +15,13 @@ nonisolated struct FeedDraft: Equatable, Codable {
     let idempotencyKey: UUID
 }
 
-/// The feed rules built into this app (the rules sheet's text). Lane L sets
-/// the real date with the legal text; it must equal the server's
-/// `FEED_RULES_VERSION`, which `POST /feed/rules/accept` checks.
+/// The feed rules built into this app (the rules sheet's text): the version is the date the text was approved.
+/// `POST /feed/rules/accept` takes only the server's `FEED_RULES_OLDEST` and `FEED_RULES_NEWEST`, so a new
+/// text ships in the server first. The wire names the oldest, which alone is enough to post.
 nonisolated enum FeedRules {
-    static let version = "2026-10-27"
+    static let version = "2026-12-20"
 
-    /// The server's current rules are newer than the ones this app shows:
+    /// The oldest rules the server takes are newer than the ones this app shows:
     /// accepting ours would be refused, so the person is asked to update.
     /// Versions are ISO dates, so they compare as strings.
     static func isOutdated(serverVersion: String?) -> Bool {

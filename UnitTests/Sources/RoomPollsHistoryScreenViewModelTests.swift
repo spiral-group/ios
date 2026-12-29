@@ -6,6 +6,7 @@
 // Please see LICENSE files in the repository root for full details.
 //
 
+import Combine
 import Foundation
 @testable import Spiral
 import Testing
@@ -15,13 +16,15 @@ struct RoomPollsHistoryScreenViewModelTests {
     var viewModel: RoomPollsHistoryScreenViewModelProtocol!
     var interactionHandler: PollInteractionHandlerMock!
     var timelineController: TimelineControllerMock!
+    let userIndicatorController = UserIndicatorControllerMock()
     
     init() throws {
         interactionHandler = PollInteractionHandlerMock()
         timelineController = TimelineControllerMock(.init())
         viewModel = RoomPollsHistoryScreenViewModel(pollInteractionHandler: interactionHandler,
+                                                    roomProxy: JoinedRoomProxyMock(.init()),
                                                     timelineController: timelineController,
-                                                    userIndicatorController: UserIndicatorControllerMock())
+                                                    userIndicatorController: userIndicatorController)
     }
     
     @Test
@@ -122,11 +125,10 @@ struct RoomPollsHistoryScreenViewModelTests {
     
     @Test
     func endPollFailure() async throws {
-        let deferred = deferFulfillment(viewModel.context.$viewState) { value in
-            value.bindings.alertInfo != nil
-        }
+        let toasts = toastTitles() // AGENT-PLATFORM (1.0.5): said in a toast, as in the timeline.
+        let deferred = deferFulfillment(toasts) { $0 == L10n.errorUnknown }
         
-        interactionHandler.endPollPollStartIDReturnValue = .failure(SDKError.generic)
+        interactionHandler.endPollPollStartIDReturnValue = .failure(.failed)
         viewModel.context.send(viewAction: .end(pollStartID: "somePollID"))
         
         try await deferred.fulfill()
@@ -151,11 +153,10 @@ struct RoomPollsHistoryScreenViewModelTests {
     
     @Test
     func sendPollResponseFailure() async throws {
-        let deferred = deferFulfillment(viewModel.context.$viewState) { value in
-            value.bindings.alertInfo != nil
-        }
+        let toasts = toastTitles() // AGENT-PLATFORM (1.0.5): said in a toast, as in the timeline.
+        let deferred = deferFulfillment(toasts) { $0 == L10n.errorUnknown }
         
-        interactionHandler.sendPollResponsePollStartIDAnswerIDsReturnValue = .failure(SDKError.generic)
+        interactionHandler.sendPollResponsePollStartIDAnswerIDsReturnValue = .failure(.failed)
         viewModel.context.send(viewAction: .sendPollResponse(pollStartID: "somePollID", answerIDs: ["someOptionID"]))
         
         try await deferred.fulfill()
@@ -174,14 +175,52 @@ struct RoomPollsHistoryScreenViewModelTests {
             switch action {
             case .editPoll(let pollStartID, let poll):
                 expectedPollStartID == pollStartID && expectedPoll == poll
+            case .presentResolveSendFailure:
+                false
             }
         }
         
         viewModel.context.send(viewAction: .edit(pollStartID: expectedPollStartID, poll: expectedPoll))
         try await deferred.fulfill()
     }
-}
-
-private enum SDKError: Error {
-    case generic
+    
+    // AGENT-PLATFORM (1.0.5): the timeline shows a vote and an end from the list at once, so one that fails must be told.
+    @Test("A vote or an end that fails after the polls list closed is still told", arguments: [true, false])
+    func failureAfterTheListClosedIsTold(isVote: Bool) async throws {
+        var finish: CheckedContinuation<Result<Void, SpiralDirectSendFailure>, Never>?
+        let (started, startedContinuation) = AsyncStream<Void>.makeStream()
+        interactionHandler.sendPollResponsePollStartIDAnswerIDsClosure = { _, _ in
+            await withCheckedContinuation {
+                finish = $0
+                startedContinuation.yield()
+            }
+        }
+        interactionHandler.endPollPollStartIDClosure = { _ in
+            await withCheckedContinuation {
+                finish = $0
+                startedContinuation.yield()
+            }
+        }
+        var list: RoomPollsHistoryScreenViewModel? = .init(pollInteractionHandler: interactionHandler,
+                                                           roomProxy: JoinedRoomProxyMock(.init()),
+                                                           timelineController: timelineController,
+                                                           userIndicatorController: userIndicatorController)
+        list?.context.send(viewAction: isVote ? .sendPollResponse(pollStartID: "somePollID", answerIDs: ["a"]) : .end(pollStartID: "somePollID"))
+        var starts = started.makeAsyncIterator()
+        _ = await starts.next()
+        
+        list = nil // The person went back to the chat.
+        let toasts = toastTitles()
+        let deferred = deferFulfillment(toasts) { $0 == L10n.errorUnknown }
+        finish?.resume(returning: .failure(.failed))
+        
+        try await deferred.fulfill()
+    }
+    
+    /// The titles of what the person is told from now on.
+    private func toastTitles() -> AnyPublisher<String, Never> {
+        let titles = PassthroughSubject<String, Never>()
+        userIndicatorController.submitIndicatorDelayClosure = { indicator, _ in titles.send(indicator.title) }
+        return titles.eraseToAnyPublisher()
+    }
 }

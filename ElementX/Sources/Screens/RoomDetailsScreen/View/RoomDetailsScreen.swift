@@ -633,7 +633,7 @@ struct RoomDetailsScreen_Previews: PreviewProvider, TestablePreview, SpiralGated
                      analyticsService: AnalyticsServiceMock(.init()),
                      userIndicatorController: UserIndicatorControllerMock(),
                      notificationSettingsProxy: notificationSettingsProxy,
-                     attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder()))
+                     attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder(), permalinkBuilder: .mock))
     }
     
     private static func makeSimpleRoomViewModel(id: String = "!simple_room:spiral.md", successor: SuccessorRoom? = nil) -> RoomDetailsScreenViewModel { // AGENT-PLATFORM
@@ -662,7 +662,7 @@ struct RoomDetailsScreen_Previews: PreviewProvider, TestablePreview, SpiralGated
                      analyticsService: AnalyticsServiceMock(.init()),
                      userIndicatorController: UserIndicatorControllerMock(),
                      notificationSettingsProxy: notificationSettingsProxy,
-                     attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder()))
+                     attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder(), permalinkBuilder: .mock))
     }
     
     private static func makeDMViewModel(verificationState: UserIdentityVerificationState, // AGENT-PLATFORM (Brief 0083)
@@ -709,6 +709,6 @@ struct RoomDetailsScreen_Previews: PreviewProvider, TestablePreview, SpiralGated
                      analyticsService: AnalyticsServiceMock(.init()),
                      userIndicatorController: UserIndicatorControllerMock(),
                      notificationSettingsProxy: notificationSettingsProxy,
-                     attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder()))
+                     attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder(), permalinkBuilder: .mock))
     }
 }

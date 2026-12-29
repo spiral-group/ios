@@ -14,6 +14,7 @@ import Testing
 import UIKit
 
 @MainActor
+@Suite(.streamedStores)
 struct FeedScreenViewModelTests {
     private let service = FeedServiceMock()
     private let ignoredUsers = CurrentValueSubject<[String]?, Never>([])
@@ -995,6 +996,7 @@ struct FeedScreenViewModelTests {
 /// once more; one the person asked for says "slow down". Either way what is on
 /// screen stays, and a refusal is never "empty" or "not available".
 @MainActor
+@Suite(.streamedStores)
 struct FeedReadWindowTests {
     private let service = FeedServiceMock()
     private let clientProxy = ClientProxyMock(.init(userID: "@me:spiral.md"))

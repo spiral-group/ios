@@ -670,7 +670,7 @@
 			<string>%1$d عضو</string>
 		</dict>
 	</dict>
-	<key>screen_agent_detail_verification_banner</key>
+	<key>screen_calls_delete_several_title</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
 		<string>%#@COUNT@</string>
@@ -681,17 +681,41 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>d</string>
 			<key>zero</key>
-			<string>%1$d طلب تحقق بانتظارك</string>
+			<string>هل تريد حذف هذه المكالمات؟</string>
 			<key>one</key>
-			<string>%1$d طلب تحقق بانتظارك</string>
+			<string>هل تريد حذف هذه المكالمة؟</string>
 			<key>two</key>
-			<string>%1$d طلبا تحقق بانتظارك</string>
+			<string>هل تريد حذف هاتين المكالمتين؟</string>
 			<key>few</key>
-			<string>%1$d طلبات تحقق بانتظارك</string>
+			<string>هل تريد حذف هذه المكالمات (%1$d)؟</string>
 			<key>many</key>
-			<string>%1$d طلب تحقق بانتظارك</string>
+			<string>هل تريد حذف %1$d مكالمة؟</string>
 			<key>other</key>
-			<string>%1$d طلب تحقق بانتظارك</string>
+			<string>هل تريد حذف %1$d مكالمة؟</string>
+		</dict>
+	</dict>
+	<key>screen_invite_people_invited_total</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@COUNT@</string>
+		<key>COUNT</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>zero</key>
+			<string>تمت دعوة %1$d شخص</string>
+			<key>one</key>
+			<string>تمت دعوة شخص واحد</string>
+			<key>two</key>
+			<string>تمت دعوة شخصين</string>
+			<key>few</key>
+			<string>تمت دعوة %1$d أشخاص</string>
+			<key>many</key>
+			<string>تمت دعوة %1$d شخصًا</string>
+			<key>other</key>
+			<string>تمت دعوة %1$d شخص</string>
 		</dict>
 	</dict>
 </dict>

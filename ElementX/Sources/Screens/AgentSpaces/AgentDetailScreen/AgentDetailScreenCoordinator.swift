@@ -21,7 +21,6 @@ struct AgentDetailScreenCoordinatorParameters {
 enum AgentDetailScreenCoordinatorAction {
     case selectRoom(AgentRoomEntry)
     case showEdit
-    case showVerification(id: String)
     case showActivity
     case showUsage
     case showQueue
@@ -62,8 +61,6 @@ final class AgentDetailScreenCoordinator: CoordinatorProtocol {
                 self?.actionsSubject.send(.selectRoom(room))
             case .showEdit:
                 self?.actionsSubject.send(.showEdit)
-            case .showVerification(let id):
-                self?.actionsSubject.send(.showVerification(id: id))
             case .showActivity:
                 self?.actionsSubject.send(.showActivity)
             case .showUsage:

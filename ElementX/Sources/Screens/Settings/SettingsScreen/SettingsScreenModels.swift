@@ -14,12 +14,13 @@ enum SettingsScreenViewModelAction {
     // AGENT-PLATFORM (1.0.4, multi-account iOS-5): upstream's account list, in Spiral's Settings.
     case addAccount
     case switchAccount(userID: String)
-    case userStatusEmojiPicker(EmojiPickerScreenContinuation)
+    case userStatusExpressionPicker(ExpressionPickerScreenContinuation)
     case invitePeople // AGENT-PLATFORM (Brief 0073).
     // AGENT-PLATFORM (decision 187): the sign-in phrase, devices, Encryption,
     // Screen lock and Link new device are in the Security hub; Blocked users
     // is in Privacy (Advanced settings re-purposed).
     case security
+    case phoneNumber // AGENT-PLATFORM (1.0.5, Brief 0088).
     case privacy
     case notifications
     case yourData // AGENT-PLATFORM (Brief 0078).
@@ -48,6 +49,8 @@ struct SettingsScreenViewState: BindableState {
     var showAccountDeactivation: Bool
     /// AGENT-PLATFORM (Brief 0078): the exports, for a Spiral account.
     var showYourData = false
+    /// AGENT-PLATFORM (1.0.5, Brief 0088): the server has phone numbers. Not before it said so.
+    var showPhoneNumber = false
     var showDeveloperOptions: Bool
     
     /// AGENT-PLATFORM (decision 187): Element's "set up recovery" badge, on the Security row.
@@ -55,7 +58,7 @@ struct SettingsScreenViewState: BindableState {
     
     let showAnalyticsSettings: Bool
     
-    let isBugReportServiceEnabled: Bool
+    // AGENT-PLATFORM (1.0.5): no `isBugReportServiceEnabled`; «Report a problem» always shows, by email with no rageshake server.
     
     let navigationBarVisibility: Visibility
     
@@ -87,6 +90,9 @@ struct SettingsScreenViewStateBindings {
     
     var isPresentingAccountDeactivationConfirmation = false
     
+    /// AGENT-PLATFORM (1.0.5): the log archive on its way to support, in Mail or the share sheet (`SpiralLogReport`).
+    var logReport: SpiralLogReport?
+    
     var appAppearance: AppAppearance {
         get { userSettings.app.appAppearance }
         set { userSettings.app.appAppearance = newValue }
@@ -106,12 +112,14 @@ enum SettingsScreenViewAction {
     case userStatus(UserStatusAction)
     case invitePeople // AGENT-PLATFORM (Brief 0073).
     case security // AGENT-PLATFORM (decision 187).
+    case phoneNumber // AGENT-PLATFORM (1.0.5, Brief 0088).
     case privacy // AGENT-PLATFORM (decision 187).
     case notifications
     case yourData // AGENT-PLATFORM (Brief 0078).
     case appearanceAndMedia // AGENT-PLATFORM (decision 187).
     case analytics
     case reportBug
+    case logReportClosed // AGENT-PLATFORM (1.0.5): Mail or the share sheet with the logs closed.
     case about
     // periphery:ignore - AGENT-PLATFORM (decision 188): Labs has no row; kept for upstream syncs.
     case labs

@@ -173,8 +173,8 @@ private final class Viewer {
                                   canBeRepliedTo: true,
                                   sender: .init(id: ""),
                                   content: .init(filename: filename,
-                                                 imageInfo: .mockImage,
-                                                 thumbnailInfo: .mockThumbnail,
+                                                 source: .mockImage,
+                                                 imageInfo: .mockImage(),
                                                  contentType: .jpeg))
         }
     }

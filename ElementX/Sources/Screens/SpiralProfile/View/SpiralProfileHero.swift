@@ -282,6 +282,7 @@ struct SpiralProfileActionLabel: View {
         VStack(spacing: CompoundDesignTokens.space1_5X) {
             SpiralProfileActionGlyph(icon: icon, isBusy: isBusy)
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                .accessibilityHidden(!isBusy) // The title says it: the icon's own label is its key («notifications»).
 
             SpiralProfileActionTitle(title: title)
         }

@@ -10,7 +10,7 @@ import Foundation
 import OrderedCollections
 import SwiftUI
 
-struct TextRoomTimelineView: View, TextBasedRoomTimelineViewProtocol {
+struct TextRoomTimelineView: View {
     static let maxLinkPreviewsToRender = 2
     
     @Environment(\.timelineContext) private var context
@@ -23,20 +23,25 @@ struct TextRoomTimelineView: View, TextBasedRoomTimelineViewProtocol {
         self.linkMetadata = linkMetadata
     }
     
+    // AGENT-PLATFORM (1.0.5): the bubble draws the line under the text, and the line leaves the time its room.
+    private var hasAINotice: Bool {
+        timelineItem.properties.hasAINotice
+    }
+    
     var body: some View {
         TimelineStyler(timelineItem: timelineItem) {
             VStack(alignment: .leading, spacing: 8) {
                 if let attributedString = timelineItem.content.formattedBody {
                     FormattedBodyText(attributedString: attributedString,
-                                      trailingReservedSize: timelineItem.trailingReservedSize,
+                                      trailingReservedSize: hasAINotice ? .zero : timelineItem.trailingReservedSize, // AGENT-PLATFORM (1.0.5)
                                       boostFontSize: timelineItem.shouldBoost)
                 } else {
                     FormattedBodyText(text: timelineItem.body,
-                                      trailingReservedSize: timelineItem.trailingReservedSize,
+                                      trailingReservedSize: hasAINotice ? .zero : timelineItem.trailingReservedSize, // AGENT-PLATFORM (1.0.5)
                                       boostFontSize: timelineItem.shouldBoost)
                 }
                 
-                if context?.viewState.linkPreviewsEnabled ?? false, !linkMetadata.keys.isEmpty {
+                if (context?.viewState.linkPreviewsMode ?? .off) != .off, !linkMetadata.keys.isEmpty {
                     VStack(spacing: 8) {
                         ForEach(linkMetadata.keys, id: \.absoluteString) { url in
                             let metadata = linkMetadata[url]?.metadata ?? context?.viewState.linkMetadataProvider?.metadataItems[url]?.metadata
@@ -45,34 +50,40 @@ struct TextRoomTimelineView: View, TextBasedRoomTimelineViewProtocol {
                     }
                     // Link previews report the full proposed width, which would otherwise stretch the bubble across the timeline.
                     .frame(maxWidth: TimelineMediaFrame.maxLinkPreviewWidth)
-                    .padding(.bottom, 16)
+                    .padding(.bottom, hasAINotice ? 0 : 16) // AGENT-PLATFORM (1.0.5)
                 }
             }
         }
-        .task { await fetchLinkPreviews() }
+        // Fetches again once the room's encryption state is known and its mode changes.
+        .task(id: context?.viewState.linkPreviewsMode) { await fetchLinkPreviews() }
     }
     
     private func fetchLinkPreviews() async {
-        guard context?.viewState.linkPreviewsEnabled ?? false else {
+        guard let mode = context?.viewState.linkPreviewsMode, mode != .off else {
             return
         }
         
-        // Fetch the previews concurrently. The work stays on the main actor (the provider and
-        // its LPLinkMetadata are main actor bound) but each network fetch suspends, so they still
-        // overlap rather than running one after another.
+        // Fetch the previews concurrently. The work stays on the main actor (the provider is
+        // main actor bound) but each network fetch suspends, so they still overlap rather than
+        // running one after another.
         await withTaskGroup { taskGroup in
             for url in timelineItem.links.prefix(Self.maxLinkPreviewsToRender) {
                 taskGroup.addTask {
-                    await fetchLinkPreview(for: url)
+                    await fetchLinkPreview(for: url, mode: mode)
                 }
             }
         }
     }
     
-    @MainActor
-    private func fetchLinkPreview(for url: URL) async {
-        if case let .success(metadata) = await context?.viewState.linkMetadataProvider?.fetchMetadataFor(url: url) {
+    private func fetchLinkPreview(for url: URL, mode: LinkPreviewMode) async {
+        switch await context?.viewState.linkMetadataProvider?.fetchMetadataFor(url: url, mode: mode) {
+        case .success(let metadata):
             linkMetadata[url] = metadata
+        case .failure:
+            // Drops the loading placeholder, which would otherwise spin forever.
+            linkMetadata[url] = nil
+        case nil:
+            break
         }
     }
 }
@@ -154,7 +165,7 @@ struct TextRoomTimelineView_Previews: PreviewProvider, TestablePreview {
     }
     
     private static func itemWith(html: String, timestamp: Date, isOutgoing: Bool, senderId: String) -> TextRoomTimelineItem {
-        let builder = AttributedStringBuilder(cacheKey: "preview", mentionBuilder: MentionBuilder())
+        let builder = AttributedStringBuilder(cacheKey: "preview", mentionBuilder: MentionBuilder(), permalinkBuilder: .mock)
         let attributedString = builder.fromHTML(html)
         
         return TextRoomTimelineItem(id: .randomEvent,

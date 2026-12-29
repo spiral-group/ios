@@ -1,4 +1,5 @@
 "NSCameraUsageDescription" = "A videohívásokhoz, valamint a képek vagy videók készítéséhez és üzenetként való elküldéséhez a Spiral számára hozzáférést kell biztosítania a kamerához.";
+"NSContactsUsageDescription" = "A Spiral megmutatja, ki van itt a névjegyeid közül. Csak a számaik hasheit küldi el, soha nem a neveket vagy magukat a számokat.";
 "NSFaceIDUsageDescription" = "A Face ID védi a fiókja hozzáférését.";
 "NSMicrophoneUsageDescription" = "A hívásokhoz, valamint a hangüzenetek készítéséhez és elküldéséhez a Spiral számára hozzáférést kell biztosítania a mikrofonhoz.";
 "NSPhotoLibraryUsageDescription" = "Lehetővé teszi a fényképek és videók fényképtárba mentését.";

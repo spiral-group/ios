@@ -87,7 +87,8 @@ struct RoomScreenViewState: BindableState {
     var isNativeCallingEnabled = false
     /// Whether or not the user is allowed to join calls in this room.
     var canJoinCall = false
-    /// Whether or not this room currently has a call in progress.
+    /// Whether or not this room currently has a call in progress to join: with nobody but oneself or an assistant left
+    /// in it there is none (AGENT-PLATFORM 1.0.5, `RoomInfoProxyProtocol.hasCallToJoin`).
     var hasOngoingCall: Bool
     /// The ongoing call nature (audio or video), null if not advertised by the participants
     var activeRoomCallIntent: CallIntent?

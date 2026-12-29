@@ -11,6 +11,7 @@
 #if DEBUG || SPIRAL_STAGING
 
 import Foundation
+import MatrixRustSDK
 
 enum CallMotionAgentPill {
     /// Every content of the call's pill, variant B.
@@ -38,22 +39,22 @@ enum CallMotionAgentPill {
 
         func state(agentUserID: String) -> NativeCallAgentBlockState {
             let own = "Alex Sample · assistant"
-            let rest = NativeCallAgentEvent.idle(role: nil, languages: [])
+            let rest = SpiralAgentEvent.idle(role: nil, languages: [])
             switch self {
             case .yours: return .init(name: own, event: rest, agentUserID: agentUserID, isOwn: true)
             case .someoneElses: return .init(name: "Mira Testova · assistant", event: rest, agentUserID: agentUserID)
-            case .speaking: return .init(name: own, event: .airing(.conversation), agentUserID: agentUserID, isOwn: true)
+            case .speaking: return .init(name: own, event: .airing(airing: .conversation), agentUserID: agentUserID, isOwn: true)
             case .listening: return .init(name: own, event: .idle(role: .conversation, languages: []), agentUserID: agentUserID, isOwn: true)
-            case .translating: return .init(name: own, event: .airing(.translation(languages: ["en", "de"])), agentUserID: agentUserID, isOwn: true)
+            case .translating: return .init(name: own, event: .airing(airing: .translation(languages: ["en", "de"])), agentUserID: agentUserID, isOwn: true)
             case .translatingMore: return .init(name: own, event: .idle(role: nil, languages: ["uk", "en", "de"]), agentUserID: agentUserID, isOwn: true)
             case .paused: return .init(name: own, event: .paused, agentUserID: agentUserID, isOwn: true)
             case .original: return .init(name: own, event: .original, agentUserID: agentUserID, isOwn: true)
             case .notes:
                 return .init(name: own, event: .idle(role: .summary, languages: []), agentUserID: agentUserID, isOwn: true, isTakingNotes: true)
             case .summaryFailed:
-                return .init(name: own, event: .failure(.deliveryFailed), agentUserID: agentUserID, isOwn: true, failedDelivery: .summary)
+                return .init(name: own, event: .failure, agentUserID: agentUserID, isOwn: true, failedDelivery: .summary)
             case .recordingFailed:
-                return .init(name: own, event: .failure(.deliveryFailed), agentUserID: agentUserID, isOwn: true, failedDelivery: .recording)
+                return .init(name: own, event: .failure, agentUserID: agentUserID, isOwn: true, failedDelivery: .recording)
             case .leaving: return .init(name: own, event: rest, agentUserID: agentUserID, isOwn: true, isLeaving: true)
             case .recording: return .init(name: own, event: .idle(role: .recording, languages: []), agentUserID: agentUserID, isOwn: true)
             case .waiting: return .init(name: own, event: .idle(role: .waiting, languages: []), agentUserID: agentUserID, isOwn: true)

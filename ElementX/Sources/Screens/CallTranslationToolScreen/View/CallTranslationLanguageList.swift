@@ -6,6 +6,7 @@
 // language is picked on the call's glass instead (`NativeCallLanguagePage`, L1).
 
 import Compound
+import MatrixRustSDK
 import SwiftUI
 
 /// One language, with search: a chat tool's language.
@@ -24,7 +25,7 @@ struct CallTranslationLanguageList: View {
     @State private var query = ""
 
     /// The catalog's exact codes (ADR-0094 A.8), by name: the only languages a tool may store.
-    static func languages(catalog: [VoiceControlsCatalogLanguage]) -> [String] {
+    static func languages(catalog: [SpiralCatalogLanguage]) -> [String] {
         catalog.map(\.code).sorted { NativeCallTranslationCopy.languageTitle($0).localizedStandardCompare(NativeCallTranslationCopy.languageTitle($1)) == .orderedAscending }
     }
 

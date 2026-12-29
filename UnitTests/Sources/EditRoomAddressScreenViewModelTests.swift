@@ -68,6 +68,16 @@ struct EditRoomAddressScreenViewModelTests {
         try await deferred.fulfill()
     }
     
+    // AGENT-PLATFORM (1.0.5)
+    @Test("No address is suggested from the words the app shows for an emptied chat")
+    mutating func emptiedChat() {
+        viewModel = EditRoomAddressScreenViewModel(roomProxy: JoinedRoomProxyMock(.init(name: "Olena (not in chat)", isEmptied: true)),
+                                                   clientProxy: ClientProxyMock(.init(userIDServerName: "matrix.org")),
+                                                   userIndicatorController: UserIndicatorControllerMock())
+        
+        #expect(context.desiredAliasLocalPart.isEmpty)
+    }
+    
     @Test
     mutating func correctMethodsCalledOnSaveWhenNoAliasExists() async {
         let clientProxy = ClientProxyMock(.init(userIDServerName: "matrix.org"))

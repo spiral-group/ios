@@ -36,25 +36,38 @@ extension AccessibilityTests {
         if !elements.isEmpty {
             let hiddenByKeyboard = keyboardFrame()
             let screenshot = XCUIScreen.main.screenshot().image
-            for element in elements where !hiddenByKeyboard.contains(element.frame) {
+            let shown = elements.filter { !hiddenByKeyboard.contains($0.frame) }
+            for element in shown {
                 guard element.isEnabled else {
                     // swiftlint:disable:next print_deprecation
                     print("🔍 A11Y BAR [\(name)] not measured, disabled (exempt under WCAG 1.4.3) \(element)")
                     continue
                 }
-                check(element, in: screenshot, stateNamed: name)
+                check(element, inside: shown.filter { $0.isEnabled && $0.isInside(element) }, in: screenshot, stateNamed: name)
             }
         }
         return BarFrames(all: bars.flatMap { Self.frames(in: $0.snapshot) },
                          headerBottom: bars.filter { $0.kind == .navigationBar }.map(\.snapshot.frame.maxY).max())
     }
 
-    private func check(_ element: BarElement, in screenshot: UIImage, stateNamed name: String) {
+    /// - Parameter inside: The bar's other measured elements that lie inside this one's frame. A header of one line, such as an
+    ///   assistant's chat has, is a single element as large as its capsule, the avatar in it an element of its own: two
+    ///   pictures in one reading. An element that can't be read whole is read again without them, and each still has to
+    ///   pass its own reading, so nothing goes unmeasured. One that reads whole keeps that reading.
+    private func check(_ element: BarElement, inside: [BarElement], in screenshot: UIImage, stateNamed name: String) {
         if element.isTab {
             checkTab(element, in: screenshot, stateNamed: name)
             return
         }
-        report(BarReading(of: element, in: screenshot, stateNamed: name), for: element, stateNamed: name)
+        let reading = BarReading(of: element, in: screenshot, stateNamed: name)
+        guard case .unreadable(let reason) = reading, !inside.isEmpty else {
+            report(reading, for: element, stateNamed: name)
+            return
+        }
+        // swiftlint:disable:next print_deprecation
+        print("🔍 A11Y BAR [\(name)] \(element) holds other elements (\(reason)), read without \(inside.map(\.description).joined(separator: ", "))")
+        report(BarReading(of: element.frame, in: screenshot, readsLeadingSpoke: false, excluding: inside.map { $0.frame.insetBy(dx: -1, dy: -1) }),
+               for: element, stateNamed: name)
     }
 
     /// A tab shows its icon over its title, and maybe a badge at the icon's corner, and each has its own colours: since
@@ -101,7 +114,7 @@ extension AccessibilityTests {
     /// An element of the content read by its pixels on the screen now, for contrast triage K (`ownPixelsPass`).
     ///
     /// K never relaxes text (review, 2026-11-14): only an image and a monogram avatar (one letter in a frame of its own,
-    /// about square and 20 pt across) need 3:1, and everything else is text at 4.5:1, whatever its size or its frame's
+    /// square or about square, `isAvatarMonogram`) need 3:1, and everything else is text at 4.5:1, whatever its size or its frame's
     /// shape. The ratio is taken against the background's shade nearest the text, and must pass by a tenth more.
     static func ownPixelsReading(of element: XCUIElement, stateNamed name: String) -> (passes: Bool, description: String) {
         let content = BarElement(kind: .content, type: element.elementType, label: element.label, frame: element.frame, isEnabled: element.isEnabled)
@@ -168,6 +181,12 @@ private struct BarElement: CustomStringConvertible {
         return "\(partOf.map { "\($0) " } ?? "")\(name) at \(frame)"
     }
 
+    /// Whether the element is a part of what `other` shows: within its frame and at most half of it, so a control's own
+    /// icon, as large as the control, never empties its reading.
+    func isInside(_ other: BarElement) -> Bool {
+        other.frame.contains(frame) && frame.width * frame.height * 2 <= other.frame.width * other.frame.height
+    }
+
     /// A tab of a tab bar, read in parts (`checkTab`).
     var isTab: Bool {
         kind == .tabBar && type == .button && partOf == nil
@@ -186,7 +205,7 @@ private struct BarElement: CustomStringConvertible {
     static func elements(of element: XCUIElementSnapshot, in kind: Kind) -> [BarElement] {
         let readsWhole = !element.label.isEmpty && !containerTypes.contains(element.elementType) && !holdsText(element.children)
         guard element.children.isEmpty || readsWhole else {
-            return element.children.flatMap { elements(of: $0, in: kind) }
+            return element.children.filter { !isUnseenLine($0, of: element) }.flatMap { elements(of: $0, in: kind) }
         }
         let barElement = BarElement(kind: kind, type: element.elementType, label: element.label, frame: element.frame,
                                     isEnabled: element.isEnabled, showsNoChildText: !element.children.isEmpty,
@@ -195,6 +214,16 @@ private struct BarElement: CustomStringConvertible {
             return []
         }
         return [barElement]
+    }
+
+    /// A line kept in the layout, unseen, under the one that shows, as a room header keeps «6 Members» under «Mira is typing…»:
+    /// the app hides it from accessibility, and the runner's tree has it all the same, over the other line's pixels. Its
+    /// parent says what shows: the child whose label is the parent's own. So a child that says something else and lies in
+    /// that one's place isn't read. The line that shows is. Its reading would find both drawn in
+    /// two colours, but not in one: that only the snapshots show.
+    private static func isUnseenLine(_ child: XCUIElementSnapshot, of parent: XCUIElementSnapshot) -> Bool {
+        guard child.elementType == .staticText, !parent.label.isEmpty, child.label != parent.label else { return false }
+        return parent.children.contains { $0.label == parent.label && $0.frame.insetBy(dx: -1, dy: -1).contains(child.frame) }
     }
 
     /// What WCAG asks: 3:1 for a graphic (1.4.11) and for large text, 4.5:1 for other text (1.4.3).
@@ -229,19 +258,22 @@ private struct BarElement: CustomStringConvertible {
     }
 
     /// A monogram avatar: one letter, read as a graphic. In a bar it may be a labelled image, or a letter in a frame about
-    /// as wide as it is tall and at least 20 pt across: the avatar's own frame, like the Feed's own-posts 'U'.
+    /// as wide as it is tall and at least 19 pt across: the avatar's own frame, like the Feed's own-posts 'U'.
     var isMonogram: Bool {
         guard label.count == 1, label.first?.isLetter == true else { return false }
         return isGraphic || (type == .staticText && isAvatarFrame)
     }
 
-    /// One letter in a frame of its own, about square and 20 pt across: a monogram avatar, whatever its type.
+    /// One letter in a frame of its own, about square and 19 pt across, or exactly square and 16 pt across: a monogram avatar,
+    /// whatever its type. The first are the call card's small faces and up, the second the faces beside «3 joined». A lone
+    /// letter of 17 pt text is under 19 pt wide, and a line of text is always taller than its letter is wide, so both stay text.
     var isAvatarMonogram: Bool {
         label.count == 1 && label.first?.isLetter == true && isAvatarFrame
     }
 
     private var isAvatarFrame: Bool {
-        min(frame.width, frame.height) >= 20 && abs(frame.width - frame.height) <= 0.2 * max(frame.width, frame.height)
+        let (side, difference) = (min(frame.width, frame.height), abs(frame.width - frame.height))
+        return (side >= 18.5 && difference <= 0.2 * max(frame.width, frame.height)) || (side >= 15.5 && difference < 0.5)
     }
 
     var isSpinner: Bool {

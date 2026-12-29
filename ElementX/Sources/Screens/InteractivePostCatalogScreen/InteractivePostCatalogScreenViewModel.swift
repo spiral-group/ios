@@ -29,7 +29,7 @@ class InteractivePostCatalogScreenViewModel: InteractivePostCatalogScreenViewMod
     /// The template a catalogue link named: its page opens over the catalogue (decision 111).
     private let initialTemplateID: String?
     private let fetchCatalog: (URL) async -> SpiralAppCatalog.Fetched
-    private let fetchArtifact: (SpiralCatalogItem, URL) async -> SpiralAppArtifact?
+    private let fetchArtifact: (SpiralCatalogItem, URL) async -> SpiralAppTemplatePacking?
     private let fetchStill: (SpiralCatalogItem, URL) async -> UIImage?
     private let introductionSeen: () -> Void
     private var liveCard: InteractivePostCatalogLiveCard?
@@ -55,10 +55,10 @@ class InteractivePostCatalogScreenViewModel: InteractivePostCatalogScreenViewMod
          introductionSeen: @escaping () -> Void = { },
          livePreview: DraftPreview = DraftPreview(),
          fetchCatalog: @escaping (URL) async -> SpiralAppCatalog.Fetched = SpiralAppCatalog.fetch,
-         fetchArtifact: @escaping (SpiralCatalogItem, URL) async -> SpiralAppArtifact? = SpiralAppCatalog.artifact,
+         fetchArtifact: @escaping (SpiralCatalogItem, URL) async -> SpiralAppTemplatePacking? = SpiralAppCatalog.artifact,
          fetchStill: @escaping (SpiralCatalogItem, URL) async -> UIImage? = { await InteractivePostCatalogScreenViewModel.still(of: $0, from: $1) },
          countPeople: @escaping @MainActor () async -> Int? = { nil },
-         loadMembers: @escaping @MainActor () async -> [String: Any] = { ["members": []] }) {
+         people: SpiralAppPreviewPeople? = nil) {
         self.initialTemplateID = initialTemplateID
         self.fetchCatalog = fetchCatalog
         self.fetchArtifact = fetchArtifact
@@ -73,7 +73,7 @@ class InteractivePostCatalogScreenViewModel: InteractivePostCatalogScreenViewMod
         state.hasSeenIntroduction = hasSeenIntroduction || initialTemplateID != nil
         super.init(initialViewState: state)
 
-        let liveCard = InteractivePostCatalogLiveCard(preview: livePreview, viewerID: ownUserID, loadMembers: loadMembers)
+        let liveCard = InteractivePostCatalogLiveCard(preview: livePreview, viewerID: ownUserID, people: people)
         self.liveCard = liveCard
         liveCard.$runningTemplateID
             .sink { [weak self] in self?.state.runningTemplateID = $0 }
@@ -208,7 +208,7 @@ class InteractivePostCatalogScreenViewModel: InteractivePostCatalogScreenViewMod
     /// before the post's files are here.
     private func updateLiveCard() {
         let mayRun = screensShowing.contains(.post) && !isInBackground
-        guard mayRun, let template = state.page?.current, let artifact = state.artifacts[template.id] else {
+        guard mayRun, let template = state.page?.current, case .ready(let artifact) = state.artifacts[template.id] else {
             // Files on their way: the post already running, if any, carries on.
             if !mayRun {
                 liveCard?.run(nil)
@@ -261,8 +261,8 @@ class InteractivePostCatalogScreenViewModel: InteractivePostCatalogScreenViewMod
     }
 
     private func loadArtifact(of template: SpiralCatalogItem, from base: URL) async {
-        guard let artifact = await fetchArtifact(template, base) else { return }
-        state.artifacts[template.id] = artifact
+        guard let packing = await fetchArtifact(template, base) else { return }
+        state.artifacts[template.id] = packing
         if template.id == state.page?.currentID {
             updateLiveCard()
         }

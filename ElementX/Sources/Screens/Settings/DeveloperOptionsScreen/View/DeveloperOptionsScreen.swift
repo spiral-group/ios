@@ -92,25 +92,25 @@ struct DeveloperOptionsScreen: View {
                     Text(L10n.screenAdvancedSettingsViewSourceDescription)
                 }
                 
-                Toggle(isOn: $context.linkPreviewsEnabled) {
-                    Text("Link previews")
+                Toggle(isOn: $context.unencryptedRoomsLinkPreviewsEnabled) {
+                    Text("Link previews in unencrypted rooms")
+                    Text("Fetched by the homeserver. Follows the timeline media visibility settings.")
+                }
+                
+                Picker(selection: $context.encryptedRoomsLinkPreviewsMode) {
+                    Text("Off").tag(LinkPreviewMode.off)
+                    Text("Homeserver").tag(LinkPreviewMode.homeserver)
+                    Text("Apple").tag(LinkPreviewMode.apple)
+                } label: {
+                    Text("Link previews in encrypted rooms")
                     Text("Follows the timeline media visibility settings.")
-                    Text("Can leak the device IP address when loading link metadata.")
+                    Text("The homeserver sees the links, Apple exposes the device IP address to the linked sites.")
                         .foregroundStyle(.compound.textCriticalPrimary)
                 }
                 
                 Toggle(isOn: $context.jumpToReadMarkerEnabled) {
                     Text("Jump to unread")
                     Text("Adds a button to jump to the read marker, plus Mark as read on a long press of the scroll-to-bottom button.")
-                }
-                
-                Toggle(isOn: $context.reactionCelebrationsEnabled) {
-                    Text("Reaction celebrations")
-                }
-                
-                Toggle(isOn: $context.imageDrawingEnabled) {
-                    Text("Draw on images")
-                    Text("Adds a pencil next to crop when sending a picture.")
                 }
             }
             
@@ -174,6 +174,8 @@ struct DeveloperOptionsScreen: View {
             .fullScreenCover(isPresented: $isCallMotionLabPresented) {
                 CallMotionLabScreen { isCallMotionLabPresented = false }
             }
+            
+            MadeUpAgeStoreSection() // AGENT-PLATFORM (1.0.5)
             #endif
 
             #if DEBUG

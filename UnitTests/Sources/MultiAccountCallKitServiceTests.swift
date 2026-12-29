@@ -83,9 +83,11 @@ final class MultiAccountCallKitServiceTests {
                                               callerAvatarData: nil,
                                               remainingRingSeconds: 30,
                                               rtcNotifyEventID: "$bob",
+                                              rtcNotifyTimestamp: 1_765_000_000_000,
                                               isVoiceCall: true,
                                               receiverID: Self.bob)
         #expect(payload[CallKitNotificationKey.receiverID.rawValue] as? String == Self.bob)
+        #expect(payload[CallKitNotificationKey.rtcNotifyTimestamp.rawValue] as? Int == 1_765_000_000_000, "when it rang")
         #expect(payload[CallKitNotificationKey.callerDisplayName.rawValue] as? String == "Shared", "the room's name for a caller without one")
 
         let push = PKPushPayloadMock()
@@ -137,19 +139,39 @@ final class MultiAccountCallKitServiceTests {
 
     // MARK: - Watching and answering in the ring's account (contracts 2, 3)
 
-    @Test("A ring of the account not shown is watched in that account's room: its caller hanging up ends it")
+    @Test("A ring of the account not shown is watched in that account's room: its caller hanging up ends it, also before the watch starts")
     func aRingOfTheAccountNotShownIsWatchedInItsRoom() async throws {
         let bobRoomInfo = CurrentValueSubject<RoomInfoProxyProtocol, Never>(bobRoom.infoPublisher.value)
         bobRoom.infoPublisher = bobRoomInfo.asCurrentValuePublisher()
+        let lookups = CurrentValueSubject<Int, Never>(0)
+        let (gate, open) = AsyncStream<Void>.makeStream()
+        let bobRoom = bobRoom
+        bobClientProxy.roomForIdentifierClosure = { _ in
+            lookups.value += 1
+            for await _ in gate {
+                break
+            }
+            return .joined(bobRoom)
+        }
         let ring = try await ring(for: Self.bob, notification: "$bob")
-        try await eventually { bobClientProxy.roomForIdentifierReceivedInvocations.contains(Self.sharedRoomID) }
+        try await deferFulfillment(lookups) { $0 == 1 }.fulfill()
 
+        // AGENT-PLATFORM (1.0.5, ring end): the caller hangs up while Bob's room is looked up, so the watch starts on
+        // a room with no call, whose state has the caller's leave from after the ring.
         bobRoomInfo.send(RoomInfoProxyMock(.init(id: Self.sharedRoomID, hasOngoingCall: false)))
+        bobRoom.ringCallStateCallerIDRingTimestampRingEventIDReturnValue = .ended
+        let ended = deferFulfillment(service.actions) { action in
+            guard case let .stopInAppRinging(roomID) = action else { return false }
+            return roomID == Self.sharedRoomID
+        }
+        open.finish()
 
-        try await eventually { callProvider.reportCallWithEndedAtReasonReceivedInvocations.contains { $0.uuid == ring } }
-        #expect(callProvider.reportCallWithEndedAtReasonReceivedInvocations.contains { $0.uuid == ring && $0.reason == .remoteEnded })
+        try await ended.fulfill()
+        #expect(callProvider.reportCallWithEndedAtReasonReceivedInvocations.filter { $0.uuid == ring }.map(\.reason) == [.remoteEnded])
+        #expect(bobRoom.ringCallStateCallerIDRingTimestampRingEventIDReceivedArguments?.callerID == Self.caller, "the ring's state is read in Bob's room")
         #expect(bobClientProxy.roomForIdentifierReceivedInvocations.contains(Self.sharedRoomID), "looked up in Bob's client")
         #expect(!aliceClientProxy.roomForIdentifierReceivedInvocations.contains(Self.sharedRoomID), "not in the account shown")
+        #expect(!aliceRoom.ringCallStateCallerIDRingTimestampRingEventIDCalled)
     }
 
     @Test("Answering a ring of the account not shown starts the call for that account, so the app can switch to it")
@@ -325,6 +347,7 @@ final class MultiAccountCallKitServiceTests {
             await testClock.advance(by: .seconds(40))
         } else {
             try await eventually { bobClientProxy.roomForIdentifierReceivedInvocations.contains("!bob-call:spiral.md") }
+            bobsCallRoom.ringCallStateCallerIDRingTimestampRingEventIDReturnValue = .ended
             bobsRoomInfo.send(RoomInfoProxyMock(.init(id: "!bob-call:spiral.md", hasOngoingCall: false)))
         }
 
@@ -533,6 +556,7 @@ final class MultiAccountCallKitServiceTests {
             await testClock.advance(by: .seconds(40))
         } else {
             try await eventually { bobClientProxy.roomForIdentifierReceivedInvocations.contains("!bob-call:spiral.md") }
+            bobsCallRoom.ringCallStateCallerIDRingTimestampRingEventIDReturnValue = .ended
             bobsRoomInfo.send(RoomInfoProxyMock(.init(id: "!bob-call:spiral.md", hasOngoingCall: false)))
         }
 
@@ -583,6 +607,7 @@ final class MultiAccountCallKitServiceTests {
     @Test("A Recents redial opens the room of the account whose call it was, when both had a call from that person")
     func aRedialOpensInTheAccountWhoseCallItWas() async throws {
         let aliceHandle = try await ringHandle(for: Self.alice, roomID: "!alice-dm:spiral.md", notification: "$alice")
+        try declineTheRingShowing()
         let bobHandle = try await ringHandle(for: Self.bob, roomID: "!bob-dm:spiral.md", notification: "$bob")
 
         let aliceRedial = redial(aliceHandle)
@@ -597,6 +622,7 @@ final class MultiAccountCallKitServiceTests {
     @Test("A Recents redial of an account signed out is refused, not opened in another account's room")
     func aRedialOfASignedOutAccountIsRefused() async throws {
         let aliceHandle = try await ringHandle(for: Self.alice, roomID: "!alice-dm:spiral.md", notification: "$alice")
+        try declineTheRingShowing()
         _ = try await ringHandle(for: Self.bob, roomID: "!bob-dm:spiral.md", notification: "$bob")
 
         roomRouting.clear(userID: Self.alice) // What signing out of Alice does.
@@ -621,6 +647,7 @@ final class MultiAccountCallKitServiceTests {
         let shared = try await ringHandle(for: Self.bob, roomID: "!bob-dm:spiral.md", notification: "$bob")
         #expect(shared == "@caller:spiral.md|@bob:spiral.md")
 
+        try declineTheRingShowing()
         sessions.send([UserSessionMock(.init(clientProxy: aliceClientProxy))])
         let alone = try await ringHandle(for: Self.alice, roomID: "!alice-dm:spiral.md", notification: "$alice")
         #expect(alone == Self.caller, "bare with one account, as before 1.0.4")
@@ -732,6 +759,13 @@ final class MultiAccountCallKitServiceTests {
         _ = try await ring(for: userID, roomID: roomID, notification: notification)
         let update = try #require(callProvider.reportNewIncomingCallWithUpdateCompletionReceivedInvocations.last).update
         return try #require(update.remoteHandle?.value)
+    }
+
+    /// Declines the ring showing, so the next one of another room rings rather than being a missed call while it
+    /// shows (1.0.5, ring limit A5).
+    private func declineTheRingShowing() throws {
+        let showing = try #require(callProvider.reportNewIncomingCallWithUpdateCompletionReceivedInvocations.last).uuid
+        service.endCall(matching: showing)
     }
 
     /// A call of `userID`'s account answered from CallKit whose screen registered.

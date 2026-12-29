@@ -13,14 +13,23 @@ import SwiftUI
 /// This view displays information about an ongoing call including participants, duration, and a join button.
 struct ActiveCallTimelineItemView: View {
     @Environment(\.timelineContext) private var context
+    // AGENT-PLATFORM (1.0.5, SDK spiral.5): whether THIS device is in the room's call, the one fact Rust's `canJoin`
+    // leaves to the app.
+    @Environment(\.isInRoomCallOnThisDevice) private var isInCallHere
     
     let isDM: Bool
     let isVoiceCall: Bool
     let activeMembers: [String]
     let sender: TimelineItemSender
     var isOutgoing = false // AGENT-PLATFORM (Brief 0083, question 359)
-    let isJoined: Bool
+    // AGENT-PLATFORM (1.0.5, SDK spiral.5): Rust's `can_join`, somebody other than the own user is in the call.
+    // Join shows when there is and this device isn't in it: the own user's other device in the call no longer hides it.
+    let canJoin: Bool
     let callStartTimestamp: Date?
+    // AGENT-PLATFORM (1.0.5): Rust's (`SpiralCallOutcome.running`): whether the call is a group call, and whether
+    // only its caller is in it.
+    let isGroup: Bool
+    let isCallerAlone: Bool
     
     static let maxAvatars = 3
     
@@ -34,33 +43,17 @@ struct ActiveCallTimelineItemView: View {
     }
     
     private var extraGroupLabel: String {
-        if activeMembers.count == 1, activeMembers.first == sender.id {
-            return L10n.commonUserStartedACall(sender.displayName ?? sender.id)
+        if isCallerAlone { // AGENT-PLATFORM (1.0.5): one's own call nobody joined yet reads as the title does.
+            return isOutgoing ? UntranslatedL10n.screenNativeCallTileOutgoing : L10n.commonUserStartedACall(sender.displayName ?? sender.id)
         } else {
-            return L10n.screenTimelineActiveCallJoinedCount(activeMembers.count)
+            return L10n.screenTimelineActiveCallJoinedCount(activeMembers.count) // AGENT-PLATFORM (1.0.5): people, not devices.
         }
     }
     
-    // AGENT-PLATFORM (Brief 0063): an agent in the room must not relabel a 1:1 call.
-    /// The tile describes the CALL, not the room: a DM whose assistant has
-    /// actually connected is truthfully a 3-party group call, while an idle
-    /// assistant in the room must not turn a 1:1 call into a "group call".
-    static func isGroupPresentation(isDM: Bool, activeMemberCount: Int) -> Bool {
-        !isDM || activeMemberCount > 2
-    }
-    
-    private var isGroupPresentation: Bool {
-        Self.isGroupPresentation(isDM: isDM, activeMemberCount: activeMembers.count)
-    }
-    
+    // AGENT-PLATFORM (Brief 0063; 1.0.5): the tile describes the CALL, not the room, as Rust decided it.
     private var title: String {
-        if isGroupPresentation { // AGENT-PLATFORM (Brief 0063): was `if isDM`.
-            L10n.commonGroupCallInProgress
-        } else if activeMembers.count == 1, activeMembers.first == sender.id {
-            L10n.commonUserStartedACall(sender.displayName ?? sender.id)
-        } else {
-            L10n.commonCallInProgress
-        }
+        CallNotificationRoomTimelineItem.activeTitle(isGroup: isGroup, isCallerAlone: isCallerAlone, isOutgoing: isOutgoing,
+                                                     senderName: sender.displayName ?? sender.id)
     }
     
     // AGENT-PLATFORM (Brief 0083, question 359): a bubble on the side of whoever called, as an ended call is.
@@ -77,14 +70,14 @@ struct ActiveCallTimelineItemView: View {
                                mediaProvider: context?.mediaProvider)
                 .padding(-1)
             
-            if isGroupPresentation {
+            if isGroup { // AGENT-PLATFORM (Brief 0063; 1.0.5)
                 Text(extraGroupLabel)
             }
             
             callTimer
                 .monospacedDigit()
         } accessory: {
-            if !isJoined {
+            if canJoin, !isInCallHere {
                 joinButton
             }
         }
@@ -143,8 +136,10 @@ struct ActiveCallTimelineItemView_Previews: PreviewProvider, TestablePreview {
                                        isVoiceCall: false,
                                        activeMembers: ["@alice:example.org"],
                                        sender: .init(id: "@alice:example.org", displayName: "Alice"),
-                                       isJoined: false,
-                                       callStartTimestamp: Date())
+                                       canJoin: true,
+                                       callStartTimestamp: Date(),
+                                       isGroup: true,
+                                       isCallerAlone: true)
             
             Divider()
             
@@ -153,8 +148,10 @@ struct ActiveCallTimelineItemView_Previews: PreviewProvider, TestablePreview {
                                        isVoiceCall: false,
                                        activeMembers: memberIDs,
                                        sender: .init(id: "@sender:localhost"),
-                                       isJoined: false,
-                                       callStartTimestamp: nil)
+                                       canJoin: true,
+                                       callStartTimestamp: nil,
+                                       isGroup: true,
+                                       isCallerAlone: false)
             
             Divider()
             
@@ -163,8 +160,10 @@ struct ActiveCallTimelineItemView_Previews: PreviewProvider, TestablePreview {
                                        isVoiceCall: true,
                                        activeMembers: memberIDs,
                                        sender: .init(id: "@sender:localhost"),
-                                       isJoined: false,
-                                       callStartTimestamp: nil)
+                                       canJoin: true,
+                                       callStartTimestamp: nil,
+                                       isGroup: true,
+                                       isCallerAlone: false)
             
             Divider()
             
@@ -173,8 +172,10 @@ struct ActiveCallTimelineItemView_Previews: PreviewProvider, TestablePreview {
                                        isVoiceCall: false,
                                        activeMembers: twoMembers,
                                        sender: .init(id: "@sender:localhost"),
-                                       isJoined: false,
-                                       callStartTimestamp: nil)
+                                       canJoin: true,
+                                       callStartTimestamp: nil,
+                                       isGroup: false,
+                                       isCallerAlone: false)
             
             Divider()
             
@@ -183,10 +184,18 @@ struct ActiveCallTimelineItemView_Previews: PreviewProvider, TestablePreview {
                                        isVoiceCall: false,
                                        activeMembers: ["@sender:localhost"],
                                        sender: .init(id: "@sender:localhost", displayName: "John"),
-                                       isJoined: false,
-                                       callStartTimestamp: nil)
+                                       canJoin: true,
+                                       callStartTimestamp: nil,
+                                       isGroup: false,
+                                       isCallerAlone: true)
         }
         .padding()
         .environmentObject(viewModel.context)
     }
+}
+
+// AGENT-PLATFORM (1.0.5, SDK spiral.5): set by the room screen from CallKit's ongoing call, so the call tile hides Join
+// only while this device is in the call.
+extension EnvironmentValues {
+    @Entry var isInRoomCallOnThisDevice = false
 }

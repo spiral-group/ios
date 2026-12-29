@@ -32,13 +32,23 @@ struct SpiralWelcomeTests {
         let granted = AIConsent(isGranted: true, currentVersion: "1", decidedVersion: "1")
         let declined = AIConsent(isGranted: false, currentVersion: "1", decidedVersion: "1")
 
-        #expect(SpiralWelcomeExtras.decide(needsStarters: true, consent: .loaded(granted)) == .starters)
-        #expect(SpiralWelcomeExtras.decide(needsStarters: true, consent: .loaded(declined)) == .allowAI)
-        #expect(SpiralWelcomeExtras.decide(needsStarters: true, consent: .loading) == .none, "Nothing pops in and out while it's read.")
-        #expect(SpiralWelcomeExtras.decide(needsStarters: true, consent: .failed(.serverError(status: 503))) == .starters,
-                "A failed read is not a refusal: the assistant asks for consent itself if it needs to.")
-        #expect(SpiralWelcomeExtras.decide(needsStarters: true, consent: nil) == .starters)
-        #expect(SpiralWelcomeExtras.decide(needsStarters: false, consent: .loaded(granted)) == .none)
+        func extras(isUnanswered: Bool, _ consent: AgentsReadState<AIConsent>?) -> SpiralWelcomeExtras {
+            SpiralWelcomeExtras.decide(isOwnAssistant: true, isUnanswered: isUnanswered, consent: consent)
+        }
+
+        #expect(extras(isUnanswered: true, .loaded(granted)) == .starters)
+        #expect(extras(isUnanswered: true, .loaded(declined)) == .allowAI)
+        #expect(extras(isUnanswered: true, .loading) == .none, "Nothing pops in and out while it's read.")
+        #expect(extras(isUnanswered: true, .failed(.serverError(status: 503))) == .starters, "A failed read is not a refusal.")
+        #expect(extras(isUnanswered: true, nil) == .starters)
+
+        #expect(extras(isUnanswered: false, .loaded(granted)) == .none)
+        #expect(extras(isUnanswered: false, .loaded(declined)) == .allowAI, "They wrote, and nobody will answer: the way to allow it stays.")
+        #expect(extras(isUnanswered: false, .loading) == .none)
+        #expect(extras(isUnanswered: false, .failed(.serverError(status: 503))) == .none)
+        #expect(extras(isUnanswered: false, nil) == .none)
+
+        #expect(SpiralWelcomeExtras.decide(isOwnAssistant: false, isUnanswered: true, consent: .loaded(declined)) == .none)
     }
 
     @Test
@@ -55,11 +65,30 @@ struct SpiralWelcomeTests {
         _ = await store.setAIConsent(granted: true)
         try await Self.waitUntil { extras.last == .starters }
         
-        // They write: the starters go, and nothing more is read for the welcome.
+        // They write: the starters go.
         watch.update(welcomeSender: AgentProfileMock.assistant.matrixUserID, ownerHasWritten: true)
         #expect(extras.last == SpiralWelcomeExtras.none)
+        
+        // Nothing is read for a timeline without the welcome.
+        watch.update(welcomeSender: nil, ownerHasWritten: false)
         #expect(!store.isShown(.aiConsent))
         #expect(!store.isShown(.spaces))
+    }
+    
+    /// Somebody who said «Not now» and writes to their assistant gets no answer: the welcome goes on saying what to do.
+    @Test
+    func allowAIStaysAfterThePersonHasWritten() async throws {
+        let (store, service) = Self.makeStore(isGranted: false)
+        service.setAIConsentGrantedReturnValue = .success(AIConsent(isGranted: true, currentVersion: "1", decidedVersion: "1"))
+        var extras: [SpiralWelcomeExtras] = []
+        let watch = SpiralWelcomeWatch(store: store) { extras.append($0) }
+        
+        watch.update(welcomeSender: AgentProfileMock.assistant.matrixUserID, ownerHasWritten: true)
+        try await Self.waitUntil { extras.last == .allowAI }
+        
+        // Allowed at last: no starters under a conversation that has begun.
+        _ = await store.setAIConsent(granted: true)
+        try await Self.waitUntil { extras.last == SpiralWelcomeExtras.none }
     }
     
     /// Anyone can post a notice: a welcome from someone else's assistant, or from a person, is a hello and nothing more.

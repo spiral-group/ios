@@ -1,4 +1,5 @@
 "NSCameraUsageDescription" = "Er mwyn gwneud galwadau fideo, a thynnu lluniau neu fideos a'u hanfon fel neges, mae Spiral angen mynediad i'r camera.";
+"NSContactsUsageDescription" = "Mae Spiral yn dangos pwy o'ch cysylltiadau sydd yma. Dim ond hashiau o'u rhifau mae'n eu hanfon, byth yr enwau na'r rhifau eu hunain.";
 "NSFaceIDUsageDescription" = "Mae Face ID yn cael ei ddefnyddio i gael mynediad i'ch ap.";
 "NSMicrophoneUsageDescription" = "Er mwyn gwneud galwadau, a recordio ac anfon negeseuon gyda sain, mae angen i Spiral gael mynediad i'r meicroffon.";
 "NSPhotoLibraryUsageDescription" = "Mae hyn yn caniatáu ichi gadw delweddau a fideos i'ch llyfrgell ffotograffau.";

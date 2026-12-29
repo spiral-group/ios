@@ -19,7 +19,7 @@
 # them correct English references replaced with Russian ones. This script exists
 # so that cannot happen again.
 #
-# Usage: Tools/Scripts/run-preview-tests.sh [--record] [--pre-glass] [extra xcodebuild args…]
+# Usage: Tools/Scripts/run-preview-tests.sh [--record] [--pre-glass] [--no-build | --build-only] [extra xcodebuild args…]
 #   e.g. Tools/Scripts/run-preview-tests.sh --record
 #        Tools/Scripts/run-preview-tests.sh -only-testing:PreviewTests/PreviewTests
 #        Tools/Scripts/run-preview-tests.sh --pre-glass
@@ -29,6 +29,10 @@
 # SpiralGatedPreviewTests, the previews that conform to SpiralGatedPreview, on
 # "Spiral-PreviewTests-SE-18", against __Snapshots__/PreviewTests-preGlass.
 # PreviewTests.checkEnvironments refuses upstream's suite on that OS.
+#
+# --no-build tests what this script built last for that lane (with the same
+# -derivedDataPath) and refuses when a source has changed since; a changed
+# snapshot needs no build. --build-only builds and tests nothing.
 #
 # A run that executed no test fails: a typo in -only-testing:, or a lane with
 # no opted-in preview, would otherwise report success.
@@ -43,6 +47,7 @@ SIM_NAME="Spiral-PreviewTests-SE-27"
 DEVICE_TYPE="iPhone SE (3rd generation)"
 RUNTIME="com.apple.CoreSimulator.SimRuntime.iOS-27-2"
 
+PRODUCTS=previews
 RECORD=false
 PRE_GLASS=false
 ONLY_TESTING=false
@@ -57,6 +62,8 @@ for arg in "$@"; do
 done
 
 if [ "$PRE_GLASS" = true ]; then
+    # Its own build: the asset catalogues are cut to the simulator's iOS.
+    PRODUCTS=previews-pre-glass
     SIM_NAME="Spiral-PreviewTests-SE-18"
     RUNTIME="com.apple.CoreSimulator.SimRuntime.iOS-18-6"
     if [ "$ONLY_TESTING" = false ]; then
@@ -65,7 +72,26 @@ if [ "$PRE_GLASS" = true ]; then
 fi
 
 source Tools/Scripts/test-simulator.sh
-prepare_test_simulator "$SIM_NAME" "$DEVICE_TYPE" "$RUNTIME"
+source Tools/Scripts/test-products.sh
+parse_test_arguments ${ARGS[@]+"${ARGS[@]}"}
+
+# AGENT-PLATFORM (1.0.4): the upstream previews rendered on the iPhone in English only must still be the ones Spiral
+# doesn't touch; a screen Spiral now changes would otherwise lose its iPad and pseudo-language checks unnoticed.
+"$(dirname "$0")/upstream-only-previews.sh" --check
+
+find_test_simulator "$SIM_NAME" "$DEVICE_TYPE" "$RUNTIME"
+if [ "$BUILD" = true ]; then
+    build_test_products "$PRODUCTS" PreviewTests
+else
+    check_test_products "$PRODUCTS"
+fi
+if [ "$RUN" = false ]; then
+    # A simulator made just now gets its first boot here, so that the first run finds it in English.
+    [ "$CREATED" = false ] || start_test_simulator
+    exit 0
+fi
+
+start_test_simulator
 
 if [ "$RECORD" = true ]; then
     # Passed as an environment variable rather than by editing the test plan,
@@ -79,29 +105,11 @@ if [ "$RECORD" = true ]; then
 fi
 
 echo "Running PreviewTests on $SIM_NAME ($UDID)…"
-LOG=$(mktemp -t spiral-previewtests)
-
-# AGENT-PLATFORM (1.0.4): the upstream previews rendered on the iPhone in English only must still be the ones Spiral
-# doesn't touch; a screen Spiral now changes would otherwise lose its iPad and pseudo-language checks unnoticed.
-"$(dirname "$0")/upstream-only-previews.sh" --check
-
-set +e
 START=$(date +%s)
-xcodebuild test \
-    -project ElementX.xcodeproj \
-    -scheme PreviewTests \
-    -destination "platform=iOS Simulator,id=$UDID" \
-    -skipPackagePluginValidation \
-    -skipMacroValidation \
-    -collect-test-diagnostics never \
-    ${ARGS[@]+"${ARGS[@]}"} 2>&1 | tee "$LOG" | grep -E '✘ Test [a-zA-Z_]+\(\) recorded|Test run with|\*\* TEST' | sort -u
-STATUS=${PIPESTATUS[0]}
-set -e
+run_test_products "$PRODUCTS"
 
-# The fewest tests any test plan configuration ran.
-RAN=$(grep -oE "Test run with [0-9]+ tests?" "$LOG" | grep -oE "[0-9]+" | sort -n | head -1 || true)
 # AGENT-PLATFORM (1.0.4): failed tests over every configuration, and the run's time.
-FAILED=$(grep -cE '^✘ Test [a-zA-Z_]+\(\) failed' "$LOG" || true)
+FAILED=$(grep -cE '^✘ Test [A-Za-z0-9_]+\([^)]*\) failed' "$LOG" || true)
 echo "Tests run: ${RAN:-0}, failed over all configurations: ${FAILED:-0}, in $(( $(date +%s) - START )) s."
 
 echo

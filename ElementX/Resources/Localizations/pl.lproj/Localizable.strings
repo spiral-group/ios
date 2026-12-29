@@ -25,6 +25,7 @@
 "a11y_jump_to_bottom" = "Przejdź na dół";
 "a11y_jump_to_unread" = "Skocz do nieprzeczytanych";
 "a11y_jump_to_unread_messages" = "Skocz do pierwszej nieprzeczytanej wiadomości";
+"a11y_link" = "Link";
 "a11y_notifications_mentions_only" = "Tylko wzmianki";
 "a11y_notifications_muted" = "Wyciszone";
 "a11y_notifications_new_mentions" = "Nowe wzmianki";
@@ -52,6 +53,7 @@
 "a11y_remove_reaction" = "Usuń reakcję %1$@";
 "a11y_remove_reaction_with" = "Usuń reakcję z %1$@";
 "a11y_send_files" = "Wyślij pliki";
+"a11y_send_sticker" = "Wyślij naklejkę: %1$@";
 "a11y_sender_location" = "Lokalizacja nadawcy";
 "a11y_session_verification_time_limited_action_required" = "Wymagane jest działanie ograniczone czasowo, została jedna minuta";
 "a11y_settings_with_required_action" = "Ustawienia, wymagane działanie";
@@ -62,6 +64,7 @@
 "a11y_state_collapsed" = "Zwinięto";
 "a11y_state_expanded" = "Rozwinięto";
 "a11y_status" = "Status";
+"a11y_timeline_jumped_to_bottom" = "Jumped to newest message";
 "a11y_tombstoned_room" = "Pokój nagrobkowy";
 "a11y_user_menu" = "Menu użytkownika";
 "a11y_video_preview" = "Podgląd wideo";
@@ -195,6 +198,7 @@
 "action_tap_for_options" = "Dotknij, by wyświetlić opcje";
 "action_translate" = "Przetłumacz";
 "action_try_again" = "Spróbuj ponownie";
+"action_undo" = "Cofnij";
 "action_unpin" = "Odepnij";
 "action_video_call" = "Rozmowa wideo";
 "action_view" = "Wyświetl";
@@ -206,7 +210,7 @@
 "banner_new_sound_message" = "Sygnał powiadomień został zaktualizowany — jest wyraźniejszy, szybszy i mniej uciążliwy.";
 "banner_new_sound_title" = "Odświeżyliśmy Twoje dźwięki";
 "banner_set_up_recovery_content" = "Twoje czaty są automatycznie archiwizowane za pomocą szyfrowania end-to-end. Aby przywrócić kopię zapasową i swoją tożsamość cyfrową, wymagany będzie klucz przywracania.";
-"banner_set_up_recovery_submit" = "Uzyskaj klucz przywracania";
+"banner_set_up_recovery_submit" = "Utwórz klucz przywracania";
 "banner_set_up_recovery_title" = "Utwórz kopię zapasową swoich czatów";
 "banner_swipe_avatar_content" = "Przesuwaj palcem w górę lub w dół po swoim awatarze, aby przełączać się między kontami bez konieczności przechodzenia do ustawień aplikacji.";
 "banner_swipe_avatar_title" = "Przesuń swój awatar, aby zmienić konto";
@@ -269,6 +273,7 @@
 "common_file" = "Plik";
 "common_file_deleted" = "Plik usunięty";
 "common_file_saved" = "Plik zapisany";
+"common_forever" = "Forever";
 "common_forward_message" = "Przekaż wiadomość";
 "common_forward_to" = "Przekaż do";
 "common_frequently_used" = "Często używane";
@@ -282,6 +287,7 @@
 "common_leaving_room" = "Opuszczanie pokoju";
 "common_leaving_space" = "Opuszczam przestrzeń";
 "common_line_copied_to_clipboard" = "Wiersz skopiowany do schowka";
+"common_link" = "Link";
 "common_link_copied_to_clipboard" = "Link został skopiowany do schowka";
 "common_link_new_device" = "Powiąż nowe urządzenie";
 "common_live_location" = "Lokalizacja na żywo";
@@ -378,6 +384,7 @@
 "common_spoiler" = "Spoiler";
 "common_starting_chat" = "Rozpoczynanie czatu…";
 "common_sticker" = "Naklejka";
+"common_stickers" = "Naklejki";
 "common_success" = "Sukces";
 "common_suggested" = "Polecane";
 "common_suggestions" = "Sugestie";
@@ -481,7 +488,7 @@
 "dialog_video_quality_selector_subtitle_file_size" = "Maksymalny dozwolony rozmiar pliku to: %1$@";
 "dialog_video_quality_selector_subtitle_no_file_size" = "Wybierz jakość filmu, który chcesz przesłać.";
 "dialog_video_quality_selector_title" = "Wybierz jakość przesyłania wideo";
-"emoji_picker_a11y_backspace" = "Delete the character before the cursor";
+"emoji_picker_a11y_backspace" = "Usuń znak przed kursorem";
 "emoji_picker_category_activity" = "Aktywności";
 "emoji_picker_category_flags" = "Flagi";
 "emoji_picker_category_foods" = "Jedzenie i napoje";
@@ -558,7 +565,7 @@
 "preference_rageshake" = "Wstrząśnij gniewnie, aby zgłosić błąd";
 "rageshake_detection_dialog_content" = "Wygląda na to, że potrząsasz telefonem z frustracji. Czy chcesz otworzyć ekran zgłaszania błędów?";
 "rich_text_editor_a11y_add_attachment" = "Dodaj załącznik";
-"rich_text_editor_a11y_add_emoji" = "Add emoji";
+"rich_text_editor_a11y_add_emoji" = "Dodaj emoji";
 "rich_text_editor_bullet_list" = "Przełącz listę punktową";
 "rich_text_editor_close_formatting_options" = "Anuluj i zamknij formatowanie tekstu";
 "rich_text_editor_code_block" = "Przełącz blok kodu";
@@ -729,7 +736,7 @@
 "screen_chat_backup_recovery_action_change_description" = "Twoje czaty są automatycznie archiwizowane za pomocą szyfrowania end-to-end. Aby przywrócić kopię zapasową i swoją tożsamość cyfrową, wymagany będzie klucz przywracania.";
 "screen_chat_backup_recovery_action_confirm" = "Wprowadź klucz przywracania";
 "screen_chat_backup_recovery_action_confirm_description" = "Magazyn kluczy nie jest zsynchronizowany.";
-"screen_chat_backup_recovery_action_setup" = "Uzyskaj klucz przywracania";
+"screen_chat_backup_recovery_action_setup" = "Utwórz klucz przywracania";
 "screen_chat_backup_recovery_action_setup_description" = "Twoje czaty są automatycznie archiwizowane za pomocą szyfrowania end-to-end. Aby przywrócić kopię zapasową i swoją tożsamość cyfrową, wymagany będzie klucz przywracania.";
 "screen_create_account_title" = "Utwórz konto";
 "screen_create_new_recovery_key_list_item_1" = "Otwórz %1$@ na urządzeniu stacjonarnym";
@@ -838,11 +845,11 @@
 "screen_edit_room_address_title" = "Edytuj adres";
 "screen_encryption_reset_action_continue_reset" = "Kontynuuj";
 "screen_encryption_reset_bullet_1" = "Szczegóły konta, kontakty, preferencje i lista czatów zostaną zachowane";
-"screen_encryption_reset_bullet_2" = "Utracisz istniejącą historię wiadomości";
+"screen_encryption_reset_bullet_2" = "Stracisz dostęp do całej historii wiadomości przechowywanej na serwerze";
 "screen_encryption_reset_bullet_3" = "Pozostali użytkownicy zobaczą, że Twoja tożsamość cyfrowa została zresetowana";
 "screen_encryption_reset_bullet_4" = "Wszystkie urządzenia, na których jesteś zalogowany, będą wymagały ponownego potwierdzenia";
 "screen_encryption_reset_footer" = "Zresetuj swoją tożsamość tylko wtedy, gdy nie posiadasz dostępu do żadnego innego zweryfikowanego urządzenia i straciłeś swój klucz przywracania.";
-"screen_encryption_reset_no_chats_message" = "Wygląda na to, że nie prowadzisz jeszcze żadnych czatów. Jeśli tak, możesz bezpiecznie zresetować swoją tożsamość cyfrową.";
+"screen_encryption_reset_no_chats_message" = "Wygląda na to, że nie prowadzisz jeszcze żadnych czatów szyfrowanych. Jeśli tak, możesz bezpiecznie zresetować swoją tożsamość cyfrową.";
 "screen_encryption_reset_no_options_subtitle" = "Nie masz dostępu do żadnych innych zweryfikowanych urządzeń ani klucza przywracania. Jeśli chcesz nadal korzystać z aplikacji, prosimy o zresetowanie swojej tożsamości cyfrowej.";
 "screen_encryption_reset_no_options_title" = "Musisz zresetować swoją tożsamość cyfrową";
 "screen_encryption_reset_subtitle" = "Jeśli nie masz dostępu do innych zweryfikowanych urządzeń, ani nie posiadasz klucza przywracania, musisz zresetować swoją tożsamość cyfrową, aby móc nadal korzystać z aplikacji.";
@@ -851,7 +858,6 @@
 "screen_home_tab_search" = "Szukaj";
 "screen_home_tab_spaces" = "Przestrzenie";
 "screen_identity_confirmation_cannot_confirm" = "Nie możesz potwierdzić?";
-"screen_identity_confirmation_create_new_recovery_key" = "Utwórz nowy klucz przywracania";
 "screen_identity_confirmation_sign_out" = "Wyloguj";
 "screen_identity_confirmation_subtitle" = "Wybierz sposób weryfikacji, aby skonfigurować bezpieczne wiadomości.";
 "screen_identity_confirmation_title" = "Potwierdź swoją tożsamość cyfrową";
@@ -946,6 +952,8 @@
 "screen_labs_enable_gallery_description" = "Wysyłaj wiele obrazów lub filmów jednocześnie. Funkcja jest stabilna na urządzeniach mobilnych, lecz nie jest dostępna w przeglądarce.";
 "screen_labs_enable_knocking" = "Poproś o dołączenie";
 "screen_labs_enable_knocking_description" = "Użytkownicy mogą poprosić o dostęp do pokoju, który jest zamknięty dla wszystkich. Funkcja działa stabilnie na urządzeniach mobilnych, wersja internetowa istnieje, lecz jest eksperymentalna.";
+"screen_labs_enable_native_calls" = "Włącz natywny Element Call";
+"screen_labs_enable_native_calls_description_ios" = "Uzyskaj najnowsze funkcje połączeń i zaktualizowany interfejs opracowany specjalnie dla systemu iOS.";
 "screen_labs_enable_threads" = "Włącz odpowiedzi w wątkach";
 "screen_labs_enable_threads_description" = "Aplikacja uruchomi się ponownie, aby zastosować tę zmianę.";
 "screen_labs_header_description" = "Wypróbuj nasze najnowsze pomysły w fazie rozwoju. Funkcje te nie są jeszcze sfinalizowane; mogą być niestabilne i ulec zmianie.";
@@ -1028,7 +1036,13 @@
 "screen_media_details_uploaded_by" = "Przesłane przez";
 "screen_media_details_uploaded_on" = "Przesłane w dniu";
 "screen_media_picker_error_failed_selection" = "Nie udało się wybrać multimediów. Spróbuj ponownie.";
-"screen_media_upload_preview_a11y_draw" = "Draw";
+"screen_media_upload_preview_a11y_draw" = "Rysuj";
+"screen_media_upload_preview_a11y_markup_blur" = "Rozmycie";
+"screen_media_upload_preview_a11y_markup_color" = "Wybierz kolor";
+"screen_media_upload_preview_a11y_markup_open" = "Rysuj na obrazku";
+"screen_media_upload_preview_a11y_markup_pen_regular" = "Zwykły długopis";
+"screen_media_upload_preview_a11y_markup_pen_thick" = "Gruby długopis";
+"screen_media_upload_preview_a11y_markup_pen_thin" = "Cienki długopis";
 "screen_media_upload_preview_caption_warning" = "Opis może być niedostępny dla osób korzystających ze starszej wersji aplikacji.";
 "screen_media_upload_preview_change_video_quality_prompt" = "Dotknij, aby zmienić jakość przesyłania wideo.";
 "screen_media_upload_preview_error_could_not_be_uploaded" = "Nie udało się przesłać pliku.";
@@ -1198,7 +1212,6 @@
 "screen_recovery_key_check_subtitle" = "Wpisz zapisany klucz przywracania, aby upewnić się, że jest poprawny i aktywny.";
 "screen_recovery_key_check_success_title" = "Klucz przywracania jest aktywny";
 "screen_recovery_key_check_title" = "Sprawdź swój klucz przywracania";
-"screen_recovery_key_confirm_create_new_recovery_key" = "Utwórz nowy klucz przywracania";
 "screen_recovery_key_confirm_description" = "Upewnij się, że nikt nie widzi tego ekranu!";
 "screen_recovery_key_confirm_error_content" = "Spróbuj ponownie potwierdzić dostęp do magazynu kluczy.";
 "screen_recovery_key_confirm_error_title" = "Nieprawidłowy klucz przywracania";
@@ -1219,7 +1232,7 @@
 "screen_recovery_key_setup_generate_key" = "Wygeneruj klucz przywracania";
 "screen_recovery_key_setup_generate_key_description" = "Nie udostępniaj tego nikomu!";
 "screen_recovery_key_setup_success" = "Skonfigurowano przywracanie pomyślnie";
-"screen_recovery_key_setup_title" = "Uzyskaj klucz przywracania";
+"screen_recovery_key_setup_title" = "Utwórz klucz przywracania";
 "screen_recovery_key_success_title" = "Nowy klucz przywracania jest już aktywny";
 "screen_report_content_block_user" = "Zablokuj użytkownika";
 "screen_report_content_block_user_hint" = "Zaznacz, jeśli chcesz ukryć wszystkie bieżące i przyszłe wiadomości od tego użytkownika.";
@@ -1299,9 +1312,6 @@
 "screen_room_confirm_removal_reason_supporting_text" = "(Opcjonalne)";
 "screen_room_confirm_removal_title" = "Usunąć wiadomość?";
 "screen_room_details_add_topic_title" = "Dodaj temat";
-"screen_room_details_audio_push_to_talk" = "Naciśnij i mów";
-"screen_room_details_audio_title" = "Pokój audio";
-"screen_room_details_audio_video_calls" = "Rozmowy wideo";
 "screen_room_details_badge_encrypted" = "Szyfrowany";
 "screen_room_details_badge_not_encrypted" = "Nieszyfrowany";
 "screen_room_details_badge_public" = "Pokój publiczny";
@@ -1320,6 +1330,7 @@
 "screen_room_details_leave_conversation_title" = "Opuść rozmowę";
 "screen_room_details_leave_room_title" = "Opuść pokój";
 "screen_room_details_media_gallery_title" = "Media i pliki";
+"screen_room_details_message_retention_title" = "Message retention";
 "screen_room_details_notification_mode_custom" = "Niestandardowe";
 "screen_room_details_notification_mode_default" = "Domyślny";
 "screen_room_details_notification_title" = "Powiadomienia";
@@ -1342,6 +1353,9 @@
 "screen_room_error_failed_retrieving_user_details" = "Nie można pobrać danych użytkownika";
 "screen_room_grouped_state_events_expand" = "Rozwiń";
 "screen_room_grouped_state_events_reduce" = "Zmniejsz";
+"screen_room_image_packs_title" = "Emoji i naklejki";
+"screen_room_image_packs_usage_emoji" = "Emoji";
+"screen_room_image_packs_usage_stickers" = "Naklejki";
 "screen_room_invite_again_alert_message" = "Czy chcesz zaprosić ich z powrotem?";
 "screen_room_invite_again_alert_title" = "Jesteś sam na tym czacie";
 "screen_room_live_location_banner" = "Udostępnianie lokalizacji na żywo";
@@ -1413,6 +1427,7 @@
 "screen_room_roles_and_permissions_space_details" = "Szczegóły przestrzeni";
 "screen_room_roles_and_permissions_title" = "Role i uprawnienia";
 "screen_room_select_error_cannot_load_rooms" = "Nie można wczytać listy pokoi powiązanej z tym kontem.";
+"screen_room_select_search_placeholder" = "Przeszukaj czaty…";
 "screen_room_single_knock_request_accept_button_title" = "Akceptuj";
 "screen_room_single_knock_request_title" = "%1$@ chce dołączyć do tego pokoju";
 "screen_room_single_knock_request_view_button_title" = "Wyświetl";
@@ -1549,10 +1564,13 @@
 "screen_session_verification_waiting_subtitle" = "Po zaakceptowaniu będziesz mógł kontynuować weryfikację.";
 "screen_session_verification_waiting_to_accept_title" = "Oczekiwanie na zaakceptowanie prośby";
 "screen_settings_add_account" = "Dodaj konto";
+"screen_settings_message_text_size_adjust_size" = "Dostosuj rozmiar";
+"screen_settings_message_text_size_default_description" = "Domyślny rozmiar tekstu to %1$d.";
+"screen_settings_message_text_size_title" = "Rozmiar tekstu wiadomości";
 "screen_settings_user_status_away" = "Z dala od urządzenia";
 "screen_settings_user_status_be_right_back" = "Zaraz wracam";
 "screen_settings_user_status_custom" = "Własny";
-"screen_settings_user_status_custom_hint" = "Własny status…";
+"screen_settings_user_status_custom_hint" = "Status (wymagane)";
 "screen_settings_user_status_focus_time" = "Skupia się";
 "screen_settings_user_status_in_a_meeting" = "Na spotkaniu";
 "screen_settings_user_status_on_the_road" = "W trasie";
@@ -1583,13 +1601,13 @@
 "screen_signout_key_backup_ongoing_subtitle" = "Poczekaj na zakończenie procesu, zanim usuniesz to urządzenie.";
 "screen_signout_key_backup_ongoing_title" = "Twoje klucze są nadal archiwizowane";
 "screen_signout_other_verified_device_dialog_content" = "Upewnij się, że zawsze masz dostęp do innego zweryfikowanego urządzenia lub klucza przywracania, aby nie stracić zaszyfrowanej historii czatów.";
-"screen_signout_other_verified_device_dialog_title" = "Czy na pewno chcesz usunąć to urządzenie?";
+"screen_signout_other_verified_device_dialog_title" = "Usunąć to urządzenie ze swojego konta?";
 "screen_signout_preference_item" = "Usuń to urządzenie";
 "screen_signout_recovery_disabled_subtitle" = "To jest twoje jedyne urządzenie. Jeśli je usuniesz, będziesz potrzebować klucza przywracania, aby potwierdzić swoją tożsamość cyfrową i przywrócić zaszyfrowane czaty przy następnym logowaniu.";
 "screen_signout_recovery_disabled_title" = "Zamierzasz utracić dostęp do swoich zaszyfrowanych czatów";
 "screen_signout_save_recovery_key_action_check" = "Sprawdź swój klucz przywracania";
 "screen_signout_save_recovery_key_action_continue" = "Kontynuuj usuwanie tego urządzenia";
-"screen_signout_save_recovery_key_action_generate" = "Wygeneruj nowy klucz przywracania";
+"screen_signout_save_recovery_key_action_generate" = "Utwórz nowy klucz przywracania";
 "screen_signout_save_recovery_key_subtitle" = "To jest twoje jedyne urządzenie. Jeśli je usuniesz, będziesz potrzebować klucza przywracania, aby potwierdzić swoją tożsamość cyfrową i przywrócić zaszyfrowane czaty przy następnym logowaniu.";
 "screen_signout_save_recovery_key_title" = "Upewnij się, że posiadasz dostęp do klucza przywracania przed usunięciem urządzenia";
 "screen_space_add_room_action" = "Pokój";
@@ -1618,6 +1636,10 @@
 "screen_timeline_item_menu_send_failure_changed_identity" = "Wiadomość nie została wysłana, ponieważ tożsamość %1$@ została zresetowana.";
 "screen_timeline_item_menu_send_failure_unsigned_device" = "Wiadomość nie została wysłana, ponieważ %1$@ nie zweryfikował wszystkich urządzeń.";
 "screen_timeline_item_menu_send_failure_you_unsigned_device" = "Wiadomość nie została wysłana, ponieważ nie zweryfikowałeś jednego lub więcej swoich urządzeń.";
+"screen_timeline_sample_answer" = "To dlatego, że zjadłem jedno 🍪";
+"screen_timeline_sample_question" = "Upiekłam dwanaście ciasteczek, a widzę tylko 11 👀";
+"screen_timeline_sample_recipient" = "Sara";
+"screen_timeline_sample_sender" = "Robert";
 "screen_view_location_title" = "Lokalizacja";
 "settings_rageshake" = "Gniewne wstrząsanie";
 "settings_rageshake_detection_threshold" = "Próg wykrywania";

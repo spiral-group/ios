@@ -1,8 +1,8 @@
 //
 // Copyright 2026 the Spiral authors. AGPL-3.0-or-later.
 //
-// AGENT-PLATFORM (Brief 0083, question 383): the speaking mark on a group's video tiles, the operator's pick (the Aura
-// edge): the tile's own edge bends with the speaker's voice through the calibrated core, as the ring does round a face.
+// AGENT-PLATFORM (Brief 0083, question 383): the speaking mark on a group's video tiles and on a 1:1's corner tile, the
+// operator's pick (the Aura edge): the tile's own edge bends with the speaker's voice through the calibrated core, as the ring does round a face.
 // Nothing shows in silence, and the timeline pauses there, so a quiet tile costs no frame.
 
 import Compound
@@ -16,6 +16,12 @@ struct NativeCallTileAuraEdge: View {
     static let reach: CGFloat = 6
 
     private static let steps = 200
+
+    /// The edge's opacity: it comes and goes with the voice's first and last fifth, and is the whole strength above it.
+    static func strength(energy: Double) -> Double {
+        let low = min(1, max(0, energy / 0.2))
+        return (0.4 + 0.55 * energy) * low * low * (3 - 2 * low)
+    }
 
     @Environment(\.nativeCallVoiceLevels) private var levels
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -48,14 +54,15 @@ struct NativeCallTileAuraEdge: View {
 
     private func draw(_ frame: NativeCallVoiceMotion.Frame, in context: inout GraphicsContext, size: CGSize) {
         let energy = frame.energy
-        guard energy > 0.01 else { return }
+        guard energy > 0 else { return }
+        let strength = Self.strength(energy: energy)
         let accent = Color.compound.iconAccentPrimary
 
         if reduceMotion {
             // Still: only the edge's strength follows speaking.
             let edge = RoundedRectangle(cornerRadius: max(0, cornerRadius - 1.5), style: .continuous)
                 .path(in: CGRect(origin: .zero, size: size).insetBy(dx: 1.5, dy: 1.5))
-            context.stroke(edge, with: .color(accent.opacity(0.4 + 0.55 * energy)), lineWidth: 2.5)
+            context.stroke(edge, with: .color(accent.opacity(strength)), lineWidth: 2.5)
             return
         }
 
@@ -73,7 +80,7 @@ struct NativeCallTileAuraEdge: View {
                 step == 0 ? path.move(to: moved) : path.addLine(to: moved)
             }
             path.closeSubpath()
-            context.stroke(path, with: .color(layer == 0 ? accent.opacity(0.4 + 0.55 * energy) : accent.opacity(0.3 * energy)),
+            context.stroke(path, with: .color(layer == 0 ? accent.opacity(strength) : accent.opacity(0.3 * energy)),
                            lineWidth: layer == 0 ? 2 + energy : 4)
         }
     }

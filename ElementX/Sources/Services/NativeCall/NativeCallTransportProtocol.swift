@@ -4,6 +4,7 @@
 
 import Combine
 import Foundation
+import MatrixRustSDK
 
 // AGENT-PLATFORM (Brief 0063): app-owned view of the SFU media transport.
 // `NativeCallSession` owns the call lifecycle; nothing above this protocol
@@ -92,6 +93,9 @@ nonisolated struct NativeCallTransportTrack: Hashable {
     /// The sound stays; the picture self-restores. Only meaningful for
     /// video.
     var isStreamPaused = false
+    /// Whether the server declares the track encrypted. One that isn't is
+    /// never played in an encrypted call.
+    var isEncrypted = true
 }
 
 /// The transport's live link-quality verdict for our own uplink — the
@@ -130,12 +134,18 @@ enum NativeCallTransportEvent {
     /// Track publications, subscriptions or speaking activity changed.
     case participantsUpdated
     /// A remote media track became audible/visible to us.
-    case didSubscribeToTrack(identity: String)
+    case didSubscribeToTrack
     /// Frame-crypto health for one participant's media changed: false when
     /// frames stopped decrypting (missing/failed key), true when they
     /// decrypt again. Presentation-only — the media stays subscribed so a
     /// late key can heal it without a resubscribe round-trip.
     case encryptionHealthChanged(identity: String, isHealthy: Bool)
+    /// AGENT-PLATFORM (1.0.5): iOS interrupted our camera's capture (a lock, the app's camera access outside it
+    /// refused, another app taking the camera), or let it run again.
+    case cameraInterruptionChanged(isInterrupted: Bool)
+    /// AGENT-PLATFORM (1.0.5): a full reconnect left our microphone without a publication, and the engine won't put it
+    /// back: it was muted (`restoreMicrophone`).
+    case microphoneLost
 }
 
 // sourcery: AutoMockable
@@ -145,16 +155,26 @@ protocol NativeCallTransportProtocol: AnyObject {
 
     /// The identity the transport assigned us once connected.
     var localIdentity: String? { get }
+    /// AGENT-PLATFORM (1.0.5): our connection to the media server, as the engine says it: `connecting` until it is first
+    /// up and for a new connection after a drop, `reconnecting` while the engine reconnects. Read live, never kept.
+    var link: SpiralCallLink { get }
     var isLocalSpeaking: Bool { get }
     /// G10 — OUR uplink/downlink quality is degraded (the server's own
     /// assessment). The screen narrates it; silence during degradation
     /// reads as a broken call.
     var localConnectionQuality: NativeCallConnectionQuality { get }
+    /// Whether our microphone is on. While a reconnect or a rejoin puts it back: as it was last asked.
     var isMicrophoneEnabled: Bool { get }
     /// Whether our own camera is publishing. Read from the engine, never
     /// from the last request — a refused `setCamera` must not leave the UI
-    /// claiming the camera is on.
+    /// claiming the camera is on. While a reconnect or a rejoin puts it back: as it was last asked.
     var isCameraEnabled: Bool { get }
+    /// AGENT-PLATFORM (1.0.5): whether our camera can keep sending outside the app, in the call's floating window:
+    /// multitasking camera access is on for its capture, read back from the capture session, or, before a camera
+    /// exists, the phone allows it.
+    var canCameraRunOutsideApp: Bool { get }
+    /// AGENT-PLATFORM (1.0.5): our camera's capture session is running and not interrupted: frames are coming.
+    var isCameraCapturing: Bool { get }
     var remoteParticipants: [NativeCallTransportParticipant] { get }
     /// Every remote publication, subscribed or not, audio and video: the
     /// listening picker derives the produced-language union from the audio
@@ -165,11 +185,27 @@ protocol NativeCallTransportProtocol: AnyObject {
     func connect(url: String, token: String) async throws
     func disconnect() async
 
+    /// AGENT-PLATFORM (1.0.5): a mute takes effect at once, also on a microphone that is still being published, whose
+    /// publish then goes on without anybody waiting for it.
     func setMicrophone(enabled: Bool) async throws
+
+    /// AGENT-PLATFORM (1.0.5): publishes the call's first microphone muted, for a person who muted before there was one:
+    /// silent from its first frame, its capture starting muted.
+    func startMutedMicrophone() async throws
+
+    /// AGENT-PLATFORM (1.0.5): publishes the microphone a new connection left behind, as it was last asked. A muted one is
+    /// silent from its first frame, its capture starting muted. Does nothing without one, so never for a person who had
+    /// no microphone, nor while the engine is putting it back itself.
+    func restoreMicrophone() async throws
 
     /// Publish or mute the camera. Never leaves the session and never
     /// touches audio.
     func setCamera(enabled: Bool) async throws
+
+    /// AGENT-PLATFORM (1.0.5): the person turned the camera off, or the call is held or out of sight, and that change waits its
+    /// turn: the camera goes dark now, a published one, one that is being started, or put back after a reconnect, and a start it
+    /// waits behind ends.
+    func stopCameraStart()
 
     /// Flip between the front and back capture device.
     func switchCamera() async throws
@@ -203,11 +239,11 @@ protocol NativeCallTransportProtocol: AnyObject {
                           stagedVideoIdentities: Set<String>,
                           isTrackExcluded: @escaping @Sendable (NativeCallTransportTrack) -> Bool) async -> Bool
 
-    /// Brief 0066 — the listener's ducking order: which raw microphones
-    /// play at the quiet gain, for as long as the order stands. The
-    /// transport owns the per-track playout gain; the plan says who.
-    /// Idempotent: a microphone that subscribes later gets its gain then.
-    func setOriginalDucking(_ ducking: NativeCallOriginalDucking)
+    /// Brief 0066, AGENT-PLATFORM (1.0.5): the gain of every remote audio
+    /// track by its SID, as Rust's look says. The transport writes exactly
+    /// these, again for every new track object, and nothing for a track the
+    /// look hasn't seen. Idempotent.
+    func setTrackGains(_ gains: [String: Float])
 
     /// Brief 0068 Slice 1: tell every peer we are on hold (or back). Sent
     /// as a reliable data message on the `spiral.hold` topic — the client

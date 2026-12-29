@@ -14,6 +14,9 @@ struct DeactivateAccountScreenCoordinatorParameters {
     let mediaProvider: MediaProviderProtocol // AGENT-PLATFORM (1.0.4): the account's avatar
     let userIndicatorController: UserIndicatorControllerProtocol
     var spiralDeletion: SpiralAccountDeletion? // AGENT-PLATFORM (Brief 0078)
+    /// AGENT-PLATFORM (1.0.5, Q9 review): marks the account's removal as asked for while the request is out
+    /// (`UserSessionManagerProtocol.setRemovalExpected`), so the server ending its session first tells no «Device removed».
+    var setRemovalExpected: @MainActor (_ expected: Bool) -> Void = { _ in }
 }
 
 enum DeactivateAccountScreenCoordinatorAction {
@@ -34,7 +37,8 @@ final class DeactivateAccountScreenCoordinator: CoordinatorProtocol {
         viewModel = DeactivateAccountScreenViewModel(clientProxy: parameters.clientProxy,
                                                      mediaProvider: parameters.mediaProvider, // AGENT-PLATFORM (1.0.4)
                                                      userIndicatorController: parameters.userIndicatorController,
-                                                     spiralDeletion: parameters.spiralDeletion)
+                                                     spiralDeletion: parameters.spiralDeletion,
+                                                     setRemovalExpected: parameters.setRemovalExpected) // AGENT-PLATFORM (1.0.5, Q9 review)
     }
     
     func start() {

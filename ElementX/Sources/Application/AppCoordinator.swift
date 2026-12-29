@@ -21,7 +21,6 @@ class AppCoordinator: AppCoordinatorProtocol, NotificationManagerDelegate, Secur
     private let stateMachine: AppCoordinatorStateMachine
     private let navigationRootCoordinator: NavigationRootCoordinator
     private let userSessionManager: UserSessionManagerProtocol
-    // periphery:ignore - retaining purpose
     private let targetConfiguration: Target.ConfigurationResult
     private let appMediator: AppMediator
     private let appSettings: AppSettings
@@ -29,8 +28,8 @@ class AppCoordinator: AppCoordinatorProtocol, NotificationManagerDelegate, Secur
     private let userIndicatorController: UserIndicatorControllerProtocol
     
     private let appDelegate: AppDelegate
-    private let appHooks: AppHooks
     private let bugReportService: BugReportServiceProtocol
+    private let deviceCallLanguages: DeviceCallLanguages // AGENT-PLATFORM (1.0.5)
     private let callKitService: CallKitServiceProtocol // AGENT-PLATFORM (Brief 0067)
     
     /// Common background task to continue long-running tasks in the background.
@@ -42,10 +41,9 @@ class AppCoordinator: AppCoordinatorProtocol, NotificationManagerDelegate, Secur
         userSessionManager.activeSession
     }
     
+    private let ageCheckService: AgeCheckService // AGENT-PLATFORM (1.0.5)
     private let rootFlowCoordinator: RootFlowCoordinator
     private let appLockFlowCoordinator: AppLockFlowCoordinator
-    // periphery:ignore - used to avoid deallocation
-    private var appLockSetupFlowCoordinator: AppLockSetupFlowCoordinator?
     
     private var appDelegateObserver: AnyCancellable?
     /// AGENT-PLATFORM (1.0.4 cold start): whether `start()` has been asked once; a signed-in launch is restoring by then.
@@ -89,8 +87,8 @@ class AppCoordinator: AppCoordinatorProtocol, NotificationManagerDelegate, Secur
         let appHooks = AppHooks()
         appHooks.setUp()
         
-        // Override colours before we start building any UI components.
-        appHooks.compoundHook.override(colors: Color.compound, uiColors: UIColor.compound)
+        // Let the hook do its thing before we start building any components.
+        appHooks.appCoordinatorHook.configure()
         appHooksStep.end() // AGENT-PLATFORM (1.0.4 cold start)
         
         windowManager = WindowManager(appDelegate: appDelegate)
@@ -113,6 +111,8 @@ class AppCoordinator: AppCoordinatorProtocol, NotificationManagerDelegate, Secur
                                                        keychainController: keychainController,
                                                        appHooks: appHooks)
         platformStep.end() // AGENT-PLATFORM (1.0.4 cold start)
+        // AGENT-PLATFORM (1.0.5): logs from before the new file prefix may hold chats' names; never mailed.
+        Tracing.deleteRetiredLogFiles()
         
         let appName = InfoPlistReader.main.bundleDisplayName
         let appVersion = InfoPlistReader.main.bundleShortVersionString
@@ -134,7 +134,6 @@ class AppCoordinator: AppCoordinatorProtocol, NotificationManagerDelegate, Secur
                                                          appVersion: currentVersion)
         
         self.appDelegate = appDelegate
-        self.appHooks = appHooks
         
         appRouteURLParser = AppRouteURLParser(appSettings: appSettings)
         
@@ -155,29 +154,42 @@ class AppCoordinator: AppCoordinatorProtocol, NotificationManagerDelegate, Secur
         
         navigationRootCoordinator.setLaunchCoordinator(SplashScreenCoordinator()) // AGENT-PLATFORM (1.0.4 cold start): hands off to the first root.
         
+        // AGENT-PLATFORM (1.0.5): read before anything is restored, so a closed app syncs nothing from its first moment.
+        let ageCheckService = Self.makeAgeCheckService(windowManager: windowManager, networkMonitor: networkMonitor)
+        self.ageCheckService = ageCheckService
+        
         let sessionsKeychainStep = Signposter.beginLaunchStep(.sessionsKeychain) // AGENT-PLATFORM (1.0.4 cold start)
         let userSessionStore = UserSessionStore(keychainController: keychainController,
                                                 appSettings: appSettings,
                                                 analyticsService: analyticsService,
                                                 appHooks: appHooks,
                                                 networkMonitor: networkMonitor,
-                                                targetContext: targetConfiguration.context)
+                                                targetContext: targetConfiguration.context,
+                                                isOnHold: { ageCheckService.isClosed }) // AGENT-PLATFORM (1.0.5)
         sessionsKeychainStep.end() // AGENT-PLATFORM (1.0.4 cold start)
         let notificationManagerStep = Signposter.beginLaunchStep(.notificationManager) // AGENT-PLATFORM (1.0.4 cold start)
-        notificationManager = NotificationManager(notificationCenter: UNUserNotificationCenter.current(), appSettings: appSettings)
+        notificationManager = NotificationManager(notificationCenter: UNUserNotificationCenter.current(),
+                                                  appSettings: appSettings,
+                                                  storedSpiralPushSecret: { keychainController.storedSpiralPushSecret(ofSignedInUserID: $0) }) // AGENT-PLATFORM (1.0.5)
         notificationManagerStep.end() // AGENT-PLATFORM (1.0.4 cold start)
         let userSessionManagerStep = Signposter.beginLaunchStep(.userSessionManager) // AGENT-PLATFORM (1.0.4 cold start)
         userSessionManager = UserSessionManager(userSessionStore: userSessionStore,
                                                 appSettings: appSettings,
                                                 notificationManager: notificationManager,
                                                 liveLocationManager: LiveLocationManager(appSettings: appSettings),
-                                                userSessionMigrator: UserSessionMigrator(newVersion: currentVersion, oldAppVersion: previousVersion, appSettings: appSettings, appMediator: appMediator),
+                                                userSessionMigrator: UserSessionMigrator(newVersion: currentVersion, oldAppVersion: previousVersion, appSettings: appSettings),
                                                 signposter: analyticsService.signpost,
                                                 // AGENT-PLATFORM (1.0.4): the stopped flow's call declines go out with the token.
-                                                beforeRevokingToken: { await callKitService.waitForDeclines(upTo: .seconds(3)) })
+                                                beforeRevokingToken: { await callKitService.waitForDeclines(upTo: .seconds(3)) },
+                                                waitsForCachedRooms: { // AGENT-PLATFORM (1.0.5)
+                                                    LaunchRestorePolicy.waitsForCachedRooms(sceneStates: UIApplication.shared.connectedScenes.map(\.activationState),
+                                                                                            isCallInProgress: callKitService.hasCallInProgress)
+                                                })
         userSessionManagerStep.end() // AGENT-PLATFORM (1.0.4 cold start)
         // AGENT-PLATFORM (1.0.4, multi-account iOS-3): a ring is watched, answered and declined in its own account.
         callKitService.observeSessions(userSessionManager.sessionsPublisher) { [weak userSessionManager] in userSessionManager?.userIDs ?? [] }
+        // AGENT-PLATFORM (1.0.5): 1.0.4's call languages go to the accounts as their sessions come.
+        deviceCallLanguages = DeviceCallLanguages(sessions: userSessionManager.sessionsPublisher.eraseToAnyPublisher()) { [weak userSessionManager] in userSessionManager?.userIDs ?? [] }
         
         let appLockStep = Signposter.beginLaunchStep(.appLock) // AGENT-PLATFORM (1.0.4 cold start)
         let appLockService = AppLockService(keychainController: keychainController, appSettings: appSettings)
@@ -207,7 +219,8 @@ class AppCoordinator: AppCoordinatorProtocol, NotificationManagerDelegate, Secur
                                                   appHooks: appHooks,
                                                   analyticsService: analyticsService,
                                                   userIndicatorController: userIndicatorController,
-                                                  targetContext: targetConfiguration.context)
+                                                  targetContext: targetConfiguration.context,
+                                                  ageCheckService: ageCheckService) // AGENT-PLATFORM (1.0.5)
         rootFlowStep.end() // AGENT-PLATFORM (1.0.4 cold start)
         
         // AGENT-PLATFORM (Brief 0078): no Sentry to set up.
@@ -244,6 +257,9 @@ class AppCoordinator: AppCoordinatorProtocol, NotificationManagerDelegate, Secur
         observeUserSessionChanges()
         observeAppLockChanges()
         observeRootFlowActions()
+        // AGENT-PLATFORM (1.0.5)
+        ageCheckService.pauseAccountsWhileClosed(userSessionManager: userSessionManager, notificationManager: notificationManager)
+            .store(in: &cancellables)
         
         registerBackgroundAppRefresh()
         registerSearchBackfill()
@@ -275,6 +291,7 @@ class AppCoordinator: AppCoordinatorProtocol, NotificationManagerDelegate, Secur
             return
         }
         hasStarted = true
+        Task(priority: .background) { await LaunchTemporaryFiles.deleteSetAside() } // AGENT-PLATFORM (1.0.5 cold start)
         guard let event = LaunchRestorePolicy.startEvent(state: stateMachine.state, hasAccounts: !userSessionManager.userIDs.isEmpty) else { return }
         stateMachine.processEvent(event)
     }
@@ -350,10 +367,17 @@ class AppCoordinator: AppCoordinatorProtocol, NotificationManagerDelegate, Secur
     }
     
     func handleDeepLink(_ url: URL, isExternalURL: Bool, windowType: SecondaryWindowType?) -> Bool {
+        // AGENT-PLATFORM (1.0.5, Brief 0088): ahead of the routes, which are logged: this link holds a one-time code.
+        if let isTaken = rootFlowCoordinator.phoneLinkReturns.receive(url, isExternalURL: isExternalURL) {
+            return isTaken
+        }
+        
         // Parse into an AppRoute to redirect these in a type safe way.
         
         if let route = appRouteURLParser.route(from: url) {
             switch route {
+            case .inviteLink where ageCheckService.isClosed, .share where ageCheckService.isClosed: // AGENT-PLATFORM (1.0.5): kept nowhere; the root drops the rest.
+                break
             // AGENT-PLATFORM (Brief 0083 L1b): no .accountProvisioningLink.
             case .inviteLink(let link):
                 // AGENT-PLATFORM (Brief 0073 / ADR-0008).
@@ -407,8 +431,10 @@ class AppCoordinator: AppCoordinatorProtocol, NotificationManagerDelegate, Secur
                 }
                 
                 do {
-                    try handleAppRoute(.share(payload.withDefaultTemporaryDirectory()),
-                                       windowType: windowType)
+                    let shareRoute = try AppRoute.share(payload.withDefaultTemporaryDirectory())
+                    let animated = appMediator.appState == .active
+                    // A share made from a suggestion goes to the account its room was used with.
+                    Task { await handleAppRoute(shareRoute, userID: payload.userID, awaitsRoom: false, windowType: windowType, animated: animated) }
                 } catch {
                     MXLog.error("Failed moving payload out of the app group container: \(error)")
                 }
@@ -472,18 +498,26 @@ class AppCoordinator: AppCoordinatorProtocol, NotificationManagerDelegate, Secur
         /// The entry doesn't say which account's chat it is: an old entry more than one account has, a room no single
         /// account has joined, or an entry its signed-in account has no room for.
         case openTheChat
+        /// AGENT-PLATFORM (1.0.5): a phone number of somebody the phone book found: the root calls them in their direct chat, or
+        /// opens it (`RootFlowCoordinator.handleCallBack(toPerson:accountID:isVoiceCall:animated:)`).
+        case person(personID: String, accountID: String, isVoiceCall: Bool)
+        /// AGENT-PLATFORM (1.0.5): the number of somebody the phone book didn't find, on whose contact card iOS offers Spiral too.
+        case nobodyFound
+        /// AGENT-PLATFORM (1.0.5): a number the phone book can't be asked about, with no access to it. They may well be here.
+        case noContactsAccess(isRefused: Bool)
     }
     
     static func callBack(for userActivity: NSUserActivity,
                          roomRouting: CallKitRoomRouting = .standard,
+                         phoneBookCallers: PhoneBookCallers = .system,
                          signedInUserIDs: [String]) -> CallBack? {
         switch userActivity.interaction?.intent {
         case let intent as INStartCallIntent:
-            return callBack(for: intent, roomRouting: roomRouting, signedInUserIDs: signedInUserIDs)
+            return callBack(for: intent, roomRouting: roomRouting, phoneBookCallers: phoneBookCallers, signedInUserIDs: signedInUserIDs)
         case let intent as INStartAudioCallIntent:
-            return callBack(contacts: intent.contacts, callRecord: nil, isVoiceCall: true, roomRouting: roomRouting, signedInUserIDs: signedInUserIDs)
+            return callBack(contacts: intent.contacts, callRecord: nil, isVoiceCall: true, roomRouting: roomRouting, phoneBookCallers: phoneBookCallers, signedInUserIDs: signedInUserIDs)
         case let intent as INStartVideoCallIntent:
-            return callBack(contacts: intent.contacts, callRecord: nil, isVoiceCall: false, roomRouting: roomRouting, signedInUserIDs: signedInUserIDs)
+            return callBack(contacts: intent.contacts, callRecord: nil, isVoiceCall: false, roomRouting: roomRouting, phoneBookCallers: phoneBookCallers, signedInUserIDs: signedInUserIDs)
         default:
             return nil
         }
@@ -491,11 +525,13 @@ class AppCoordinator: AppCoordinatorProtocol, NotificationManagerDelegate, Secur
     
     static func callBack(for intent: INStartCallIntent,
                          roomRouting: CallKitRoomRouting = .standard,
+                         phoneBookCallers: PhoneBookCallers = .system,
                          signedInUserIDs: [String]) -> CallBack? {
         callBack(contacts: intent.contacts,
                  callRecord: intent.callRecordToCallBack,
                  isVoiceCall: intent.callCapability != .videoCall,
                  roomRouting: roomRouting,
+                 phoneBookCallers: phoneBookCallers,
                  signedInUserIDs: signedInUserIDs)
     }
     
@@ -503,8 +539,13 @@ class AppCoordinator: AppCoordinatorProtocol, NotificationManagerDelegate, Secur
                                  callRecord: INCallRecord?,
                                  isVoiceCall: Bool,
                                  roomRouting: CallKitRoomRouting,
+                                 phoneBookCallers: PhoneBookCallers,
                                  signedInUserIDs: [String]) -> CallBack? {
         let contact = contacts?.first ?? callRecord?.participants?.first
+        // AGENT-PLATFORM (1.0.5): a number, of a call with somebody the phone book found or of a tapped contact card.
+        if let callBack = phoneBookCallers.callBack(to: contact, isVoiceCall: isVoiceCall, accountIDs: signedInUserIDs, calls: roomRouting.matchedCalls) {
+            return callBack
+        }
         // AGENT-PLATFORM (1.0.4, multi-account iOS-3): a handle may name its account (`CallKitRecentsHandle`).
         let identifiers = [contact?.customIdentifier,
                            contact?.personHandle?.value,
@@ -553,20 +594,26 @@ class AppCoordinator: AppCoordinatorProtocol, NotificationManagerDelegate, Secur
     }
     
     func shouldDisplayInAppNotification(content: UNNotificationContent) -> Bool {
+        Self.shouldDisplayInAppNotification(content: content, activeUserID: userSession?.clientProxy.userID, isDisplaying: rootFlowCoordinator.isDisplayingRoomScreen)
+    }
+    
+    /// AGENT-PLATFORM (1.0.5): static, for tests; `isDisplaying` is asked about the very chat or thread the message is in.
+    static func shouldDisplayInAppNotification(content: UNNotificationContent, activeUserID: String?,
+                                               isDisplaying: (_ roomID: String, _ threadRootEventID: String?) -> Bool) -> Bool {
         guard let roomID = content.roomID else {
             return true
         }
         // Only the active account's rooms can be on screen.
-        if let receiverID = content.receiverID, receiverID != userSession?.clientProxy.userID {
+        if let receiverID = content.receiverID, receiverID != activeUserID {
             return true
         }
-        return !rootFlowCoordinator.isDisplayingRoomScreen(withRoomID: roomID)
+        return !isDisplaying(roomID, content.threadRootEventID)
     }
     
     func notificationTapped(content: UNNotificationContent) async {
         MXLog.info("Tapped Notification")
         
-        // AGENT-PLATFORM: an approval or verification push opens its decide
+        // AGENT-PLATFORM: an approval push opens its decide
         // screen on the Agents tab rather than a chat room.
         if let tap = content.agentPlatformTap {
             // AGENT-PLATFORM (1.0.3): with the push's account, so the root's account check drops a push for an account
@@ -606,11 +653,12 @@ class AppCoordinator: AppCoordinatorProtocol, NotificationManagerDelegate, Secur
         }
         
         let animated = appMediator.appState == .active
-        Task { await handleAppRoute(appRoute, userID: receiverID, awaitsRoom: isInvite, windowType: nil, animated: animated) }
+        Task { await handleAppRoute(appRoute, userID: receiverID, awaitsRoom: true, windowType: nil, animated: animated) }
     }
     
     func handleInlineReply(_ service: NotificationManagerProtocol, content: UNNotificationContent, replyText: String) async {
         MXLog.info("Handle notification reply")
+        guard !ageCheckService.isClosed else { return } // AGENT-PLATFORM (1.0.5)
         
         guard let roomID = content.roomID,
               let receiverID = content.receiverID else {
@@ -637,6 +685,7 @@ class AppCoordinator: AppCoordinatorProtocol, NotificationManagerDelegate, Secur
     func handleApprovalAction(_ service: NotificationManagerProtocol,
                               content: UNNotificationContent,
                               decision: ApprovalDecision) async {
+        guard !ageCheckService.isClosed else { return } // AGENT-PLATFORM (1.0.5)
         guard let approvalID = content.agentApprovalID else {
             MXLog.error("handleApprovalAction: notification missing agentApprovalID")
             return
@@ -687,6 +736,11 @@ class AppCoordinator: AppCoordinatorProtocol, NotificationManagerDelegate, Secur
                 }
             }
         }
+        
+        if oldVersion < Version(26, 11, 3) {
+            MXLog.info("Migrating to version 26.11.3, carrying the link previews setting over.")
+            appSettings.migrateLinkPreviewsSetting()
+        }
     }
     
     /// Clears the keychain, app support directory etc ready for a fresh use.
@@ -713,7 +767,7 @@ class AppCoordinator: AppCoordinatorProtocol, NotificationManagerDelegate, Secur
             
             fileURLs.forEach { url in
                 do {
-                    try FileManager.default.removeItem(at: url)
+                    try LaunchTemporaryFiles.setAside(url) // AGENT-PLATFORM (1.0.5 cold start)
                 } catch {
                     MXLog.warning("Failed to remove file from temporary directory: \(error)")
                 }
@@ -732,7 +786,7 @@ class AppCoordinator: AppCoordinatorProtocol, NotificationManagerDelegate, Secur
             
             for url in fileURLs {
                 do {
-                    try FileManager.default.removeItem(at: url)
+                    try LaunchTemporaryFiles.setAside(url) // AGENT-PLATFORM (1.0.5 cold start)
                 } catch {
                     MXLog.warning("Failed to remove file from app group temporary directory: \(error)")
                 }
@@ -831,12 +885,7 @@ class AppCoordinator: AppCoordinatorProtocol, NotificationManagerDelegate, Secur
             return
         }
         
-        // Remember the token first so the banner and the OAuth URL have it
-        // even if the lookup below is slow or fails (a campaign token has
-        // no inviter to show anyway).
-        if appSettings.pendingInvite?.token != link.token {
-            appSettings.pendingInvite = PendingInvite(token: link.token)
-        }
+        PendingInviteRefresh.remember(link, appSettings: appSettings)
         handleAppRoute(.inviteLink(link), windowType: windowType)
         
         Task { await PendingInviteRefresh.refresh(link, resolver: inviteLinkResolver, appSettings: appSettings) } // AGENT-PLATFORM (Brief 0086)
@@ -930,6 +979,8 @@ class AppCoordinator: AppCoordinatorProtocol, NotificationManagerDelegate, Secur
                         finishSessionRestoration()
                         sendStoredInlineReply(from: userSession)
                         reportUnansweredApprovalAttempts(userID: userID) // AGENT-PLATFORM: defect 8 a, the cold launch
+                        // AGENT-PLATFORM (1.0.5): a launch into the background, for a call's push, asked for no refresh.
+                        userSession.owedAssistantRemovals?.askForBackgroundRefresh = { [weak self] in self?.scheduleBackgroundAppRefresh() }
                         CallKitRoomRouting.standard.adoptUnownedEntries(userID: userID) // AGENT-PLATFORM (1.0.4): a 1.0.3 table
                     }
                 case .didSelectAccount:
@@ -970,6 +1021,7 @@ class AppCoordinator: AppCoordinatorProtocol, NotificationManagerDelegate, Secur
     }
     
     private func observeAppLockChanges() {
+        rootFlowCoordinator.phoneLinkReturns.follow(appLock: appLockFlowCoordinator.actions) // AGENT-PLATFORM (1.0.5, Brief 0088)
         appLockFlowCoordinator.actions.sink { [weak self] action in
             guard let self else { return }
             switch action {
@@ -977,6 +1029,7 @@ class AppCoordinator: AppCoordinatorProtocol, NotificationManagerDelegate, Secur
                 windowManager.switchToAlternate()
             case .unlockApp:
                 windowManager.switchToMain()
+                checkAgeAtLaunch() // AGENT-PLATFORM (1.0.5): not under the lock, where the store's sheet couldn't show.
             case .forceLogout:
                 Task { await logoutAllAccounts(disableAppLock: true) }
             }
@@ -995,6 +1048,29 @@ class AppCoordinator: AppCoordinatorProtocol, NotificationManagerDelegate, Secur
             }
         }
         .store(in: &cancellables)
+    }
+    
+    // MARK: - The age check (AGENT-PLATFORM, 1.0.5, docs/DESIGNS/age-signal-check.md)
+    
+    private static func makeAgeCheckService(windowManager: SecureWindowManagerProtocol, networkMonitor: NetworkMonitorProtocol) -> AgeCheckService {
+        // The store asks over whatever is on screen, a sheet included.
+        let appleStore = AppleAgeStore(isConnected: { networkMonitor.reachabilityPublisher.value == .reachable }, presentingViewController: { [weak windowManager] in
+            var top = windowManager?.mainWindow?.rootViewController
+            while let presented = top?.presentedViewController {
+                top = presented
+            }
+            return top
+        })
+        #if DEBUG || SPIRAL_STAGING
+        return AgeCheckService(store: MadeUpAgeStore(insteadOf: appleStore))
+        #else
+        return AgeCheckService(store: appleStore)
+        #endif
+    }
+    
+    /// The app's start: beside the restore, which doesn't wait for it.
+    private func checkAgeAtLaunch() {
+        Task { await ageCheckService.checkAtLaunch(hasAccounts: !userSessionManager.userIDs.isEmpty, isCallInProgress: callKitService.hasCallInProgress) }
     }
     
     private func processInlineReply(_ replyText: String, roomID: String, threadRootEventID: String?, userSession: UserSessionProtocol) async {
@@ -1126,6 +1202,7 @@ class AppCoordinator: AppCoordinatorProtocol, NotificationManagerDelegate, Secur
     private func applicationWillEnterForeground() {
         MXLog.info("Application will enter foreground")
         endActiveBackgroundTask()
+        userSessionManager.restoreHiddenAccountsSyncPresence() // AGENT-PLATFORM (1.0.5)
         Task {
             await resumeClientServices()
         }
@@ -1147,6 +1224,9 @@ class AppCoordinator: AppCoordinatorProtocol, NotificationManagerDelegate, Secur
         // number is actually visible.
         // The accounts' counts come from their room lists (`NotificationService.attentionCount`).
         notificationManager.updateAppBadgeCount()
+        if !appLockFlowCoordinator.appLockService.isEnabled { // AGENT-PLATFORM (1.0.5)
+            checkAgeAtLaunch()
+        }
     }
     
     private func endActiveBackgroundTask() {
@@ -1218,11 +1298,14 @@ private extension AppCoordinator {
         
         await waitForSessionRestore()
         
-        guard let userSession else {
+        guard let userSession, !ageCheckService.isClosed else { // AGENT-PLATFORM (1.0.5)
             MXLog.info("Background app refresh: no user session, giving up.")
             task.setTaskCompleted(success: false)
             return
         }
+        
+        // AGENT-PLATFORM (1.0.5): beside the sync; asked for no sooner than any refresh, which is as soon as iOS lets it be.
+        let owedRemovals = Task { await userSessionManager.sendOwedAssistantRemovals(within: .seconds(10)) }
         
         // Configure the background-refresh sync to carry set_presence=offline so it doesn't mark the
         // user online or idle. Note: If already online/idle then setting offline shouldn't override that.
@@ -1244,6 +1327,7 @@ private extension AppCoordinator {
                 // Make sure we stop the sync loop, otherwise the ongoing request is immediately
                 // handled the next time the app refreshes, which can trigger timeout failures.
                 Task {
+                    await owedRemovals.value // AGENT-PLATFORM (1.0.5): iOS suspends the app once the task is complete.
                     await self.pauseClientServices(isBackgroundTask: true)
                     MXLog.info("Marking Background app refresh task as complete.")
                     task.setTaskCompleted(success: true)
@@ -1309,7 +1393,9 @@ private extension AppCoordinator {
             Task { @MainActor in self?.userSessionManager.stopSearchBackfill() }
         }
         
-        userSessionManager.startSearchBackfill(strategy: .background)
+        if !ageCheckService.isClosed { // AGENT-PLATFORM (1.0.5)
+            userSessionManager.startSearchBackfill(strategy: .background)
+        }
         
         // TaskHandle can't be awaited, so poll until every sweep finishes or is stopped on expiry.
         while userSessionManager.isSearchBackfillRunning {

@@ -15,6 +15,7 @@ import Foundation
 import Testing
 
 @MainActor
+@Suite(.streamedStores)
 struct PublicProfileScreenViewModelTests {
     // MARK: - Self-lookup short-circuit
 

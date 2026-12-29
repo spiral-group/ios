@@ -429,7 +429,7 @@
 			<string>Verktygen ändrades %1$d gånger</string>
 		</dict>
 	</dict>
-	<key>screen_agent_detail_verification_banner</key>
+	<key>screen_calls_delete_several_title</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
 		<string>%#@COUNT@</string>
@@ -440,9 +440,25 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>d</string>
 			<key>one</key>
-			<string>%1$d verifieringsförfrågan väntar på dig</string>
+			<string>Radera %1$d samtal?</string>
 			<key>other</key>
-			<string>%1$d verifieringsförfrågningar väntar på dig</string>
+			<string>Radera de här %1$d samtalen?</string>
+		</dict>
+	</dict>
+	<key>screen_invite_people_invited_total</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@COUNT@</string>
+		<key>COUNT</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>Bjudit in %1$d person</string>
+			<key>other</key>
+			<string>Bjudit in %1$d personer</string>
 		</dict>
 	</dict>
 </dict>

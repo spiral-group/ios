@@ -34,9 +34,9 @@ struct AgentSheetScreen: View {
             if context.viewState.canAddAgent { // AGENT-PLATFORM (1.0.4): only for someone who may invite.
                 addAgentSection
             }
-            if context.viewState.showsCannotAddNote { // AGENT-PLATFORM (1.0.4): Element's own words for a member who can't invite.
+            if context.viewState.showsCannotAddNote { // AGENT-PLATFORM (1.0.4, 1.0.5): for a member who can't invite; names no rank, the room sets it.
                 Section {
-                    ListRow(label: .plain(title: UntranslatedL10n.screenNativeCallAssistantsReasonAskToJoin,
+                    ListRow(label: .plain(title: UntranslatedL10n.screenNativeCallAssistantsReasonCannotAddMembers,
                                           description: UntranslatedL10n.screenNativeCallAssistantsReasonAskToJoinDetail),
                             kind: .label)
                 }
@@ -313,6 +313,8 @@ struct AgentSheetScreen_Previews: PreviewProvider, TestablePreview, SpiralGatedP
         agentEntry(id: "a2", mxid: "@agent-bohdan-1:matrix.org", name: "Bohdan's Agent", mine: false, tools: [])
     ], members: [.mockMeAdmin, RoomMemberProxyMock(with: .init(userID: "@agent-bohdan-1:matrix.org", displayName: "Bohdan's Agent", membership: .join))])
     static let nothingViewModel = makeViewModel(agents: [])
+    // AGENT-PLATFORM (1.0.5): the line for a member the room doesn't let invite.
+    static let cannotAddViewModel = makeViewModel(agents: [], canUserInvite: false)
     static let failedViewModel = makeViewModel(agents: [], isFailed: true)
     static let catalogFailedViewModel = makeViewModel(agents: [
         agentEntry(id: "a1", mxid: "@assistant:example.com", name: "Your Assistant", mine: true, tools: [])
@@ -353,6 +355,12 @@ struct AgentSheetScreen_Previews: PreviewProvider, TestablePreview, SpiralGatedP
         }
         .snapshotPreferences(expect: hasLoaded(nothingViewModel))
         .previewDisplayName("No agents")
+
+        ElementNavigationStack {
+            AgentSheetScreen(context: cannotAddViewModel.context, mediaProvider: nil)
+        }
+        .snapshotPreferences(expect: cannotAddViewModel.context.observe(\.viewState.showsCannotAddNote))
+        .previewDisplayName("Cannot add")
 
         ElementNavigationStack {
             AgentSheetScreen(context: failedViewModel.context, mediaProvider: nil)
@@ -408,6 +416,7 @@ struct AgentSheetScreen_Previews: PreviewProvider, TestablePreview, SpiralGatedP
                                       isFailed: Bool = false,
                                       isCatalogFailed: Bool = false,
                                       isCatalogJoining: Bool = false,
+                                      canUserInvite: Bool = true,
                                       members: [RoomMemberProxyMock] = []) -> AgentSheetScreenViewModel {
         let service = AgentPlatformServiceMock()
         service.fetchRoomToolsRoomIDReturnValue = isFailed ? .failure(.serverError(status: 500)) : .success(RoomToolsView(roomID: "!room:example.com", agents: agents))
@@ -430,7 +439,8 @@ struct AgentSheetScreen_Previews: PreviewProvider, TestablePreview, SpiralGatedP
             }
         }
         return AgentSheetScreenViewModel(roomID: "!room:example.com",
-                                         roomProxy: JoinedRoomProxyMock(.init(id: "!room:example.com", name: "Stage A", members: members)),
+                                         roomProxy: JoinedRoomProxyMock(.init(id: "!room:example.com", name: "Stage A", members: members,
+                                                                              powerLevelsConfiguration: .init(canUserInvite: canUserInvite))),
                                          store: AgentsStore.standalone(service: service),
                                          agentPlatformService: service,
                                          clientProxy: ClientProxyMock(.init()))

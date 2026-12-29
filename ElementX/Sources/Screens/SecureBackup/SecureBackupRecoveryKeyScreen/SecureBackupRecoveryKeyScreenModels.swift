@@ -163,4 +163,7 @@ enum SecureBackupRecoveryKeyScreenViewAction {
     case cancel
     /// The recovery state wasn't known when the screen opened: read it again.
     case retry
+    // AGENT-PLATFORM (1.0.5): whether an answer that comes late has a screen to be shown on.
+    case appeared
+    case disappeared
 }

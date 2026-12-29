@@ -34,6 +34,9 @@ enum KeyboardDismissal {
     /// AGENT-PLATFORM (1.0.4, defect #30's remainder): whether this split's screens are what the person sees, as the tab
     /// that holds it says (`NavigationTabCoordinator.isShowingTab(_:)`, observable). A split in no tab is always showing.
     @ObservationIgnored var isShowing: () -> Bool = { true }
+
+    /// AGENT-PLATFORM (1.0.5): whether both columns are one stack now, the detail over the sidebar. The tabs' view says so to all its splits.
+    var isCompact = true
     
     fileprivate var sidebarModule: NavigationModule? {
         didSet {

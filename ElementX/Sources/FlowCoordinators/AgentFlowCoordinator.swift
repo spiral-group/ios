@@ -207,8 +207,6 @@ class AgentFlowCoordinator: FlowCoordinatorProtocol {
                     stateMachine.tryEvent(.selectRoom, userInfo: room)
                 case .showEdit:
                     stateMachine.tryEvent(.editAgent)
-                case .showVerification(let id):
-                    pushVerificationDetail(verificationID: id)
                 case .showActivity:
                     pushAgentActivity(filter: .all)
                 case .showPendingApprovals:
@@ -305,12 +303,11 @@ class AgentFlowCoordinator: FlowCoordinatorProtocol {
     private func presentRoomPicker(agentRoomIDs: Set<String>) {
         let stackCoordinator = NavigationStackCoordinator()
         let agentUserID = agent.matrixUserID
-        let coordinator = RoomSelectionScreenCoordinator(parameters: .init(userSession: flowParameters.userSession,
-                                                                           roomSummaryProvider: flowParameters.userSession.clientProxy.alternateRoomSummaryProvider,
-                                                                           confirmTitle: UntranslatedL10n.actionAddAgentToChat,
-                                                                           roomFilter: { $0.canTakeAgent(matrixUserID: agentUserID, agentRoomIDs: agentRoomIDs) },
-                                                                           emptyState: .init(title: UntranslatedL10n.screenAgentDetailAddToChatEmptyTitle,
-                                                                                             message: UntranslatedL10n.screenAgentDetailAddToChatEmptyMessage)))
+        let coordinator = SpiralChatPickerScreenCoordinator(parameters: .init(userSession: flowParameters.userSession,
+                                                                              roomSummaryProvider: flowParameters.userSession.clientProxy.alternateRoomSummaryProvider,
+                                                                              confirmTitle: UntranslatedL10n.actionAddAgentToChat,
+                                                                              roomFilter: { $0.canTakeAgent(matrixUserID: agentUserID, agentRoomIDs: agentRoomIDs) },
+                                                                              emptyState: { .addToChat(rooms: $0, mayHaveMoreRooms: $1) }))
         coordinator.actionsPublisher
             .sink { [weak self] action in
                 guard let self else { return }
@@ -329,25 +326,6 @@ class AgentFlowCoordinator: FlowCoordinatorProtocol {
     }
 
     // MARK: Pushes
-
-    /// Verification decide screen — the banner's destination. On pop the
-    /// detail's reload clears the banner if the request was decided.
-    private func pushVerificationDetail(verificationID: String) {
-        let coordinator = VerificationDetailScreenCoordinator(parameters: .init(verificationID: verificationID,
-                                                                                agentPlatformService: agentPlatformService))
-        coordinator.actionsPublisher
-            .sink { [weak self] (action: VerificationDetailScreenCoordinatorAction) in
-                switch action {
-                case .dismiss:
-                    self?.navigationStackCoordinator.pop()
-                }
-            }
-            .store(in: &cancellables)
-
-        navigationStackCoordinator.push(coordinator) { [weak self] in
-            self?.agentDetailScreenCoordinator?.reload()
-        }
-    }
 
     /// One of «Настройки» (decision 194).
     private func pushSettings(section: AgentSettingsSection) {
@@ -626,7 +604,8 @@ class AgentFlowCoordinator: FlowCoordinatorProtocol {
                                                                                      agentID: agent.agentID,
                                                                                      agentDisplayName: agent.displayName,
                                                                                      agentPlatformService: agentPlatformService,
-                                                                                     agentsStore: agentsStore))
+                                                                                     agentsStore: agentsStore,
+                                                                                     accountSettings: flowParameters.userSession.userSettings.account))
             navigationStackCoordinator.push(coordinator) { [weak self] in
                 self?.agentInRoomScreenCoordinator?.reload()
             }

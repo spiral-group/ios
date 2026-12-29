@@ -13,6 +13,7 @@ import Foundation
 import Testing
 
 @MainActor
+@Suite(.streamedStores)
 struct AgentUsageScreenViewModelTests {
     /// Monday 9 November 2026, 00:00 UTC.
     static let weekStart = Date(timeIntervalSince1970: 1_794_182_400)

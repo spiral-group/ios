@@ -173,17 +173,17 @@ struct PreviewTests {
     /// `Tools/Scripts/upstream-only-previews.sh --check`: a screen Spiral starts touching leaves the list and records
     /// its iPad and pseudo-language references again.
     static let upstreamOnlySuites: Set<String> = [
-        "badgeLabel", "bugReportScreen", "chatsSpaceFilterCell", "chatsSpaceFiltersScreen", "copyTextButton",
-        "editRoomAddressScreen", "joinedMembersBadgeView", "labsScreen", "linkNewDeviceScreen",
-        "liveLocationSheet", "loadableImage", "locationMarkerView", "locationPickerSheet",
-        "locationSharingScreen", "manageAuthorizedSpacesScreen", "manageRoomMemberSheetView",
-        "mapLibreStaticMapView", "pollFormScreen", "qRCodeErrorView", "qRCodeLoginScreen",
-        "reportRoomScreen", "roomChangePermissionsScreen", "roomChangeRolesScreen", "roomChangeRolesScreenRow",
-        "roomChangeRolesScreenSelectedItem", "roomDetailsEditScreen", "roomDirectorySearchCell",
-        "roomDirectorySearchScreen", "roomRolesAndPermissionsScreen", "sFNumberedListView",
-        "securityAndPrivacyScreen", "shimmerOverlay", "stackedAvatarsView",
-        "staticLocationSheet", "toolbarButton", "userIndicatorModalView", "userIndicatorToastView",
-        "userLocationCell", "userProfileCell", "verificationBadge", "visualListItem", "waveformCursorView"
+        "accountInfoCardView", "accountPicker", "announcementView", "badgeLabel", "bugReportScreen",
+        "chatsSpaceFilterCell", "chatsSpaceFiltersScreen", "copyTextButton", "imagePackScreen",
+        "joinedMembersBadgeView", "linkNewDeviceScreen", "linkPreviewView", "liveLocationSheet", "loadableImage",
+        "locationMarkerView", "locationPickerSheet", "locationSharingScreen", "manageAuthorizedSpacesScreen",
+        "manageRoomMemberSheetView", "mapLibreStaticMapView", "pollFormScreen",
+        "reportRoomScreen", "roomChangePermissionsScreen", "roomChangeRolesScreen",
+        "roomChangeRolesScreenRow", "roomDirectorySearchCell", "roomDirectorySearchScreen",
+        "roomImagePacksScreen", "roomRolesAndPermissionsScreen", "sFNumberedListView",
+        "securityAndPrivacyScreen", "selectedItemsCarousel", "shimmerOverlay", "stackedAvatarsView",
+        "staticLocationSheet", "toolbarButton", "userIndicatorModalView", "userIndicatorToastView", "userLocationCell",
+        "userProfileCell", "verificationBadge", "visualListItem", "waveformCursorView"
     ]
     
     private var localeCode: String {
@@ -372,9 +372,9 @@ private extension Diffing where Value == UIImage {
         // perceptual fallback compares the in-memory render with colour management off, so a render that isn't in the
         // reference's colour space (as the key-window renders of 1.0.3 to 1.0.4 weren't, in Display P3) read every
         // accent-blue pixel as Delta E > 2 on that path.
-        return Diffing(toData: { originalDiffing.toData($0) },
-                       fromData: { originalDiffing.fromData($0) },
-                       diff: { reference, new in originalDiffing.diff(reference, new.decodedAsPNG ?? new) })
+        return .diff(toData: { originalDiffing.toData($0) },
+                     fromData: { originalDiffing.fromData($0) },
+                     diffV2: { reference, new in originalDiffing.diffV2(reference, new.decodedAsPNG ?? new) })
     }
 }
 

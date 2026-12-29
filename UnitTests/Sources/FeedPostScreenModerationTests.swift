@@ -53,11 +53,17 @@ struct FeedPostScreenModerationTests {
         try await settled.fulfill()
     }
 
+    /// The statement is read after the post shows, in a task of its own: `isSettled` already holds in between.
+    private func statementAnswered(_ viewModel: FeedPostScreenViewModel) async throws {
+        let answered = deferFulfillment(viewModel.context.observe(\.viewState.authorStatement)) { $0 != .none && $0 != .loading }
+        try await answered.fulfill()
+    }
+
     @Test
     func theStatementOfTheRemovedPostIsShownFromTheNotices() async throws {
         service.noticesCursorLimitLanguageReturnValue = .success(FeedNoticePage(items: [Self.commentNotice, Self.removedNotice], nextCursor: nil, unread: 0))
         let viewModel = viewModel(Self.removed)
-        try await settled(viewModel)
+        try await statementAnswered(viewModel)
 
         #expect(viewModel.context.viewState.authorStatement == .loaded(FeedNoticeContent(notice: Self.removedNotice)))
         #expect(service.noticesCursorLimitLanguageReceivedArguments?.language == "uk")
@@ -69,7 +75,7 @@ struct FeedPostScreenModerationTests {
     func aFailedReadOfTheNoticesIsNotNoReasons() async throws {
         service.noticesCursorLimitLanguageReturnValue = .failure(.transport)
         let viewModel = viewModel(Self.removed)
-        try await settled(viewModel)
+        try await statementAnswered(viewModel)
         #expect(viewModel.context.viewState.authorStatement == .failed)
 
         service.noticesCursorLimitLanguageReturnValue = .success(FeedNoticePage(items: [Self.removedNotice], nextCursor: nil, unread: 0))
@@ -84,7 +90,7 @@ struct FeedPostScreenModerationTests {
     func aNoticeOutsideTheLatestPageIsLoadedWithoutAStatement() async throws {
         service.noticesCursorLimitLanguageReturnValue = .success(FeedNoticePage(items: [Self.commentNotice], nextCursor: "older", unread: 0))
         let viewModel = viewModel(Self.removed)
-        try await settled(viewModel)
+        try await statementAnswered(viewModel)
 
         #expect(viewModel.context.viewState.authorStatement == .loaded(nil))
 
@@ -108,7 +114,7 @@ struct FeedPostScreenModerationTests {
                                                                                  rule: "sexual_content", ruleTitle: "Sexual content"))
         service.noticesCursorLimitLanguageReturnValue = .success(FeedNoticePage(items: [notice], nextCursor: nil, unread: 1))
         let viewModel = viewModel(post)
-        try await settled(viewModel)
+        try await statementAnswered(viewModel)
 
         #expect(viewModel.context.viewState.authorNotice == UntranslatedL10n.screenFeedPostSensitiveNotice)
         #expect(viewModel.context.viewState.authorNoticeOffersDelete == false)

@@ -1,4 +1,5 @@
 "NSCameraUsageDescription" = "Görüntülü arama yapmak ve fotoğraf veya video çekip bunları mesaj olarak göndermek için Spiral'ın kameraya erişimi gerekir.";
+"NSContactsUsageDescription" = "Spiral, kişilerinizden kimlerin burada olduğunu gösterir. Yalnızca numaralarının hash'lerini gönderir; adları veya numaraların kendisini asla göndermez.";
 "NSFaceIDUsageDescription" = "Face ID, uygulamanıza erişmek için kullanılır.";
 "NSMicrophoneUsageDescription" = "Sesli arama yapmak ve sesli mesaj kaydedip göndermek için Spiral'ın mikrofona erişmesi gerekir.";
 "NSPhotoLibraryUsageDescription" = "Bu, görüntüleri ve videoları fotoğraf kitaplığınıza kaydetmenizi sağlar.";

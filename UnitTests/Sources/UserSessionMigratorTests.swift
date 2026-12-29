@@ -9,7 +9,6 @@
 import Testing
 import Version
 
-@MainActor
 struct UserSessionMigratorTests {
     var clientProxy: ClientProxyMock!
     var store: VolatileUserDefaults!
@@ -26,7 +25,6 @@ struct UserSessionMigratorTests {
         await migrator.migrate(userSession)
         
         // Then it should be migrated and marked as migrated to 27.1.2.
-        #expect(clientProxy.optimizeStoresCalled)
         #expect(userSession.userSettings.account.lastVersionMigrated == "27.1.2")
     }
     
@@ -39,7 +37,6 @@ struct UserSessionMigratorTests {
         await migrator.migrate(userSession)
         
         // Then it should be migrated from 26.10.4 and marked as migrated to 26.11.2.
-        #expect(clientProxy.optimizeStoresCalled)
         #expect(userSession.userSettings.account.lastVersionMigrated == "26.11.2")
     }
     
@@ -54,7 +51,6 @@ struct UserSessionMigratorTests {
         await migrator.migrate(userSession)
         
         // Then nothing should be migrated and the account should take the app's last version.
-        #expect(!clientProxy.optimizeStoresCalled)
         #expect(userSession.userSettings.account.lastVersionMigrated == "26.11.2")
     }
     
@@ -67,7 +63,6 @@ struct UserSessionMigratorTests {
         await migrator.migrate(userSession)
         
         // Then nothing should be migrated.
-        #expect(!clientProxy.optimizeStoresCalled)
     }
     
     @Test("Marking an account as migrated stores the new version")
@@ -97,8 +92,7 @@ struct UserSessionMigratorTests {
         // When migrating the account to 1.0.3.
         await migrator.migrate(userSession)
         
-        // Then only the store housekeeping for a new build runs: no sync reset, banner or settings move.
-        #expect(clientProxy.optimizeStoresCalled)
+        // Then none of the older migrations run: no sync reset, banner or settings move.
         #expect(!clientProxy.expireSyncSessionsCalled)
         #expect(appSettings.hasSeenNewSoundBanner)
         #expect(userSession.userSettings.account.enableNotifications)
@@ -118,7 +112,6 @@ struct UserSessionMigratorTests {
         await migrator.migrate(userSession)
         
         // Then the 26.10.x migrations run (26.10.3 moves the notifications switch into the account), not older ones.
-        #expect(clientProxy.optimizeStoresCalled)
         #expect(!clientProxy.expireSyncSessionsCalled)
         #expect(!userSession.userSettings.account.enableNotifications)
         #expect(store.object(forKey: "enableNotifications") == nil)
@@ -150,7 +143,6 @@ struct UserSessionMigratorTests {
     
     mutating func setupMigrator(newVersion: Version = Version(26, 11, 2), oldAppVersion: Version?, lastAccountVersionMigrated: String?) {
         clientProxy = ClientProxyMock(.init())
-        clientProxy.optimizeStoresReturnValue = .success(())
         
         store = VolatileUserDefaults()
         appSettings = AppSettings(store: store)
@@ -159,7 +151,6 @@ struct UserSessionMigratorTests {
         
         migrator = UserSessionMigrator(newVersion: newVersion,
                                        oldAppVersion: oldAppVersion,
-                                       appSettings: appSettings,
-                                       appMediator: AppMediatorMock(.init()))
+                                       appSettings: appSettings)
     }
 }

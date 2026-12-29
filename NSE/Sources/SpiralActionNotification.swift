@@ -49,7 +49,7 @@ nonisolated struct SpiralActionNotification: Equatable {
         guard let prefix = kind.prefix else {
             return line ?? UntranslatedL10n.notificationInteractivePostMention
         }
-        return line.map { "\(prefix) · \($0)" } ?? prefix
+        return line.map { [prefix, $0].joined(separator: .listSeparator) } ?? prefix
     }
 
     /// The first of the app's own languages as a primary subtag — the one

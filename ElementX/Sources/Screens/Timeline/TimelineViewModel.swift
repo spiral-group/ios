@@ -79,6 +79,7 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
     private let emojiProvider: EmojiProviderProtocol
     
     private let timelineInteractionHandler: TimelineInteractionHandler
+    private let pollVotes: SpiralPollVotes // AGENT-PLATFORM (1.0.5): shared with the room's other timelines and its polls list
     
     private let composerFocusedSubject = PassthroughSubject<Bool, Never>()
     
@@ -101,6 +102,8 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
     private var spiralAppTeardown: SpiralAppTeardown?
     /// AGENT-PLATFORM (1.0.3 A3): what the assistant's welcome offers; nil outside the live timeline.
     var spiralWelcomeWatch: SpiralWelcomeWatch?
+    /// AGENT-PLATFORM (decision 150): whether the reader allows AI; nil until an AI consent notice is here.
+    var spiralReaderAIWatch: SpiralReaderAIWatch?
     
     // AGENT-PLATFORM (Brief 0083, question 359): what "New" and the scroll button's dot go by.
     private var seenRows: TimelineSeenRows
@@ -156,6 +159,7 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
          linkMetadataProvider: LinkMetadataProviderProtocol,
          timelineControllerFactory: TimelineControllerFactoryProtocol) {
         self.roomProxy = roomProxy
+        pollVotes = .of(roomProxy) // AGENT-PLATFORM (1.0.5)
         self.timelineController = timelineController
         self.userSession = userSession
         self.mediaPlayerProvider = mediaPlayerProvider
@@ -198,7 +202,6 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
                                                        hideTimelineMedia: hideTimelineMedia,
                                                        isViewSourceEnabled: userSettings.app.viewSourceEnabled,
                                                        areThreadsEnabled: userSettings.app.threadsEnabled,
-                                                       linkPreviewsEnabled: userSettings.app.linkPreviewsEnabled,
                                                        jumpToReadMarkerEnabled: userSettings.app.jumpToReadMarkerEnabled,
                                                        hasPredecessor: roomProxy.predecessorRoom != nil,
                                                        pinnedEventIDs: roomProxy.infoPublisher.value.pinnedEventIDs,
@@ -227,6 +230,8 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
         // (§5.25). The hosts are unbound: the registry's pool binds each one
         // to a post's session per mount.
         let clientProxy = userSession.clientProxy
+        state.spiralDraftFiles = SpiralAppDraftFiles { await clientProxy.spiralPostArtifact(source: $0) }
+        timelineInteractionHandler.spiralDraftFiles = state.spiralDraftFiles
         state.spiralAppHosts = SpiralAppHostRegistry(artifacts: .init { await clientProxy.spiralPostArtifact(source: $0) },
                                                      roomProxy: roomProxy,
                                                      mediaProvider: userSession.mediaProvider,
@@ -262,15 +267,15 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
             self?.userSession.clientProxy.roomSummaryForAlias(alias)?.name
         }
         
-        installSpiralMembersResolver()
+        installSpiralPreviewPeopleResolver()
         installSpiralDisplayNameResolver() // AGENT-PLATFORM (decision 38)
-        installSpiralAIConsentResolver() // AGENT-PLATFORM (decision 150)
         installSpiralWelcomeWatch() // AGENT-PLATFORM (1.0.3 A3)
         
         state.timelineState.paginationState = timelineController.paginationState
         // AGENT-PLATFORM (Brief 0083, question 363): where the chat opens hangs on `m.fully_read`, and a link's target comes first.
         state.timelineState.opening = focussedEventID == nil && state.timelineKind == .live ? .undecided : .settled
         updateRoomInfo(roomProxy.infoPublisher.value)
+        setFullyReadEventID(timelineController.fullyReadEventID) // Element X 26.12.3: the marker is the timeline's now.
         buildTimelineViews(timelineItems: timelineController.timelineItems)
         
         updateMembers(roomProxy.membersPublisher.value)
@@ -323,9 +328,7 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
             Task {
                 _ = await roomProxy.markAsRead(receiptType: .fullyRead)
                 // Clear locally so the jump-to-unread button hides without waiting
-                // for the SDK to push a refreshed RoomInfo. Doing this after the
-                // await means any stale RoomInfo update racing the mark-as-read
-                // call has already landed and can't overwrite this clear.
+                // for the timeline to publish the new marker once it syncs back.
                 state.timelineState.fullyReadEventID = nil
             }
         case .displayTimelineItemMenu(let itemID):
@@ -346,8 +349,8 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
             forwardSelection()
         case .tappedOnSenderDetails(let sender):
             handleTappedOnSenderDetails(sender: sender)
-        case .displayEmojiPicker(let itemID):
-            timelineInteractionHandler.displayEmojiPicker(for: itemID)
+        case .displayExpressionPicker(let itemID):
+            timelineInteractionHandler.displayExpressionPicker(for: itemID)
         case .displayReactionSummary(let itemID, let key):
             displayReactionSummary(for: itemID, selectedKey: key)
         case .displayThread(let itemID):
@@ -644,17 +647,44 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
             actionsSubject.send(.displayLocationPicker)
         case .poll:
             actionsSubject.send(.displayNewPollForm)
+        case .sticker:
+            displayStickerPicker()
         }
     }
     
     private func handlePollAction(_ action: TimelineViewPollAction) {
         switch action {
         case let .sendResponse(pollStartID, answerIDs):
-            timelineInteractionHandler.sendPollResponse(pollStartID: pollStartID, answerIDs: answerIDs)
+            sendPollResponse(pollStartID: pollStartID, answerIDs: answerIDs) // AGENT-PLATFORM (1.0.5)
         case let .end(pollStartID):
+            guard state.spiralPendingPolls[pollStartID]?.isEnding != true else { return } // AGENT-PLATFORM (1.0.5)
             displayAlert(.pollEndConfirmation(pollStartID))
         case .edit(let eventID, let poll):
             actionsSubject.send(.displayEditPollForm(eventID: eventID, poll: poll))
+        }
+    }
+    
+    /// AGENT-PLATFORM (1.0.5): a vote sent directly has no local echo, so the poll shows the person's choice until it
+    /// was sent and the poll counts it; a vote not sent shows the poll's own count again.
+    private func sendPollResponse(pollStartID: String, answerIDs: [String]) {
+        let vote = pollVotes.pending.vote(answerIDs, in: pollStartID)
+        Task {
+            switch await timelineInteractionHandler.sendPollResponse(pollStartID: pollStartID, answerIDs: answerIDs) {
+            case .sent:
+                pollVotes.pending.markSent(vote, in: pollStartID, polls: SpiralPendingPolls.polls(in: timelineController.timelineItems))
+            case .superseded, .notNow, .failed:
+                pollVotes.pending.dropVote(vote, in: pollStartID) // Nothing goes when a newer vote has its place.
+            }
+        }
+    }
+    
+    /// AGENT-PLATFORM (1.0.5): an end on its way can't be sent again; one not sent lets the poll be ended again.
+    private func endPoll(pollStartID: String) {
+        guard pollVotes.pending.startEnding(pollStartID) else { return }
+        Task {
+            if await timelineInteractionHandler.endPoll(pollStartID: pollStartID) != .sent {
+                pollVotes.pending.dropEnding(pollStartID)
+            }
         }
     }
     
@@ -713,12 +743,8 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
     private func updateRoomInfo(_ roomInfo: RoomInfoProxyProtocol) {
         updateState(\.pinnedEventIDs, to: roomInfo.pinnedEventIDs)
         updateState(\.isDM, to: roomInfo.isDM)
-        if state.timelineState.fullyReadEventID != roomInfo.fullyReadEventID {
-            state.timelineState.fullyReadEventID = roomInfo.fullyReadEventID
-            fullyReadDate = nil
-            hasFullyReadLookupFailed = false
-            updateFullyReadLocation()
-        }
+        updateState(\.roomEncryption, to: roomInfo.encryptionState) // AGENT-PLATFORM (1.0.5, posts in clear)
+        updateState(\.linkPreviewsMode, to: LinkPreviewMode(roomInfo: roomInfo, userSettings: userSettings))
         updateReadOwnItems(dmUserID: roomInfo.dmUserID)
         
         if let powerLevels = roomInfo.powerLevels {
@@ -731,6 +757,16 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
         }
     }
     
+    /// AGENT-PLATFORM (Brief 0083, question 363): a new `m.fully_read` locates the marker again. Element X 26.12.3 moved it
+    /// from the room info to the timeline.
+    private func setFullyReadEventID(_ eventID: String?) {
+        guard state.timelineState.fullyReadEventID != eventID else { return }
+        state.timelineState.fullyReadEventID = eventID
+        fullyReadDate = nil
+        hasFullyReadLookupFailed = false
+        updateFullyReadLocation()
+    }
+    
     /// AGENT-PLATFORM (Brief 0083, question 359): any write to the state redraws the room around the timeline, equal or not.
     private func updateState<Value: Equatable>(_ keyPath: WritableKeyPath<TimelineViewState, Value>, to value: Value) {
         if state[keyPath: keyPath] != value {
@@ -738,7 +774,15 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
         }
     }
     
+    // swiftlint:disable:next function_body_length - AGENT-PLATFORM (1.0.5): upstream's switch plus one forwarded action; splitting it would conflict in every sync
     private func setupSubscriptions() {
+        // AGENT-PLATFORM (1.0.5): a vote or an end on its way shows on every screen of the room that has the poll.
+        pollVotes.pendingPublisher
+            .sink { [weak self] pending in
+                self?.state.spiralPendingPolls = pending
+            }
+            .store(in: &cancellables)
+        
         timelineController.callbacks
             .receive(on: DispatchQueue.main)
             .sink { [weak self] callback in
@@ -749,6 +793,9 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
                     // AGENT-PLATFORM (1.0.4): a new day's first message brings its separator; the one before it is
                     // named again with it, whatever the clock's notifications did.
                     state.today.moveOn()
+                    if !pollVotes.pending.isEmpty { // AGENT-PLATFORM (1.0.5)
+                        pollVotes.pending.settle(with: SpiralPendingPolls.polls(in: updatedItems))
+                    }
                     buildTimelineViews(timelineItems: updatedItems, isSwitchingTimelines: isSwitchingTimelines)
                     reconcileSelection(with: updatedItems, isSwitchingTimelines: isSwitchingTimelines)
                     prepareIncomingReactionEffects(in: updatedItems)
@@ -776,6 +823,8 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
                     }
                 case .messageSentOrEdited:
                     actionsSubject.send(.composer(action: .clear))
+                case .fullyReadEventID(let eventID):
+                    setFullyReadEventID(eventID)
                 }
             }
             .store(in: &cancellables)
@@ -814,8 +863,12 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
                     displayAlert(.audioRecodingPermissionError)
                 case .displayErrorToast(let title):
                     displayErrorToast(title)
-                case .displayEmojiPicker(let selectedEmojis, let continuation):
-                    actionsSubject.send(.displayEmojiPicker(selectedEmojis: selectedEmojis, continuation: continuation))
+                case .displayResolveSendFailure(let failure, let resolver): // AGENT-PLATFORM (1.0.5): a poll's vote or end
+                    actionsSubject.send(.displayResolveSendFailure(failure: failure, resolver: resolver))
+                case .endPoll(let pollStartID): // AGENT-PLATFORM (1.0.5)
+                    endPoll(pollStartID: pollStartID)
+                case .displayExpressionPicker(let selectedEmojis, let continuation):
+                    actionsSubject.send(.displayExpressionPicker(mode: .reaction, selectedEmojis: selectedEmojis, continuation: continuation))
                 case .willAddReaction(let key, let itemID):
                     prepareReactionEffect(for: key, on: itemID)
                 case .displayMessageForwarding(let itemID):
@@ -1014,11 +1067,17 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
         // (RoomFlowCoordinator.handleChildEventRoute lines 223-258): pre-fetch the
         // event first to prime the SDK's event cache, then focus on it via the
         // same focusOnEvent path permalinks use.
-        guard let fullyReadEventID = state.timelineState.fullyReadEventID else { return }
+        guard let markerEventID = state.timelineState.fullyReadEventID else { return }
         
-        switch await roomProxy.loadOrFetchEventDetails(for: fullyReadEventID) {
+        switch await roomProxy.loadOrFetchEventDetails(for: markerEventID) {
         case .success:
-            await focusOnEvent(eventID: fullyReadEventID)
+            await focusOnEvent(eventID: markerEventID)
+            
+            // The marker may point to an event that isn't rendered (e.g. a reaction), so scroll
+            // to the closest visible event before it in the focused timeline instead.
+            if let closestVisibleEventID = timelineController.fullyReadEventID, closestVisibleEventID != markerEventID {
+                state.timelineState.focussedEvent = .init(eventID: closestVisibleEventID, appearance: .immediate)
+            }
         case .failure:
             displayErrorToast(L10n.errorMessageNotFound)
         }
@@ -1149,14 +1208,20 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
             // A missing target only costs the retry/remove actions, the reason is still worth showing.
             displayAlert(.sendingFailed(reason: reason, itemID: itemID, target: timelineController.pendingSendTarget(for: itemID)))
         } else if case let .sendingFailed(.verifiedUser(failure)) = eventTimelineItem.properties.deliveryStatus {
-            guard let sendHandle = timelineController.sendHandle(for: itemID) else {
-                MXLog.error("Cannot find send handle for \(itemID).")
+            // AGENT-PLATFORM (1.0.5): Element's resolve screen can't be built for a refusal naming no one (its view
+            // model stops the app), so it gets the plain alert, with its way out.
+            guard !failure.affectedUserIDs.isEmpty else {
+                MXLog.error("A verified-user refusal for \(itemID) named no one.")
+                displayAlert(.sendingFailed(reason: nil, itemID: itemID, target: timelineController.pendingSendTarget(for: itemID)))
                 return
             }
-            
-            actionsSubject.send(.displayResolveSendFailure(failure: failure,
-                                                           resolver: .sendQueue(sendHandle: sendHandle, roomProxy: roomProxy))) // AGENT-PLATFORM: § 5.87
-            
+            guard let resolver = sendFailureResolver(for: itemID) else { // AGENT-PLATFORM (1.0.5): was the send handle alone
+                MXLog.error("Cannot find what failed to send for \(itemID).")
+                return
+            }
+
+            actionsSubject.send(.displayResolveSendFailure(failure: failure, resolver: resolver)) // AGENT-PLATFORM: § 5.87
+
         } else if let forwarderMessage = eventTimelineItem.properties.encryptionForwarder?.message {
             displayAlert(.encryptionForwarder(forwarderMessage))
         } else if let authenticityMessage = eventTimelineItem.properties.encryptionAuthenticity?.message {
@@ -1164,12 +1229,38 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
         }
     }
     
+    /// AGENT-PLATFORM (1.0.5): what answers the resolve screen for `itemID`. A message's own send goes again through its
+    /// send handle, as upstream's does. A sent message's refused edit, removal or reaction has no handle: it goes again
+    /// by its target, or it blocks the room's queue for good behind a mark that opens nothing.
+    private func sendFailureResolver(for itemID: TimelineItemIdentifier) -> VerifiedUserSendFailureResolver? {
+        if let sendHandle = timelineController.sendHandle(for: itemID) {
+            return .sendQueue(sendHandle: sendHandle, roomProxy: roomProxy)
+        }
+        guard let target = timelineController.pendingSendTarget(for: itemID) else { return nil }
+        return .pendingSend(roomProxy: roomProxy,
+                            discardTitle: target == .event ? L10n.actionRemoveMessage : L10n.actionDiscard,
+                            retry: { [timelineController] in
+                                // Nothing left to send means it already went out or went away: the sheet's work is done.
+                                await timelineController.retrySend(itemID, target: target).map { _ in () }.mapError { $0 }
+                            },
+                            discard: { [timelineController] in
+                                // Nothing left to remove means it went out or went away: the queue is free either way.
+                                await timelineController.abortSend(itemID, target: target).map { _ in () }.mapError { $0 }
+                            })
+    }
+
+    // AGENT-PLATFORM (1.0.5): a retry or removal that fails says so. It used to fail silently, leaving the person
+    // to wonder whether the tap did anything.
     private func retrySending(_ itemID: TimelineItemIdentifier, target: SendTarget) {
-        Task { await timelineController.retrySend(itemID, target: target) }
+        Task {
+            if case .failure = await timelineController.retrySend(itemID, target: target) { displayErrorToast(L10n.errorUnknown) }
+        }
     }
     
     private func abortSending(_ itemID: TimelineItemIdentifier, target: SendTarget) {
-        Task { await timelineController.abortSend(itemID, target: target) }
+        Task {
+            if case .failure = await timelineController.abortSend(itemID, target: target) { displayErrorToast(L10n.errorUnknown) }
+        }
     }
     
     private func slashCommand(message: String) -> SlashCommand? {
@@ -1297,6 +1388,7 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
         var timelineItemsDictionary = OrderedDictionary<TimelineItemIdentifier.UniqueID, RoomTimelineItemViewState>()
         
         updateSpiralWelcome(timelineItems) // AGENT-PLATFORM (1.0.3 A3)
+        updateSpiralReaderAI(timelineItems) // AGENT-PLATFORM (decision 150): before the rows, which take it.
         updateReadProgress() // AGENT-PLATFORM (Brief 0083, question 359): before the rows, which take their ticks from it.
         updateNotTranslated() // AGENT-PLATFORM (1.0.4, lane AU): before the rows, which take their line from it.
         
@@ -1604,15 +1696,11 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
         
         Task {
             userIndicatorController.submitIndicator(.init(id: inviteLoadingIndicatorID, type: .toast, title: L10n.commonLoading))
-            defer {
-                userIndicatorController.retractIndicatorWithId(inviteLoadingIndicatorID)
-            }
+            defer { userIndicatorController.retractIndicatorWithId(inviteLoadingIndicatorID) }
             
-            guard
-                let members = await roomProxy.members(),
-                members.count == 2,
-                let otherPerson = members.first(where: { $0.userID != roomProxy.ownUserID && $0.membership == .leave })
-            else {
+            let members = roomProxy.membersPublisher.value
+            guard members.count == 2,
+                  let otherPerson = members.first(where: { $0.userID != roomProxy.ownUserID && $0.membership == .leave }) else {
                 displayAlert(.unknown)
                 return
             }
@@ -1652,24 +1740,22 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
         switch pillContext.data.type {
         case let .user(id):
             let isOwnMention = id == state.ownUserID
-            if let profile = state.members[id] {
-                pillContext.viewState = .mention(isOwnMention: isOwnMention,
-                                                 displayText: PillUtilities.userPillDisplayText(username: profile.displayName, userID: id),
-                                                 statusEmoji: profile.status.displayed?.emoji)
-            } else {
-                pillContext.viewState = .mention(isOwnMention: isOwnMention, displayText: id, statusEmoji: nil)
-                pillContext.cancellable = context.$viewState
-                    .compactMap { $0.members[id] }
-                    .sink { [weak pillContext] profile in
-                        guard let pillContext else {
-                            return
-                        }
-                        pillContext.viewState = .mention(isOwnMention: isOwnMention,
-                                                         displayText: PillUtilities.userPillDisplayText(username: profile.displayName, userID: id),
-                                                         statusEmoji: profile.status.displayed?.emoji)
-                        pillContext.cancellable = nil
+            
+            // Keep the mention updated as the room member changes (publishes the current value straight away).
+            pillContext.cancellable = context.$viewState
+                .map { viewState -> PillViewState in
+                    if let profile = viewState.members[id] {
+                        .mention(isOwnMention: isOwnMention,
+                                 displayText: PillUtilities.userPillDisplayText(username: profile.displayName, userID: id),
+                                 statusEmoji: profile.status.displayed?.emoji)
+                    } else {
+                        .mention(isOwnMention: isOwnMention, displayText: id, statusEmoji: nil)
                     }
-            }
+                }
+                .removeDuplicates()
+                .sink { [weak pillContext] pillViewState in
+                    pillContext?.viewState = pillViewState
+                }
         case .allUsers:
             pillContext.viewState = .mention(isOwnMention: true, displayText: PillUtilities.atRoom, statusEmoji: nil)
         case .event(let room):
@@ -1718,7 +1804,7 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
                                              title: L10n.actionEndPoll,
                                              message: L10n.commonPollEndConfirmation,
                                              primaryButton: .init(title: L10n.actionCancel, role: .cancel, action: nil),
-                                             secondaryButton: .init(title: L10n.actionOk) { self.timelineInteractionHandler.endPoll(pollStartID: pollStartID) })
+                                             secondaryButton: .init(title: L10n.actionOk) { self.endPoll(pollStartID: pollStartID) }) // AGENT-PLATFORM (1.0.5)
         case .sendingFailed(let reason, let itemID, let target):
             state.bindings.alertInfo = .init(id: type,
                                              title: L10n.commonSendingFailed,
@@ -1787,6 +1873,25 @@ extension TimelineViewModel {
     }
 }
 
+// MARK: - Stickers
+
+private extension TimelineViewModel {
+    func displayStickerPicker() {
+        let (stream, continuation) = AsyncStream<ExpressionPickerItem>.makeStream()
+        actionsSubject.send(.displayExpressionPicker(mode: .sticker, selectedEmojis: [], continuation: continuation))
+        
+        Task { [weak self, timelineController] in
+            for await item in stream {
+                guard case let .customImage(image) = item else { continue }
+                
+                if case .failure = await timelineController.sendSticker(image) {
+                    self?.displayErrorToast(L10n.errorUnknown)
+                }
+            }
+        }
+    }
+}
+
 // MARK: - Reaction effects
 
 private extension TimelineViewModel {
@@ -1794,21 +1899,21 @@ private extension TimelineViewModel {
     static let reactionEffects: [String: ParticleEmitterType] = [
         "🎉": .confetti, "🎊": .confetti, "🥳": .confetti,
         "❤": .hearts(colors: [.systemRed, .systemPink]), "❣": .hearts(colors: [.systemRed, .systemPink]), "♥": .hearts(colors: [.systemRed, .systemPink]),
+        "❤\u{200D}🩹": .hearts(colors: [.systemRed, .systemPink]), "😍": .hearts(colors: [.systemRed, .systemPink]), "🥰": .hearts(colors: [.systemRed, .systemPink]),
+        "😘": .hearts(colors: [.systemRed, .systemPink]),
         "🩷": .hearts(colors: [.systemPink]), "💖": .hearts(colors: [.systemPink]), "💗": .hearts(colors: [.systemPink]), "💓": .hearts(colors: [.systemPink]),
         "💞": .hearts(colors: [.systemPink]), "💕": .hearts(colors: [.systemPink]), "💘": .hearts(colors: [.systemPink]), "💝": .hearts(colors: [.systemPink]),
         "🧡": .hearts(colors: [.systemOrange]), "💛": .hearts(colors: [.systemYellow]), "💚": .hearts(colors: [.systemGreen]),
-        "💙": .hearts(colors: [.systemBlue]), "🩵": .hearts(colors: [.systemCyan]), "💜": .hearts(colors: [.systemPurple]),
+        "💙": .hearts(colors: [.systemBlue]), "🩵": .hearts(colors: [.systemCyan]), "💜": .hearts(colors: [.systemPurple]), "💟": .hearts(colors: [.systemPurple]),
         "🤎": .hearts(colors: [.brown]), "🩶": .hearts(colors: [.systemGray]),
         // Paired with a contrasting shade so that they still show on a background of the same colour.
         "🖤": .hearts(colors: [.black, .darkGray]), "🤍": .hearts(colors: [.white, .lightGray]),
-        "❄": .snowfall, "🌧": .rainfall, "⛈": .rainfall, "🌦": .rainfall, "☔": .rainfall,
+        "❄": .snowfall, "☃": .snowfall, "⛄": .snowfall, "🌨": .snowfall, "🌧": .rainfall, "⛈": .rainfall, "🌦": .rainfall, "☔": .rainfall,
         "🔥": .fire,
-        "✨": .sparkles, "❇": .sparkles, "🌟": .sparkles, "🎆": .fireworks, "🎇": .fireworks, "🧨": .fireworks
+        "✨": .sparkles, "❇": .sparkles, "🌟": .sparkles, "💫": .sparkles, "⭐": .sparkles, "🎆": .fireworks, "🎇": .fireworks, "🧨": .fireworks
     ]
     
     func prepareIncomingReactionEffects(in timelineItems: [RoomTimelineItemProtocol]) {
-        guard userSettings.app.reactionCelebrationsEnabled else { return }
-        
         for case let item as EventBasedTimelineItemProtocol in timelineItems {
             for reaction in item.properties.reactions where reactionEffectType(for: reaction.key) != nil {
                 for sender in reaction.senders where sender.id != roomProxy.ownUserID && sender.timestamp > reactionEffectsStartDate {
@@ -1821,8 +1926,7 @@ private extension TimelineViewModel {
     }
     
     func prepareReactionEffect(for key: String, on itemID: TimelineItemIdentifier) {
-        guard userSettings.app.reactionCelebrationsEnabled,
-              !UIAccessibility.isReduceMotionEnabled,
+        guard !UIAccessibility.isReduceMotionEnabled,
               !ProcessInfo.processInfo.isLowPowerModeEnabled,
               let type = reactionEffectType(for: key) else {
             return
@@ -1900,7 +2004,7 @@ extension TimelineViewModel {
             return
         }
         
-        let forwardableEventIDs = timelineItems.forwardableItems.compactMap(\.id.eventID)
+        let forwardableEventIDs = timelineItems.forwardableItems(roomEncryption: state.roomEncryption).compactMap(\.id.eventID) // AGENT-PLATFORM (1.0.5)
         state.messageSelection.selectedEventIDs.formIntersection(forwardableEventIDs)
     }
     
@@ -1912,7 +2016,8 @@ extension TimelineViewModel {
     /// Forwards the selection in timeline order, which is unrelated to the order the messages were selected in.
     /// The selection is kept until the forwarding completes, so cancelling the picker returns to it.
     private func forwardSelection() {
-        let itemIDs = timelineController.timelineItems.selectedItems(state.messageSelection.selectedEventIDs).map(\.id)
+        let itemIDs = timelineController.timelineItems.selectedItems(state.messageSelection.selectedEventIDs,
+                                                                   roomEncryption: state.roomEncryption).map(\.id) // AGENT-PLATFORM (1.0.5)
         
         Task {
             guard let forwardingPayload = await makeForwardingPayload(for: itemIDs) else {
@@ -1926,7 +2031,7 @@ extension TimelineViewModel {
     /// The event ID of the item, when it is part of this timeline and can be forwarded.
     private func selectableEventID(for itemID: TimelineItemIdentifier) -> String? {
         guard let item = timelineController.timelineItems.firstUsingStableID(itemID) as? EventBasedTimelineItemProtocol,
-              item.isForwardable else {
+              item.isForwardable(roomEncryption: state.roomEncryption) else { // AGENT-PLATFORM (1.0.5)
             return nil
         }
         return item.id.eventID
@@ -1963,7 +2068,7 @@ extension TimelineViewModel {
                                  appMediator: AppMediatorMock(.init()),
                                  analyticsService: AnalyticsServiceMock(.init()),
                                  emojiProvider: EmojiProvider(userSettings: .mock()),
-                                 linkMetadataProvider: LinkMetadataProvider(),
+                                 linkMetadataProvider: LinkMetadataProvider(userSession: UserSessionMock(.init())),
                                  timelineControllerFactory: TimelineControllerFactoryMock(.init()))
     }
 }
@@ -2001,5 +2106,18 @@ private extension TimelineViewModel {
                                                           title: UntranslatedL10n.screenRoomSpiralPostMovesPaused))
             actionsSubject.send(.spiralMovesPaused(paused))
         }
+    }
+}
+
+private extension LinkPreviewMode {
+    init(roomInfo: RoomInfoProxyProtocol, userSettings: UserSettings) {
+        let isRoomEncrypted: Bool? = if roomInfo.isEncrypted {
+            true
+        } else if roomInfo.isKnownUnencrypted {
+            false
+        } else {
+            nil
+        }
+        self.init(isRoomEncrypted: isRoomEncrypted, userSettings: userSettings)
     }
 }

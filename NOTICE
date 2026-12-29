@@ -56,8 +56,6 @@ It includes software from:
 - matrix-rust-sdk and matrix-rust-components-swift (Apache-2.0), The
   Matrix.org Foundation C.I.C. and contributors, modified by the Spiral
   authors;
-- LiveKit client-sdk-swift (Apache-2.0), LiveKit, Inc., modified by the
-  Spiral authors;
 - compound-design-tokens (AGPL-3.0-only), Element, modified by the Spiral
   authors;
 - spiral-app-shell (AGPL-3.0-or-later), the Spiral authors;

@@ -74,8 +74,8 @@ struct TimelineItemSendFailureLabel: View {
         Text(L10n.commonSendingFailed)
             .font(.compound.bodyXS)
             .foregroundStyle(.compound.textCriticalPrimary)
+            .accessibilityHidden(sendInfo.isAccessibilityHidden) // AGENT-PLATFORM (1.0.5): before the chip, see `chatBackgroundChip()`.
             .chatBackgroundChip() // AGENT-PLATFORM (Brief 0083, question 357)
-            .accessibilityHidden(sendInfo.isAccessibilityHidden)
             // AGENT-PLATFORM (Brief 0083): a 44 pt target in the layout, extending down into its own room, so it takes
             // no tap from the reactions or the thread above it, nor reaches out of its cell.
             .frame(minHeight: 44, alignment: .top)
@@ -116,7 +116,8 @@ struct TimelineItemSendFailureMark: View {
 }
 
 /// The label shown for a timeline item with info about it's timestamp and various other indicators.
-private struct TimelineItemSendInfoLabel: View {
+/// AGENT-PLATFORM (1.0.5): not private: `SpiralAINoticeLine` holds its place with a copy.
+struct TimelineItemSendInfoLabel: View {
     @Environment(\.ownBubbleInk) private var ownBubbleInk // AGENT-PLATFORM (Brief 0083)
     
     let sendInfo: TimelineItemSendInfo

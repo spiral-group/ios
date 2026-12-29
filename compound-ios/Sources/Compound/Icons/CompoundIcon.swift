@@ -42,6 +42,8 @@ public struct CompoundIcon: View {
     let drawing: SpiralSymbols.Drawing
     private var size: Size
     private var font: Font
+    /// AGENT-PLATFORM (1.0.5): what a screen reader says for the icon, where it stands beside words.
+    private(set) var words: String?
     
     private var fontSize: FontSize {
         FontSize.reflecting(font) ?? .style(.body)
@@ -123,6 +125,15 @@ public struct CompoundIcon: View {
         SpiralSymbols.image(for: drawing, asset: image) // AGENT-PLATFORM (Brief 0083, decision 320): was `image.resizable()`
             .modifier(CompoundIconFrame(fontSize: size.value, textStyle: fontSize.style))
             .modifier(SpiralSymbolStyle(drawing: drawing, size: size.value, textStyle: fontSize.style)) // AGENT-PLATFORM (Brief 0083)
+            .accessibilityLabel(Text(verbatim: words ?? ""), isEnabled: words != nil) // AGENT-PLATFORM (1.0.5)
+    }
+    
+    /// AGENT-PLATFORM (1.0.5): the icon of a `Label`, read with the label's words. A system menu names its row
+    /// after the icon, so VoiceOver said «textFormatting» for "Text formatting".
+    func reading(_ words: some StringProtocol) -> CompoundIcon {
+        var icon = self
+        icon.words = String(words)
+        return icon
     }
 }
 
@@ -151,7 +162,7 @@ public extension Label {
         self.init {
             Text(title)
         } icon: {
-            CompoundIcon(icon)
+            CompoundIcon(icon).reading(title) // AGENT-PLATFORM (1.0.5)
         }
     }
     
@@ -168,7 +179,7 @@ public extension Label {
         self.init {
             Text(title)
         } icon: {
-            CompoundIcon(icon, size: iconSize, relativeTo: font)
+            CompoundIcon(icon, size: iconSize, relativeTo: font).reading(title) // AGENT-PLATFORM (1.0.5)
         }
     }
 }

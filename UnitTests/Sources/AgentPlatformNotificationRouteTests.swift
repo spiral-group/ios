@@ -30,11 +30,16 @@ struct AgentPlatformNotificationRouteTests {
         #expect(content.agentPlatformRoute == .approvalDetail(approvalID: "appr-block"))
     }
 
+    /// 1.0.5: one an earlier build left in Notification Centre, about an assistant's verification, opens the app and
+    /// no more.
     @Test
-    func aVerificationPushOpensTheVerificationScreen() throws {
-        let content = try Self.builtContent(kind: "verification", id: "verification-1")
+    func aDeliveredPushOfACategoryThatIsGoneOpensNothing() {
+        let content = UNMutableNotificationContent()
+        content.categoryIdentifier = "agent-platform.verification"
+        content.userInfo = ["agent_verification_id": "verification-1"]
 
-        #expect(content.agentPlatformRoute == .verificationDetail(verificationID: "verification-1"))
+        #expect(content.agentPlatformRoute == nil)
+        #expect(content.agentPlatformTap == nil)
     }
 
     @Test

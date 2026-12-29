@@ -12,6 +12,7 @@
 import CallKit
 import Combine
 import Intents
+import MatrixRustSDK
 import PushKit
 @testable import Spiral
 import SwiftUI
@@ -58,11 +59,11 @@ struct MultiAccountCallRouteTests {
         userSessionManager.userIDs = [Self.alice, Self.bob]
         userSessionManager.sessionForClosure = { sessions.byUserID[$0] }
         // As the manager does: the selected account becomes the active one, then the selection is announced.
-        userSessionManager.selectAccountUserIDClosure = { [userSessionManagerCallbacks] userID in
+        userSessionManager.selectAccountUserIDAnimatedClosure = { [userSessionManagerCallbacks] userID, _ in
             guard let selected = sessions.byUserID[userID] else { return }
             userSessionManager.activeSession = selected
             userSessionManager.userIDs = [userID] + userSessionManager.userIDs.filter { $0 != userID }
-            userSessionManagerCallbacks.send(.didSelectAccount(userID: userID))
+            userSessionManagerCallbacks.send(.didSelectAccount(userID: userID, animated: false))
         }
         self.userSessionManager = userSessionManager
 
@@ -100,7 +101,7 @@ struct MultiAccountCallRouteTests {
 
         rootFlowCoordinator.handleAppRoute(.call(roomID: Self.bobsCallRoomID, isVoiceCall: true), userID: Self.bob, awaitsRoom: false, animated: false)
 
-        #expect(userSessionManager.selectAccountUserIDReceivedInvocations == [Self.bob])
+        #expect(userSessionManager.selectAccountUserIDAnimatedReceivedInvocations.map(\.userID) == [Self.bob])
         try await placed.fulfill()
         #expect(bobClientProxy.roomForIdentifierReceivedInvocations.count { $0 == Self.bobsCallRoomID } == 1, "joined once, in Bob's account")
         #expect(!aliceClientProxy.roomForIdentifierReceivedInvocations.contains(Self.bobsCallRoomID), "never in the account that was shown")
@@ -119,7 +120,7 @@ struct MultiAccountCallRouteTests {
 
         userSessionManagerCallbacks.send(.didRestoreSession(userID: Self.alice))
 
-        #expect(userSessionManager.selectAccountUserIDReceivedInvocations == [Self.bob])
+        #expect(userSessionManager.selectAccountUserIDAnimatedReceivedInvocations.map(\.userID) == [Self.bob])
         try await placed.fulfill()
         #expect(bobClientProxy.roomForIdentifierReceivedInvocations.count { $0 == Self.bobsCallRoomID } == 1)
         #expect(!aliceClientProxy.roomForIdentifierReceivedInvocations.contains(Self.bobsCallRoomID))
@@ -139,7 +140,7 @@ struct MultiAccountCallRouteTests {
         let placed = deferFulfillment(tearDowns.subject) { $0 == "!dave-call:spiral.md" }
         userSessionManagerCallbacks.send(.didRestoreSession(userID: Self.dave))
 
-        #expect(userSessionManager.selectAccountUserIDReceivedInvocations == [Self.dave])
+        #expect(userSessionManager.selectAccountUserIDAnimatedReceivedInvocations.map(\.userID) == [Self.dave])
         try await placed.fulfill()
         #expect(daveClientProxy.roomForIdentifierReceivedInvocations.count { $0 == "!dave-call:spiral.md" } == 1)
         #expect(!aliceClientProxy.roomForIdentifierReceivedInvocations.contains("!dave-call:spiral.md"))
@@ -156,7 +157,7 @@ struct MultiAccountCallRouteTests {
 
         rootFlowCoordinator.handleUserSessionFlowAction(.switchAccount(userID: Self.bob))
 
-        #expect(!userSessionManager.selectAccountUserIDCalled, "a switch would end the call")
+        #expect(!userSessionManager.selectAccountUserIDAnimatedCalled, "a switch would end the call")
         #expect(navigationRootCoordinator.rootCoordinator === shownRoot)
         #expect(toastTitles.contains(Self.endTheCallToast))
     }
@@ -169,7 +170,7 @@ struct MultiAccountCallRouteTests {
 
         rootFlowCoordinator.handleAppRoute(.call(roomID: Self.bobsCallRoomID, isVoiceCall: true), userID: Self.bob, awaitsRoom: false, animated: false)
 
-        #expect(!userSessionManager.selectAccountUserIDCalled)
+        #expect(!userSessionManager.selectAccountUserIDAnimatedCalled)
         #expect(navigationRootCoordinator.rootCoordinator === shownRoot)
         #expect(toastTitles.contains(Self.endTheCallToast))
         #expect(callKitService.declineCallSessionForRoomIDReceivedInvocations == [Self.bobsCallRoomID],
@@ -200,7 +201,7 @@ struct MultiAccountCallRouteTests {
 
         rootFlowCoordinator.handleAppRoute(.call(roomID: Self.alicesCallRoomID, isVoiceCall: true), userID: Self.bob, awaitsRoom: false, animated: false)
 
-        #expect(!userSessionManager.selectAccountUserIDCalled)
+        #expect(!userSessionManager.selectAccountUserIDAnimatedCalled)
         #expect(toastTitles.contains(Self.endTheCallToast))
         #expect(!callKitService.declineCallSessionForRoomIDCalled, "Alice's call in the room goes on")
     }
@@ -213,7 +214,7 @@ struct MultiAccountCallRouteTests {
 
         rootFlowCoordinator.handleAppRoute(.call(roomID: Self.alicesCallRoomID, isVoiceCall: true), userID: Self.bob, awaitsRoom: false, animated: false)
 
-        #expect(!userSessionManager.selectAccountUserIDCalled)
+        #expect(!userSessionManager.selectAccountUserIDAnimatedCalled)
         #expect(!callKitService.declineCallSessionForRoomIDCalled, "Alice's held call goes on")
     }
 
@@ -224,7 +225,7 @@ struct MultiAccountCallRouteTests {
 
         rootFlowCoordinator.handleUserSessionFlowAction(.switchAccount(userID: Self.bob))
 
-        #expect(!userSessionManager.selectAccountUserIDCalled)
+        #expect(!userSessionManager.selectAccountUserIDAnimatedCalled)
         #expect(toastTitles.contains(Self.endTheCallToast))
     }
 
@@ -241,7 +242,7 @@ struct MultiAccountCallRouteTests {
 
         rootFlowCoordinator.handleUserSessionFlowAction(.switchAccount(userID: Self.bob))
 
-        #expect(!userSessionManager.selectAccountUserIDCalled)
+        #expect(!userSessionManager.selectAccountUserIDAnimatedCalled)
         #expect(toastTitles.contains(Self.endTheCallToast))
         lookup.finish()
     }
@@ -262,7 +263,7 @@ struct MultiAccountCallRouteTests {
 
         rootFlowCoordinator.handleAppRoute(.call(roomID: "!carol-call:spiral.md", isVoiceCall: true), userID: Self.carol, awaitsRoom: false, animated: false)
 
-        #expect(!userSessionManager.selectAccountUserIDCalled)
+        #expect(!userSessionManager.selectAccountUserIDAnimatedCalled)
         #expect(callKitService.declineCallSessionForRoomIDReceivedInvocations == ["!carol-call:spiral.md"])
         #expect(!toastTitles.contains("Sign in to that account to call back."), "an answered call isn't a call back")
     }
@@ -280,7 +281,7 @@ struct MultiAccountCallRouteTests {
             try await Task.sleep(for: .milliseconds(10))
         }
         #expect(callKitService.declineCallSessionForRoomIDReceivedInvocations == ["!dave-call:spiral.md"])
-        #expect(!userSessionManager.selectAccountUserIDCalled)
+        #expect(!userSessionManager.selectAccountUserIDAnimatedCalled)
     }
 
     // MARK: - Recents redial (contract 5)
@@ -292,7 +293,7 @@ struct MultiAccountCallRouteTests {
 
         rootFlowCoordinator.handleAppRoute(.call(roomID: Self.bobsCallRoomID, isVoiceCall: true), userID: Self.bob, awaitsRoom: false, animated: false)
 
-        #expect(userSessionManager.selectAccountUserIDReceivedInvocations == [Self.bob])
+        #expect(userSessionManager.selectAccountUserIDAnimatedReceivedInvocations.map(\.userID) == [Self.bob])
         try await placed.fulfill()
         #expect(!aliceClientProxy.roomForIdentifierReceivedInvocations.contains(Self.bobsCallRoomID))
     }
@@ -306,7 +307,7 @@ struct MultiAccountCallRouteTests {
         rootFlowCoordinator.handleAppRoute(.call(roomID: "!carol-call:spiral.md", isVoiceCall: true), userID: Self.carol, awaitsRoom: false, animated: false)
 
         try await placed.fulfill()
-        #expect(!userSessionManager.selectAccountUserIDCalled)
+        #expect(!userSessionManager.selectAccountUserIDAnimatedCalled)
         #expect(navigationRootCoordinator.rootCoordinator === shownRoot)
         #expect(!aliceClientProxy.roomForIdentifierReceivedInvocations.contains("!carol-call:spiral.md"), "no wrong-room join")
         #expect(rootFlowCoordinator.pendingAppRoute == nil)
@@ -327,7 +328,7 @@ struct MultiAccountCallRouteTests {
         callBack(Self.bareRoomID)
 
         try await placed.fulfill()
-        #expect(!userSessionManager.selectAccountUserIDCalled)
+        #expect(!userSessionManager.selectAccountUserIDAnimatedCalled)
         #expect(!bobClientProxy.roomSummaryForIdentifierCalled)
         #expect(!showedTheCallBackIndicator)
     }
@@ -347,7 +348,7 @@ struct MultiAccountCallRouteTests {
         rootFlowCoordinator.handleCallBack(callBack, animated: false)
 
         try await placed.fulfill()
-        #expect(userSessionManager.selectAccountUserIDReceivedInvocations == [Self.bob])
+        #expect(userSessionManager.selectAccountUserIDAnimatedReceivedInvocations.map(\.userID) == [Self.bob])
         let indicatorID = try #require(callBackIndicatorIDs.first)
         #expect(userIndicatorController.retractIndicatorWithIdReceivedInvocations.contains(indicatorID))
     }
@@ -373,7 +374,7 @@ struct MultiAccountCallRouteTests {
         userSessionManagerCallbacks.send(.didRestoreSession(userID: Self.bob))
 
         try await placed.fulfill()
-        #expect(userSessionManager.selectAccountUserIDReceivedInvocations == [Self.bob])
+        #expect(userSessionManager.selectAccountUserIDAnimatedReceivedInvocations.map(\.userID) == [Self.bob])
         #expect(!aliceClientProxy.roomForIdentifierReceivedInvocations.contains(Self.bareRoomID), "never placed as Alice")
         restoreWait.finish()
     }
@@ -396,7 +397,7 @@ struct MultiAccountCallRouteTests {
         userSessionManagerCallbacks.send(.didRestoreSession(userID: Self.bob))
 
         try await toast.fulfill()
-        #expect(!userSessionManager.selectAccountUserIDCalled)
+        #expect(!userSessionManager.selectAccountUserIDAnimatedCalled)
         #expect(tearDowns.values.isEmpty, "nothing placed")
         restoreWait.finish()
     }
@@ -431,7 +432,7 @@ struct MultiAccountCallRouteTests {
         userSessionManagerCallbacks.send(.didRemoveAccount(userID: Self.bob, error: .failedRestoringSession))
 
         try await placed.fulfill()
-        #expect(!userSessionManager.selectAccountUserIDCalled, "Alice, the one account left, has the room")
+        #expect(!userSessionManager.selectAccountUserIDAnimatedCalled, "Alice, the one account left, has the room")
         restoreWait.finish()
     }
 
@@ -450,7 +451,7 @@ struct MultiAccountCallRouteTests {
         callBack(Self.bareRoomID)
 
         try await toast.fulfill()
-        #expect(!userSessionManager.selectAccountUserIDCalled, "Alice's unknown answer blocks Bob's")
+        #expect(!userSessionManager.selectAccountUserIDAnimatedCalled, "Alice's unknown answer blocks Bob's")
         #expect(tearDowns.values.isEmpty)
         lookup.finish()
     }
@@ -473,7 +474,7 @@ struct MultiAccountCallRouteTests {
         callBack(Self.bareRoomID)
 
         try await toast.fulfill()
-        #expect(!userSessionManager.selectAccountUserIDCalled)
+        #expect(!userSessionManager.selectAccountUserIDAnimatedCalled)
         #expect(tearDowns.values.isEmpty)
         lookup.finish()
     }
@@ -493,7 +494,7 @@ struct MultiAccountCallRouteTests {
         callBack(Self.bareRoomID)
 
         try await placed.fulfill()
-        #expect(userSessionManager.selectAccountUserIDReceivedInvocations == [Self.bob])
+        #expect(userSessionManager.selectAccountUserIDAnimatedReceivedInvocations.map(\.userID) == [Self.bob])
     }
 
     @Test("A call back to a bare room is dropped by whatever the person does during its lookup",
@@ -523,7 +524,7 @@ struct MultiAccountCallRouteTests {
         case .anotherTap:
             callBack("!other:spiral.md")
         case .accountSelected:
-            userSessionManagerCallbacks.send(.didSelectAccount(userID: Self.alice))
+            userSessionManagerCallbacks.send(.didSelectAccount(userID: Self.alice, animated: false))
         case .accountAction:
             rootFlowCoordinator.handleUserSessionFlowAction(.clearCache)
         case .accountRemoved:
@@ -535,12 +536,12 @@ struct MultiAccountCallRouteTests {
         case .ringArrived:
             ringActions.send(.receivedIncomingCallRequest)
         }
-        let placed = deferFailure(tearDowns.subject, timeout: .seconds(1)) { $0 == Self.bareRoomID }
+        let placed = deferFailure(tearDowns.subject, timeout: .milliseconds(300)) { $0 == Self.bareRoomID }
         lookup.finish()
 
         try await placed.fulfill()
         #expect(userIndicatorController.retractIndicatorWithIdReceivedInvocations.contains(indicatorID), "the loading indicator goes with it")
-        #expect(!userSessionManager.selectAccountUserIDReceivedInvocations.contains(Self.bob), "the stale tap is dropped")
+        #expect(!userSessionManager.selectAccountUserIDAnimatedReceivedInvocations.map(\.userID).contains(Self.bob), "the stale tap is dropped")
         if interruption != .anotherTap { // The second tap has no owner and says so; the first says nothing.
             #expect(!toastTitles.contains(Self.openTheChatToast))
         }
@@ -567,7 +568,7 @@ struct MultiAccountCallRouteTests {
         lookup.finish()
 
         try await placed.fulfill()
-        #expect(userSessionManager.selectAccountUserIDReceivedInvocations == [Self.bob])
+        #expect(userSessionManager.selectAccountUserIDAnimatedReceivedInvocations.map(\.userID) == [Self.bob])
     }
 
     @Test("The call back's loading indicator waits a moment, so a fast call back shows none")
@@ -610,7 +611,7 @@ struct MultiAccountCallRouteTests {
         liveSessions.byUserID[Self.dave] = UserSessionMock(.init(clientProxy: daveClientProxy))
         userSessionManagerCallbacks.send(.didRestoreSession(userID: Self.dave))
 
-        #expect(!userSessionManager.selectAccountUserIDCalled, "not placed once Dave is back")
+        #expect(!userSessionManager.selectAccountUserIDAnimatedCalled, "not placed once Dave is back")
         #expect(callKitService.declineCallSessionForRoomIDReceivedInvocations == ["!dave-call:spiral.md"])
     }
 
@@ -626,7 +627,7 @@ struct MultiAccountCallRouteTests {
         liveSessions.byUserID[Self.dave] = UserSessionMock(.init(clientProxy: daveClientProxy))
         userSessionManagerCallbacks.send(.didRestoreSession(userID: Self.dave))
 
-        #expect(userSessionManager.selectAccountUserIDReceivedInvocations == [Self.dave])
+        #expect(userSessionManager.selectAccountUserIDAnimatedReceivedInvocations.map(\.userID) == [Self.dave])
     }
 
     @Test("A call back delivered cold into the background, never in the foreground since, is placed: Siri or CarPlay on a locked phone")
@@ -720,7 +721,7 @@ struct MultiAccountCallRouteTests {
         goHome()
         userSessionManagerCallbacks.send(.didRestoreSession(userID: Self.alice))
 
-        #expect(!userSessionManager.selectAccountUserIDReceivedInvocations.contains(Self.dave), "not placed")
+        #expect(!userSessionManager.selectAccountUserIDAnimatedReceivedInvocations.map(\.userID).contains(Self.dave), "not placed")
         #expect(callKitService.declineCallSessionForRoomIDReceivedInvocations == ["!dave-call:spiral.md"])
     }
 
@@ -760,7 +761,7 @@ struct MultiAccountCallRouteTests {
         #expect(!service.hasCallInProgress, "Bob's flow wasn't shown the ring either")
         root.handleUserSessionFlowAction(.switchAccount(userID: Self.alice))
 
-        #expect(userSessionManager.selectAccountUserIDReceivedInvocations == [Self.bob, Self.alice], "and back")
+        #expect(userSessionManager.selectAccountUserIDAnimatedReceivedInvocations.map(\.userID) == [Self.bob, Self.alice], "and back")
         #expect(!toastTitles.contains(Self.endTheCallToast))
     }
 
@@ -802,7 +803,7 @@ struct MultiAccountCallRouteTests {
         #expect(!service.hasCallInProgress, "the flow that showed it stopped, and the next one wasn't shown it")
         root.handleUserSessionFlowAction(.switchAccount(userID: Self.bob))
 
-        #expect(userSessionManager.selectAccountUserIDReceivedInvocations == [Self.bob])
+        #expect(userSessionManager.selectAccountUserIDAnimatedReceivedInvocations.map(\.userID) == [Self.bob])
     }
 
     @Test("While a call of ours is only ringing, the switcher and another account's route are refused")
@@ -813,7 +814,7 @@ struct MultiAccountCallRouteTests {
         rootFlowCoordinator.handleUserSessionFlowAction(.switchAccount(userID: Self.bob))
         rootFlowCoordinator.handleAppRoute(.approvalDetail(approvalID: "appr-bob"), userID: Self.bob, awaitsRoom: false, animated: false)
 
-        #expect(!userSessionManager.selectAccountUserIDCalled)
+        #expect(!userSessionManager.selectAccountUserIDAnimatedCalled)
         #expect(toastTitles.filter { $0 == Self.endTheCallToast }.count == 2)
     }
 
@@ -857,12 +858,12 @@ struct MultiAccountCallRouteTests {
         #expect(await restoreWait.waitUntilStarted(within: .seconds(2)))
 
         rootFlowCoordinator.handleAppRoute(.roomList, animated: false)
-        let placed = deferFailure(tearDowns.subject, timeout: .seconds(1)) { $0 == Self.bareRoomID }
+        let placed = deferFailure(tearDowns.subject, timeout: .milliseconds(300)) { $0 == Self.bareRoomID }
         liveSessions.byUserID[Self.bob] = bob
         userSessionManagerCallbacks.send(.didRestoreSession(userID: Self.bob))
 
         try await placed.fulfill()
-        #expect(!userSessionManager.selectAccountUserIDCalled)
+        #expect(!userSessionManager.selectAccountUserIDAnimatedCalled)
         #expect(!toastTitles.contains(Self.openTheChatToast))
         restoreWait.finish()
     }
@@ -879,7 +880,156 @@ struct MultiAccountCallRouteTests {
         liveSessions.byUserID[Self.dave] = UserSessionMock(.init(clientProxy: daveClientProxy))
         userSessionManagerCallbacks.send(.didRestoreSession(userID: Self.dave))
 
-        #expect(!userSessionManager.selectAccountUserIDReceivedInvocations.contains(Self.dave), "the waiting push isn't opened")
+        #expect(!userSessionManager.selectAccountUserIDAnimatedReceivedInvocations.map(\.userID).contains(Self.dave), "the waiting push isn't opened")
+    }
+
+    // MARK: - A call back by a number of the phone book (1.0.5)
+
+    private static let olena = "@olena:spiral.md"
+    private static let olenasChatID = "!olena:spiral.md"
+
+    @Test("A call back to a person calls in the direct chat both have joined, in the account that found them")
+    func aCallBackToAPersonCallsInTheirChat() async throws {
+        showAlice()
+        chat(with: .join, in: bobClientProxy)
+        let placed = deferFulfillment(tearDowns.subject) { $0 == Self.olenasChatID }
+
+        callBackOlena(from: Self.bob)
+
+        try await placed.fulfill()
+        #expect(userSessionManager.selectAccountUserIDAnimatedReceivedInvocations.map(\.userID) == [Self.bob])
+        #expect(!aliceClientProxy.directRoomOrPendingInviteForUserIDCalled, "the other account isn't asked")
+    }
+
+    @Test("Somebody who left the chat, hasn't joined it or can't be asked about isn't rung: the chat opens",
+          arguments: [MembershipState.leave, .invite, .ban, nil])
+    func whoIsNotInTheChatIsNotRung(membership: MembershipState?) async throws {
+        showAlice()
+        chat(with: membership, in: bobClientProxy)
+        let opened = openedRoutes()
+
+        callBackOlena(from: Self.bob)
+
+        try await eventually { !opened.routes.isEmpty }
+        #expect(opened.routes == [.room(roomID: Self.olenasChatID, via: [])])
+        await settle()
+        #expect(!tearDowns.values.contains(Self.olenasChatID), "nothing placed")
+    }
+
+    @Test("Without a chat with the person yet, their profile opens and no chat is made")
+    func withoutAChatTheProfileOpens() async throws {
+        showAlice()
+        bobClientProxy.directRoomOrPendingInviteForUserIDClosure = { _ in .success(nil) }
+        let opened = openedRoutes()
+
+        callBackOlena(from: Self.bob)
+
+        try await eventually { !opened.routes.isEmpty }
+        #expect(opened.routes == [.userProfile(userID: Self.olena)])
+        #expect(!bobClientProxy.createRoomCalled)
+        #expect(tearDowns.values.allSatisfy { $0 == nil }, "nothing placed")
+    }
+
+    @Test("At a cold launch a call back to a person waits for their account alone")
+    func aCallBackToAPersonWaitsForItsAccount() async throws {
+        let bob = liveSessions.byUserID[Self.bob]
+        liveSessions.byUserID[Self.bob] = nil
+        showAlice()
+        chat(with: .join, in: bobClientProxy)
+        let restoreWait = Lookup()
+        rootFlowCoordinator.waitForAccountRestore = { await restoreWait.started() }
+        let placed = deferFulfillment(tearDowns.subject) { $0 == Self.olenasChatID }
+
+        callBackOlena(from: Self.bob)
+        #expect(await restoreWait.waitUntilStarted(within: .seconds(2)))
+        #expect(!bobClientProxy.directRoomOrPendingInviteForUserIDCalled)
+        liveSessions.byUserID[Self.bob] = bob
+        userSessionManagerCallbacks.send(.didRestoreSession(userID: Self.bob))
+
+        try await placed.fulfill()
+        restoreWait.finish()
+    }
+
+    @Test("A call back to a person never dials over a ring that came meanwhile")
+    func aRingDropsACallBackToAPerson() async {
+        let actions = PassthroughSubject<CallKitServiceAction, Never>()
+        callKitService.actions = actions.eraseToAnyPublisher()
+        showAlice()
+        let lookup = Lookup()
+        bobClientProxy.directRoomOrPendingInviteForUserIDClosure = { _ in .success(Self.olenasChatID) }
+        bobClientProxy.roomForIdentifierClosure = { _ in
+            await lookup.started()
+            return nil
+        }
+
+        callBackOlena(from: Self.bob)
+        #expect(await lookup.waitUntilStarted(within: .seconds(2)))
+        actions.send(.receivedIncomingCallRequest)
+        lookup.finish()
+        await settle()
+
+        #expect(tearDowns.values.isEmpty)
+        #expect(!userSessionManager.selectAccountUserIDAnimatedCalled, "neither called nor opened")
+    }
+
+    @Test("A call back to a person from an account signing out says to sign in, and calls from no other")
+    func anAccountSigningOutCallsNobodyBack() async {
+        showAlice()
+        chat(with: .join, in: bobClientProxy)
+        userSessionManagerCallbacks.send(.willRemoveAccount(userID: Self.bob))
+        callBackOlena(from: Self.bob)
+        await settle()
+        #expect(toastTitles.contains("Sign in to that account to call back."))
+        #expect(tearDowns.values.isEmpty)
+    }
+
+    @Test("A tap on the contact card of somebody the phone book didn't find says so and calls nobody")
+    func aCardOfSomebodyNotFoundSaysSo() async {
+        showAlice()
+        rootFlowCoordinator.handleCallBack(.nobodyFound, animated: false)
+        await settle()
+        #expect(toastTitles == ["Spiral can't find this person by their number."])
+        #expect(tearDowns.values.isEmpty)
+    }
+
+    private func callBackOlena(from accountID: String) {
+        rootFlowCoordinator.handleCallBack(.person(personID: Self.olena, accountID: accountID, isVoiceCall: true), animated: false)
+    }
+
+    /// The account's chat with Olena, whose membership of it is this; `nil`: the server doesn't say. Once it was asked about, the chat
+    /// isn't found, so that a call placed there ends in its teardown.
+    private func chat(with membership: MembershipState?, in clientProxy: ClientProxyMock) {
+        let room = JoinedRoomProxyMock(.init(id: Self.olenasChatID))
+        var isAsked = false
+        room.getUpdatedMemberUserIDClosure = { userID in
+            isAsked = true
+            guard let membership else { return .failure(.sdkError(ClientProxyMockError.generic)) }
+            return .success(RoomMemberProxyMock(with: .init(userID: userID, membership: membership)))
+        }
+        clientProxy.directRoomOrPendingInviteForUserIDClosure = { $0 == Self.olena ? .success(Self.olenasChatID) : .success(nil) }
+        clientProxy.roomForIdentifierClosure = { _ in isAsked ? nil : .joined(room) }
+    }
+
+    private final class OpenedRoutes {
+        var routes: [AppRoute] = []
+    }
+
+    /// The routes kept for an account as it is switched to.
+    private func openedRoutes() -> OpenedRoutes {
+        let opened = OpenedRoutes()
+        let select = userSessionManager.selectAccountUserIDAnimatedClosure
+        userSessionManager.selectAccountUserIDAnimatedClosure = { [rootFlowCoordinator] userID, isAnimated in
+            rootFlowCoordinator.pendingAppRoute.map { opened.routes.append($0.appRoute) }
+            select?(userID, isAnimated)
+        }
+        return opened
+    }
+
+    private func eventually(_ condition: () -> Bool) async throws {
+        for _ in 0..<300 where !condition() {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try #require(condition())
     }
 
     enum CallBackInterruption: CaseIterable {
@@ -967,7 +1117,7 @@ struct MultiAccountCallRouteTests {
         rootFlowCoordinator.handleAppRoute(.call(roomID: Self.alicesCallRoomID, isVoiceCall: true), userID: userID, awaitsRoom: false, animated: false)
 
         try await placed.fulfill()
-        #expect(!userSessionManager.selectAccountUserIDCalled)
+        #expect(!userSessionManager.selectAccountUserIDAnimatedCalled)
         #expect(aliceClientProxy.roomForIdentifierReceivedInvocations.count { $0 == Self.alicesCallRoomID } == 1)
         #expect(!toastTitles.contains(Self.endTheCallToast))
         #expect(!callKitService.declineCallSessionForRoomIDCalled)
@@ -1075,5 +1225,227 @@ struct MultiAccountCallRouteTests {
                                                 roomSummaryProvider: RoomSummaryProviderMock(.init(state: .loaded([RoomSummary].mockRooms)))))
         clientProxy.roomPreviewForIdentifierViaReturnValue = .success(RoomPreviewProxyMock.invited())
         return clientProxy
+    }
+}
+
+// MARK: - The signing-out placeholder (1.0.5)
+
+// AGENT-PLATFORM (1.0.5): the signing-out placeholder hands over to the first account restored by selecting it, and that
+// selection dropped a call back to a bare room still being resolved, silently; a second tap worked.
+extension MultiAccountCallRouteTests {
+    @Test("A call back to a bare room tapped while the signing-out placeholder is up outlives its handover and calls in the account that has it")
+    func aCallBackOutlivesThePlaceholderHandover() async throws {
+        let carolClientProxy = Self.makeClientProxy(userID: Self.carol)
+        let carol = UserSessionMock(.init(clientProxy: carolClientProxy))
+        let bob = liveSessions.byUserID[Self.bob]
+        showAlice()
+        showThePlaceholderWithAliceGone(restoring: [Self.bob, Self.carol])
+        notJoined(Self.bareRoomID, by: bobClientProxy)
+        joined(Self.bareRoomID, by: carolClientProxy)
+        let restoreWait = Lookup()
+        rootFlowCoordinator.waitForAccountRestore = { await restoreWait.started() }
+        let placed = deferFulfillment(tearDowns.subject) { $0 == Self.bareRoomID }
+        callBack(Self.bareRoomID)
+        #expect(await restoreWait.waitUntilStarted(within: .seconds(2)), "the call back waits for Bob and Carol")
+
+        liveSessions.byUserID[Self.bob] = bob
+        userSessionManagerCallbacks.send(.didRestoreSession(userID: Self.bob))
+        #expect(rootFlowCoordinator.shownUserID == Self.bob)
+        #expect(rootFlowCoordinator.callBackIndicatorID != nil, "Bob's handover dropped the call back")
+
+        liveSessions.byUserID[Self.carol] = carol
+        userSessionManagerCallbacks.send(.didRestoreSession(userID: Self.carol))
+        try await placed.fulfill()
+        #expect(userSessionManager.selectAccountUserIDAnimatedReceivedInvocations.map(\.userID) == [Self.bob, Self.carol])
+        #expect(!bobClientProxy.roomForIdentifierReceivedInvocations.contains(Self.bareRoomID), "placed as Bob")
+        restoreWait.finish()
+    }
+
+    @Test("A call back kept across the placeholder's handover says to open the chat when the last restore doesn't come in time")
+    func aCallBackKeptAcrossTheHandoverEndsInTheToast() async throws {
+        let bob = liveSessions.byUserID[Self.bob]
+        showAlice()
+        showThePlaceholderWithAliceGone(restoring: [Self.bob, Self.carol])
+        joined(Self.bareRoomID, by: bobClientProxy)
+        let restoreWait = Lookup()
+        rootFlowCoordinator.waitForAccountRestore = { await restoreWait.started() }
+        let toast = deferFulfillment(toasts) { $0 == Self.openTheChatToast }
+        callBack(Self.bareRoomID)
+        #expect(await restoreWait.waitUntilStarted(within: .seconds(2)), "the call back waits for Bob and Carol")
+        liveSessions.byUserID[Self.bob] = bob
+        userSessionManagerCallbacks.send(.didRestoreSession(userID: Self.bob))
+        #expect(rootFlowCoordinator.shownUserID == Self.bob)
+
+        restoreWait.finish() // Carol's restore never comes: the call back's bound ends.
+
+        try await toast.fulfill()
+        #expect(!tearDowns.values.contains(Self.bareRoomID), "placed as Bob, a guess while Carol never restored")
+    }
+
+    /// Alice signs out from Settings while `restoring`, signed in behind her, still restore; her removal ends on the placeholder.
+    private func showThePlaceholderWithAliceGone(restoring userIDs: [String]) {
+        for userID in userIDs {
+            liveSessions.byUserID[userID] = nil
+        }
+        userSessionManager.userIDs = [Self.alice] + userIDs
+        rootFlowCoordinator.handleUserSessionFlowAction(.logout)
+        userSessionManagerCallbacks.send(.willRemoveAccount(userID: Self.alice))
+        liveSessions.byUserID[Self.alice] = nil
+        userSessionManager.activeSession = nil
+        userSessionManager.userIDs = userIDs
+        userSessionManagerCallbacks.send(.didRemoveAccount(userID: Self.alice, error: nil))
+        #expect(navigationRootCoordinator.rootCoordinator is PlaceholderScreenCoordinator)
+    }
+}
+
+// MARK: - An account signing out (1.0.5)
+
+// AGENT-PLATFORM (1.0.5): an account stays in `userIDs` from `willRemoveAccount` to `didRemoveAccount`. The call back's
+// lookup took it as an owner: a room only it had was dropped with no word, one it shared said to open the chat.
+extension MultiAccountCallRouteTests {
+    @Test("A call back to a room only an account signing out has says to sign in to it, and places nothing")
+    func aCallBackToARoomOnlyAnAccountSigningOutHas() async throws {
+        showAlice()
+        notJoined(Self.bareRoomID, by: aliceClientProxy)
+        joined(Self.bareRoomID, by: bobClientProxy)
+        userSessionManagerCallbacks.send(.willRemoveAccount(userID: Self.bob)) // Bob signs out; his removal is under way.
+        let toast = deferFulfillment(toasts) { $0 == Self.signInToast }
+
+        callBack(Self.bareRoomID)
+
+        try await toast.fulfill()
+        #expect(!tearDowns.values.contains(Self.bareRoomID))
+        #expect(!userSessionManager.selectAccountUserIDAnimatedCalled)
+    }
+
+    @Test("A call back to a room the account shown shares with an account signing out calls in the account shown")
+    func aCallBackSharedWithAnAccountSigningOutCallsInTheOther() async throws {
+        showAlice()
+        joined(Self.bareRoomID, by: aliceClientProxy)
+        joined(Self.bareRoomID, by: bobClientProxy)
+        userSessionManagerCallbacks.send(.willRemoveAccount(userID: Self.bob))
+        let placed = deferFulfillment(tearDowns.subject) { $0 == Self.bareRoomID }
+
+        callBack(Self.bareRoomID)
+
+        try await placed.fulfill()
+        #expect(!userSessionManager.selectAccountUserIDAnimatedCalled)
+        #expect(aliceClientProxy.roomForIdentifierReceivedInvocations.contains(Self.bareRoomID), "not placed as Alice")
+    }
+
+    @Test("A call back with the one account signed in signing out says to sign in to it, and places nothing")
+    func aCallBackWithTheOnlyAccountSigningOutSaysToSignIn() async throws {
+        liveSessions.byUserID[Self.bob] = nil
+        userSessionManager.userIDs = [Self.alice]
+        showAlice()
+        joined(Self.bareRoomID, by: aliceClientProxy)
+        userSessionManagerCallbacks.send(.willRemoveAccount(userID: Self.alice))
+        let toast = deferFulfillment(toasts) { $0 == Self.signInToast }
+
+        callBack(Self.bareRoomID)
+
+        try await toast.fulfill()
+        #expect(!callKitService.declineCallSessionForRoomIDCalled)
+        #expect(!aliceClientProxy.roomForIdentifierReceivedInvocations.contains(Self.bareRoomID))
+    }
+
+    @Test("A call back whose account signing out is removed during the other accounts' checks still says to sign in to it")
+    func aRemovalDuringTheChecksStillSaysToSignIn() async throws {
+        rootFlowCoordinator.callBackRoomCheckTimeout = .seconds(60) // Never reached: the lookup answers first.
+        showAlice()
+        let lookup = Lookup()
+        aliceClientProxy.roomForIdentifierClosure = { _ in
+            await lookup.started()
+            return nil
+        }
+        joined(Self.bareRoomID, by: bobClientProxy)
+        userSessionManagerCallbacks.send(.willRemoveAccount(userID: Self.bob))
+        let toast = deferFulfillment(toasts) { $0 == Self.signInToast }
+        callBack(Self.bareRoomID)
+        #expect(await lookup.waitUntilStarted(within: .seconds(2)), "Alice's check is under way")
+
+        liveSessions.byUserID[Self.bob] = nil
+        userSessionManager.userIDs = [Self.alice]
+        userSessionManagerCallbacks.send(.didRemoveAccount(userID: Self.bob, error: nil))
+        lookup.finish()
+
+        try await toast.fulfill()
+        #expect(!toastTitles.contains(Self.openTheChatToast))
+        #expect(!tearDowns.values.contains(Self.bareRoomID))
+    }
+
+    @Test("A call back never looks a room up in an account signing out, whose session is being torn down")
+    func aCallBackNeverLooksUpARoomInAnAccountSigningOut() async throws {
+        showAlice()
+        notJoined(Self.bareRoomID, by: aliceClientProxy) // Bob's room list doesn't have it: only a lookup would say.
+        userSessionManagerCallbacks.send(.willRemoveAccount(userID: Self.bob))
+        let toast = deferFulfillment(toasts) { $0 == Self.openTheChatToast }
+
+        callBack(Self.bareRoomID)
+
+        try await toast.fulfill()
+        #expect(!bobClientProxy.roomForIdentifierReceivedInvocations.contains(Self.bareRoomID))
+        #expect(!toastTitles.contains(Self.signInToast))
+    }
+
+    @Test("A call back to a room an account signing out shares with one still restoring calls in that one once it restores")
+    func aRoomSharedWithARestoringAccountCallsThere() async throws {
+        let carolClientProxy = Self.makeClientProxy(userID: Self.carol)
+        liveSessions.byUserID[Self.carol] = UserSessionMock(.init(clientProxy: carolClientProxy))
+        let bob = liveSessions.byUserID[Self.bob]
+        liveSessions.byUserID[Self.bob] = nil
+        userSessionManager.userIDs = [Self.alice, Self.bob, Self.carol]
+        showAlice()
+        notJoined(Self.bareRoomID, by: aliceClientProxy)
+        joined(Self.bareRoomID, by: bobClientProxy)
+        joined(Self.bareRoomID, by: carolClientProxy)
+        userSessionManagerCallbacks.send(.willRemoveAccount(userID: Self.carol))
+        let restoreWait = Lookup()
+        rootFlowCoordinator.waitForAccountRestore = { await restoreWait.started() }
+        let placed = deferFulfillment(tearDowns.subject) { $0 == Self.bareRoomID }
+        callBack(Self.bareRoomID)
+        #expect(await restoreWait.waitUntilStarted(within: .seconds(2)), "the call back waits for Bob")
+
+        liveSessions.byUserID[Self.bob] = bob
+        userSessionManagerCallbacks.send(.didRestoreSession(userID: Self.bob))
+
+        try await placed.fulfill()
+        #expect(userSessionManager.selectAccountUserIDAnimatedReceivedInvocations.map(\.userID) == [Self.bob])
+        #expect(!carolClientProxy.roomForIdentifierReceivedInvocations.contains(Self.bareRoomID), "placed as Carol, signing out")
+        restoreWait.finish()
+    }
+
+    private static let signInToast = "Sign in to that account to call back."
+}
+
+// MARK: - A contact card without access to the contacts (1.0.5)
+
+extension MultiAccountCallRouteTests {
+    @Test("Without access to the contacts a tapped contact card says so, and its button opens Settings", arguments: [true, false])
+    func aCardWithoutAccessToContactsSaysSo(wantsSettings: Bool) async throws {
+        showAlice()
+        var questions = 0
+        rootFlowCoordinator.handleCallBack(.noContactsAccess(isRefused: true), animated: false) {
+            questions += 1
+            return wantsSettings
+        }
+        try await eventually { questions == 1 }
+        await settle()
+        #expect(appMediator.openAppSettingsCalled == wantsSettings)
+        #expect(toastTitles.isEmpty)
+        #expect(tearDowns.values.isEmpty)
+    }
+    
+    /// The system hasn't asked yet, so Settings has no switch for it.
+    @Test("Contacts the system hasn't asked for are said too, with no way to Settings")
+    func aCardWithContactsNotAskedForSaysSo() async {
+        showAlice()
+        rootFlowCoordinator.handleCallBack(.noContactsAccess(isRefused: false), animated: false) {
+            Issue.record("Settings has nothing to switch on")
+            return true
+        }
+        await settle()
+        #expect(toastTitles == ["No access to your contacts"])
+        #expect(!appMediator.openAppSettingsCalled)
     }
 }

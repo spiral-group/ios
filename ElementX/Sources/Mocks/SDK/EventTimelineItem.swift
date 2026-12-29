@@ -27,6 +27,9 @@ nonisolated struct EventTimelineItemSDKMockConfiguration {
     var originalJSON: String?
     // AGENT-PLATFORM (Brief 0066): reactions moved off `MsgLikeContent` in the 26.10 SDK; the post tests set them.
     var reactions: [Reaction] = []
+    // AGENT-PLATFORM (1.0.5, own ring): a ring's window runs from its timestamp; a local echo can have failed for good.
+    var timestamp = UInt64(Date.mock.timeIntervalSince1970 * 1000)
+    var localSendState: EventSendState?
     var content: TimelineItemContent = .msgLike(content: .init(kind: .redacted,
                                                                inReplyTo: nil,
                                                                threadRoot: nil,
@@ -38,6 +41,7 @@ nonisolated extension EventTimelineItem {
         let lazyProvider = LazyTimelineItemProviderSDKMock()
         lazyProvider.containsOnlyEmojisReturnValue = false
         lazyProvider.getShieldsStrictReturnValue = ShieldState.none
+        lazyProvider.cameInClearReturnValue = false // AGENT-PLATFORM (1.0.5, posts sent in clear)
         lazyProvider.debugInfoReturnValue = .init(model: "", originalJson: configuration.originalJSON, latestEditJson: nil)
         self.init(isRemote: true,
                   eventOrTransactionId: .eventId(eventId: configuration.eventID),
@@ -50,8 +54,8 @@ nonisolated extension EventTimelineItem {
                   content: configuration.content,
                   reactions: configuration.reactions,
                   eventTypeRaw: nil,
-                  timestamp: UInt64(Date.mock.timeIntervalSince1970 * 1000),
-                  localSendState: nil,
+                  timestamp: configuration.timestamp,
+                  localSendState: configuration.localSendState,
                   editSendState: nil,
                   redactionSendState: nil,
                   redactionReason: nil,
@@ -94,8 +98,11 @@ nonisolated extension EventTimelineItem {
                                     joinedBy: [String] = [],
                                     firstJoinedTsMillis: UInt64? = nil,
                                     ownUserJoined: Bool = false,
-                                    endedTsMillis: UInt64? = nil) -> EventTimelineItem {
+                                    endedTsMillis: UInt64? = nil,
+                                    agentsAnswer: Bool = false,
+                                    timestamp: Date = .mock) -> EventTimelineItem {
         .init(configuration: .init(sender: sender,
+                                   timestamp: UInt64(timestamp.timeIntervalSince1970 * 1000),
                                    content: .rtcNotification(callIntent: "audio",
                                                              declinedBy: declinedBy,
                                                              activeMembers: activeMembers,
@@ -108,7 +115,8 @@ nonisolated extension EventTimelineItem {
                                                                             joinedBy: joinedBy,
                                                                             firstJoinedTsMillis: firstJoinedTsMillis,
                                                                             ownUserJoined: ownUserJoined,
-                                                                            endedTsMillis: endedTsMillis))))
+                                                                            endedTsMillis: endedTsMillis,
+                                                                            agentsAnswer: agentsAnswer))))
     }
     
     // AGENT-PLATFORM (Brief 0066)
@@ -182,7 +190,7 @@ nonisolated extension EventTimelineItem {
     // sender may write it.
     static func mockInteractiveDraft(sender: String, body: String = "Draft: Poll") -> EventTimelineItem {
         let draft = InteractiveDraftContent(body: body, title: "Poll", aspect: "1:1",
-                                            manifestJson: "{}", source: "", sha256: String(repeating: "0", count: 64),
+                                            source: .inline(manifestJson: "{}", source: "", sha256: String(repeating: "0", count: 64)),
                                             version: 1, generatedByAgentId: nil, targetRoomId: "!elsewhere:spiral.md")
         let content = TimelineItemContent.msgLike(content: .init(kind: .message(content: .init(msgType: .interactiveDraft(content: draft),
                                                                                                body: body,

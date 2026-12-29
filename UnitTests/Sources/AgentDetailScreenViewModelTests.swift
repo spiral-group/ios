@@ -19,7 +19,7 @@
 //   `openDMWithAgent`, which re-invites through `OwnAgentDM`); the screen's view model asks
 //   the platform for nothing itself (AgentDetailOwnerLeftBannerAccessibilityTests).
 // - `AgentsStore.ownerDMInvited(agentID: String)`: the held agent detail reads
-//   `ownerDMReachable == true` at once, rooms and verifications kept (AgentsStoreTests). `OwnAgentDM`'s
+//   `ownerDMReachable == true` at once, rooms kept (AgentsStoreTests). `OwnAgentDM`'s
 //   re-invite calls it on success only, so the banner hides at once; a failure leaves the banner
 //   with the existing toast (UserSessionFlowCoordinatorTests).
 //
@@ -32,6 +32,7 @@ import MatrixRustSDKMocks
 import Testing
 
 @MainActor
+@Suite(.streamedStores)
 struct AgentDetailScreenViewModelTests {
     private static let card = AgentSpaceAgentCard(agentID: "agent-1",
                                                   matrixUserID: "@assistant-owner:spiral.md",
@@ -96,7 +97,6 @@ struct AgentDetailScreenViewModelTests {
     @Test
     func initialLoad_success_prefersFreshHeader() async throws {
         let service = AgentPlatformServiceMock()
-        service.listVerificationsForAgentAgentIDReturnValue = .success([])
         service.fetchAgentReadModelAgentIDReturnValue = .success(Self.readModel)
         service.fetchAgentRoomsAgentIDReturnValue = .success(Self.rooms)
         
@@ -114,7 +114,6 @@ struct AgentDetailScreenViewModelTests {
     @Test
     func initialLoad_failure_showsFailureButKeepsCardHeader() async throws {
         let service = AgentPlatformServiceMock()
-        service.listVerificationsForAgentAgentIDReturnValue = .success([])
         service.fetchAgentReadModelAgentIDReturnValue = .failure(.forbidden)
         service.fetchAgentRoomsAgentIDReturnValue = .success([])
         
@@ -130,7 +129,6 @@ struct AgentDetailScreenViewModelTests {
     @Test
     func anAgentDeletedElsewhereClosesTheScreen() async throws {
         let service = AgentPlatformServiceMock()
-        service.listVerificationsForAgentAgentIDReturnValue = .success([])
         service.fetchAgentReadModelAgentIDReturnValue = .success(Self.readModel)
         service.fetchAgentRoomsAgentIDReturnValue = .success(Self.rooms)
         let store = try await AgentsStore.streamed(service: service)
@@ -150,7 +148,6 @@ struct AgentDetailScreenViewModelTests {
     @Test
     func aFailedRereadKeepsTheShownDetail() async throws {
         let service = AgentPlatformServiceMock()
-        service.listVerificationsForAgentAgentIDReturnValue = .success([])
         service.fetchAgentReadModelAgentIDReturnValue = .success(Self.readModel)
         service.fetchAgentRoomsAgentIDReturnValue = .success(Self.rooms)
         let store = try await AgentsStore.streamed(service: service)
@@ -172,7 +169,6 @@ struct AgentDetailScreenViewModelTests {
     @Test
     func selectRoom_emitsAction() async throws {
         let service = AgentPlatformServiceMock()
-        service.listVerificationsForAgentAgentIDReturnValue = .success([])
         service.fetchAgentReadModelAgentIDReturnValue = .success(Self.readModel)
         service.fetchAgentRoomsAgentIDReturnValue = .success(Self.rooms)
         
@@ -189,7 +185,6 @@ struct AgentDetailScreenViewModelTests {
     @Test
     func archiveTapped_asksForConfirmation() {
         let service = AgentPlatformServiceMock()
-        service.listVerificationsForAgentAgentIDReturnValue = .success([])
         service.fetchAgentReadModelAgentIDReturnValue = .success(Self.readModel)
         service.fetchAgentRoomsAgentIDReturnValue = .success([])
         
@@ -203,7 +198,6 @@ struct AgentDetailScreenViewModelTests {
     @Test
     func confirmArchive_success_emitsArchived() async throws {
         let service = AgentPlatformServiceMock()
-        service.listVerificationsForAgentAgentIDReturnValue = .success([])
         service.fetchAgentReadModelAgentIDReturnValue = .success(Self.readModel)
         service.fetchAgentRoomsAgentIDReturnValue = .success([])
         service.archiveAgentAgentIDReturnValue = .success(())
@@ -224,7 +218,6 @@ struct AgentDetailScreenViewModelTests {
     @Test
     func thePersonalAssistantIsNotArchived() async throws {
         let service = AgentPlatformServiceMock()
-        service.listVerificationsForAgentAgentIDReturnValue = .success([])
         service.fetchAgentReadModelAgentIDReturnValue = .success(Self.readModel)
         service.fetchAgentRoomsAgentIDReturnValue = .success([])
         service.archiveAgentAgentIDReturnValue = .success(())
@@ -244,7 +237,6 @@ struct AgentDetailScreenViewModelTests {
     @Test
     func aRefusedArchiveSaysTheAgentStays() async throws {
         let service = AgentPlatformServiceMock()
-        service.listVerificationsForAgentAgentIDReturnValue = .success([])
         service.fetchAgentReadModelAgentIDReturnValue = .success(Self.readModel)
         service.fetchAgentRoomsAgentIDReturnValue = .success([])
         service.archiveAgentAgentIDReturnValue = .failure(.conflict(detail: "HTTP 409"))
@@ -263,7 +255,6 @@ struct AgentDetailScreenViewModelTests {
     func theOwnerDMIsTitledAsTheOwnersChat() async throws {
         let ownerDM = AgentRoomEntry(roomID: "!owner-dm:host", displayName: "Personal Assistant", kind: "dm", activeTools: [])
         let service = AgentPlatformServiceMock()
-        service.listVerificationsForAgentAgentIDReturnValue = .success([])
         service.fetchAgentReadModelAgentIDReturnValue = .success(Self.readModel)
         service.fetchAgentRoomsAgentIDReturnValue = .success([ownerDM] + Self.rooms)
         let clientProxy = ClientProxyMock(.init())
@@ -285,7 +276,6 @@ struct AgentDetailScreenViewModelTests {
     @Test
     func withoutAKnownDMEveryRoomKeepsItsName() async throws {
         let service = AgentPlatformServiceMock()
-        service.listVerificationsForAgentAgentIDReturnValue = .success([])
         service.fetchAgentReadModelAgentIDReturnValue = .success(Self.readModel)
         service.fetchAgentRoomsAgentIDReturnValue = .success(Self.rooms)
         
@@ -377,12 +367,121 @@ struct AgentDetailScreenViewModelTests {
         #expect(!offers(Self.summary(id: "!old", isTombstoned: true)))
     }
     
+    /// «В чат» goes by Rust's answer on inviting: a group the person can't invite to is left out,
+    /// one they can is offered.
+    @Test
+    func thePickerOffersOnlyGroupsThePersonCanInviteTo() {
+        let filter: (RoomSummary) -> Bool = { $0.canTakeAgent(matrixUserID: Self.card.matrixUserID, agentRoomIDs: []) }
+        let provider = RoomSummaryProviderMock(.init(state: .loaded([Self.summary(id: "!canInvite"),
+                                                                     Self.summary(id: "!cannotInvite", canOwnUserInvite: false)])))
+        let picker = SpiralChatPickerScreenViewModel(userSession: UserSessionMock(.init(clientProxy: ClientProxyMock(.init()))),
+                                                     roomSummaryProvider: provider,
+                                                     roomFilter: filter)
+        
+        #expect(picker.context.viewState.rooms.map(\.id) == ["!canInvite"])
+    }
+    
+    /// Groups exist but none lets the person invite: the picker says so, not «start a group chat».
+    @Test
+    func thePickerSaysWhenNoGroupLetsThePersonInvite() {
+        let agentID = Self.card.matrixUserID
+        let provider = RoomSummaryProviderMock(.init(state: .loaded([Self.summary(id: "!cannotInvite", canOwnUserInvite: false),
+                                                                     Self.summary(id: "!dm", isDirect: true, activeMembersCount: 2)])))
+        let picker = SpiralChatPickerScreenViewModel(userSession: UserSessionMock(.init(clientProxy: ClientProxyMock(.init()))),
+                                                     roomSummaryProvider: provider,
+                                                     roomFilter: { $0.canTakeAgent(matrixUserID: agentID, agentRoomIDs: []) },
+                                                     emptyState: { .addToChat(rooms: $0, mayHaveMoreRooms: $1) })
+        
+        #expect(picker.context.viewState.rooms.isEmpty)
+        #expect(picker.context.viewState.showsEmptyState)
+        #expect(picker.context.viewState.emptyState == .init(title: UntranslatedL10n.screenAgentDetailAddToChatEmptyTitle,
+                                                             message: UntranslatedL10n.screenAgentDetailAddToChatEmptyNoInviteMessage))
+    }
+    
+    /// With no group at all, the empty state still says to start one.
+    @Test
+    func thePickerSaysToStartAGroupWhenThereIsNone() {
+        let rooms = [Self.summary(id: "!dm", isDirect: true, activeMembersCount: 2), Self.summary(id: "!space", isSpace: true)]
+        
+        #expect(SpiralChatPickerScreenEmptyState.addToChat(rooms: rooms, mayHaveMoreRooms: false) == Self.whichChatsFitEmptyState)
+    }
+    
+    /// Two groups the person can invite to already have the agent, a third doesn't let them invite: «your group chats
+    /// don't let you invite» would be false, so the line stays the one about which chats fit, as before.
+    @Test
+    func thePickerKeepsTheUsualLineWhenSomeGroupLetsThePersonInvite() {
+        let agentID = Self.card.matrixUserID
+        let provider = RoomSummaryProviderMock(.init(state: .loaded([Self.summary(id: "!withAgent1"),
+                                                                     Self.summary(id: "!withAgent2"),
+                                                                     Self.summary(id: "!cannotInvite", canOwnUserInvite: false)])))
+        let picker = SpiralChatPickerScreenViewModel(userSession: UserSessionMock(.init(clientProxy: ClientProxyMock(.init()))),
+                                                     roomSummaryProvider: provider,
+                                                     roomFilter: { $0.canTakeAgent(matrixUserID: agentID, agentRoomIDs: ["!withAgent1", "!withAgent2"]) },
+                                                     emptyState: { .addToChat(rooms: $0, mayHaveMoreRooms: $1) })
+        
+        #expect(picker.context.viewState.showsEmptyState)
+        #expect(picker.context.viewState.emptyState == Self.whichChatsFitEmptyState)
+    }
+    
+    /// A room the person couldn't invite to is offered once its summary says they can.
+    @Test
+    func thePickerFiltersAgainWhenThePersonMayInvite() async throws {
+        let (provider, rooms) = Self.liveProvider([Self.summary(id: "!group", canOwnUserInvite: false)])
+        let picker = SpiralChatPickerScreenViewModel(userSession: UserSessionMock(.init(clientProxy: ClientProxyMock(.init()))),
+                                                     roomSummaryProvider: provider,
+                                                     roomFilter: { $0.canTakeAgent(matrixUserID: Self.card.matrixUserID, agentRoomIDs: []) })
+        #expect(picker.context.viewState.rooms.isEmpty)
+        
+        let offered = deferFulfillment(picker.context.$viewState) { $0.rooms.map(\.id) == ["!group"] }
+        rooms.send([Self.summary(id: "!group", canOwnUserInvite: true)])
+        try await offered.fulfill()
+    }
+    
+    /// A filter that keeps nothing asks for the list's next page while one may remain, and doesn't claim that no group
+    /// lets the person invite until the list ends.
+    @Test
+    func thePickerLoadsOnWhileTheListMayHoldMore() async throws {
+        let unfit = (0..<100).map { Self.summary(id: "!cannotInvite\($0)", canOwnUserInvite: false) }
+        let (provider, rooms) = Self.liveProvider(unfit, mayHaveMoreRooms: true)
+        let picker = SpiralChatPickerScreenViewModel(userSession: UserSessionMock(.init(clientProxy: ClientProxyMock(.init()))),
+                                                     roomSummaryProvider: provider,
+                                                     roomFilter: { $0.canTakeAgent(matrixUserID: Self.card.matrixUserID, agentRoomIDs: []) },
+                                                     emptyState: { .addToChat(rooms: $0, mayHaveMoreRooms: $1) })
+        
+        #expect(provider.updateVisibleRangeReceivedInvocations.contains(100..<100))
+        #expect(picker.context.viewState.emptyState == Self.whichChatsFitEmptyState)
+        
+        let offered = deferFulfillment(picker.context.$viewState) { $0.rooms.map(\.id) == ["!canInvite"] }
+        provider.mayHaveMoreRooms = false
+        rooms.send(unfit + [Self.summary(id: "!canInvite")])
+        try await offered.fulfill()
+    }
+    
+    /// The list has ended and none of its groups lets the person invite: now the picker says so.
+    @Test
+    func thePickerSaysNoGroupLetsThePersonInviteOnceTheListEnds() async throws {
+        let unfit = (0..<100).map { Self.summary(id: "!cannotInvite\($0)", canOwnUserInvite: false) }
+        let (provider, rooms) = Self.liveProvider(unfit, mayHaveMoreRooms: true)
+        let picker = SpiralChatPickerScreenViewModel(userSession: UserSessionMock(.init(clientProxy: ClientProxyMock(.init()))),
+                                                     roomSummaryProvider: provider,
+                                                     roomFilter: { $0.canTakeAgent(matrixUserID: Self.card.matrixUserID, agentRoomIDs: []) },
+                                                     emptyState: { .addToChat(rooms: $0, mayHaveMoreRooms: $1) })
+        #expect(picker.context.viewState.emptyState == Self.whichChatsFitEmptyState)
+        
+        let noInvite = deferFulfillment(picker.context.$viewState) {
+            $0.emptyState?.message == UntranslatedL10n.screenAgentDetailAddToChatEmptyNoInviteMessage
+        }
+        provider.mayHaveMoreRooms = false
+        rooms.send(unfit + [Self.summary(id: "!cannotInvite100", canOwnUserInvite: false)])
+        try await noInvite.fulfill()
+    }
+    
     @Test
     func theChatPickerShowsOnlyWhatItsFilterKeeps() {
         let provider = RoomSummaryProviderMock(.init(state: .loaded([Self.summary(id: "!group"), Self.summary(id: "!space", isSpace: true)])))
-        let picker = RoomSelectionScreenViewModel(userSession: UserSessionMock(.init(clientProxy: ClientProxyMock(.init()))),
-                                                  roomSummaryProvider: provider,
-                                                  roomFilter: { $0.canTakeAgent(matrixUserID: Self.card.matrixUserID, agentRoomIDs: []) })
+        let picker = SpiralChatPickerScreenViewModel(userSession: UserSessionMock(.init(clientProxy: ClientProxyMock(.init()))),
+                                                     roomSummaryProvider: provider,
+                                                     roomFilter: { $0.canTakeAgent(matrixUserID: Self.card.matrixUserID, agentRoomIDs: []) })
         #expect(picker.context.viewState.rooms.map(\.id) == ["!group"])
     }
     
@@ -391,17 +490,31 @@ struct AgentDetailScreenViewModelTests {
     @Test
     func theChatPickerExplainsWhenNothingFits() {
         let provider = RoomSummaryProviderMock(.init(state: .loaded([Self.summary(id: "!dm", isDirect: true, activeMembersCount: 2)])))
-        let emptyState = RoomSelectionScreenEmptyState(title: "None", message: "Why")
+        let emptyState = SpiralChatPickerScreenEmptyState(title: "None", message: "Why")
         let filter: (RoomSummary) -> Bool = { $0.canTakeAgent(matrixUserID: Self.card.matrixUserID, agentRoomIDs: []) }
-        let picker = RoomSelectionScreenViewModel(userSession: UserSessionMock(.init(clientProxy: ClientProxyMock(.init()))),
-                                                  roomSummaryProvider: provider,
-                                                  roomFilter: filter,
-                                                  emptyState: emptyState)
+        let picker = SpiralChatPickerScreenViewModel(userSession: UserSessionMock(.init(clientProxy: ClientProxyMock(.init()))),
+                                                     roomSummaryProvider: provider,
+                                                     roomFilter: filter,
+                                                     emptyState: { _, _ in emptyState })
         #expect(picker.context.viewState.rooms.isEmpty)
         #expect(picker.context.viewState.showsEmptyState)
         
         picker.context.searchQuery = "team"
         #expect(!picker.context.viewState.showsEmptyState)
+    }
+    
+    private static let whichChatsFitEmptyState = SpiralChatPickerScreenEmptyState(title: UntranslatedL10n.screenAgentDetailAddToChatEmptyTitle,
+                                                                                    message: UntranslatedL10n.screenAgentDetailAddToChatEmptyMessage)
+    
+    /// A loaded provider whose list a test can change.
+    private static func liveProvider(_ summaries: [RoomSummary],
+                                     mayHaveMoreRooms: Bool = false) -> (RoomSummaryProviderMock, CurrentValueSubject<[RoomSummary], Never>) {
+        let rooms = CurrentValueSubject<[RoomSummary], Never>(summaries)
+        let provider = RoomSummaryProviderMock()
+        provider.roomListPublisher = rooms.asCurrentValuePublisher()
+        provider.statePublisher = CurrentValueSubject<RoomSummaryProviderState, Never>(.loaded(totalNumberOfRooms: 500)).asCurrentValuePublisher()
+        provider.mayHaveMoreRooms = mayHaveMoreRooms
+        return (provider, rooms)
     }
     
     private static func summary(id: String,
@@ -410,9 +523,11 @@ struct AgentDetailScreenViewModelTests {
                                 isSpace: Bool = false,
                                 heroes: [UserProfile] = [],
                                 activeMembersCount: UInt = 5,
+                                canOwnUserInvite: Bool = true,
                                 isTombstoned: Bool = false) -> RoomSummary {
         RoomSummary(room: RoomSDKMock(), id: id, joinRequestType: joinRequestType, isJoined: true, name: id, isDirect: isDirect, isSpace: isSpace,
-                    avatarURL: nil, heroes: heroes, activeMembersCount: activeMembersCount, lastMessage: nil, lastMessageDate: nil,
+                    avatarURL: nil, heroes: heroes, activeMembersCount: activeMembersCount, canOwnUserInvite: canOwnUserInvite,
+                    lastMessage: nil, lastMessageDate: nil,
                     lastMessageState: nil, unreadMessagesCount: 0, unreadMentionsCount: 0, unreadNotificationsCount: 0,
                     notificationMode: nil, canonicalAlias: nil, alternativeAliases: [], hasOngoingCall: false, activeCallIntent: nil,
                     isMarkedUnread: false, isFavourite: false, isTombstoned: isTombstoned)
@@ -438,13 +553,79 @@ struct AgentDetailScreenViewModelTests {
         #expect(service.joinRoomAgentIDRoomIDReceivedArguments?.roomID == "!team:host")
     }
     
-    /// An invite that fails (already invited or in) still lets the accept
-    /// decide; a failed accept says so instead of claiming success.
+    /// An agent already invited is invited again (the invite carries its
+    /// grant); a failed accept says so instead of claiming success, and an
+    /// invite from before this attempt isn't taken back.
     @Test
     func aFailedAcceptSaysSo() async {
         let service = Self.loadedService()
         service.joinRoomAgentIDRoomIDReturnValue = .failure(.forbidden)
-        let roomProxy = JoinedRoomProxyMock(.init(id: "!team:host"))
+        let agent = RoomMemberProxyMock(with: .init(userID: Self.card.matrixUserID, membership: .invite))
+        let roomProxy = JoinedRoomProxyMock(.init(id: "!team:host", members: [agent]))
+        roomProxy.inviteUserIDReturnValue = .success(())
+        let clientProxy = ClientProxyMock(.init())
+        clientProxy.roomForIdentifierClosure = { _ in .joined(roomProxy) }
+        
+        let viewModel = makeViewModel(service: service, clientProxy: clientProxy)
+        await viewModel.addToChat(roomID: "!team:host")
+        
+        #expect(roomProxy.inviteUserIDCalled)
+        #expect(service.joinRoomAgentIDRoomIDCallsCount == 1)
+        #expect(viewModel.context.viewState.bindings.alertInfo?.id == .addToChatFailed)
+        #expect(!roomProxy.kickUserReasonCalled)
+    }
+    
+    /// 1.0.5, Android's rule: an invite refused (a 403) while someone else's
+    /// invite is standing goes on to the accept; that invite is the handshake
+    /// (Commitment 3), and the grant went through.
+    @Test
+    func aStandingInviteIsAcceptedWhenTheInviteIsRefused() async throws {
+        let service = Self.loadedService()
+        service.joinRoomAgentIDRoomIDReturnValue = .success(())
+        let agent = RoomMemberProxyMock(with: .init(userID: Self.card.matrixUserID, membership: .invite))
+        let roomProxy = JoinedRoomProxyMock(.init(id: "!team:host", members: [agent]))
+        roomProxy.inviteUserIDReturnValue = .failure(.sdkError(ClientProxyMockError.generic))
+        let clientProxy = ClientProxyMock(.init())
+        clientProxy.roomForIdentifierClosure = { _ in .joined(roomProxy) }
+        
+        let viewModel = makeViewModel(service: service, clientProxy: clientProxy)
+        let added = deferFulfillment(viewModel.actionsPublisher) { if case .addedToChat = $0 { true } else { false } }
+        await viewModel.addToChat(roomID: "!team:host")
+        try await added.fulfill()
+        
+        #expect(service.joinRoomAgentIDRoomIDCallsCount == 1)
+        #expect(!roomProxy.kickUserReasonCalled)
+    }
+    
+    /// 1.0.5: a grant that failed stops the add, a standing invite included:
+    /// the platform's join would bring the agent in without the grant (§ 5.88).
+    @Test(arguments: [false, true])
+    func aFailedGrantStopsTheAdd(isAlreadyInvited: Bool) async {
+        let service = Self.loadedService()
+        service.joinRoomAgentIDRoomIDReturnValue = .success(())
+        let agent = RoomMemberProxyMock(with: .init(userID: Self.card.matrixUserID, membership: isAlreadyInvited ? .invite : .leave))
+        let roomProxy = JoinedRoomProxyMock(.init(id: "!team:host", members: [agent]))
+        roomProxy.inviteUserIDReturnValue = .failure(.spiralAgentGrantFailed(ClientProxyMockError.generic))
+        let clientProxy = ClientProxyMock(.init())
+        clientProxy.roomForIdentifierClosure = { _ in .joined(roomProxy) }
+        
+        let viewModel = makeViewModel(service: service, clientProxy: clientProxy)
+        await viewModel.addToChat(roomID: "!team:host")
+        
+        #expect(!service.joinRoomAgentIDRoomIDCalled)
+        #expect(viewModel.context.viewState.bindings.alertInfo?.id == .addToChatFailed)
+        #expect(!roomProxy.kickUserReasonCalled)
+    }
+    
+    /// 1.0.5: an invite that failed with no invite standing stops the add.
+    /// The platform's join asks for none, so in a chat anyone may join it
+    /// would bring the agent in without one.
+    @Test
+    func aFailedInviteWithNoneStandingStopsTheAdd() async {
+        let service = Self.loadedService()
+        service.joinRoomAgentIDRoomIDReturnValue = .success(())
+        let agent = RoomMemberProxyMock(with: .init(userID: Self.card.matrixUserID, membership: .leave))
+        let roomProxy = JoinedRoomProxyMock(.init(id: "!team:host", members: [agent]))
         roomProxy.inviteUserIDReturnValue = .failure(.sdkError(ClientProxyMockError.generic))
         let clientProxy = ClientProxyMock(.init())
         clientProxy.roomForIdentifierClosure = { _ in .joined(roomProxy) }
@@ -452,28 +633,97 @@ struct AgentDetailScreenViewModelTests {
         let viewModel = makeViewModel(service: service, clientProxy: clientProxy)
         await viewModel.addToChat(roomID: "!team:host")
         
-        #expect(service.joinRoomAgentIDRoomIDCallsCount == 1)
+        #expect(!service.joinRoomAgentIDRoomIDCalled)
         #expect(viewModel.context.viewState.bindings.alertInfo?.id == .addToChatFailed)
-        // The invite wasn't this attempt's, so it isn't taken back.
-        #expect(!roomProxy.kickUserReasonCalled)
     }
-
-    /// A failed accept after a sent invite takes the invite back, so the
-    /// chat isn't left inviting an agent that never comes.
+    
+    /// A member the room can't read is no reason not to invite; the failed
+    /// accept takes back the invite this attempt sent, read again as standing.
     @Test
     func aFailedAcceptWithdrawsTheInvite() async {
         let service = Self.loadedService()
         service.joinRoomAgentIDRoomIDReturnValue = .failure(.forbidden)
         let roomProxy = JoinedRoomProxyMock(.init(id: "!team:host"))
         roomProxy.inviteUserIDReturnValue = .success(())
+        let invited: RoomMemberProxyProtocol = RoomMemberProxyMock(with: .init(userID: Self.card.matrixUserID, membership: .invite))
+        roomProxy.getUpdatedMemberUserIDClosure = { [weak roomProxy] _ in
+            roomProxy?.inviteUserIDCalled == true ? .success(invited) : .failure(.sdkError(ClientProxyMockError.generic))
+        }
         let clientProxy = ClientProxyMock(.init())
         clientProxy.roomForIdentifierClosure = { _ in .joined(roomProxy) }
 
         let viewModel = makeViewModel(service: service, clientProxy: clientProxy)
         await viewModel.addToChat(roomID: "!team:host")
 
+        #expect(roomProxy.inviteUserIDCalled)
         #expect(roomProxy.kickUserReasonReceivedArguments?.userID == Self.card.matrixUserID)
         #expect(viewModel.context.viewState.bindings.alertInfo?.id == .addToChatFailed)
+    }
+    
+    /// 1.0.5: an invite that stood before this attempt isn't this attempt's to
+    /// take back: a refused invite, someone's invite standing, a failed accept.
+    @Test
+    func aStandingInviteIsNotWithdrawnWhenTheAcceptFails() async {
+        let service = Self.loadedService()
+        service.joinRoomAgentIDRoomIDReturnValue = .failure(.forbidden)
+        let agent = RoomMemberProxyMock(with: .init(userID: Self.card.matrixUserID, membership: .invite))
+        let roomProxy = JoinedRoomProxyMock(.init(id: "!team:host", members: [agent]))
+        roomProxy.inviteUserIDReturnValue = .failure(.sdkError(ClientProxyMockError.generic))
+        let clientProxy = ClientProxyMock(.init())
+        clientProxy.roomForIdentifierClosure = { _ in .joined(roomProxy) }
+
+        let viewModel = makeViewModel(service: service, clientProxy: clientProxy)
+        await viewModel.addToChat(roomID: "!team:host")
+
+        #expect(service.joinRoomAgentIDRoomIDCallsCount == 1)
+        #expect(!roomProxy.kickUserReasonCalled)
+        #expect(viewModel.context.viewState.bindings.alertInfo?.id == .addToChatFailed)
+    }
+    
+    /// 1.0.5: after a failed accept, a member the room can't read is not known
+    /// to be invited: nothing is taken back.
+    @Test
+    func aFailedAcceptWithAnUnreadableMemberIsNotWithdrawn() async {
+        let service = Self.loadedService()
+        service.joinRoomAgentIDRoomIDReturnValue = .failure(.forbidden)
+        let roomProxy = JoinedRoomProxyMock(.init(id: "!team:host"))
+        roomProxy.inviteUserIDReturnValue = .success(())
+        let left: RoomMemberProxyProtocol = RoomMemberProxyMock(with: .init(userID: Self.card.matrixUserID, membership: .leave))
+        roomProxy.getUpdatedMemberUserIDClosure = { [weak roomProxy] _ in
+            roomProxy?.inviteUserIDCalled == true ? .failure(.sdkError(ClientProxyMockError.generic)) : .success(left)
+        }
+        let clientProxy = ClientProxyMock(.init())
+        clientProxy.roomForIdentifierClosure = { _ in .joined(roomProxy) }
+
+        let viewModel = makeViewModel(service: service, clientProxy: clientProxy)
+        await viewModel.addToChat(roomID: "!team:host")
+
+        #expect(service.joinRoomAgentIDRoomIDCallsCount == 1)
+        #expect(!roomProxy.kickUserReasonCalled)
+        #expect(viewModel.context.viewState.bindings.alertInfo?.id == .addToChatFailed)
+    }
+    
+    /// 1.0.5: a join that failed here (a timeout) but landed reads as joined:
+    /// nothing is taken back, so the agent isn't kicked out of the chat.
+    @Test
+    func aJoinThatLandedIsNotWithdrawn() async {
+        let service = Self.loadedService()
+        service.joinRoomAgentIDRoomIDReturnValue = .failure(.serverError(status: 504))
+        let roomProxy = JoinedRoomProxyMock(.init(id: "!team:host"))
+        roomProxy.inviteUserIDReturnValue = .success(())
+        let joined: RoomMemberProxyProtocol = RoomMemberProxyMock(with: .init(userID: Self.card.matrixUserID, membership: .join))
+        let left: RoomMemberProxyProtocol = RoomMemberProxyMock(with: .init(userID: Self.card.matrixUserID, membership: .leave))
+        roomProxy.getUpdatedMemberUserIDClosure = { [weak roomProxy] _ in
+            .success(roomProxy?.inviteUserIDCalled == true ? joined : left)
+        }
+        let clientProxy = ClientProxyMock(.init())
+        clientProxy.roomForIdentifierClosure = { _ in .joined(roomProxy) }
+
+        let viewModel = makeViewModel(service: service, clientProxy: clientProxy)
+        await viewModel.addToChat(roomID: "!team:host")
+
+        #expect(service.joinRoomAgentIDRoomIDCallsCount == 1)
+        #expect(!roomProxy.kickUserReasonCalled)
     }
 
     /// A chat the agent is already in says so; nothing is sent.
@@ -759,8 +1009,8 @@ struct AgentDetailScreenViewModelTests {
     func thePendingCountIsThisAgentsApprovals() async throws {
         let service = Self.loadedService()
         service.fetchNotificationsActivityCursorLimitReturnValue = .success(Self.snapshot(needsAction: [
-            .approval(.init(id: "a1", agentID: Self.card.agentID, draftBody: "x", targetRoomID: "!r:host", createdAt: .now)),
-            .approval(.init(id: "a2", agentID: "someone-else", draftBody: "y", targetRoomID: "!r:host", createdAt: .now))
+            .init(id: "a1", agentID: Self.card.agentID, draftBody: "x", targetRoomID: "!r:host", createdAt: .now),
+            .init(id: "a2", agentID: "someone-else", draftBody: "y", targetRoomID: "!r:host", createdAt: .now)
         ]))
         let viewModel = makeViewModel(service: service)
         let counted = deferFulfillment(viewModel.context.observe(\.viewState.pendingApprovalsCount)) { $0 == 1 }
@@ -807,7 +1057,7 @@ struct AgentDetailScreenViewModelTests {
         await store.settle()
         
         service.fetchNotificationsActivityCursorLimitReturnValue = .success(Self.snapshot(needsAction: [
-            .approval(.init(id: "a1", agentID: Self.card.agentID, draftBody: "x", targetRoomID: "!r:host", createdAt: .now))
+            .init(id: "a1", agentID: Self.card.agentID, draftBody: "x", targetRoomID: "!r:host", createdAt: .now)
         ]))
         let counted = deferFulfillment(viewModel.context.observe(\.viewState.pendingApprovalsCount)) { $0 == 1 }
         try await store.apply([.approvalChanged(approvalID: "a1")])
@@ -875,7 +1125,6 @@ struct AgentDetailScreenViewModelTests {
         release()
         
         let failing = AgentPlatformServiceMock()
-        failing.listVerificationsForAgentAgentIDReturnValue = .success([])
         failing.fetchAgentReadModelAgentIDReturnValue = .failure(.serverError(status: 500))
         failing.fetchAgentRoomsAgentIDReturnValue = .success(Self.rooms)
         let failed = makeViewModel(service: failing)
@@ -974,7 +1223,7 @@ struct AgentDetailScreenViewModelTests {
         try await shownAgain.fulfill()
     }
     
-    private static func snapshot(needsAction: [NeedsActionItem]) -> NotificationsSnapshot {
+    private static func snapshot(needsAction: [ApprovalSummary]) -> NotificationsSnapshot {
         NotificationsSnapshot(needsAction: needsAction, activity: [], nextActivityCursor: nil, lastSeenAt: nil, unseenCount: 0)
     }
     
@@ -991,7 +1240,6 @@ struct AgentDetailScreenViewModelTests {
     
     private static func loadedService(paused: Bool = false, ownerDMReachable: Bool = true) -> AgentPlatformServiceMock {
         let service = AgentPlatformServiceMock()
-        service.listVerificationsForAgentAgentIDReturnValue = .success([])
         var readModel = Self.readModel
         readModel.paused = paused
         readModel.ownerDMReachable = ownerDMReachable

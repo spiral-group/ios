@@ -145,11 +145,12 @@ enum SpiralPresencePolicy {
     /// Whether presence is worth asking for and showing: an agent has it as
     /// a person does; the puppets and bots of the bridges don't — a Telegram,
     /// WhatsApp or Instagram contact never opens this app, so they would read
-    /// as «a long time ago» forever.
-    static func hasPresence(_ userID: String) -> Bool {
+    /// as «a long time ago» forever. Who is a bridge's is Rust's
+    /// (`spiral_account_kind`, 1.0.5), on the own server only.
+    static func hasPresence(_ userID: String, ownServerName: String) -> Bool {
         guard userID.hasPrefix("@"), userID.contains(":") else {
             return false
         }
-        return !SpiralBridgeUsers.isBridgeUser(userID)
+        return !SpiralServiceAccount.isBridge(userID, ownServerName: ownServerName)
     }
 }

@@ -28,7 +28,8 @@ struct InteractivePostCatalogScreenCoordinatorParameters {
     var introductionSeen: () -> Void = { }
     /// How many people are in the room, nil if unknown: it orders the shelves.
     let countPeople: @MainActor () async -> Int?
-    let loadMembers: @MainActor () async -> [String: Any]
+    /// The room's people, for the post being tried.
+    let people: SpiralAppPreviewPeople?
 }
 
 enum InteractivePostCatalogScreenCoordinatorAction {
@@ -73,7 +74,7 @@ final class InteractivePostCatalogScreenCoordinator: CoordinatorProtocol {
                                                           hasSeenIntroduction: parameters.hasSeenIntroduction,
                                                           introductionSeen: parameters.introductionSeen,
                                                           countPeople: parameters.countPeople,
-                                                          loadMembers: parameters.loadMembers)
+                                                          people: parameters.people)
     }
 
     func start() {

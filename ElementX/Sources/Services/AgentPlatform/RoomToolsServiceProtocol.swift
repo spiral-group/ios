@@ -100,5 +100,5 @@ protocol RoomToolsServiceProtocol: AnyObject {
     /// came) and the body.
     func disableToolAnswer(agentID: String,
                            roomID: String,
-                           toolID: String) async -> ToolWriteAnswer
+                           toolID: String) async -> PlatformAnswer
 }

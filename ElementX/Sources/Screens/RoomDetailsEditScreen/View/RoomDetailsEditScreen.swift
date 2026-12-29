@@ -59,18 +59,19 @@ struct RoomDetailsEditScreen: View {
         } label: {
             OverridableAvatarImage(overrideURL: context.viewState.localMedia?.thumbnailURL,
                                    url: context.viewState.avatarURL,
-                                   name: context.viewState.initialName,
+                                   name: context.viewState.displayName, // AGENT-PLATFORM (1.0.5)
                                    contentID: context.viewState.roomID,
                                    shape: isSpace ? .roundedRect : .roundedSquare,
                                    avatarSize: .room(on: isSpace ? .editSpaceDetails : .editRoomDetails),
                                    mediaProvider: context.mediaProvider)
-                .accessibilityLabel(L10n.a11yEditAvatar)
                 .confirmationDialog("", isPresented: $context.showMediaSheet) {
                     mediaActionSheet
                 }
         }
         .buttonStyle(EditAvatarButtonStyle())
         .disabled(!context.viewState.canEditAvatar)
+        // AGENT-PLATFORM (1.0.5): on the button, as the picture is hidden from accessibility (`LoadableAvatarImage`).
+        .accessibilityLabel(L10n.a11yEditAvatar)
         .frame(maxWidth: .infinity, alignment: .center)
         .listRowBackground(Color.clear)
     }

@@ -141,7 +141,8 @@ private struct TimelineItemAccessibilityModifier: ViewModifier {
                     }
                 }
         case .selecting(let isSelected, let selectedCount):
-            if let item = timelineItem as? EventBasedTimelineItemProtocol, item.isForwardable {
+            if let item = timelineItem as? EventBasedTimelineItemProtocol, // AGENT-PLATFORM (1.0.5): posts in clear
+               item.isForwardable(roomEncryption: context?.viewState.roomEncryption ?? .unknown) {
                 view
                     .accessibilityLabel { label in
                         Text(L10n.screenRoomSelectionCount(selectedCount))

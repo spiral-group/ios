@@ -17,12 +17,8 @@ class UserSessionStore: UserSessionStoreProtocol {
     private let analyticsService: AnalyticsServiceProtocol
     private let appHooks: AppHooks
     private let networkMonitor: NetworkMonitorProtocol
+    private let isOnHold: () -> Bool // AGENT-PLATFORM (1.0.5)
     private let targetContext: Target.Context
-    
-    /// Whether or not there are sessions in the store.
-    var hasSessions: Bool {
-        !keychainController.restorationTokens().isEmpty
-    }
     
     /// All the user IDs managed by the store.
     var userIDs: [String] {
@@ -39,7 +35,8 @@ class UserSessionStore: UserSessionStoreProtocol {
          analyticsService: AnalyticsServiceProtocol,
          appHooks: AppHooks,
          networkMonitor: NetworkMonitorProtocol,
-         targetContext: Target.Context) {
+         targetContext: Target.Context,
+         isOnHold: @escaping () -> Bool = { false }) { // AGENT-PLATFORM (1.0.5): while it is, no account syncs or is on the pushes.
         self.keychainController = keychainController
         self.clientFactory = clientFactory
         self.appSettings = appSettings
@@ -47,6 +44,7 @@ class UserSessionStore: UserSessionStoreProtocol {
         self.appHooks = appHooks
         self.networkMonitor = networkMonitor
         self.targetContext = targetContext
+        self.isOnHold = isOnHold // AGENT-PLATFORM (1.0.5)
         // AGENT-PLATFORM (1.0.4): built once at launch, before any session is restored or account settings are made.
         appSettings.removeResetMarks(keepingSignedIn: keychainController.restorationTokens().map(\.userID))
     }
@@ -152,7 +150,8 @@ class UserSessionStore: UserSessionStoreProtocol {
                                                       agentPlatformService: agentPlatformService,
                                                       spiralPushSecret: { [keychainController, userID = clientProxy.userID] in
                                                           keychainController.spiralPushSecret(forUserID: userID)
-                                                      })
+                                                      },
+                                                      isOnHold: isOnHold) // AGENT-PLATFORM (1.0.5)
         
         return UserSession(clientProxy: clientProxy,
                            userSettings: userSettings,
@@ -234,7 +233,8 @@ class UserSessionStore: UserSessionStoreProtocol {
             return try await ClientProxy(client: client,
                                          networkMonitor: networkMonitor,
                                          userSettings: userSettings,
-                                         analyticsService: analyticsService)
+                                         analyticsService: analyticsService,
+                                         isOnHold: isOnHold) // AGENT-PLATFORM (1.0.5)
         } catch {
             throw UserSessionStoreError.failedSettingUpClientProxy(error)
         }

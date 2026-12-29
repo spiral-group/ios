@@ -29,24 +29,37 @@ struct ApprovalsOnlyWireTests {
 
     // MARK: - The hub
 
-    /// `needs_action` has two families now; the copy of the contract that
+    /// `needs_action` is the approvals; the copy of the contract that
     /// required `consultations` failed to decode exactly this body.
     @Test
-    func theHubDecodesWithApprovalsAndVerificationsOnly() async throws {
+    func theHubDecodesWithApprovalsOnly() async throws {
         stub(Self.notificationsBody)
 
         let snapshot = try await service.fetchNotifications(activityCursor: nil, limit: 25).get()
 
-        #expect(snapshot.needsAction.map(\.id) == ["approval-\(Self.approvalID)", "verification-\(Self.verificationID)"])
-        guard case .approval(let approval) = snapshot.needsAction.first else {
-            Issue.record("The first contact should be an approval in the hub")
-            return
-        }
+        #expect(snapshot.needsAction.map(\.id) == [Self.approvalID])
+        let approval = try #require(snapshot.needsAction.first)
         #expect(approval.draftBody == "Hi Bob — Alice is away today; can I take a message?")
         #expect(approval.targetRoomID == "!visitor:spiral.md")
         #expect(snapshot.unseenCount == 2)
         #expect(snapshot.lastSeenAt == nil)
         #expect(lastRequest?.url?.path() == "/api/v1/me/notifications")
+    }
+
+    /// 1.0.5: a server from before the feature went sends `verifications` beside the approvals, empty or not. The answer
+    /// reads the same.
+    @Test(arguments: ["[]", #"[{ "id": "0199d0a1-7c2e-7b44-9a51-3f1e2d4c5b70", "state": "pending_owner" }]"#])
+    func theHubDecodesWithTheFamilyThatIsGone(verifications: String) async throws {
+        stub(Self.notificationsBody)
+        let expected = try await service.fetchNotifications(activityCursor: nil, limit: 25).get()
+        
+        let body = String(decoding: Self.notificationsBody, as: UTF8.self)
+            .replacingOccurrences(of: #""needs_action": {"#, with: #""needs_action": { "verifications": \#(verifications),"#)
+        #expect(body.contains("verifications"))
+        stub(Data(body.utf8))
+        let snapshot = try await service.fetchNotifications(activityCursor: nil, limit: 25).get()
+        
+        #expect(snapshot == expected)
     }
 
     /// An escalated action's activity row names the approval that decides it.
@@ -98,25 +111,19 @@ struct ApprovalsOnlyWireTests {
         let ruleMatch = Self.firstContactApprovalJSON
             .replacingOccurrences(of: #""escalation_reason": "personal_agent_first_contact""#, with: #""escalation_reason": "escalation_rule_match""#)
             .replacingOccurrences(of: #""visitor_mxid": "@bob:spiral.md""#, with: #""sender_mxid": "@dan:spiral.md""#)
-        stub(Data(#"{ "needs_action": { "approvals": [\#(ruleMatch)], "verifications": [] }, "visitor_messages": [], "activity": [], "unseen_count": 1 }"#.utf8))
+        stub(Data(#"{ "needs_action": { "approvals": [\#(ruleMatch)] }, "visitor_messages": [], "activity": [], "unseen_count": 1 }"#.utf8))
         
         let snapshot = try await service.fetchNotifications(activityCursor: nil, limit: 25).get()
-        guard case .approval(let approval) = snapshot.needsAction.first else {
-            Issue.record("The escalation should be an approval in the hub")
-            return
-        }
+        let approval = try #require(snapshot.needsAction.first)
         #expect(approval.counterpartMXID == "@dan:spiral.md")
         
         let older = Self.firstContactApprovalJSON
             .replacingOccurrences(of: #""escalation_reason": "personal_agent_first_contact""#, with: #""escalation_reason": "escalation_rule_match""#)
             .replacingOccurrences(of: #", "visitor_mxid": "@bob:spiral.md""#, with: "")
-        stub(Data(#"{ "needs_action": { "approvals": [\#(older)], "verifications": [] }, "visitor_messages": [], "activity": [], "unseen_count": 1 }"#.utf8))
+        stub(Data(#"{ "needs_action": { "approvals": [\#(older)] }, "visitor_messages": [], "activity": [], "unseen_count": 1 }"#.utf8))
         
         let olderSnapshot = try await service.fetchNotifications(activityCursor: nil, limit: 25).get()
-        guard case .approval(let olderApproval) = olderSnapshot.needsAction.first else {
-            Issue.record("The older escalation should be an approval in the hub")
-            return
-        }
+        let olderApproval = try #require(olderSnapshot.needsAction.first)
         #expect(olderApproval.counterpartMXID == nil)
     }
     
@@ -371,7 +378,6 @@ struct ApprovalsOnlyWireTests {
     // MARK: - Fixtures
 
     static let approvalID = "0199d0a1-7c2e-7b44-9a51-3f1e2d4c5b6a"
-    static let verificationID = "0199d0a1-7c2e-7b44-9a51-3f1e2d4c5b70"
 
     /// A personal agent's first contact as the platform escalates it
     /// (`worker/reply/consent.rs`): `escalation_reason` names it, the
@@ -444,18 +450,7 @@ struct ApprovalsOnlyWireTests {
     static let notificationsBody = Data(#"""
     {
       "needs_action": {
-        "approvals": [\#(firstContactApprovalJSON)],
-        "verifications": [{
-          "id": "\#(verificationID)",
-          "agent_id": "0199d0a1-7c2e-7b44-9a51-3f1e2d4c5b02",
-          "owner_user_id": "@alice:spiral.md",
-          "requester_user_id": "@alice:spiral.md",
-          "requester_device_id": "IPHONE15",
-          "flow_id": { "kind": "to_device", "transaction_id": "txn-1" },
-          "state": "pending_owner",
-          "created_at": "2026-10-10T08:00:00Z",
-          "deadline_at": "2026-10-10T08:10:00Z"
-        }]
+        "approvals": [\#(firstContactApprovalJSON)]
       },
       "activity": [{
         "id": "0199d0a1-7c2e-7b44-9a51-3f1e2d4c5b20",

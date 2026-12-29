@@ -15,6 +15,7 @@ import Foundation
 import Testing
 
 @MainActor
+@Suite(.streamedStores)
 struct FeedPostScreenEngagementTests {
     private let service = FeedServiceMock()
     private let engagement: FeedEngagementController
@@ -337,7 +338,7 @@ struct FeedPostScreenEngagementTests {
     /// Defects 2026-11-25 # 17 (W12 § 12.4): an Activity entry's comment past the first page of 20 was never
     /// reached, as the screen scrolls only to a comment it has read. It reads on to it, and no further.
     @Test
-    func anActivityEntryBeyondTheFirstPageReadsOnToItsComment() async throws {
+    func anActivityEntryBeyondTheFirstPageReadsOnToItsComment() async {
         let comments = (1...5).map(Self.pagedComment)
         let focused = comments[3]
         service.commentsPostIDCursorLimitClosure = { _, cursor, _ in
@@ -382,7 +383,7 @@ struct FeedPostScreenEngagementTests {
 
     /// A page that fails on the way leaves what was read on screen, and the row offers to read on from it.
     @Test
-    func aFailedPageOnTheWayToTheCommentKeepsWhatWasRead() async throws {
+    func aFailedPageOnTheWayToTheCommentKeepsWhatWasRead() async {
         let comments = (1...4).map(Self.pagedComment)
         service.commentsPostIDCursorLimitClosure = { _, cursor, _ in
             switch cursor {
@@ -625,6 +626,73 @@ struct FeedPostScreenEngagementTests {
         #expect(try post(of: viewModel).counts.comments == 3)
     }
 
+    /// 1.0.5: one comment begun per post, with the one it answers, for both screens of a post open twice. Sent from the upper,
+    /// it isn't left on the lower, to be sent again.
+    @Test
+    func aCommentBegunIsOneForAPostOpenTwice() async throws {
+        let lower = try await loadedViewModel()
+        lower.reply(to: Self.first.id)
+        lower.context.commentText = "Nice"
+        lower.context.send(viewAction: .unsentCommentChanged)
+        lower.context.send(viewAction: .disappeared)
+
+        let upper = try await loadedViewModel()
+        #expect(upper.context.commentText == "Nice")
+        #expect(upper.context.viewState.replyingTo?.id == Self.first.id)
+        #expect(upper.context.viewState.focusCommentFieldRequest == 0, "A comment that comes back doesn't open the keyboard")
+
+        service.createCommentPostIDTextReplyToIdempotencyKeyReturnValue = .success(FeedPreviewData.comment(id: "01933f2b-0000-7000-8000-000000000009",
+                                                                                                           author: FeedPreviewData.ann, minutesAgo: 0,
+                                                                                                           text: "Nice", isAuthor: true))
+        await upper.sendComment()
+        #expect(service.createCommentPostIDTextReplyToIdempotencyKeyReceivedArguments?.replyTo == Self.first.id)
+
+        // The lower page's copy changes while it lies under the upper: what was sent doesn't come back.
+        lower.context.send(viewAction: .cancelReply)
+        lower.context.send(viewAction: .unsentCommentChanged)
+        #expect(engagement.store.unsentComment(on: Self.post.id).isEmpty)
+        #expect(lower.context.commentText.isEmpty)
+        lower.context.send(viewAction: .appeared)
+        #expect(lower.context.commentText.isEmpty)
+        #expect(lower.context.viewState.replyingTo == nil)
+        #expect(try await loadedViewModel().context.commentText.isEmpty)
+    }
+
+    /// The person's own delete of the comment answered may end while the page is covered: back on it, the page keeps its text
+    /// and doesn't answer that comment again.
+    @Test
+    func aPageShownAgainKeepsWhatChangedOnItMeanwhile() async throws {
+        let viewModel = try await loadedViewModel()
+        viewModel.reply(to: Self.first.id)
+        viewModel.context.commentText = "Nice"
+        viewModel.context.send(viewAction: .unsentCommentChanged)
+        viewModel.context.send(viewAction: .disappeared)
+
+        service.deleteCommentIdReturnValue = .success(())
+        await viewModel.deleteComment(Self.first.id)
+        viewModel.context.send(viewAction: .appeared)
+        #expect(viewModel.context.viewState.replyingTo == nil)
+        #expect(viewModel.context.commentText == "Nice")
+        #expect(engagement.store.unsentComment(on: Self.post.id) == FeedUnsentComment(text: "Nice", replyingTo: nil))
+    }
+
+    /// Text taken back out of the field is no comment begun, and a deleted post keeps none.
+    @Test
+    func aCommentBegunGoesWithItsTextAndItsPost() async throws {
+        let viewModel = try await loadedViewModel()
+        viewModel.context.commentText = "Nice"
+        viewModel.context.send(viewAction: .unsentCommentChanged)
+        #expect(!engagement.store.unsentComment(on: Self.post.id).isEmpty)
+        viewModel.context.commentText = ""
+        viewModel.context.send(viewAction: .unsentCommentChanged)
+        #expect(engagement.store.unsentComment(on: Self.post.id).isEmpty)
+
+        viewModel.context.commentText = "Nice"
+        viewModel.context.send(viewAction: .unsentCommentChanged)
+        engagement.store.removePost(Self.post.id)
+        #expect(engagement.store.unsentComment(on: Self.post.id).isEmpty)
+    }
+
     /// A failure is not an answer: a refused comment stays with Retry, which sends the same text with the same key.
     @Test
     func aRefusedCommentStaysWithRetryUnderItsKey() async throws {
@@ -644,7 +712,7 @@ struct FeedPostScreenEngagementTests {
         let made = FeedPreviewData.comment(id: "01933f2b-0000-7000-8000-000000000009", author: FeedPreviewData.ann, minutesAgo: 0,
                                            text: "Nice", isAuthor: true)
         service.createCommentPostIDTextReplyToIdempotencyKeyReturnValue = .success(made)
-        await viewModel.retryComment(try #require(pending.pendingKey))
+        try await viewModel.retryComment(#require(pending.pendingKey))
 
         let invocations = service.createCommentPostIDTextReplyToIdempotencyKeyReceivedInvocations
         #expect(invocations.count == 2)
@@ -667,7 +735,7 @@ struct FeedPostScreenEngagementTests {
         #expect(pending.delivery == .failed(error))
         #expect(viewModel.context.alertInfo == nil)
 
-        viewModel.context.send(viewAction: .discardComment(try #require(pending.pendingKey)))
+        try viewModel.context.send(viewAction: .discardComment(#require(pending.pendingKey)))
         #expect(viewModel.context.viewState.pendingComments.isEmpty)
         #expect(service.createCommentPostIDTextReplyToIdempotencyKeyCallsCount == 1)
     }
@@ -689,21 +757,47 @@ struct FeedPostScreenEngagementTests {
         #expect(viewModel.context.viewState.pendingComments.count == 2)
     }
 
+    /// Somebody else deletes the comment answered while the reply waits. The list read again doesn't show it, which alone says
+    /// nothing; the server's refusal does, and gives the text back without the reply.
     @Test
-    func aReplySendsItsCommentAndAGoneOneIsLetGo() async throws {
+    func aReplyToACommentSomebodyDeletedGivesItsTextBack() async throws {
         let viewModel = try await loadedViewModel()
-        service.createCommentPostIDTextReplyToIdempotencyKeyReturnValue = .failure(.unprocessable)
-
         viewModel.context.send(viewAction: .reply(commentID: Self.first.id))
-        #expect(viewModel.context.viewState.replyingTo?.id == Self.first.id)
         viewModel.context.commentText = "Agreed"
-        await viewModel.sendComment()
+        service.commentsPostIDCursorLimitReturnValue = .success(FeedCommentPage(items: [Self.second], nextCursor: nil))
+        _ = await viewModel.readCommentsAgain()
+        #expect(viewModel.context.viewState.replyingTo?.id == Self.first.id)
 
+        service.createCommentPostIDTextReplyToIdempotencyKeyReturnValue = .failure(.unprocessable)
+        await viewModel.sendComment()
         #expect(service.createCommentPostIDTextReplyToIdempotencyKeyReceivedArguments?.replyTo == Self.first.id)
-        #expect(viewModel.context.viewState.replyingTo == nil)
         #expect(viewModel.context.alertInfo?.title == UntranslatedL10n.screenFeedCommentErrorReplyGoneTitle)
-        #expect(viewModel.context.viewState.pendingComments.first?.comment.text == "Agreed")
-        #expect(viewModel.context.viewState.pendingComments.first?.comment.replyTo?.id == Self.first.id)
+        #expect(viewModel.context.viewState.pendingComments.isEmpty)
+        #expect(viewModel.context.commentText == "Agreed")
+        #expect(viewModel.context.viewState.replyingTo == nil)
+        #expect(engagement.store.unsentComment(on: Self.post.id) == FeedUnsentComment(text: "Agreed"))
+    }
+
+    /// With another comment begun meanwhile the text stays in its row, and Retry sends it without the reply.
+    @Test
+    func aReplyToAGoneCommentLeavesACommentBegunMeanwhile() async throws {
+        let viewModel = try await loadedViewModel()
+        viewModel.context.send(viewAction: .reply(commentID: Self.first.id))
+        viewModel.context.commentText = "Agreed"
+        service.createCommentPostIDTextReplyToIdempotencyKeyClosure = { [weak viewModel] _, _, _, _ in
+            viewModel?.context.commentText = "Something else"
+            return .failure(.unprocessable)
+        }
+        await viewModel.sendComment()
+        #expect(viewModel.context.commentText == "Something else")
+        let pending = try #require(viewModel.context.viewState.pendingComments.first)
+        #expect(pending.comment.text == "Agreed")
+        #expect(pending.comment.replyTo == nil)
+
+        let key = try #require(pending.pendingKey)
+        await viewModel.retryComment(key)
+        #expect(service.createCommentPostIDTextReplyToIdempotencyKeyReceivedArguments?.text == "Agreed")
+        #expect(service.createCommentPostIDTextReplyToIdempotencyKeyReceivedArguments?.replyTo == nil)
     }
 
     @Test
@@ -744,6 +838,56 @@ struct FeedPostScreenEngagementTests {
         #expect(keys[0] == keys[1])
         #expect(!viewModel.context.isPresentingRules)
         #expect(viewModel.context.viewState.visibleComments.last?.id == sent.id)
+    }
+
+    /// `2026-10-27` is a server from before the app's rules: an update would change nothing.
+    @Test("An agree the server refuses without naming newer rules says posting is paused and keeps the comment for Retry",
+          arguments: [String?.none, "2026-10-27", FeedRules.version])
+    func refusedAgreeWithoutNewerRules(serverVersion: String?) async throws {
+        let viewModel = try await loadedViewModel()
+        let refusal = FeedError.rulesNotAccepted(currentVersion: serverVersion)
+        service.createCommentPostIDTextReplyToIdempotencyKeyReturnValue = .failure(refusal)
+        service.acceptRulesVersionReturnValue = .failure(refusal)
+        viewModel.context.commentText = "Hello"
+        await viewModel.sendComment()
+        #expect(viewModel.context.isPresentingRules)
+
+        await viewModel.acceptRules()
+        #expect(service.acceptRulesVersionReceivedVersion == "2026-12-20")
+        #expect(!viewModel.context.isPresentingRules)
+        #expect(viewModel.context.alertInfo == nil, "An alert set while the sheet closes is dropped")
+        viewModel.context.send(viewAction: .rulesSheetDismissed)
+
+        #expect(viewModel.context.alertInfo?.id == .postingPaused)
+        #expect(viewModel.context.alertInfo?.title == UntranslatedL10n.screenFeedComposerErrorReadOnlyTitle)
+        #expect(viewModel.context.alertInfo?.message == UntranslatedL10n.screenFeedCommentReadOnlyMessage)
+        let pending = try #require(viewModel.context.viewState.pendingComments.first)
+        #expect(pending.comment.text == "Hello")
+        #expect(pending.delivery == .failed(refusal))
+
+        let sent = FeedPreviewData.comment(id: "01933f2b-0000-7000-8000-000000000009", author: FeedPreviewData.ann, minutesAgo: 0,
+                                           text: "Hello", isAuthor: true)
+        service.createCommentPostIDTextReplyToIdempotencyKeyReturnValue = .success(sent)
+        try await viewModel.retryComment(#require(pending.pendingKey))
+        let invocations = service.createCommentPostIDTextReplyToIdempotencyKeyReceivedInvocations
+        #expect(invocations.map(\.text) == ["Hello", "Hello"])
+        #expect(Set(invocations.map(\.idempotencyKey)).count == 1)
+        #expect(viewModel.context.viewState.pendingComments.isEmpty)
+    }
+
+    @Test("An agree the server refuses with newer rules asks for an update and keeps the comment")
+    func refusedAgreeWithNewerRules() async throws {
+        let viewModel = try await loadedViewModel()
+        service.createCommentPostIDTextReplyToIdempotencyKeyReturnValue = .failure(.rulesNotAccepted(currentVersion: FeedRules.version))
+        service.acceptRulesVersionReturnValue = .failure(.rulesNotAccepted(currentVersion: "2099-01-01"))
+        viewModel.context.commentText = "Hello"
+        await viewModel.sendComment()
+
+        await viewModel.acceptRules()
+        viewModel.context.send(viewAction: .rulesSheetDismissed)
+
+        #expect(viewModel.context.alertInfo?.id == .updateRequired)
+        #expect(viewModel.context.viewState.pendingComments.first?.comment.text == "Hello")
     }
 
     @Test

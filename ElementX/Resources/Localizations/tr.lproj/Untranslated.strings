@@ -74,7 +74,6 @@
 "screen_notifications_hub_empty_title" = "Her şeyi tamamladınız";
 "screen_notifications_hub_empty_subtitle" = "Onaylar, izin istekleri ve ajanlarınızın etkinliği burada görünecek.";
 "screen_notifications_hub_kind_approval" = "Onay";
-"screen_notifications_hub_kind_verification" = "Doğrulama";
 "state_event_spiral_tools_updated" = "%1$@ ajan araçlarını güncelledi";
 "state_event_spiral_tools_active" = "%1$@: %2$@";
 "state_event_spiral_tools_off" = "%1$@ tüm araçları kapattı";
@@ -114,25 +113,6 @@
 "notification_approval_action_auth_required_title" = "Oturum açmak gerekiyor";
 "notification_approval_action_auth_required_body" = "Oturum açıp onayı tamamlamak için Spiral'ı açın.";
 "notification_approval_body" = "Ajanınız bir mesaj için onayınızı bekliyor. İncelemek için dokunun.";
-"notification_verification_body" = "Biri ajanınızı doğrulamak istiyor. Emojileri karşılaştırmak için dokunun.";
-"screen_verification_detail_title" = "Doğrula";
-"screen_verification_detail_loading_title" = "Doğrulama yükleniyor";
-"screen_verification_detail_loading_subtitle" = "Ajanınızdan en son durum alınıyor.";
-"screen_verification_detail_waiting_title" = "Emojiler bekleniyor";
-"screen_verification_detail_waiting_subtitle" = "Ajanınız ve istek sahibi hâlâ anahtar alışverişi yapıyor. Hazır olduklarında yenilemek için aşağı çekin.";
-"screen_verification_detail_compare_title" = "Emojileri karşılaştır";
-"screen_verification_detail_compare_subtitle" = "Bu yedi emoji, istek sahibinin gördüğüyle aynı sırada eşleşmelidir.";
-"screen_verification_detail_warning" = "Eşleşmeyi doğrulamak için Matrix'e güvenmeyin. They match'e dokunmadan önce istek sahibiyle farklı bir güvenilir kanal aracılığıyla — telefon, yüz yüze veya Signal — karşılaştırın. Göstermelik onay bunun amacını boşa çıkarır.";
-"screen_verification_detail_action_match" = "Eşleşiyorlar";
-"screen_verification_detail_action_mismatch" = "Eşleşmiyorlar";
-"screen_verification_detail_awaiting_title" = "Neredeyse tamam";
-"screen_verification_detail_awaiting_subtitle" = "Onayladınız. Şimdi diğer tarafın onayını göndermesi bekleniyor.";
-"screen_verification_detail_confirmed_title" = "Doğrulandı";
-"screen_verification_detail_confirmed_subtitle" = "Ajanınız ve istek sahibi çapraz imzalamayı tamamladı.";
-"screen_verification_detail_cancelled_title" = "Doğrulama iptal edildi";
-"screen_verification_detail_cancelled_subtitle" = "Bu doğrulama iptal edildi. İstek sahibinden kendi tarafından tekrar denemesini isteyebilirsiniz.";
-"screen_verification_detail_cancelled_remote_subtitle" = "Diğer taraf doğrulamayı iptal etti veya bir karar verilmeden önce zaman aşımına uğradı.";
-"screen_verification_detail_rejected_subtitle" = "Doğrulamayı reddettiniz. İstek sahibi bilgilendirildi.";
 "screen_agent_activity_title" = "Etkinlik";
 "screen_agent_activity_empty_title" = "Henüz bir şey yok";
 "screen_agent_activity_empty_subtitle" = "Ajanınız kaydedilecek herhangi bir işlem yapmadı. Çalıştıkça yeni girişler burada görünür.";
@@ -337,6 +317,8 @@
 "common_verification_failed_spiral" = "Onaylanamadı";
 "screen_session_verification_failed_subtitle_spiral" = "İsteğin süresi doldu, istek reddedildi veya emojiler eşleşmedi.";
 "a11y_session_verification_time_limited_action_required_spiral" = "Onaylamak için bir dakikanız var.";
+/* AGENT-PLATFORM (1.0.5; EN and UK approved by the operator 2026-12-22): verifying somebody while one of your own devices isn't verified. The two sentences after the first are those of screen_native_call_ring_refused_own_device. Both have the button screen_settings_devices_title, and name that page's place. */
+"screen_session_verification_own_device_not_verified" = "Cihazlarınızdan biri doğrulanmamış, bu yüzden henüz başka kişileri doğrulayamazsınız. Cihaz sizinse üzerinde Spiral'i açıp orada doğrulayın. Değilse Ayarlar → Güvenlik → Cihazlar ve oturumlar bölümünden kaldırın.";
 "banner_set_up_recovery_title_spiral" = "Mesajlarınıza erişimi koruyun";
 "banner_set_up_recovery_content_spiral" = "Mesajlarınız otomatik olarak yedeklenir. Tüm cihazlarınızı kaybederseniz kurtarma anahtarı mesaj geçmişinizi geri getirir, böylece sıfırdan başlamanız gerekmez.";
 "banner_set_up_recovery_submit_spiral" = "Kurtarma anahtarı oluştur";
@@ -347,7 +329,13 @@
 /* AGENT-PLATFORM (Brief 0083): Settings' sign-out alert, in the identity screen's words, and the profile, call and filter labels that fell back to English. */
 "screen_signout_confirmation_dialog_title_spiral" = "Çıkış yapılsın mı?";
 "screen_signout_confirmation_dialog_content_spiral" = "Bu cihazda Spiral oturumunuz kapatılacak. Hesabınızı burada kullanmak için yeniden giriş yapmanız gerekecek.";
+"screen_signed_out_title_spiral" = "Bu cihazda oturumunuz kapatıldı";
+"screen_signed_out_content_spiral" = "Hesabınızın buradaki oturumu başka bir cihazdan veya web'den kapatıldı ya da hesap silindi. Spiral'ı kullanmaya devam etmek için giriş yapın veya hesap oluşturun.";
 "screen_signout_confirmation_dialog_submit_spiral" = "Çıkış yap";
+"screen_signout_server_unreachable_title_spiral" = "Sunucuya ulaşılamıyor";
+"screen_signout_server_unreachable_content_spiral" = "Şimdi çıkış yaparsanız bu cihaz hesabınızın cihaz listesinde kalır. Daha sonra oradan kaldırabilir veya oturumunuzu açık tutup bağlantı olduğunda yeniden deneyebilirsiniz.";
+"screen_signout_server_unreachable_only_device_spiral" = "Bu tek cihazınızsa şifreli sohbetlerinizi geri yüklemek için kurtarma anahtarınız gerekecek.";
+"screen_signout_server_unreachable_submit_spiral" = "Yine de çıkış yap";
 "screen_profile_action_call" = "Çağrı";
 "screen_profile_action_more" = "Daha fazla";
 "a11y_native_call_show_controls" = "Kontrolleri göster";
@@ -419,6 +407,7 @@
 "screen_post_failed_to_start" = "Bu gönderi başlatılamadı";
 "screen_post_tap_to_open" = "Açmak için dokunun";
 "screen_post_try_again_later" = "Gönderi şu anda açılamadı. Yeniden deneyin";
+"screen_post_not_opened_unencrypted" = "Şifrelenmemiş gönderi açılmadı.";
 "screen_interactive_post_move_not_counted" = "Biri sizden önce hamle yaptı, bu yüzden hamleniz sayılmadı.";
 "screen_interactive_catalog_all_count" = "Tümü (%1$d)";
 "screen_interactive_catalog_error_title" = "Katalog yüklenemedi";
@@ -516,7 +505,7 @@
 "screen_native_call_assistants_reason_consent_room_detail" = "Herkes izin verdiğinde asistanlar katılabilir";
 "screen_native_call_assistants_learn_more" = "Daha fazla bilgi";
 "screen_native_call_assistants_consent_room_explainer" = "Görüşmede yapay zekâ yalnızca bu sohbetteki herkes izin verdiğinde başlar. Herkes kendi adına Ayarlar'dan karar verir; kendi seçiminizi de oradan değiştirebilirsiniz.";
-"screen_native_call_assistants_reason_ask_to_join" = "Bu sohbete yalnızca yöneticiler üye ekleyebilir";
+"screen_native_call_assistants_reason_cannot_add_members" = "Bu sohbete üye ekleyemezsiniz";
 "screen_native_call_assistants_reason_ask_to_join_detail" = "Bir yöneticiden asistanınızı eklemesini isteyin";
 "screen_native_call_assistants_copy_id" = "Asistanın kimliğini kopyala";
 "screen_native_call_assistants_reason_budget" = "Haftalık sınıra ulaşıldı";
@@ -638,7 +627,8 @@
 "screen_native_call_capsule_stopped_owner_left" = "%1$@ · aramadan ayrıldı";
 "screen_native_call_assistants_status_starting" = "Çeviri başlatılıyor…";
 "screen_native_call_translation_tool_fallback_detail" = "Yapay zekâ limitinizi kullanır";
-"screen_native_call_translation_tool_footer_shared" = "Bu sohbetin aramalarını seçtiğiniz dilde duyarsınız. Asistanınız çeviriyorsa sohbetteki herkes aracı görür.";
+"screen_native_call_translation_tool_no_assistant" = "Bu sohbette asistanınız yok.";
+"screen_native_call_translation_tool_footer_shared" = "Bu açıkken birinin asistanı buradaki bir aramayı çevirirse aramayı seçtiğiniz dilde duyarsınız. Asistanınız çeviriyorsa sohbetteki herkes aracı görür.";
 
 /* AGENT-PLATFORM (question 394): the weekly Limit page. Weekday phrases (on_/until_) carry their own preposition and case. Localazy: change %1$@ -> %1$s */
 "notice_ai_budget_reached_title" = "Haftalık yapay zekâ sınırı doldu";
@@ -800,15 +790,16 @@
 "screen_feed_composer_error_not_accepted_message" = "Bir gönderide biraz metin olmalı ve en fazla 5.000 karakter olabilir.";
 "screen_feed_composer_error_unsupported_message" = "Akış bu tür gönderileri henüz kabul edemiyor.";
 "screen_feed_composer_error_server_message" = "Spiral tarafında bir sorun oluştu. Tekrar deneyin; tekrar denemek gönderiyi iki kez yayınlamaz.";
-"screen_feed_rules_title" = "Birkaç basit kural";
-"screen_feed_rules_intro" = "Akış, Spiral'daki herkes içindir. İyi bir yer olarak kalması için:";
-"screen_feed_rules_kind" = "Nazik olun. Nefret, taciz veya tehdit yok.";
-"screen_feed_rules_no_harm" = "İnsanlara zarar veren hiçbir şey yok ve reşit olmayanları içeren cinsel içerik asla yok.";
+"screen_feed_rules_title" = "Akış kuralları";
+"screen_feed_rules_intro" = "Akışı Spiral'daki herkes okuyabilir. İlk gönderinizden veya yorumunuzdan önce lütfen kurallarını okuyun.";
+"screen_feed_rules_kind" = "Nazik olun: nefret, taciz veya tehdit yok.";
+"screen_feed_rules_no_harm" = "Cinsel içerik yok ve bir çocuğu cinselleştiren veya tehlikeye atan hiçbir şey asla yok.";
 "screen_feed_rules_privacy" = "Başkalarının özel bilgilerini paylaşmayın.";
-"screen_feed_rules_no_scams" = "Dolandırıcılık, spam veya zararlı sitelere bağlantı yok.";
+"screen_feed_rules_law" = "Yasa dışı hiçbir şey paylaşmayın — uyuşturucu veya silah satışı yok, birliklerin konumları veya askeri saldırıların yerleri yok.";
+"screen_feed_rules_no_scams" = "Spam, dolandırıcılık veya zararlı sitelere bağlantı yok.";
 "screen_feed_rules_own_content" = "Yalnızca paylaşma hakkına sahip olduğunuz içerikleri yayınlayın.";
-"screen_feed_rules_moderation" = "Gönderiler Spiral'daki herkese açıktır. Bir moderatör raporları genellikle 24 saat içinde inceler ve bu kuralların ihlali nedeniyle gönderileri kaldırabilir veya gönderi yayınlamayı askıya alabilir. Sorular: support@spiral.md";
-"screen_feed_rules_agree" = "Anladım, yayınla";
+"screen_feed_rules_moderation" = "Gönderileriniz ve yorumlarınız her Spiral hesabına açıktır. Bazıları görünmeden önce inceleme için bekletilir ve bir moderatör raporlar hakkında genellikle 24 saat içinde işlem yapar. Bu kuralların ihlali, gönderinizin kaldırılmasına veya gönderi yayınlamanızın askıya alınmasına yol açabilir. Kuralların tamamı Kullanım Koşulları, bölüm 6'dadır. Sorular ve itirazlar: support@spiral.md";
+"screen_feed_rules_agree" = "Kabul et ve yayınla";
 "screen_feed_rules_accept_failed" = "Yanıtınız kaydedilemedi. Tekrar deneyin.";
 "screen_feed_own_posts" = "Gönderileriniz";
 "screen_feed_post_delete" = "Gönderiyi sil";
@@ -883,7 +874,7 @@
 "screen_feed_comments_turned_off" = "Yorumlar kapatıldı";
 "screen_feed_comments_turned_on" = "Yorumlar açıldı";
 "screen_feed_comments_toggle_failed" = "Yorum ayarı değiştirilemedi";
-"screen_feed_rules_agree_comment" = "Anladım, yorum yap";
+"screen_feed_rules_agree_comment" = "Kabul et ve yorum yap";
 "screen_feed_comment_update_required_message" = "Akış kuralları değişti. Yeni kuralları okumak için Spiral'ı güncelleyin, ardından yorum yapın. Metniniz korunur.";
 "screen_feed_comment_read_only_message" = "Akışı okumaya devam edebilirsiniz. Daha sonra tekrar deneyin.";
 "screen_feed_comment_error_link_refused_message" = "Yorumunuzdaki bir bağlantı, Spiral'da engellenen bir siteye gidiyor. Göndermek için bağlantıyı kaldırın.";
@@ -1042,6 +1033,8 @@
 "screen_agent_activity_reason_capability_always_requires_consent" = "Her zaman önce size sorar";
 "screen_native_call_swap" = "Değiştir";
 "screen_room_interactive_draft_bad_digest" = "Bu taslak yayınlanamaz: kodu ile özet değeri uyuşmuyor.";
+"screen_room_interactive_draft_file_gone" = "Bu taslak artık açılamıyor";
+"screen_room_interactive_post_file_gone" = "Bu gönderi açılamıyor.";
 "screen_agent_blocked_empty" = "Engellenen kimse yok";
 "screen_ai_consent_prompt_content" = "Asistanlar yanıt vermek, özetlemek ve çevirmek için onlarla yaptığınız konuşmalardaki mesajlarınızı ve sesinizi bu yapay zekâ sağlayıcılarına gönderir. Yalnızca siz izin verirseniz.";
 "screen_agent_activity_reason_ai_consent_needed_notice" = "Yapay zekâya henüz izin verilmedi";
@@ -1062,6 +1055,7 @@
 "a11y_message_read" = "Okundu";
 "screen_legal_information_source_code_spiral" = "Kaynak kodu";
 "screen_native_call_tile_not_joined" = "Katılmadınız";
+"common_call_length_separator" = " · ";
 "screen_agent_settings_show_in_search_footer" = "Kişilerin onu aramada bulup bulamayacağı. Adresini bilen herkes yine de ona yazabilir.";
 "screen_agent_edit_tone_calm" = "Sakin";
 "screen_agent_activity_action_listed_members" = "Bir sohbetteki kişileri listeledi";
@@ -1178,7 +1172,7 @@
 "a11y_native_call_bar" = "%1$@ ile süren arama. Geri dönmek için dokunun.";
 "screen_agent_activity_action_read_call_summary" = "Bir arama özetini okudu";
 "screen_ai_consent_prompt_title" = "Üçüncü taraf yapay zekâya izin verilsin mi?";
-"screen_agent_edit_voice_language_footer" = "Asistan her zaman konuştuğunuz dilde yanıt verir. Bu ayar, aramaları hangi dilde duyacağını ve arama özetlerinin dilini belirler.";
+"screen_agent_edit_voice_language_footer" = "Asistan aramalara bu dilde başlar; siz isterseniz veya başka bir dilde konuşmaya başlarsanız o dile geçer. Arama özetleri de bu dildedir.";
 "screen_agent_activity_reason_blocked_visitor" = "Engellenen kişi";
 "screen_deactivate_account_spiral_list_item_1_bold_part" = "kalıcı olarak devre dışı bırakmak";
 "screen_native_call_agent_center_recording_live" = "Kaydediliyor…";
@@ -1282,6 +1276,12 @@
 "screen_legal_information_based_on_element_spiral" = "Element'in geliştirdiği Element X'e dayanır. Uygulama ve iletişim kurduğu Matrix sunucusu (Synapse), GNU Affero Genel Kamu Lisansı kapsamında özgür yazılımdır.";
 "notice_recording_moved_title" = "Arama kaydı";
 "screen_native_call_failure_disconnected" = "Aramanın bağlantısı kesildi.";
+"screen_native_call_ring_refused_identity" = "%1$@ kullanıcısının doğrulanmış dijital kimliği sıfırlandı, bu yüzden arama yapılmadı. Ararsanız bu kişinin doğrulaması tüm sohbetlerde geri çekilir.";
+"screen_native_call_ring_refused_device" = "%1$@ kullanıcısının doğrulanmamış bir cihazı var, bu yüzden arama yapılmadı. Ararsanız o cihazı bundan böyle tüm sohbetlerde kabul edeceksiniz.";
+"screen_native_call_ring_refused_own_device" = "Cihazlarınızdan biri doğrulanmamış, bu yüzden arama yapılmadı. Cihaz sizinse üzerinde Spiral'i açıp orada doğrulayın. Değilse Ayarlar → Güvenlik → Cihazlar ve oturumlar bölümünden kaldırın.";
+"screen_native_call_ring_refused_keys" = "Arama güvenli hâle getirilemedi. Tekrar deneyin ve bu cihazın doğrulanmış olup olmadığını kontrol edin.";
+"screen_native_call_ring_refused_withdraw_and_call" = "Doğrulamayı geri çek ve ara";
+"screen_native_call_ring_refused_call_anyway" = "Yine de ara";
 "screen_room_member_details_agent_block_footer" = "Ajanınız onları engellemek istedi. Burada engeli kaldırmak, tüm ajanlarınızı kapsayan Kullanıcıyı engelle ayarını değiştirmez.";
 "screen_agent_activity_reason_no_contact_relationship" = "Kişileriniz arasında değil";
 "screen_room_alias_link_not_found" = "Bu bağlantı hiçbir sohbete götürmüyor.";
@@ -1293,6 +1293,9 @@
 "screen_invite_people_seat_taken" = "Dolu";
 "screen_invite_people_chain_footer" = "%1$d kişilik tek bir bağlantı ve yenilenmez. Profilini açmak için bir kişiye dokun.";
 "screen_invite_people_all_used" = "Tüm davetler kullanıldı";
+"screen_invite_people_nobody_yet" = "Henüz kimse davet edilmedi";
+"screen_invite_people_everyone" = "Davet ettiğin herkes";
+"screen_invite_people_unlimited_footer" = "İstediğin kadar kişi için tek bir bağlantı. Profilini açmak için bir kişiye dokun.";
 "screen_approval_detail_escalation_cold_outreach" = "Ajanınız birine ilk kez yazmak istiyor.";
 "screen_start_invited_by" = "%1$@ sizi Spiral'a davet etti";
 "screen_agent_spaces_section_retry" = "Tekrar denemek için dokunun.";
@@ -1313,6 +1316,7 @@
 "screen_settings_devices_title" = "Cihazlar ve oturumlar";
 "screen_agent_activity_action_worked_on_post" = "Sizinle bir gönderi üzerinde çalıştı";
 "screen_native_call_tile_missed" = "Cevapsız arama";
+"screen_native_call_tile_missed_group" = "Cevapsız grup araması";
 "screen_native_call_camera_denied_message" = "Görüntünüzü paylaşmak için Ayarlar'da Spiral'ın kamera erişimini açın.";
 "notice_ai_consent_needed_body" = "%1$@ yapay zekâ ile çalışır. Yanıt almak için Ayarlar'da yapay zekâya izin verin.";
 "screen_agent_tools_list_needs_update_message" = "Uygulamanın bu sürümü aracın ne zaman çalıştığını gösteremiyor. Yine de kapatabilirsiniz.";
@@ -1341,6 +1345,8 @@
 "screen_native_call_agent_center_talking" = "Asistan konuşuyor";
 "screen_native_call_tile_call_back" = "Geri aramak için dokunun";
 "notice_reply_failed_body" = "Benim tarafımda bir sorun oluştu. Lütfen tekrar gönderin.";
+"notice_action_done_reply_failed_title" = "Yapıldı, yanıt yok";
+"notice_action_done_reply_failed_body" = "Yapıldı ama yanıt veremedim. Tekrar göndermenize gerek yok.";
 "screen_native_call_status_connecting_detail" = "Şifreleme ayarlanıyor";
 "screen_edit_profile_bio_too_long" = "Biyografi en fazla %1$d karakter olabilir. Kaydetmek için kısaltın.";
 "a11y_native_call_agent_block_role" = "%1$@, %2$@";
@@ -1402,6 +1408,7 @@
 "screen_account_route_end_call_to_switch" = "Hesap değiştirmek için aramayı bitir.";
 "screen_call_back_sign_in_to_account" = "Geri aramak için o hesapta oturum aç.";
 "screen_call_back_open_chat" = "Geri aramak için sohbeti aç.";
+"screen_call_back_person_not_found_ios" = "Spiral bu kişiyi numarasıyla bulamıyor.";
 "screen_account_route_not_opened" = "Görmek için o hesaba geç.";
 "screen_account_route_still_loading" = "O hesap hâlâ yükleniyor. Biraz sonra tekrar dene.";
 "screen_account_switcher_title" = "Hesaplar";
@@ -1468,6 +1475,9 @@
 "screen_native_call_held_call_pill" = "%@ beklemede";
 "screen_native_call_status_ended" = "Arama sona erdi";
 "screen_start_invited_hint" = "Katılmak için bir hesap oluşturun.";
+"screen_start_invitation_expired" = "Bu davet artık geçerli değil. Yenisini isteyin.";
+"screen_start_invitation_used_up" = "Bu davetin izin verdiği herkes zaten katıldı. Spiral'deki başka birinden davet isteyin.";
+"screen_start_invitation_unknown" = "Böyle bir davet yok.";
 "screen_agent_room_tool_audience_others" = "benim dışımda herkes için";
 "screen_room_interactive_post_marker_updated" = "“%2$@” içinde “%1$@” güncellendi";
 "screen_approval_detail_block_room_title" = "Nereye yazdı";
@@ -1543,6 +1553,7 @@
 "screen_room_member_details_erase_assistant_memory_nothing" = "Asistanlarınızda %1$@ hakkında hiçbir şey yoktu";
 "screen_room_interactive_draft_code" = "Kod";
 "screen_agent_detail_add_to_chat_empty_message" = "Bir ajan, içinde bulunduğunuz bir grup sohbetine katılır. Tek bir kişiyle olan sohbete veya zaten bulunduğu bir sohbete eklenemez. Bir grup sohbeti başlatın, sonra buraya dönün.";
+"screen_agent_detail_add_to_chat_empty_no_invite_message" = "Grup sohbetleriniz kişi davet etmenize izin vermiyor. Bir sohbet yöneticisinden izin isteyin veya kendi grup sohbetinizi başlatın.";
 "screen_room_details_agents" = "Ajanlar";
 "state_event_spiral_tool_off_by_you" = "%1$@ aracını kapattınız";
 "screen_agent_detail_control_section" = "Kontrol";
@@ -1613,6 +1624,124 @@
 "screen_room_agents_cancel_invite_message" = "%1$@ için gönderilen daveti iptal eder. Sahibi onu yeniden davet edebilir.";
 "screen_room_agents_remove_from_chat_message" = "%1$@ asistanını bu sohbetten çıkarır. Bu sohbetteki araçları durur. Sahibi onu yeniden ekleyebilir.";
 "screen_room_timeline_not_translated" = "Çevrilmedi";
+"screen_room_timeline_ai_notice" = "Bu bir yapay zekâ, insan değil";
 "crypto_identity_change_pin_violation_got_it_spiral" = "Anladım";
-"screen_room_interactive_post_accept_invite_first" = "Asistanınızın davetini kabul edin, ardından gönderiyi yeniden oluşturun.";
 "screen_room_header_connecting" = "Bağlanıyor…";
+"screen_age_check_closed_title" = "Spiral burada yalnızca yetişkinler içindir";
+"screen_age_check_closed_message" = "Uygulama mağazalarıyla ilgili bir yasa sizin için geçerli ve bu yasaya göre Spiral yalnızca 18 yaş ve üzeri kişiler içindir. App Store, 18 yaşından küçük olduğunuzu bildiriyor.";
+"screen_age_check_again" = "Tekrar kontrol et";
+"screen_age_check_source_title" = "Bu bilgi nereden geliyor";
+"screen_age_check_source_message" = "Yaş aralığını, Apple Hesabınıza göre App Store sağlar. Spiral bunu değiştiremez. Bunun bir hata olduğunu düşünüyorsanız Apple ile iletişime geçin veya Spiral Support ekibine yazın.";
+"screen_age_check_delete_account" = "Hesabı sil";
+"screen_age_check_account_kept" = "Hesabınız silinmedi.";
+"screen_age_check_sign_in" = "Dışa aktarmak veya silmek için oturum açın";
+"screen_age_check_share_title" = "Yaş aralığınızı paylaşın";
+"screen_age_check_share_message" = "Uygulama mağazalarıyla ilgili bir yasa, Spiral'ın en az 18 yaşında olduğunuzu kontrol etmesini gerektiriyor. Spiral doğum tarihinizi değil, yalnızca yaş aralığınızı görür ve bunu saklamaz.";
+"screen_age_check_data_and_account" = "Veriler ve hesap";
+"screen_age_check_failed" = "Yaşınız kontrol edilemedi. Bağlantınızı kontrol edip tekrar deneyin.";
+"screen_age_check_try_again" = "Tekrar dene";
+
+/* The delete flow: its title, and Settings' row and the screen's own button, as on the closed app's card that leads there.
+   Upstream's are English or say deactivate. */
+"screen_deactivate_account_title" = "Hesabı sil";
+"action_delete_account" = "Hesabı sil";
+"screen_report_problem_mail_subject" = "Spiral: sorun bildirimi";
+"screen_report_problem_mail_body" = "Lütfen ne olduğunu ve ne beklediğinizi açıklayın. Uygulamanın günlükleri ekte.";
+"screen_search_people_title" = "Spiral'daki kişiler";
+"screen_search_people_has_chat" = "sohbetiniz var";
+"screen_search_people_new_chat" = "Yeni sohbet";
+
+/* AGENT-PLATFORM (1.0.5, Q9 group 5): upstream's gesture banner teaches Spiral's long press on the Settings tab. EN and UK approved by the operator 2026-12-21. */
+"banner_swipe_avatar_title" = "Hesap değiştirmek için avatarınızı basılı tutun";
+"banner_swipe_avatar_content" = "Ayarlar'ı açmadan hesaplarınız arasında geçiş yapmak için Ayarlar sekmesindeki avatarınıza dokunup basılı tutun.";
+
+/* AGENT-PLATFORM (1.0.5, the Calls tab, Contacts and the phone number; EN and UK approved by the operator 2026-12-22). The Calls tab. «Calls» is also the screen's title and its first part. The two «history» texts belong to deleting one row and a row «(2)». */
+"screen_home_tab_calls" = "Aramalar";
+"screen_calls_filter_all" = "Tüm aramalar";
+"screen_calls_filter_missed" = "Cevapsız";
+"screen_calls_delete_title" = "Bu arama silinsin mi?";
+"screen_calls_delete_message" = "Tüm cihazlarınızdaki geçmişten kaybolur. Sohbet aramayı göstermeye devam eder.";
+"screen_calls_delete_several_message" = "Tüm cihazlarınızdaki geçmişten kaybolurlar. Sohbet onları göstermeye devam eder.";
+"screen_calls_delete_failed" = "Silinemedi. Tekrar deneyin.";
+"screen_calls_loading_older" = "Daha eski aramalar yükleniyor…";
+"screen_calls_empty_title" = "Henüz arama yok";
+"screen_calls_empty_message" = "Tüm sohbetlerinizdeki aramalar burada görünecek.";
+"screen_calls_empty_action" = "Arayacak birini bul";
+"screen_calls_empty_missed_title" = "Cevapsız arama yok";
+
+/* AGENT-PLATFORM (1.0.5): a call started while the person is in another one asks first. %1$@: whom or which chat they call. EN and UK approved by the operator 2026-12-23. */
+"screen_calls_end_current_title" = "Geçerli arama sonlandırılsın mı?";
+"screen_calls_end_current_message" = "%1$@ aranırsa şu anki aramanız sonlanır.";
+"screen_calls_end_current_action" = "Sonlandır ve ara";
+"notification_call_not_started_title" = "Arama başlatılmadı";
+"notification_call_not_started_message" = "Zaten bir aramadasınız. %1$@ ile görüşmek için onu sonlandırın.";
+
+/* The Calls tab's second part, Contacts. «Only codes…» is a privacy promise: a translation says no more and no less. `_android`: Android's Contacts app; `_ios`: iOS's limited access. */
+"screen_contacts_title" = "Kişiler";
+"screen_contacts_section_on_spiral" = "Zaten Spiral'da";
+"screen_contacts_section_chats" = "Sohbet ettiğiniz kişiler";
+"screen_contacts_section_assistants" = "Asistanlar";
+"screen_contacts_add_number_title" = "Burada kimleri tanıdığınızı görün";
+"screen_contacts_add_number_message" = "Kişilerinizden kimlerin Spiral'da olduğunu görmek için telefon numaranızı ekleyin.";
+"screen_contacts_find_title" = "Tanıdıklarınızı bulun";
+"screen_contacts_find_message" = "Kişilerinizden kimlerin zaten Spiral'da olduğunu gösteririz. Yalnızca numaraların kodlarını (hash'leri) göndeririz, adları değil.";
+"screen_contacts_find_privacy" = "Yalnızca numaralardan oluşturulan kodlar (hash'ler) gönderilir. Adlar ve numaralar telefonunuzda kalır, sunucu da bu kodları saklamaz.";
+"screen_contacts_find_buttons_android" = "Spiral ayrıca Kişiler uygulamanızda bu kişilere kendi arama ve mesaj düğmelerini ekler.";
+"screen_contacts_denied_title" = "Kişilerinize erişim yok";
+"screen_contacts_denied_message" = "Kimlerin Spiral'da olduğunu görmek için Ayarlar'da kişilere erişime izin verin.";
+"screen_contacts_limited_title_ios" = "Spiral yalnızca seçtiğiniz kişileri görür";
+"screen_contacts_limited_message_ios" = "Daha fazla eklemek için Ayarlar'da Kişiler'e dokunun.";
+"screen_contacts_limited_action_ios" = "Daha fazla kişi seç";
+"screen_contacts_nobody_found_title" = "Henüz kişilerinizden kimse yok";
+"screen_contacts_nobody_found_message" = "Bazı kişiler numarayla bulunmamayı seçmiş olabilir.";
+"screen_contacts_check_failed_title" = "Kişileriniz kontrol edilemedi";
+"screen_contacts_check_failed_message" = "Bağlantınızı kontrol edip tekrar deneyin.";
+"screen_contacts_limit_reached" = "Kalan kişileriniz yarın kontrol edilecek.";
+"screen_contacts_empty_title" = "Henüz kişi yok";
+"screen_contacts_empty_message" = "Tanıdığınız ve sohbet ettiğiniz kişiler burada görünecek.";
+"screen_contacts_call_after_invite" = "Davet kabul edildiğinde arayabilirsiniz.";
+
+/* Settings → Phone number. The title is the Settings row's too, and the number's words are those of the page on id.spiral.md. «Spiral doesn't keep…» is a privacy promise. */
+"screen_phone_number_title" = "Telefon numarası";
+"screen_phone_number_add" = "Telefon numarası ekle";
+"screen_phone_number_empty_title" = "Arkadaşlarınız sizi bulsun diye";
+"screen_phone_number_empty_message" = "Numaranıza sahip arkadaşlarınız sizi Spiral'da bulabilir, siz de kişilerinizden kimlerin burada olduğunu görebilirsiniz.";
+"screen_phone_number_empty_footer" = "Kod Telegram üzerinden gelir, bu yüzden Telegram kullanan bir numara girin.";
+"screen_phone_number_confirmed" = "Telegram'da onaylandı";
+"screen_phone_number_footer" = "Spiral numaranın tamamını saklamaz: yalnızca ondan oluşturulan bir kodu (hash), ülkeyi, son iki rakamı ve kaç rakamdan oluştuğunu saklar.";
+"screen_phone_number_findable_title" = "Beni numaramla bulabilsinler";
+"screen_phone_number_findable_on_footer" = "Kişilerinde numaranız olanlar sizi Spiral'da bulabilir.";
+"screen_phone_number_findable_off_footer" = "Kimse sizi numaranızla bulamaz. Siz kişilerinizden kimlerin burada olduğunu görmeye devam edersiniz.";
+"screen_phone_number_change" = "Numarayı değiştir";
+"screen_phone_number_remove" = "Numarayı kaldır";
+"screen_phone_number_remove_title" = "Telefon numaranız kaldırılsın mı?";
+"screen_phone_number_remove_message" = "Artık sizi bu numarayla bulamazlar ve kişilerinizden kimlerin Spiral'da olduğunu göremezsiniz. Daha sonra yeniden ekleyebilirsiniz.";
+"screen_phone_number_save_failed" = "Kaydedilemedi. Tekrar deneyin.";
+"screen_phone_number_link_other_account" = "Bu bağlantı başka bir hesapta başlatıldı, bu yüzden numaranız eklenmedi. Ayarlar → Telefon numarası bölümünden yeniden başlayın.";
+"screen_phone_number_link_expired" = "Bağlantının süresi doldu. Yeniden başlayın.";
+"screen_phone_number_taken" = "Bu numara 7 günden kısa süre önce başka bir Spiral hesabına eklendi, bu yüzden henüz buraya taşınamaz. Daha sonra tekrar deneyin.";
+
+/* The assistant's card when the person's number was confirmed on another account (`phone_number_moved`, ADR-0100). The body names the Settings row above. */
+"notice_phone_number_moved_title" = "Numaranız başka bir hesaba geçti";
+"notice_phone_number_moved_body" = "Telefon numaranız başka bir Spiral hesabında onaylandı, bu yüzden sizinkinden kaldırıldı. Artık sizi bu numarayla bulamazlar. Numara hâlâ sizinse 7 gün sonra Ayarlar → Telefon numarası bölümünden yeniden ekleyebilirsiniz.";
+
+/* AGENT-PLATFORM (1.0.5): Element's strings the Calls tab shows, still English in Element's own table; in the words of Spiral's call strings. */
+"action_delete" = "Sil";
+"action_voice_call" = "Sesli arama";
+"action_video_call" = "Görüntülü arama";
+"common_group_call_in_progress" = "Grup araması sürüyor";
+"common_call_declined" = "Arama reddedildi";
+"common_call_you_declined" = "Bir aramayı reddettiniz";
+
+/* A chat that nobody else is in: whoever left or never came, whatever their gender (approved 2026-12-23). */
+"common_empty_chat" = "Boş sohbet";
+"common_empty_chat_was" = "%1$@ (sohbette değil)";
+
+/* Upstream dropped these words though their English is the same (lost-translations.py). */
+"a11y_poll" = "Anket";
+"rich_text_editor_url_placeholder" = "Bağlantı";
+"screen_home_tab_chats" = "Sohbetler";
+"screen_room_attachment_source_poll" = "Anket";
+"screen_roomlist_main_space_title" = "Sohbetler";
+"screen_roomlist_mark_as_read" = "Okundu olarak işaretle";
+"screen_key_backup_disable_confirmation_action_turn_off" = "Sil";

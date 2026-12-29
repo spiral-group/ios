@@ -15,10 +15,12 @@ typealias InvitePeopleScreenViewModelType = StateStoreViewModelV2<InvitePeopleSc
 
 /// The caller's personal invite link: share it, see the seats left, and
 /// see who came through it. Ten seats, for good — no re-issue (the
-/// operator, 2026-10-06).
+/// operator, 2026-10-06) — but for the accounts whose link has no limit (1.0.5).
 class InvitePeopleScreenViewModel: InvitePeopleScreenViewModelType, InvitePeopleScreenViewModelProtocol {
     private let userSession: UserSessionProtocol
     private let userIndicatorController: UserIndicatorControllerProtocol
+    /// Of an unlimited link (1.0.5).
+    private var people: InvitedPeople?
     
     private let actionsSubject: PassthroughSubject<InvitePeopleScreenViewModelAction, Never> = .init()
     var actionsPublisher: AnyPublisher<InvitePeopleScreenViewModelAction, Never> {
@@ -44,6 +46,11 @@ class InvitePeopleScreenViewModel: InvitePeopleScreenViewModelType, InvitePeople
             actionsSubject.send(.openUser(userID: user.id))
         case .retry:
             Task { await load() }
+        case .showEveryone:
+            guard let people else { return }
+            actionsSubject.send(.showEveryone(people))
+        case .retryEveryone:
+            people?.loadMore()
         }
     }
     
@@ -62,6 +69,7 @@ class InvitePeopleScreenViewModel: InvitePeopleScreenViewModelType, InvitePeople
         
         let inviteRead = await service.fetchMyInvite()
         if case .success(let invite) = inviteRead {
+            if invite.isUnlimited { readPeople(from: service) }
             state.invite = invite
         }
         
@@ -84,6 +92,7 @@ class InvitePeopleScreenViewModel: InvitePeopleScreenViewModelType, InvitePeople
             return
         }
         
+        guard people == nil else { return }
         switch await service.fetchMyInviteJoined() {
         case .success(let joined):
             // The backend knows only MXIDs. Show them at once; names and
@@ -101,6 +110,23 @@ class InvitePeopleScreenViewModel: InvitePeopleScreenViewModelType, InvitePeople
         case .failure(let error):
             MXLog.error("Failed loading who joined through the invite link: \(error)")
         }
+    }
+    
+    /// 1.0.5: with an unlimited link anybody may have come, so they are read a page at a time, and only the faces shown here
+    /// ask for their names.
+    private func readPeople(from service: AgentPlatformServiceProtocol) {
+        guard people == nil else { return }
+        let people = InvitedPeople(service: service, clientProxy: userSession.clientProxy)
+        self.people = people
+        people.loadMore()
+        people.statePublisher
+            .sink { [weak self] in self?.state.everyone = $0 }
+            .store(in: &cancellables)
+        people.statePublisher
+            .map { $0.people.prefix(InvitePeopleScreenViewState.newestFaces).map(\.id) }
+            .removeDuplicates()
+            .sink { [weak people] in people?.showFaces($0) }
+            .store(in: &cancellables)
     }
     
     private func fetchProfile(userID: String) async -> UserProfile {

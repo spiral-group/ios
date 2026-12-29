@@ -42,19 +42,73 @@ final class SpiralToolsTimelineWindow {
         case byRoom(RoomRead)
     }
 
+    /// AGENT-PLATFORM (1.0.5): how long after a window whose room read failed the window asks the room once more by
+    /// itself. A quiet room brings no next diff, and the banner would keep the tools of an agent that left.
+    static let reaskDelay: Duration = .seconds(5)
+
     private let ownUserID: String
     private let readRedactedMembership: RedactedMembershipReader
+    private let sleep: @Sendable (Duration) async -> Void
     private var entries: [String: Entry] = [:]
+    /// The newest window handed in, and its number: the re-ask reads the newest, and only the newest may arm it.
+    private var latestItems: [TimelineItemProxy] = []
+    private var generation = 0
+    private var reask: Task<Void, Never>?
+    private var isStopped = false
 
-    init(ownUserID: String, readRedactedMembership: @escaping RedactedMembershipReader) {
+    /// The window's events again, once the re-ask has read them: whoever shows the banner shows them.
+    var onReasked: (([SpiralToolsTimelineEvent]) -> Void)?
+
+    /// `sleep` waits out `reaskDelay`; tests pass one they release.
+    init(ownUserID: String,
+         sleep: @escaping @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) },
+         readRedactedMembership: @escaping RedactedMembershipReader) {
         self.ownUserID = ownUserID
+        self.sleep = sleep
         self.readRedactedMembership = readRedactedMembership
     }
 
     /// The window's events in timeline order. The timeline keeps an item's proxy while the item is unchanged, so an
     /// event is read again only for a new proxy. A local echo, with no event id or JSON yet, waits for the server's.
     /// A membership with no JSON, redacted live, is read by the room; every membership counts, whoever's.
+    ///
+    /// AGENT-PLATFORM (1.0.5): a room read that failed is asked again once by itself, after `reaskDelay`, unless a
+    /// newer window comes first or the room closes (`stop`). The re-ask's own failure waits for the next window: one
+    /// re-ask per window, never a loop.
     func events(of timelineItems: [TimelineItemProxy]) async -> [SpiralToolsTimelineEvent] {
+        reask?.cancel()
+        reask = nil
+        generation += 1
+        let generation = generation
+        latestItems = timelineItems
+        let (events, failed) = await read(timelineItems)
+        if failed, generation == self.generation, !isStopped {
+            armReask()
+        }
+        return events
+    }
+
+    /// No re-ask outlives the room.
+    func stop() {
+        isStopped = true
+        reask?.cancel()
+        reask = nil
+    }
+
+    private func armReask() {
+        let sleep = sleep
+        reask = Task { [weak self] in
+            await sleep(Self.reaskDelay)
+            guard !Task.isCancelled, let self else { return }
+            let (events, _) = await read(latestItems)
+            guard !Task.isCancelled, !isStopped else { return }
+            reask = nil
+            onReasked?(events)
+        }
+    }
+
+    /// The window's events, and whether a room read among them failed.
+    private func read(_ timelineItems: [TimelineItemProxy]) async -> ([SpiralToolsTimelineEvent], Bool) {
         var kept: [String: Entry] = [:]
         var readings: [Reading] = []
         for timelineItem in timelineItems {
@@ -72,6 +126,7 @@ final class SpiralToolsTimelineWindow {
         // Kept before any wait, so a later call sees this window's readings whichever call finishes first.
         entries = kept
         var events: [SpiralToolsTimelineEvent] = []
+        var failed = false
         for reading in readings {
             switch reading {
             case .read(let event):
@@ -86,10 +141,11 @@ final class SpiralToolsTimelineWindow {
                     // so the timeline's next diff asks the room again.
                     forget(roomRead)
                     events.append(roomRead.unsettled)
+                    failed = true
                 }
             }
         }
-        return events
+        return (events, failed)
     }
 
     /// Lets go of a failed room read, unless a later window has already put another reading in its place.

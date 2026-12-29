@@ -20,6 +20,7 @@ struct ReadMarkerRoomTimelineView: View {
                 .font(.compound.bodyXSSemibold)
                 .foregroundColor(.compound.textLinkExternal) // AGENT-PLATFORM (Brief 0083, question 357): textActionAccent reads 4.65:1 on the dark surface, which the audit fails
                 .chatBackgroundChip() // AGENT-PLATFORM (Brief 0083, question 357)
+                .accessibilityElement(children: .combine) // AGENT-PLATFORM (1.0.5): the element is the chip, as the day line's.
             
             rule
         }

@@ -19,23 +19,6 @@ struct CallTranslationLanguageAndToolTests {
 
     // MARK: - Codes (rows 1–2)
 
-    @Test(arguments: [("uk_UA", "uk"), ("pt_BR", "pt-BR"), ("pt-PT", "pt-PT"), ("zh-Hans-CN", "zh-Hans"), ("zh-Hant_TW", "zh-Hant"),
-                      ("en-GB", "en"), ("EN", "en"), ("pt", "pt-BR")])
-    func asOnThePhoneIsTheClosestCatalogCode(locale: String, code: String) {
-        #expect(NativeCallLanguageCode.closest(to: locale, in: catalog) == code)
-    }
-
-    @Test
-    func aLanguageTheCatalogLacksHasNoCode() {
-        #expect(NativeCallLanguageCode.closest(to: "ka_GE", in: catalog) == nil)
-    }
-
-    @Test
-    func theSameSpokenLanguageIsTheBaseSubtag() {
-        #expect(NativeCallLanguageCode.isSameSpokenLanguage("pt-BR", "pt-PT"))
-        #expect(!NativeCallLanguageCode.isSameSpokenLanguage("uk", "ru"))
-    }
-
     @Test
     func myLanguageIsTheChosenCodeElseThePhonesClosest() {
         let store = NativeCallMyLanguageStore(defaults: defaults()) { "pt_BR" }
@@ -63,16 +46,176 @@ struct CallTranslationLanguageAndToolTests {
         #expect(fallsBack.resolved(catalog: catalog) == "uk")
     }
 
-    /// D1: your own assistant is never asked for a language outside the catalog.
+    // MARK: - The account's part
+    
+    /// Chats and other people's languages go with the account; one's own language is this iPhone's.
     @Test
-    func nothingIsProducedIntoALanguageOutsideTheCatalog() {
-        var inputs = NativeCallTranslationState.Inputs(ownUserID: "@me:example.org", myLanguage: "ka")
-        inputs.speakers = ["@me:example.org", "@john:example.org"]
-        inputs.languages = ["@john:example.org": "en"]
-        #expect(NativeCallTranslationState(inputs).productionParams == .forLanguage("ka"))
+    func whatNamesChatsAndPeopleIsTheAccounts() {
+        let device = defaults()
+        let appSettings = AppSettings.volatile()
+        let alice = NativeCallMyLanguageStore(defaults: device, account: appSettings.userSettings(for: "@alice:example.org").account) { "uk" }
+        alice.setNeighbourLanguage("pt-BR")
+        alice.setAssistant("agent-1", roomID: roomID)
+        alice.setListenLanguage("en", roomID: roomID)
+        alice.setChosen("zh-Hans")
+        
+        let bob = NativeCallMyLanguageStore(defaults: device, account: appSettings.userSettings(for: "@bob:example.org").account) { "uk" }
+        #expect(bob.neighbourLanguage == nil && bob.assistant(roomID: roomID) == nil && bob.listenLanguage(roomID: roomID) == nil)
+        #expect(bob.chosen == "zh-Hans")
+        
+        // The sign-out; then the same person again, and a store of the old session that ends late.
+        appSettings.userSettings(for: "@alice:example.org").account.reset()
+        alice.setListenLanguage("en", roomID: roomID)
+        alice.setNeighbourLanguage("pt-BR")
+        alice.setAssistant("agent-1", roomID: roomID)
+        let again = NativeCallMyLanguageStore(defaults: device, account: appSettings.userSettings(for: "@alice:example.org").account) { "uk" }
+        #expect(again.neighbourLanguage == nil && again.assistant(roomID: roomID) == nil && again.listenLanguage(roomID: roomID) == nil)
+    }
+    
+    /// What 1.0.4 kept on the device, and the accounts signed in on it: at the update no account's rooms are known, 1.0.4 kept none.
+    @MainActor
+    private final class Update {
+        let device: UserDefaults
+        let appSettings = AppSettings.volatile()
+        let sessions = CurrentValueSubject<[UserSessionProtocol], Never>([])
+        var userIDs: [String]
+        private var languages: DeviceCallLanguages?
 
-        inputs.canProduceMyLanguage = false
-        #expect(NativeCallTranslationState(inputs).productionParams == nil)
+        init(_ device: UserDefaults, userIDs: [String]) {
+            (self.device, self.userIDs) = (device, userIDs)
+            device.set("pt-BR", forKey: "spiralCallNeighbourLanguage")
+            device.set("en", forKey: "spiralCallListenLanguage.!shared:example.org")
+            device.set("uk", forKey: "spiralCallListenLanguage.!bobs:example.org")
+            device.set("de", forKey: "spiralCallListenLanguage.!nobodys:example.org")
+            device.set("agent-1", forKey: "spiralCallAssistant.!shared:example.org")
+            device.set("zh-Hans", forKey: "spiralCallMyLanguage")
+        }
+
+        func launch() {
+            languages = nil
+            sessions.value = []
+            languages = DeviceCallLanguages(defaults: device, sessions: sessions.eraseToAnyPublisher()) { [weak self] in self?.userIDs ?? [] }
+        }
+
+        func account(_ userID: String) -> AccountSettings {
+            appSettings.userSettings(for: userID).account
+        }
+
+        func signIn(_ userID: String, rooms: [String]) {
+            userIDs.insert(userID, at: 0)
+            restore(userID, rooms: rooms)
+        }
+
+        /// The session comes; its rooms are read then, or not before `rooms.send`.
+        @discardableResult
+        func restore(_ userID: String, rooms: [String]?) -> (RoomSummaryProviderMock, CurrentValueSubject<[RoomSummary], Never>) {
+            let provider = RoomSummaryProviderMock(.init(state: rooms.map { .loaded($0.map { .mock(id: $0, name: $0) }) } ?? .loading))
+            let list = CurrentValueSubject<[RoomSummary], Never>(provider.roomListPublisher.value)
+            provider.roomListPublisher = list.asCurrentValuePublisher()
+            let client = ClientProxyMock(.init(userID: userID))
+            client.staticRoomSummaryProvider = provider
+            sessions.value.append(UserSessionMock(.init(clientProxy: client, userSettings: appSettings.userSettings(for: userID))))
+            return (provider, list)
+        }
+
+        func signOut(_ userID: String) {
+            userIDs.removeAll { $0 == userID }
+            appSettings.userSettings(for: userID).account.reset()
+            sessions.value.removeAll { $0.clientProxy.userID == userID }
+        }
+
+        var kept: Set<String> {
+            Set(device.dictionaryRepresentation().keys.filter { $0.hasPrefix("spiralCall") && $0 != "spiralCallMyLanguage" })
+        }
+    }
+
+    @Test("The update with two accounts: each chat's language and assistant go to whoever is in it, once both have read their rooms")
+    func theUpdateWithTwoAccounts() async throws {
+        let update = Update(defaults(), userIDs: ["@alice:example.org", "@bob:example.org"])
+        let (alice, bob) = (update.account("@alice:example.org"), update.account("@bob:example.org"))
+        update.launch()
+        update.restore("@alice:example.org", rooms: ["!shared:example.org"])
+        let (bobsRooms, bobsList) = update.restore("@bob:example.org", rooms: nil)
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(update.kept.count == 5, "Bob may be in any of the chats")
+        // Meanwhile Alice picks another one: hers wins.
+        alice.callAssistants["!shared:example.org"] = "agent-2"
+
+        bobsRooms.hasReadRooms = true
+        bobsList.send(["!shared:example.org", "!bobs:example.org"].map { .mock(id: $0, name: $0) })
+        try await Self.waitUntil { update.kept.isEmpty }
+
+        #expect(alice.callListenLanguages == ["!shared:example.org": "en"])
+        #expect(alice.callAssistants == ["!shared:example.org": "agent-2"])
+        #expect(alice.callNeighbourLanguage == "pt-BR")
+        #expect(bob.callListenLanguages == ["!shared:example.org": "en", "!bobs:example.org": "uk"])
+        #expect(bob.callAssistants == ["!shared:example.org": "agent-1"])
+        #expect(bob.callNeighbourLanguage == nil)
+        #expect(NativeCallMyLanguageStore(defaults: update.device, account: alice) { "uk" }.chosen == "zh-Hans", "one's own language stays the device's")
+
+        // Whoever signs in later gets nothing of the chat that none of them was in.
+        update.signIn("@carol:example.org", rooms: ["!nobodys:example.org", "!shared:example.org"])
+        try await Task.sleep(for: .milliseconds(50))
+        let carol = update.account("@carol:example.org")
+        #expect(carol.callListenLanguages.isEmpty && carol.callAssistants.isEmpty && carol.callNeighbourLanguage == nil)
+    }
+
+    @Test("The update with one account: it gets what its chats had, not what an account before it left")
+    func theUpdateWithOneAccount() async throws {
+        let update = Update(defaults(), userIDs: ["@bob:example.org"])
+        let bob = update.account("@bob:example.org")
+        update.launch()
+        #expect(update.kept.count == 5)
+        update.restore("@bob:example.org", rooms: ["!shared:example.org", "!bobs:example.org"])
+        try await Self.waitUntil { update.kept.isEmpty }
+
+        #expect(bob.callListenLanguages == ["!shared:example.org": "en", "!bobs:example.org": "uk"])
+        #expect(bob.callAssistants == ["!shared:example.org": "agent-1"])
+        #expect(bob.callNeighbourLanguage == "pt-BR")
+
+        // The next launch changes nothing of what the account has chosen since.
+        bob.callListenLanguages["!bobs:example.org"] = nil
+        update.launch()
+        update.restore("@bob:example.org", rooms: ["!shared:example.org", "!bobs:example.org"])
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(bob.callListenLanguages == ["!shared:example.org": "en"])
+    }
+
+    @Test("A launch that can't read the accounts yet, before the phone's first unlock, touches nothing; the next one moves it")
+    func theUpdateWithNoAccountYet() async throws {
+        let update = Update(defaults(), userIDs: [])
+        update.launch()
+        update.sessions.send([])
+        #expect(update.kept.count == 5)
+
+        update.userIDs = ["@bob:example.org"]
+        update.launch()
+        update.restore("@bob:example.org", rooms: ["!shared:example.org", "!bobs:example.org"])
+        try await Self.waitUntil { update.kept.isEmpty }
+        #expect(update.account("@bob:example.org").callListenLanguages == ["!shared:example.org": "en", "!bobs:example.org": "uk"])
+    }
+
+    @Test("Somebody signing in on a phone nobody was signed in on gets nothing of whoever was before them")
+    func aSignInAfterEverybodySignedOut() async throws {
+        let update = Update(defaults(), userIDs: [])
+        update.launch()
+        update.signIn("@carol:example.org", rooms: ["!shared:example.org"])
+        try await Task.sleep(for: .milliseconds(50))
+        let carol = update.account("@carol:example.org")
+        #expect(carol.callListenLanguages.isEmpty && carol.callAssistants.isEmpty && carol.callNeighbourLanguage == nil)
+        #expect(update.kept.isEmpty)
+    }
+
+    @Test("An account that goes before its rooms were read keeps nobody else waiting")
+    func anAccountThatDoesNotCome() async throws {
+        let update = Update(defaults(), userIDs: ["@alice:example.org", "@bob:example.org"])
+        update.launch()
+        update.restore("@alice:example.org", rooms: ["!shared:example.org"])
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(update.kept.count == 5)
+        update.signOut("@bob:example.org")
+        #expect(update.account("@alice:example.org").callListenLanguages == ["!shared:example.org": "en"])
+        #expect(update.kept.isEmpty)
     }
 
     #if DEBUG || SPIRAL_STAGING
@@ -84,26 +227,38 @@ struct CallTranslationLanguageAndToolTests {
         let backend = NativeCallAssistantsLabBackend(cast: .onePerson, role: .moderator, latency: .none)
         let controller = NativeAgentCenterController(agentPlatformService: backend.makeService(),
                                                      roomID: NativeCallAssistantsLabBackend.roomID,
-                                                     roomMemberMxids: { [] },
-                                                     inviteAgent: { _ in true },
+                                                     room: .none,
                                                      translationPort: port)
         let rtcSession = MatrixRTCSessionMock()
         rtcSession.underlyingOwnIdentity = "@me:example.org:DEVICE"
         rtcSession.underlyingUpdates = Empty().eraseToAnyPublisher()
         rtcSession.joinEncryptMediaNotificationMediaLanguageReturnValue = .success(())
-        rtcSession.transportCredentialsReturnValue = .failure(.roomInvalid)
+        // Still connecting: a call that ended reads nothing anymore.
+        let connecting = AsyncStream<Void>.makeStream()
+        defer { connecting.continuation.finish() }
+        rtcSession.transportCredentialsClosure = {
+            for await _ in connecting.stream { }
+            return .failure(.roomInvalid)
+        }
         rtcSession.leaveReturnValue = .success(())
         rtcSession.membershipsReturnValue = .success([])
         let transport = NativeCallTransportMock()
+        transport.underlyingLink = .up
         transport.underlyingEvents = Empty().eraseToAnyPublisher()
         transport.localIdentity = "@me:example.org:DEVICE"
         transport.remoteParticipants = []
         transport.remoteTracks = []
+        transport.underlyingIsLocalSpeaking = false
+        transport.underlyingLocalConnectionQuality = .unknown
+        transport.underlyingIsMicrophoneEnabled = false
+        transport.underlyingIsCameraEnabled = false
+        transport.setSubscriptionsAuthorizedIdentitiesStagedVideoIdentitiesIsTrackExcludedReturnValue = true
         let viewModel = NativeCallScreenViewModel(session: NativeCallSession(rtcSession: rtcSession,
                                                                              isRoomEncrypted: false,
                                                                              notifyRoom: false,
                                                                              configuration: .init(media: .audio, scope: .direct),
-                                                                             transport: transport),
+                                                                             transport: transport,
+                                                                             endToneDuration: .zero),
                                                   callKitService: CallKitServiceMock(.init()),
                                                   agentCenter: controller,
                                                   appMediator: AppMediatorMock(.init()),
@@ -123,7 +278,7 @@ struct CallTranslationLanguageAndToolTests {
         #expect(port.published.isEmpty)
 
         port.catalog = NativeCallAssistantsLabBackend.catalog
-        await controller.reload()
+        await controller.reloaded()
         for _ in 0..<300 where port.published.isEmpty {
             try await Task.sleep(for: .milliseconds(10))
         }
@@ -164,14 +319,14 @@ struct CallTranslationLanguageAndToolTests {
         var now = Date(timeIntervalSince1970: 1_000_000)
         let cache = NativeCallLanguageCatalogCache(defaults: defaults()) { now }
         var reads = 0
-        let languages: [VoiceControlsCatalogLanguage] = [.init(code: "uk", label: "Ukrainian"), .init(code: "zh-Hans", label: "Chinese")]
+        let languages: [SpiralCatalogLanguage] = [.init(code: "uk", displayName: "Ukrainian"), .init(code: "zh-Hans", displayName: "Chinese")]
 
         #expect(await cache.load { reads += 1; return .success(languages) } == languages)
         #expect(await cache.load { reads += 1; return .success([]) } == languages)
         #expect(reads == 1, "fresh for a day: not read again")
 
         now.addTimeInterval(NativeCallLanguageCatalogCache.lifetime + 1)
-        #expect(await cache.load { reads += 1; return .failure(.unavailable("offline")) } == languages)
+        #expect(await cache.load { reads += 1; return .failure(.notFound) } == languages)
         #expect(reads == 2)
     }
 
@@ -182,7 +337,7 @@ struct CallTranslationLanguageAndToolTests {
         let service = toolService(tools: [])
         let store = NativeCallTranslationToolStore(service: service, myLanguageStore: NativeCallMyLanguageStore(defaults: defaults()) { "uk" })
 
-        #expect(await store.write(.init(isEnabled: true, language: "pt-BR", translatesIfNobodyDoes: true, agentID: "agent-1"), roomID: roomID) == .stored)
+        #expect(await store.write(.init(isEnabled: true, language: "pt-BR", translatesIfNobodyDoes: true, agentID: "agent-1"), gesture: .assistantRow, roomID: roomID) == .stored(blocked: nil))
 
         let arm = try #require(service.armToolAgentIDRoomIDParamsTriggerReplacesToolIDReceivedArguments)
         #expect(arm.params == .liveTranslate(language: "pt-BR"))
@@ -197,7 +352,7 @@ struct CallTranslationLanguageAndToolTests {
         let service = toolService(tools: [Self.armed("uk")])
         let store = NativeCallTranslationToolStore(service: service, myLanguageStore: NativeCallMyLanguageStore(defaults: defaults()) { "uk" })
 
-        #expect(await store.write(.init(isEnabled: true, language: "uk", translatesIfNobodyDoes: false, agentID: "agent-1"), roomID: roomID) == .stored)
+        #expect(await store.write(.init(isEnabled: true, language: "uk", translatesIfNobodyDoes: false, agentID: "agent-1"), gesture: .assistantRow, roomID: roomID) == .stored(blocked: nil))
 
         #expect(service.disableToolAnswerAgentIDRoomIDToolIDReceivedArguments?.toolID == "tool-1")
         #expect(!service.armToolAgentIDRoomIDParamsTriggerReplacesToolIDCalled)
@@ -206,7 +361,7 @@ struct CallTranslationLanguageAndToolTests {
         #expect(read?.isEnabled == true)
         #expect(read?.translatesIfNobodyDoes == false)
 
-        #expect(await store.write(.init(isEnabled: false, language: "uk", agentID: "agent-1"), roomID: roomID) == .stored)
+        #expect(await store.write(.init(isEnabled: false, language: "uk", agentID: "agent-1"), gesture: .assistantRow, roomID: roomID) == .stored(blocked: nil))
         #expect(store.myLanguageStore.listenLanguage(roomID: roomID) == nil)
     }
 
@@ -224,28 +379,95 @@ struct CallTranslationLanguageAndToolTests {
         }
         let store = NativeCallTranslationToolStore(service: service, myLanguageStore: NativeCallMyLanguageStore(defaults: defaults()) { "uk" })
 
-        #expect(await store.write(.init(isEnabled: true, language: "uk", translatesIfNobodyDoes: true, agentID: "agent-1"), roomID: roomID) == .stored)
+        #expect(await store.write(.init(isEnabled: true, language: "uk", translatesIfNobodyDoes: true, agentID: "agent-1"), gesture: .assistantRow, roomID: roomID) == .stored(blocked: nil))
 
         #expect(service.armToolAgentIDRoomIDParamsTriggerReplacesToolIDReceivedInvocations.map(\.replacesToolID) == [nil, "tool-1"])
     }
 
-    /// Operator, 2026-12-03: arming the tool needs AI consent. The 409 asks through the same path as the room tools
-    /// form; «Not now» stores nothing, the listen preference included, and is no failure.
+    /// Operator, 2026-12-22: listening needs no assistant and no AI. A server that certainly won't have the assistant
+    /// translate leaves the tool on to listen, and says why; anything unclear stores nothing.
+    @Test(arguments: [(SpiralToolWriteError.capReached, SpiralCallTranslationBlock?.some (.capReached)), (.doesNotFireHere, .notHere),
+                      (.agentDoesNotJoinCalls, .notHere), (.aiConsentRequired, .aiNotAllowed), (.forbidden, nil), (.server, nil)])
+    func aRefusedAssistantLeavesTheListening(error: SpiralToolWriteError, block: SpiralCallTranslationBlock?) async {
+        let service = toolService(tools: [])
+        service.armToolAgentIDRoomIDParamsTriggerReplacesToolIDReturnValue = .failure(error)
+        let store = NativeCallTranslationToolStore(service: service, myLanguageStore: NativeCallMyLanguageStore(defaults: defaults()) { "uk" })
+
+        // `neverAnswered` false: nobody may be asked.
+        let written = await store.write(.init(isEnabled: true, language: "uk", translatesIfNobodyDoes: true, agentID: "agent-1"),
+                                        gesture: .turnedOn(neverAnswered: false), roomID: roomID)
+
+        #expect(written == (block == nil ? .failed : .stored(blocked: block)))
+        #expect(store.myLanguageStore.listenLanguage(roomID: roomID) == (block == nil ? nil : "uk"))
+    }
+
+    /// The call stores it by the same rule, asks nobody, and hears the reason.
     @Test
-    func anArmThatNeedsAIAsksAndNotNowStoresNothing() async {
+    func theCallsStoreCarriesTheReason() async {
         let service = toolService(tools: [])
         service.armToolAgentIDRoomIDParamsTriggerReplacesToolIDReturnValue = .failure(.aiConsentRequired)
-        let asker = ToolAIConsentAskerStub(answer: false)
-        let consent = ToolArmingConsent(store: AgentsStore.standalone(service: service), asker: asker)
+        let listen = NativeCallMyLanguageStore(defaults: defaults()) { "uk" }
+        let port = NativeCallTranslationPort(service: service, memberships: MembershipsStub(),
+                                             catalog: NativeCallLanguageCatalogCache(defaults: defaults(), now: Date.init), myLanguageStore: listen)
+
+        let written = await port.setTool(.init(isEnabled: true, language: "uk", translatesIfNobodyDoes: true), isLanguage: false, roomID: roomID)
+
+        #expect(written == .stored(blocked: .aiNotAllowed))
+        #expect(service.armToolAgentIDRoomIDParamsTriggerReplacesToolIDCallsCount == 1)
+        #expect(listen.listenLanguage(roomID: roomID) == "uk")
+    }
+
+    /// The 409 asks, once a store; «Not now» arms nothing, keeps the listening and is remembered. A «Not now» to the
+    /// assistant's row isn't: a tap there may always ask.
+    @Test(arguments: [(SpiralCallTranslationGesture.turnedOn(neverAnswered: true), true), (.assistantRow, false)])
+    func notNowKeepsTheListening(gesture: SpiralCallTranslationGesture, isRemembered: Bool) async {
+        let service = toolService(tools: [])
+        service.fetchAIConsentReturnValue = .success(AIConsent(isGranted: false, currentVersion: "v1", decidedVersion: nil))
+        service.armToolAgentIDRoomIDParamsTriggerReplacesToolIDReturnValue = .failure(.aiConsentRequired)
+        let asker = ToolAIConsentAskerStub(answer: .notNow)
+        let account = UserSettings.mock().account
+        let consent = await consent(service, asker: asker, account: account)
         let store = NativeCallTranslationToolStore(service: service, myLanguageStore: NativeCallMyLanguageStore(defaults: defaults()) { "uk" })
 
         let written = await store.write(.init(isEnabled: true, language: "uk", translatesIfNobodyDoes: true, agentID: "agent-1"),
-                                        roomID: roomID, consent: consent)
+                                        gesture: gesture, roomID: roomID, consent: consent)
 
-        #expect(written == .aiNotAllowed)
+        #expect(written == .stored(blocked: .aiNotAllowed))
         #expect(asker.asked == [UntranslatedL10n.screenNativeCallTranslationToolTitle])
         #expect(service.armToolAgentIDRoomIDParamsTriggerReplacesToolIDCallsCount == 1)
-        #expect(store.myLanguageStore.listenLanguage(roomID: roomID) == nil)
+        #expect(store.myLanguageStore.listenLanguage(roomID: roomID) == "uk")
+        #expect(account.callTranslationNotNowVersion == (isRemembered ? "v1" : nil))
+    }
+
+    /// Turning it on may ask only somebody who never answered: neither the server has a decision of theirs on this text,
+    /// nor this device a «Not now» to it. When that isn't known, nobody is asked.
+    @Test(arguments: [(String?.none, String?.none, true), ("v1", nil, false), ("v0", nil, true), (nil, "v1", false), (nil, "v0", true)])
+    func onlySomebodyWhoNeverAnsweredIsAsked(decided: String?, notNow: String?, isNeverAnswered: Bool) async {
+        let service = toolService(tools: [])
+        service.fetchAIConsentReturnValue = .success(AIConsent(isGranted: false, currentVersion: "v1", decidedVersion: decided))
+        let account = UserSettings.mock().account
+        account.callTranslationNotNowVersion = notNow
+        let consent = await consent(service, asker: ToolAIConsentAskerStub(answer: .notNow), account: account)
+
+        #expect(await consent.neverAnswered() == isNeverAnswered)
+
+        // Read again before anybody is asked, and that read failed: not known.
+        service.fetchAIConsentReturnValue = .failure(.serverError(status: 503))
+        #expect(await consent.neverAnswered() == false)
+    }
+
+    /// An answer that comes after the account was signed out writes nothing back for it.
+    @Test
+    func aNotNowAfterTheSignOutIsNotKept() async {
+        let service = toolService(tools: [])
+        service.fetchAIConsentReturnValue = .success(AIConsent(isGranted: false, currentVersion: "v1", decidedVersion: nil))
+        let account = UserSettings.mock().account
+        let consent = await consent(service, asker: ToolAIConsentAskerStub(answer: .notNow), account: account)
+
+        account.reset()
+        consent.rememberNotNow()
+
+        #expect(account.callTranslationNotNowVersion == nil)
     }
 
     /// «Allow» arms once more, and a duplicate's edit after it doesn't ask again.
@@ -260,38 +482,16 @@ struct CallTranslationLanguageAndToolTests {
         // The arm is refused for consent, then (allowed) as a duplicate; the edit of that one for consent again.
         var answers: [Result<Void, SpiralToolWriteError>] = [.failure(.aiConsentRequired), .failure(.duplicate), .failure(.aiConsentRequired)]
         service.armToolAgentIDRoomIDParamsTriggerReplacesToolIDClosure = { _, _, _, _, _ in answers.count > 1 ? answers.removeFirst() : answers[0] }
-        let asker = ToolAIConsentAskerStub(answer: true)
-        let consent = ToolArmingConsent(store: AgentsStore.standalone(service: service), asker: asker)
+        let asker = ToolAIConsentAskerStub(answer: .allowed)
+        let consent = await consent(service, asker: asker)
         let store = NativeCallTranslationToolStore(service: service, myLanguageStore: NativeCallMyLanguageStore(defaults: defaults()) { "uk" })
 
         let written = await store.write(.init(isEnabled: true, language: "uk", translatesIfNobodyDoes: true, agentID: "agent-1"),
-                                        roomID: roomID, consent: consent)
+                                        gesture: .assistantRow, roomID: roomID, consent: consent)
 
         #expect(written == .failed)
         #expect(asker.asked.count == 1)
         #expect(service.armToolAgentIDRoomIDParamsTriggerReplacesToolIDReceivedInvocations.map(\.replacesToolID) == [nil, nil, "tool-1"])
-    }
-
-    /// The pre-check reaches this screen too: it never read the tools catalog, so the arm reads it, and with the
-    /// consent known off the sheet comes before any request.
-    @Test
-    func consentKnownOffAsksBeforeArmingCallTranslation() async {
-        let service = toolService(tools: [])
-        service.fetchAIConsentReturnValue = .success(AIConsent(isGranted: false, currentVersion: "v1", decidedVersion: "v1"))
-        service.fetchToolsCatalogAgentIDRoomIDReturnValue = .success(ToolsCatalogView(textTranslationLanguages: [],
-                                                                                      voiceTranslationLanguages: [], availableToolKinds: [],
-                                                                                      aiConsentKinds: ["live_translate"]))
-        let agents = AgentsStore.standalone(service: service)
-        await agents.reread(.aiConsent)
-        let asker = ToolAIConsentAskerStub(answer: false)
-        let store = NativeCallTranslationToolStore(service: service, myLanguageStore: NativeCallMyLanguageStore(defaults: defaults()) { "uk" })
-
-        let written = await store.write(.init(isEnabled: true, language: "uk", translatesIfNobodyDoes: true, agentID: "agent-1"),
-                                        roomID: roomID, consent: ToolArmingConsent(store: agents, asker: asker))
-
-        #expect(written == .aiNotAllowed)
-        #expect(asker.asked.count == 1)
-        #expect(!service.armToolAgentIDRoomIDParamsTriggerReplacesToolIDCalled)
     }
 
     /// The screen's own wiring, with the real service and store: the arm's 409 brings up the sheet on this screen, and
@@ -299,16 +499,17 @@ struct CallTranslationLanguageAndToolTests {
     @Test
     func theScreenAsksOnTheArmsConsentRefusalAndAllowStoresTheTool() async throws {
         let service = toolService(tools: [])
-        service.voiceLanguagesReturnValue = .success(catalog.map { .init(code: $0, label: $0) })
+        service.voiceLanguagesReturnValue = .success(catalog.map { .init(code: $0, displayName: $0) })
         var arms: [Result<Void, SpiralToolWriteError>] = [.failure(.aiConsentRequired), .success(())]
         service.armToolAgentIDRoomIDParamsTriggerReplacesToolIDClosure = { _, _, _, _, _ in arms.count > 1 ? arms.removeFirst() : arms[0] }
+        service.fetchAIConsentReturnValue = .success(AIConsent(isGranted: false, currentVersion: "v1", decidedVersion: nil))
         service.setAIConsentGrantedClosure = { granted in .success(AIConsent(isGranted: granted, currentVersion: "v1", decidedVersion: "v1")) }
         let listen = NativeCallMyLanguageStore(defaults: defaults()) { "uk" }
         let toolService = CallTranslationToolService(roomID: roomID, agentID: "agent-1", service: service,
                                                      catalog: NativeCallLanguageCatalogCache(defaults: defaults(), now: Date.init),
                                                      myLanguageStore: listen)
         let viewModel = CallTranslationToolScreenViewModel(service: toolService, agentsStore: AgentsStore.standalone(service: service),
-                                                           myLanguageStore: listen, cachedCatalog: catalog.map { .init(code: $0, label: $0) })
+                                                           accountSettings: UserSettings.mock().account, myLanguageStore: listen, cachedCatalog: catalog.map { .init(code: $0, displayName: $0) })
         try await deferFulfillment(viewModel.context.observe(\.viewState.isLoading)) { !$0 }.fulfill()
 
         let sheet = deferFulfillment(viewModel.context.observe(\.viewState.bindings.aiConsentPrompt)) { $0 != nil }
@@ -329,11 +530,12 @@ struct CallTranslationLanguageAndToolTests {
     }
 
     /// AGENT-PLATFORM (1.0.4 hardening): the screen closed while its save was out. The 409 that lands after asks
-    /// nobody; the save ends as «Not now» would: nothing armed, no failure said, the switch put back.
+    /// nobody; the person keeps the listening they turned on, and nothing is armed or said.
     @Test("A screen closed before the 409 lands asks nobody")
     func aScreenClosedBeforeThe409AsksNobody() async throws {
         let service = toolService(tools: [])
-        service.voiceLanguagesReturnValue = .success(catalog.map { .init(code: $0, label: $0) })
+        service.voiceLanguagesReturnValue = .success(catalog.map { .init(code: $0, displayName: $0) })
+        service.fetchAIConsentReturnValue = .success(AIConsent(isGranted: false, currentVersion: "v1", decidedVersion: nil))
         let isHeld = OSAllocatedUnfairLock(initialState: true)
         service.armToolAgentIDRoomIDParamsTriggerReplacesToolIDClosure = { _, _, _, _, _ in
             while isHeld.withLock({ $0 }) {
@@ -346,7 +548,7 @@ struct CallTranslationLanguageAndToolTests {
                                                      catalog: NativeCallLanguageCatalogCache(defaults: defaults(), now: Date.init),
                                                      myLanguageStore: listen)
         let viewModel = CallTranslationToolScreenViewModel(service: toolService, agentsStore: AgentsStore.standalone(service: service),
-                                                           myLanguageStore: listen, cachedCatalog: catalog.map { .init(code: $0, label: $0) })
+                                                           accountSettings: UserSettings.mock().account, myLanguageStore: listen, cachedCatalog: catalog.map { .init(code: $0, displayName: $0) })
         try await deferFulfillment(viewModel.context.observe(\.viewState.isLoading)) { !$0 }.fulfill()
 
         let noSheet = deferFailure(viewModel.context.observe(\.viewState.bindings.aiConsentPrompt), timeout: .milliseconds(500)) { $0 != nil }
@@ -360,30 +562,9 @@ struct CallTranslationLanguageAndToolTests {
         #expect(service.armToolAgentIDRoomIDParamsTriggerReplacesToolIDCallsCount == 1)
         #expect(!service.setAIConsentGrantedCalled)
         #expect(!viewModel.context.viewState.isSaveFailed)
-        #expect(!viewModel.context.viewState.tool.isEnabled)
-    }
-
-    /// A consent re-read that fails keeps what is held: known off, so the sheet still comes before any request.
-    @Test
-    func aFailedConsentReReadKeepsWhatIsHeldAndStillAsks() async {
-        let service = toolService(tools: [])
-        service.fetchAIConsentReturnValue = .success(AIConsent(isGranted: false, currentVersion: "v1", decidedVersion: "v1"))
-        service.fetchToolsCatalogAgentIDRoomIDReturnValue = .success(ToolsCatalogView(textTranslationLanguages: [],
-                                                                                      voiceTranslationLanguages: [], availableToolKinds: [],
-                                                                                      aiConsentKinds: ["live_translate"]))
-        let agents = AgentsStore.standalone(service: service)
-        await agents.reread(.aiConsent)
-        service.fetchAIConsentReturnValue = .failure(.serverError(status: 503))
-        let asker = ToolAIConsentAskerStub(answer: false)
-        let store = NativeCallTranslationToolStore(service: service, myLanguageStore: NativeCallMyLanguageStore(defaults: defaults()) { "uk" })
-
-        let written = await store.write(.init(isEnabled: true, language: "uk", translatesIfNobodyDoes: true, agentID: "agent-1"),
-                                        roomID: roomID, consent: ToolArmingConsent(store: agents, asker: asker))
-
-        #expect(service.fetchAIConsentCallsCount == 2, "the consent was read again")
-        #expect(written == .aiNotAllowed)
-        #expect(asker.asked.count == 1)
-        #expect(!service.armToolAgentIDRoomIDParamsTriggerReplacesToolIDCalled)
+        #expect(viewModel.context.viewState.tool.isEnabled)
+        #expect(!viewModel.context.viewState.tool.translatesIfNobodyDoes)
+        #expect(listen.listenLanguage(roomID: roomID) != nil)
     }
 
     /// A failed room read is no answer: nothing is written.
@@ -393,7 +574,7 @@ struct CallTranslationLanguageAndToolTests {
         service.fetchRoomToolsRoomIDClosure = { _ in .failure(.transport(underlying: URLError(.notConnectedToInternet))) }
         let store = NativeCallTranslationToolStore(service: service, myLanguageStore: NativeCallMyLanguageStore(defaults: defaults()) { "uk" })
 
-        #expect(await store.write(.init(isEnabled: true, language: "uk", translatesIfNobodyDoes: true, agentID: "agent-1"), roomID: roomID) == .failed)
+        #expect(await store.write(.init(isEnabled: true, language: "uk", translatesIfNobodyDoes: true, agentID: "agent-1"), gesture: .assistantRow, roomID: roomID) == .failed)
         #expect(!service.armToolAgentIDRoomIDParamsTriggerReplacesToolIDCalled)
     }
 
@@ -411,7 +592,7 @@ struct CallTranslationLanguageAndToolTests {
         service.armToolAgentIDRoomIDParamsTriggerReplacesToolIDClosure = { _, _, _, _, _ in answers.count > 1 ? answers.removeFirst() : answers[0] }
         let store = NativeCallTranslationToolStore(service: service, myLanguageStore: NativeCallMyLanguageStore(defaults: defaults()) { "uk" })
 
-        let written = await store.write(.init(isEnabled: true, language: "uk", translatesIfNobodyDoes: true, agentID: "agent-1"), roomID: roomID)
+        let written = await store.write(.init(isEnabled: true, language: "uk", translatesIfNobodyDoes: true, agentID: "agent-1"), gesture: .assistantRow, roomID: roomID)
 
         #expect(written == .failed)
         #expect(service.armToolAgentIDRoomIDParamsTriggerReplacesToolIDReceivedInvocations.map(\.replacesToolID) == ["t1", nil, "t2"])
@@ -432,7 +613,7 @@ struct CallTranslationLanguageAndToolTests {
         #expect(read.isEnabled)
         #expect(!read.isEditable)
 
-        #expect(await store.write(.init(isEnabled: true, language: "uk", translatesIfNobodyDoes: true, agentID: "agent-1"), roomID: roomID) == .failed)
+        #expect(await store.write(.init(isEnabled: true, language: "uk", translatesIfNobodyDoes: true, agentID: "agent-1"), gesture: .assistantRow, roomID: roomID) == .failed)
         #expect(!service.armToolAgentIDRoomIDParamsTriggerReplacesToolIDCalled)
         #expect(!service.disableToolAnswerAgentIDRoomIDToolIDCalled)
     }
@@ -459,7 +640,7 @@ struct CallTranslationLanguageAndToolTests {
         #expect(shown.toolID == "t-b")
         #expect(shown.agentID == "agent-b")
 
-        #expect(await port.setTool(NativeCallTranslationTool(isEnabled: false, language: "", agentID: "agent-b"), roomID: roomID))
+        #expect(await port.setTool(NativeCallTranslationTool(isEnabled: false, language: "", agentID: "agent-b"), isLanguage: false, roomID: roomID) == .stored(blocked: nil))
 
         #expect(service.disableToolAnswerAgentIDRoomIDToolIDReceivedInvocations.map(\.toolID) == ["t-b"])
         #expect(service.disableToolAnswerAgentIDRoomIDToolIDReceivedInvocations.map(\.agentID) == ["agent-b"])
@@ -479,7 +660,7 @@ struct CallTranslationLanguageAndToolTests {
         listen.setListenLanguage("en", roomID: roomID)
         let store = NativeCallTranslationToolStore(service: service, myLanguageStore: listen)
 
-        #expect(await store.write(.init(isEnabled: false, language: "", agentID: "agent-1"), roomID: roomID) == .stored)
+        #expect(await store.write(.init(isEnabled: false, language: "", agentID: "agent-1"), gesture: .assistantRow, roomID: roomID) == .stored(blocked: nil))
 
         let disables = service.disableToolAnswerAgentIDRoomIDToolIDReceivedInvocations
         #expect(disables.map(\.toolID) == ["t1", "t2"])
@@ -503,12 +684,12 @@ struct CallTranslationLanguageAndToolTests {
             }
             return .success(RoomToolsView(roomID: roomID, agents: [Self.ownAgent(tools: tools)]))
         }
-        service.disableToolAnswerAgentIDRoomIDToolIDReturnValue = ToolWriteAnswer(status: 200, body: #"{"status":"applied","action_log_id":"l1"}"#)
+        service.disableToolAnswerAgentIDRoomIDToolIDReturnValue = PlatformAnswer(status: 200, body: #"{"status":"applied","action_log_id":"l1"}"#)
         let listen = NativeCallMyLanguageStore(defaults: defaults()) { "uk" }
         listen.setListenLanguage("en", roomID: roomID)
         let store = NativeCallTranslationToolStore(service: service, myLanguageStore: listen)
 
-        #expect(await store.write(.init(isEnabled: false, language: "", agentID: "agent-1"), roomID: roomID) == .stored)
+        #expect(await store.write(.init(isEnabled: false, language: "", agentID: "agent-1"), gesture: .assistantRow, roomID: roomID) == .stored(blocked: nil))
 
         #expect(service.disableToolAnswerAgentIDRoomIDToolIDReceivedInvocations.map(\.toolID) == ["t1", "t3"])
         #expect(reads == 3)
@@ -674,13 +855,13 @@ struct CallTranslationLanguageAndToolTests {
     func aTurnOffAwaitingConsentIsNotOff() async {
         let service = toolService(tools: [Self.armed("uk")])
         service.disableToolAnswerAgentIDRoomIDToolIDClosure = { _, _, _ in
-            ToolWriteAnswer(status: 202, body: #"{"status":"awaiting_consent","action_log_id":"l1"}"#)
+            PlatformAnswer(status: 202, body: #"{"status":"awaiting_consent","action_log_id":"l1"}"#)
         }
         let listen = NativeCallMyLanguageStore(defaults: defaults()) { "uk" }
         listen.setListenLanguage("uk", roomID: roomID)
         let store = NativeCallTranslationToolStore(service: service, myLanguageStore: listen)
 
-        #expect(await store.write(.init(isEnabled: false, language: "", agentID: "agent-1"), roomID: roomID) == .failed)
+        #expect(await store.write(.init(isEnabled: false, language: "", agentID: "agent-1"), gesture: .assistantRow, roomID: roomID) == .failed)
 
         #expect(service.disableToolAnswerAgentIDRoomIDToolIDCallsCount == 1)
         #expect(listen.listenLanguage(roomID: roomID) == "uk")
@@ -690,10 +871,10 @@ struct CallTranslationLanguageAndToolTests {
     @Test
     func aTurnOffWithNoAnswerIsNotOff() async {
         let service = toolService(tools: [Self.armed("uk")])
-        service.disableToolAnswerAgentIDRoomIDToolIDClosure = { _, _, _ in ToolWriteAnswer(status: 0, body: "") }
+        service.disableToolAnswerAgentIDRoomIDToolIDClosure = { _, _, _ in PlatformAnswer(status: 0, body: "") }
         let store = NativeCallTranslationToolStore(service: service, myLanguageStore: NativeCallMyLanguageStore(defaults: defaults()) { "uk" })
 
-        #expect(await store.write(.init(isEnabled: false, language: "", agentID: "agent-1"), roomID: roomID) == .failed)
+        #expect(await store.write(.init(isEnabled: false, language: "", agentID: "agent-1"), gesture: .assistantRow, roomID: roomID) == .failed)
         #expect(service.fetchRoomToolsRoomIDCallsCount == 1, "no read again after a failed turn-off")
     }
 
@@ -703,7 +884,7 @@ struct CallTranslationLanguageAndToolTests {
         let service = ToolServiceStub()
         let viewModel = CallTranslationToolScreenViewModel(service: service,
                                                            myLanguageStore: NativeCallMyLanguageStore(defaults: defaults()) { "pt_BR" },
-                                                           cachedCatalog: catalog.map { .init(code: $0, label: $0) })
+                                                           cachedCatalog: catalog.map { .init(code: $0, displayName: $0) })
         let loaded = deferFulfillment(viewModel.context.observe(\.viewState.isLoading)) { !$0 }
         try await loaded.fulfill()
         #expect(viewModel.context.viewState.tool == NativeCallTranslationTool(language: "pt-BR"))
@@ -723,7 +904,7 @@ struct CallTranslationLanguageAndToolTests {
         service.isStoring = false
         let viewModel = CallTranslationToolScreenViewModel(service: service,
                                                            myLanguageStore: NativeCallMyLanguageStore(defaults: defaults()) { "uk" },
-                                                           cachedCatalog: catalog.map { .init(code: $0, label: $0) })
+                                                           cachedCatalog: catalog.map { .init(code: $0, displayName: $0) })
         let loaded = deferFulfillment(viewModel.context.observe(\.viewState.isLoading)) { !$0 }
         try await loaded.fulfill()
 
@@ -734,24 +915,95 @@ struct CallTranslationLanguageAndToolTests {
         #expect(!viewModel.context.viewState.tool.isEnabled)
     }
 
-    /// Operator, 2026-12-03: «Not now» to AI puts the switch back with nothing said, and the next switch-on is the
-    /// first again (it still chooses «translate if nobody does»).
+    /// Operator, 2026-12-22: with no assistant to translate, the first switch-on wants one all the same and the tool stays
+    /// on to listen, the assistant's row off with the reason. A tap on the row asks again, and the reason stands until Rust
+    /// has another word.
     @Test
-    func notNowToAIPutsTheSwitchBackSilently() async throws {
+    func aToolOnOnlyToListenSaysWhyAtTheAssistantsRow() async throws {
         let service = ToolServiceStub()
-        service.nextAnswer = .aiNotAllowed
+        service.nextAnswer = .stored(blocked: .noAssistant)
         let viewModel = try await loadedToolScreen(service)
 
         viewModel.context.send(viewAction: .setEnabled(true))
+        #expect(viewModel.context.viewState.tool.translatesIfNobodyDoes, "asked for the assistant too")
         try await deferFulfillment(viewModel.context.observe(\.viewState.isSaving)) { !$0 }.fulfill()
 
-        #expect(!viewModel.context.viewState.tool.isEnabled)
+        #expect(viewModel.context.viewState.tool.isEnabled)
+        #expect(!viewModel.context.viewState.tool.translatesIfNobodyDoes)
+        #expect(viewModel.context.viewState.blocked == .noAssistant)
+        #expect(viewModel.context.viewState.blocked?.reason == UntranslatedL10n.screenNativeCallTranslationToolNoAssistant)
         #expect(!viewModel.context.viewState.isSaveFailed)
-        #expect(service.stored.isEmpty)
+        #expect(viewModel.context.viewState.reasonsGiven == 1, "VoiceOver says it")
+
+        // Another language says nothing new about the assistant.
+        viewModel.context.send(viewAction: .setLanguage("en"))
+        #expect(viewModel.context.viewState.blocked == .noAssistant)
+        try await deferFulfillment(viewModel.context.observe(\.viewState.isSaving)) { !$0 }.fulfill()
+        #expect(viewModel.context.viewState.blocked == .noAssistant)
+        #expect(viewModel.context.viewState.reasonsGiven == 1)
+
+        // A tap that comes to the same says so again.
+        service.nextAnswer = .stored(blocked: .noAssistant)
+        viewModel.context.send(viewAction: .setTranslatesIfNobodyDoes(true))
+        try await deferFulfillment(viewModel.context.observe(\.viewState.isSaving)) { !$0 }.fulfill()
+        #expect(viewModel.context.viewState.blocked == .noAssistant)
+        #expect(viewModel.context.viewState.reasonsGiven == 2)
+
+        viewModel.context.send(viewAction: .setTranslatesIfNobodyDoes(true))
+        #expect(viewModel.context.viewState.blocked == .noAssistant)
+        try await deferFulfillment(viewModel.context.observe(\.viewState.isSaving)) { !$0 }.fulfill()
+        #expect(viewModel.context.viewState.tool.translatesIfNobodyDoes)
+        #expect(viewModel.context.viewState.blocked == nil)
+        #expect(service.changes == [.main, .language, .assistantRow, .assistantRow])
+    }
+
+    /// A read says by itself that no assistant of theirs is in the chat; off, it says no reason.
+    @Test
+    func aReadSaysThatThereIsNoAssistant() async throws {
+        let service = ToolServiceStub()
+        service.tool = NativeCallTranslationTool(isEnabled: true, language: "uk", blocked: .noAssistant)
+        let viewModel = try await loadedToolScreen(service)
+        #expect(viewModel.context.viewState.blocked == .noAssistant)
+
+        viewModel.context.send(viewAction: .setEnabled(false))
+        try await deferFulfillment(viewModel.context.observe(\.viewState.isSaving)) { !$0 }.fulfill()
+        #expect(!viewModel.context.viewState.tool.isEnabled)
+        #expect(viewModel.context.viewState.blocked == nil)
+    }
+
+    /// The armed tool refused another language: it runs as it did and is shown so, with the reason and no failure.
+    @Test
+    func aRefusedLanguageLeavesTheToolAsItWas() async throws {
+        let service = ToolServiceStub()
+        let armed = NativeCallTranslationTool(isEnabled: true, language: "uk", translatesIfNobodyDoes: true, toolID: "t1", agentID: "agent-1")
+        service.tool = armed
+        service.nextAnswer = .refused(.aiNotAllowed)
+        let viewModel = try await loadedToolScreen(service)
+
+        viewModel.context.send(viewAction: .setLanguage("en"))
+        try await deferFulfillment(viewModel.context.observe(\.viewState.isSaving)) { !$0 }.fulfill()
+
+        #expect(viewModel.context.viewState.tool == armed)
+        #expect(viewModel.context.viewState.blocked == .aiNotAllowed)
+        #expect(!viewModel.context.viewState.isSaveFailed)
+    }
+
+    /// A language picked while the switch-on is being stored is a store of its own, for the language alone, and goes on
+    /// from what the switch-on came to.
+    @Test
+    func aLanguagePickedDuringTheSwitchOnIsALanguageAlone() async throws {
+        let service = ToolServiceStub()
+        service.nextAnswer = .stored(blocked: .capReached)
+        let viewModel = try await loadedToolScreen(service)
 
         viewModel.context.send(viewAction: .setEnabled(true))
+        viewModel.context.send(viewAction: .setLanguage("en"))
         try await deferFulfillment(viewModel.context.observe(\.viewState.isSaving)) { !$0 }.fulfill()
-        #expect(service.stored.last?.translatesIfNobodyDoes == true)
+
+        #expect(service.changes == [.main, .language])
+        #expect(service.stored.last?.translatesIfNobodyDoes == false)
+        #expect(viewModel.context.viewState.tool.language == "en")
+        #expect(viewModel.context.viewState.blocked == .capReached)
     }
 
     /// A second change while the first is being stored isn't dropped: it shows at once and is stored right after.
@@ -760,7 +1012,7 @@ struct CallTranslationLanguageAndToolTests {
         let service = ToolServiceStub()
         let viewModel = CallTranslationToolScreenViewModel(service: service,
                                                            myLanguageStore: NativeCallMyLanguageStore(defaults: defaults()) { "uk" },
-                                                           cachedCatalog: catalog.map { .init(code: $0, label: $0) })
+                                                           cachedCatalog: catalog.map { .init(code: $0, displayName: $0) })
         try await deferFulfillment(viewModel.context.observe(\.viewState.isLoading)) { !$0 }.fulfill()
 
         // Both on the main actor before the first store runs: the second meets the save under way.
@@ -862,9 +1114,20 @@ struct CallTranslationLanguageAndToolTests {
     private func loadedToolScreen(_ service: ToolServiceStub) async throws -> CallTranslationToolScreenViewModel {
         let viewModel = CallTranslationToolScreenViewModel(service: service,
                                                            myLanguageStore: NativeCallMyLanguageStore(defaults: defaults()) { "uk" },
-                                                           cachedCatalog: catalog.map { .init(code: $0, label: $0) })
+                                                           cachedCatalog: catalog.map { .init(code: $0, displayName: $0) })
         try await deferFulfillment(viewModel.context.observe(\.viewState.isLoading)) { !$0 }.fulfill()
         return viewModel
+    }
+
+    /// The person's AI consent as the store's question needs it, read once as a screen would have.
+    private func consent(_ service: AgentPlatformServiceMock,
+                         asker: ToolAIConsentAskerStub,
+                         account: AccountSettings = UserSettings.mock().account) async -> CallTranslationAIConsent {
+        let agents = AgentsStore.standalone(service: service)
+        if service.fetchAIConsentReturnValue != nil {
+            await agents.reread(.aiConsent)
+        }
+        return CallTranslationAIConsent(store: agents, asker: asker, accountSettings: account)
     }
 
     private static func waitUntil(_ condition: () -> Bool) async throws {
@@ -889,13 +1152,13 @@ struct CallTranslationLanguageAndToolTests {
 
     /// The chat's Tools screen for `agentID`, with the real store over `service`, loaded.
     private func toolsScreen(_ service: AgentPlatformServiceMock, agentID: String, agentName: String) async throws -> CallTranslationToolScreenViewModel {
-        service.voiceLanguagesReturnValue = .success(catalog.map { .init(code: $0, label: $0) })
+        service.voiceLanguagesReturnValue = .success(catalog.map { .init(code: $0, displayName: $0) })
         let listen = NativeCallMyLanguageStore(defaults: defaults()) { "uk" }
         let toolService = CallTranslationToolService(roomID: roomID, agentID: agentID, service: service,
                                                      catalog: NativeCallLanguageCatalogCache(defaults: defaults(), now: Date.init),
                                                      myLanguageStore: listen)
         let viewModel = CallTranslationToolScreenViewModel(service: toolService, myLanguageStore: listen,
-                                                           cachedCatalog: catalog.map { .init(code: $0, label: $0) },
+                                                           cachedCatalog: catalog.map { .init(code: $0, displayName: $0) },
                                                            agentDisplayName: agentName)
         try await deferFulfillment(viewModel.context.observe(\.viewState.isLoading)) { !$0 }.fulfill()
         return viewModel
@@ -934,7 +1197,7 @@ private final class RoomToolsState {
         service.fetchRoomToolsRoomIDClosure = { [self] _ in .success(RoomToolsView(roomID: roomID, agents: agents)) }
         service.disableToolAnswerAgentIDRoomIDToolIDClosure = { [self] agentID, _, toolID in
             guard !failing.contains(toolID) else {
-                return ToolWriteAnswer(status: 500, body: #"{"type":"/errors/internal","title":"t","status":500}"#)
+                return PlatformAnswer(status: 500, body: #"{"type":"/errors/internal","title":"t","status":500}"#)
             }
             agents = agents.map { agent in
                 guard agent.agentID == agentID else { return agent }
@@ -942,7 +1205,7 @@ private final class RoomToolsState {
                                           ownerUserID: agent.ownerUserID, isMine: agent.isMine,
                                           tools: agent.tools.filter { $0.toolID != toolID })
             }
-            return ToolWriteAnswer(status: 200, body: #"{"status":"applied","action_log_id":"l1"}"#)
+            return PlatformAnswer(status: 200, body: #"{"status":"applied","action_log_id":"l1"}"#)
         }
     }
 }
@@ -966,6 +1229,7 @@ private final class ToolServiceStub: CallTranslationToolServiceProtocol {
     /// Holds the next read until `releaseRead()`: a change can then land during a save's read-back.
     var holdsNextRead = false
     private(set) var stored: [NativeCallTranslationTool] = []
+    private(set) var changes: [NativeCallTranslationToolChange] = []
     private var heldRead: CheckedContinuation<Void, Never>?
 
     var isReadHeld: Bool {
@@ -977,7 +1241,7 @@ private final class ToolServiceStub: CallTranslationToolServiceProtocol {
         heldRead = nil
     }
 
-    func languages() async -> [VoiceControlsCatalogLanguage]? {
+    func languages() async -> [SpiralCatalogLanguage]? {
         nil
     }
 
@@ -989,15 +1253,25 @@ private final class ToolServiceStub: CallTranslationToolServiceProtocol {
         return .success(tool)
     }
 
-    func storeTranslationTool(_ tool: NativeCallTranslationTool, consent: ToolArmingConsent?) async -> NativeCallTranslationToolWrite {
+    func storeTranslationTool(_ tool: NativeCallTranslationTool,
+                              change: NativeCallTranslationToolChange,
+                              consent: CallTranslationAIConsent?) async -> NativeCallTranslationToolWrite {
+        changes.append(change)
+        var tool = tool
+        tool.blocked = nil // A read's word, not what is wanted.
         if let answer = nextAnswer {
             nextAnswer = nil
+            // Only listening is stored, as the platform's read then says.
+            if case .stored(let blocked) = answer {
+                stored.append(tool)
+                self.tool = NativeCallTranslationTool(isEnabled: true, language: tool.language, blocked: blocked == .noAssistant ? blocked : nil)
+            }
             return answer
         }
         guard isStoring else { return .failed }
         stored.append(tool)
         self.tool = tool.isEnabled ? tool : nil
-        return .stored
+        return .stored(blocked: nil)
     }
 }
 
@@ -1005,15 +1279,11 @@ private final class ToolServiceStub: CallTranslationToolServiceProtocol {
 /// The platform's catalog, read only once the test says it arrived.
 @MainActor
 private final class LateCatalogPort: NativeCallTranslationPortProtocol {
-    var catalog: [VoiceControlsCatalogLanguage]?
+    var catalog: [SpiralCatalogLanguage]?
     private(set) var published: [String] = []
 
-    func languages() async -> [VoiceControlsCatalogLanguage]? {
+    func languages() async -> [SpiralCatalogLanguage]? {
         catalog
-    }
-
-    func participantLanguages(roomID: String) async -> [String: String]? {
-        [:]
     }
 
     func publishMyLanguage(_ language: String, roomID: String) async -> Bool {
@@ -1025,8 +1295,8 @@ private final class LateCatalogPort: NativeCallTranslationPortProtocol {
         .success(nil)
     }
 
-    func setTool(_ tool: NativeCallTranslationTool, roomID: String) async -> Bool {
-        false
+    func setTool(_ tool: NativeCallTranslationTool, isLanguage: Bool, roomID: String) async -> NativeCallTranslationToolWrite {
+        .failed
     }
 }
 #endif

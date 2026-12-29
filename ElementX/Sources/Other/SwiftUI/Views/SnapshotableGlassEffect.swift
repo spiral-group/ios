@@ -33,6 +33,20 @@ extension View {
     }
 }
 
+// AGENT-PLATFORM (1.0.5, operator 2026-12-29): the glass of the room's two capsules over the timeline, its header and the
+// block under it.
+@available(iOS 26, *)
+extension Glass {
+    /// The exception to decision 346: in dark, over a blue bubble or a picture, plain glass leaves the text at 3:1. 0.2 of
+    /// the canvas is the least that holds 4.5:1 over the whole capsule.
+    ///
+    /// Snapshots take the plain glass: a tinted one leaves the whole picture empty there, not only the capsule.
+    static func roomCapsule(in colorScheme: ColorScheme) -> Glass {
+        guard colorScheme == .dark, !ProcessInfo.isRunningUnitTests else { return .regular.interactive() }
+        return .regular.tint(.compound.bgCanvasDefault.opacity(0.2)).interactive()
+    }
+}
+
 // AGENT-PLATFORM (1.0.4, operator 2026-12-13): one ink for a bar item's own label.
 extension View {
     /// The ink `ToolbarButton` gives its icons on iOS 26's glass bar, for a bar item it doesn't draw: a text button or

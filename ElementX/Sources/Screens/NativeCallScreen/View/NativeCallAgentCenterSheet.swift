@@ -4,6 +4,7 @@
 
 import Combine
 import Compound
+import MatrixRustSDK
 import SpiralComponents
 import SpiralTokens
 import SwiftUI
@@ -27,7 +28,7 @@ import SwiftUI
 
 enum NativeCallAssistantsRoute: Hashable {
     /// Scenario 9.3 (L5 3.3): which own assistant comes, for this job.
-    case chooser(NativeCallAssistantJob)
+    case chooser(SpiralAssistantJob)
     /// Scenario 8.2 (L5 5.1): the language of the person next to you, for the pocket interpreter.
     case neighbourLanguage
     /// L1 (L5 2.3): the language you hear the call in, which your assistant translates into; in the private call, the
@@ -55,17 +56,19 @@ struct NativeCallAssistantsLayout: Equatable {
     let content: Content
     let showsUnavailableCard: Bool
 
-    init(panel: NativeCallAgentPresentation.Panel) {
-        let isGloballyUnavailable = if case .unavailable = panel.lastError, panel.lastErrorScope == .global { true } else { false }
-        guard panel.isAvailable else {
-            // A read about to start is a read in flight; only an answered failure is "unavailable".
-            let hasFailed = !panel.isLoading && panel.lastError != nil
-            content = hasFailed ? .nothing : .placeholders
-            showsUnavailableCard = hasFailed
-            return
+    init(_ viewState: NativeCallScreenViewState) {
+        let panel = viewState.agents.panel
+        switch viewState.ownAssistantStage {
+        case .loading:
+            content = .placeholders
+            showsUnavailableCard = false
+        case .unavailable:
+            content = .nothing
+            showsUnavailableCard = true
+        case .inCall, .joining, .notInCall, .noAssistant:
+            content = .ready
+            showsUnavailableCard = panel.lastError == .unavailable && panel.lastErrorScope == .global
         }
-        content = .ready
-        showsUnavailableCard = isGloballyUnavailable
     }
 }
 
@@ -189,7 +192,7 @@ struct NativeCallAgentCenterSheet: View {
                                       selected: context.viewState.pickedTranslationLanguage ?? context.viewState.myLanguage,
                                       phoneLanguage: context.viewState.phoneLanguage,
                                       // The catalog is every list's only source (ADR-0094 A.8): placeholders until it is read.
-                                      isLoading: NativeCallAssistantsLayout(panel: agents.panel).content == .placeholders || agents.panel.catalog.isEmpty,
+                                      isLoading: NativeCallAssistantsLayout(context.viewState).content == .placeholders || agents.panel.catalog.isEmpty,
                                       onBack: back,
                                       onClose: close) { language in
             context.send(viewAction: .pickTranslationLanguage(language))

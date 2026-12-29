@@ -445,7 +445,7 @@
 			<string>Album, %1$d items</string>
 		</dict>
 	</dict>
-	<key>screen_agent_detail_verification_banner</key>
+	<key>screen_calls_delete_several_title</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
 		<string>%#@COUNT@</string>
@@ -456,9 +456,25 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>d</string>
 			<key>one</key>
-			<string>%1$d verification request needs you</string>
+			<string>Delete %1$d call?</string>
 			<key>other</key>
-			<string>%1$d verification requests need you</string>
+			<string>Delete these %1$d calls?</string>
+		</dict>
+	</dict>
+	<key>screen_invite_people_invited_total</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@COUNT@</string>
+		<key>COUNT</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>Invited %1$d person</string>
+			<key>other</key>
+			<string>Invited %1$d people</string>
 		</dict>
 	</dict>
 </dict>

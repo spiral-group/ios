@@ -75,7 +75,7 @@ struct SpiralAppActivationTests {
         SpiralAppActivation { clock.now }
     }
 
-    private static let write = SpiralAppCapability.stateSharedWrite.rawValue
+    private static let write = "state.shared.write"
     private nonisolated static let increment = Data(#"{"op":{"incr":{"path":["n"],"by":1}}}"#.utf8)
 
     // MARK: - The touch
@@ -499,7 +499,7 @@ struct SpiralAppActivationTests {
         var expanded = 0
         session.onExpandRequested = { expanded += 1 }
 
-        let reply = await session.answer(method: SpiralAppCapability.uiExpand.rawValue, args: Data(), activation: Self.activation(Clock()))
+        let reply = await session.answer(method: "ui.expand", args: Data(), activation: Self.activation(Clock()))
 
         #expect(reply.contains("rejected"))
         #expect(expanded == 0)
@@ -515,15 +515,15 @@ struct SpiralAppActivationTests {
 
         activation.recordTouch()
         clock.now += 0.1
-        _ = await session.answer(method: SpiralAppCapability.uiExpand.rawValue, args: Data(), activation: activation)
+        _ = await session.answer(method: "ui.expand", args: Data(), activation: activation)
         clock.now += 0.1
-        _ = await session.answer(method: SpiralAppCapability.uiExpand.rawValue, args: Data(), activation: activation)
+        _ = await session.answer(method: "ui.expand", args: Data(), activation: activation)
         #expect(expanded == 1)
 
         clock.now += 0.1
         activation.recordTouch()
         clock.now += 0.1
-        _ = await session.answer(method: SpiralAppCapability.uiExpand.rawValue, args: Data(), activation: activation)
+        _ = await session.answer(method: "ui.expand", args: Data(), activation: activation)
         #expect(expanded == 2, "a new touch is a new request")
     }
 

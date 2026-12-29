@@ -8,6 +8,7 @@
 
 import AVFoundation
 import Combine
+import MatrixRustSDK
 import SwiftUI
 
 // AGENT-PLATFORM (Brief 0063)
@@ -21,17 +22,24 @@ class NativeCallScreenViewModel: NativeCallScreenViewModelType, NativeCallScreen
     private let roomID: String
     /// The account the screen calls as (1.0.4, multi-account iOS-3): a call placed here is that account's in CallKit.
     private let ownUserID: String?
+    /// AGENT-PLATFORM (1.0.5): the other person of a direct chat, whom CallKit may be told of as the phone book has them.
+    private let personID: String?
     /// The CallKit call this screen ends when it stops: the one it was
     /// opened for, then the one it registered (follow-up N1). By room alone
     /// its late teardown took whatever call the room had by then.
     private(set) var callKitID: UUID?
     /// Set by `stop()`: this screen's call is ending, and a registration
     /// from now on is of an ending call.
-    private var isStopping = false
+    private var isStopping = false {
+        didSet { if isStopping { callEnd.hasCome = true } }
+    }
+
+    /// AGENT-PLATFORM (1.0.5): observable, as a question about this call goes with it (``CallStartQuestion``).
+    @Observable final class CallEnd { var hasCome = false }
+    private let callEnd = CallEnd()
 
     var hasCallEnded: Bool {
-        if case .ended = state.callState { return true }
-        return isStopping
+        callEnd.hasCome
     }
 
     private let appMediator: AppMediatorProtocol
@@ -49,6 +57,8 @@ class NativeCallScreenViewModel: NativeCallScreenViewModelType, NativeCallScreen
     /// standing is the opposite bug (a screen that never sleeps).
     private var isHoldingIdleTimer = false
     private let peerSettleDuration: Duration
+    /// What the translation's rules are read on, and what the capsule's events and an ended call's screen wait by.
+    private let clock: SpiralCallClock
     /// The peer's picture, slower to go than `videoTiles`: a brief drop is not their camera going off.
     private var isPeerPictureSettled = false
     @CancellableTask private var peerSettleTask: Task<Void, Never>?
@@ -60,17 +70,18 @@ class NativeCallScreenViewModel: NativeCallScreenViewModelType, NativeCallScreen
     @CancellableTask private var groupFocusTask: Task<Void, Never>?
     // Brief 0085 — translation for everyone.
     private let myLanguageStore: NativeCallMyLanguageStore
+    // What Rust's rules remember of this call, given back at every look (1.0.5); the listening choice's own memory is
+    // the state's (`listeningFollow`).
     /// The last look at the call's translation, to tell what changed.
-    private var lastTranslation: NativeCallTranslationState?
-    /// The stops the documents told (ADR-0094 D6), with the last document of each assistant that left.
-    private var stopHistory = NativeCallTranslationStopHistory()
-    private var seenStopIDs: Set<Int> = []
-    private var recordingCoverTracker = NativeCallRecordingCoverTracker()
+    private var lastTranslation: SpiralTranslationState?
+    /// The translations that stopped (ADR-0094 D6), with the last document of each assistant that left.
+    private var stopMemory = SpiralTranslationStopMemory.fresh
+    private var coverMemory = SpiralRecordingCoverMemory.fresh
     /// The last covered refusal of a recording start, so each opens the card once (question 404).
-    private var lastRecordingRefusal: NativeAgentCenterRecordingRefusal?
-    /// A language heard until its lanes went, so the stop that explains it still shows.
-    private var droppedLanguage: String?
+    private var lastRecordingRefusal: SpiralRecordingRefusal?
     private var hasAppliedTool = false
+    /// The language the chat's tool waits to play, until the person says something about translation themselves.
+    private var toolLanguage: String?
     /// The catalog code last handed to the membership: the session keeps it sent from then on.
     private var handedLanguage: String?
     /// The capsule already said the chat's tool turned your assistant's translation on.
@@ -78,12 +89,25 @@ class NativeCallScreenViewModel: NativeCallScreenViewModelType, NativeCallScreen
     /// Question 409: the language the capsule last said someone translates you from; nil until it said so once.
     private var announcedSpokenLanguage: String?
     @CancellableTask private var capsuleTask: Task<Void, Never>?
-    /// D10: how long the language you hear holds once its lanes go, for a standby to take them over (the backend's
-    /// takeover takes about a second).
-    static let takeoverWindow: Duration = .seconds(3)
-    @CancellableTask private var takeoverTask: Task<Void, Never>?
-    /// L11's one-tap switch: its two writes, cancelled with the call.
-    @CancellableTask private var switchTask: Task<Void, Never>?
+    /// The next look at an unchanged call, at the time the rules named: a language held for a standby to take over (D10),
+    /// a refused recording's cover.
+    @CancellableTask private var nextLookTask: Task<Void, Never>?
+    /// The person started the interpreter, and it doesn't run yet.
+    private var awaitsInterpreter = false
+    /// The pocket pair the Agent Center was last told the sheet shows, and for which session.
+    private(set) var toldPocketPair: (sessionID: String, pair: [String])?
+    // AGENT-PLATFORM (1.0.5, SDK spiral.5/.6): a ring that couldn't be placed.
+    /// Sets aside the person a refused ring named, in every chat (`ignoreDeviceTrust` / `withdrawVerification`):
+    /// whether it was set aside.
+    private let setAsideRingRefusal: (NativeCallRingRefusal) async -> Bool
+    /// Says a refusal nobody can see (AGENT-PLATFORM 1.0.5, D9); nil in tests and previews.
+    private let refusedCallNotification: RefusedCallNotification?
+    /// Whether the screen is full screen in front of the person; a minimised call can't show the alert.
+    private var isFullScreen = true
+    /// A failed ring's alert waits for a tap while the screen is up; minimised, the call still ends after 3 s.
+    private var isAlertWaitingForTap = false
+    private var isSettingAsideRefusal = false
+    @CancellableTask private var failedDismissTask: Task<Void, Never>?
 
     private let actionsSubject: PassthroughSubject<NativeCallScreenViewModelAction, Never> = .init()
     var actions: AnyPublisher<NativeCallScreenViewModelAction, Never> {
@@ -105,32 +129,38 @@ class NativeCallScreenViewModel: NativeCallScreenViewModelType, NativeCallScreen
          audioRouting: NativeCallAudioRouting = .system,
          mediaProvider: MediaProviderProtocol? = nil,
          peerSettleDuration: Duration = NativeCallVideoStage.settleDuration,
+         clock: SpiralCallClock = .real,
          isVideoCall: Bool,
          roomID: String, ownUserID: String? = nil, // AGENT-PLATFORM (1.0.4): the account the screen calls as
+         personID: String? = nil, // AGENT-PLATFORM (1.0.5): the other person of a direct chat
          roomName: String,
          scope: NativeCallScope = .direct,
          roomAvatar: RoomAvatar = .room(id: "", name: nil, avatarURL: nil),
          memberProfiles: AnyPublisher<[String: NativeCallMemberProfile], Never> = Empty().eraseToAnyPublisher(),
          roomPresentation: AnyPublisher<NativeCallRoomPresentation, Never> = Empty().eraseToAnyPublisher(),
-         myLanguageStore: NativeCallMyLanguageStore = .standard,
-         languageCatalog: NativeCallLanguageCatalogCache = .standard) {
+         myLanguageStore: NativeCallMyLanguageStore,
+         languageCatalog: NativeCallLanguageCatalogCache = .standard,
+         refusedCallNotification: RefusedCallNotification? = nil,
+         setAsideRingRefusal: @escaping (NativeCallRingRefusal) async -> Bool = { _ in false }) {
         self.session = session
+        (self.setAsideRingRefusal, self.refusedCallNotification) = (setAsideRingRefusal, refusedCallNotification)
         self.callKitService = callKitService
         self.agentCenter = agentCenter
         self.appMediator = appMediator
         self.haptics = haptics
         self.audioRouting = audioRouting
-        self.peerSettleDuration = peerSettleDuration
+        (self.peerSettleDuration, self.clock) = (peerSettleDuration, clock)
         self.roomID = roomID
-        self.ownUserID = ownUserID
+        (self.ownUserID, self.personID) = (ownUserID, personID)
         self.myLanguageStore = myLanguageStore
         callKitID = callKitService.callKitID(forRoomID: roomID)
 
         super.init(initialViewState: NativeCallScreenViewState(roomName: roomName,
                                                                scope: scope,
+                                                               party: session.party,
                                                                roomAvatar: roomAvatar,
                                                                isRoomEncrypted: session.isRoomEncrypted,
-                                                               // A video call, and one with one's own assistant, come up on the
+                                                               // A video call, and one with an assistant, anyone's, come up on the
                                                                // speaker: the session decides the same (AGENT-PLATFORM (407)).
                                                                isSpeakerEnabled: NativeCallSpeakerPolicy.startsOnSpeaker(media: isVideoCall ? .video : .audio,
                                                                                                                          scope: scope,
@@ -163,6 +193,9 @@ class NativeCallScreenViewModel: NativeCallScreenViewModelType, NativeCallScreen
             }
             .store(in: &subscriptions)
 
+        agentCenter.toggleJob = { [weak self] job in self?.repeatAssistantJob(job) }
+        agentCenter.moveTranslation = { [weak self] in self?.moveTranslation(sessionID: $0, to: $1) }
+        agentCenter.undoEnded = { [weak self] in self?.undoEnded($0) }
         agentCenter.snapshotPublisher
             .sink { [weak self] snapshot in
                 self?.state.agentCenter = snapshot
@@ -192,6 +225,8 @@ class NativeCallScreenViewModel: NativeCallScreenViewModelType, NativeCallScreen
         audioRouting.speakerChanges
             .sink { [weak self] in self?.state.isSpeakerEnabled = $0 }
             .store(in: &subscriptions)
+
+        askForMicrophoneOnceInFront()
 
         // Phase 5 (G8) — AirPods arriving or a cable pulled while the route
         // sheet is up must re-render the list; the system already announces
@@ -241,7 +276,7 @@ class NativeCallScreenViewModel: NativeCallScreenViewModelType, NativeCallScreen
                     }
                     session.setOnHold(isHeld)
                 case .endCall(let roomID) where roomID == self.roomID:
-                    actionsSubject.send(.dismiss)
+                    endedFromTheSystem()
                 default:
                     break
                 }
@@ -250,6 +285,7 @@ class NativeCallScreenViewModel: NativeCallScreenViewModelType, NativeCallScreen
     }
 
     func start() {
+        refreshMediaControls()
         Task {
             // "My language" rides the join's membership (ADR-0094 A.1) when the catalog is known; else it is published
             // once the catalog arrives (D1).
@@ -258,13 +294,15 @@ class NativeCallScreenViewModel: NativeCallScreenViewModelType, NativeCallScreen
                 await session.setLanguage(code)
             }
             await session.start()
+            refreshMediaControls()
+            // The system's call screen, all a locked phone shows, takes the microphone for on until it's told.
+            if session.joinedMuted {
+                await changeMicrophone(to: false)
+            }
         }
 
-        Task {
-            await agentCenter.reload()
-            // Known before the sheet first opens, so it never shows a start that a check then refuses.
-            await agentCenter.refreshJoinChecks()
-        }
+        // The checks are known before the sheet first opens, so it never shows a start that one then refuses.
+        readAssistants()
     }
 
     func remoteDeclined() {
@@ -279,8 +317,7 @@ class NativeCallScreenViewModel: NativeCallScreenViewModelType, NativeCallScreen
 
     func stop() {
         isStopping = true
-        switchTask = nil
-        // An add still waiting to retry must not attach or invite the assistant into the call being left.
+        // The reads, the switches' and the translation's writes end; a removal already sent goes on without the call.
         agentCenter.stop()
         setIdleTimerHeld(false)
         // Over for the app now; CallKit keeps it until the teardown below.
@@ -291,6 +328,12 @@ class NativeCallScreenViewModel: NativeCallScreenViewModelType, NativeCallScreen
             await session.stop()
             callKitService.tearDownCallSession(forRoomID: roomID, callKitID: callKitID)
         }
+    }
+
+    /// Ended from the system's screen: the notice goes before the screen that shows it does.
+    private func endedFromTheSystem() {
+        state.bindings.alertInfo = nil
+        actionsSubject.send(.dismiss)
     }
 
     isolated deinit {
@@ -314,6 +357,7 @@ class NativeCallScreenViewModel: NativeCallScreenViewModelType, NativeCallScreen
     }
 
     override func process(viewAction: NativeCallScreenViewAction) {
+        if endsTheChatToolsSay(viewAction) { endTheChatToolsSay() }
         switch viewAction {
         case .swapCalls:
             callKitService.swapCalls()
@@ -337,6 +381,7 @@ class NativeCallScreenViewModel: NativeCallScreenViewModelType, NativeCallScreen
             state.bindings.isAudioRoutePickerPresented = true
         case .selectAudioRoute(let id):
             audioRouting.selectRoute(id)
+            awaitsInterpreter = false
             state.isSpeakerEnabled = id == NativeCallAudioRoute.speakerID
             state.audioRoutes = audioRouting.availableRoutes()
             state.bindings.isAudioRoutePickerPresented = false
@@ -363,6 +408,7 @@ class NativeCallScreenViewModel: NativeCallScreenViewModelType, NativeCallScreen
         case .setNeighbourLanguage(let language):
             myLanguageStore.setNeighbourLanguage(language)
             state.neighbourLanguage = language
+            tellPocketPair()
             state.bindings.isNeighbourLanguagePresented = false
             producePocketTranslation(isNeighbourPicked: true)
         case .toggleAssistantJob, .tapAssistantJob, .confirmAssistantJob, .retryAssistantJob:
@@ -376,8 +422,6 @@ class NativeCallScreenViewModel: NativeCallScreenViewModelType, NativeCallScreen
             } else {
                 callAssistant(for: job, translation: nil)
             }
-        case .setTranslationTool(let tool):
-            runAgentAction(.translationTool) { await self.agentCenter.setTranslationTool(tool) }
         case .minimize:
             actionsSubject.send(.minimize)
         case .expand:
@@ -409,58 +453,33 @@ class NativeCallScreenViewModel: NativeCallScreenViewModelType, NativeCallScreen
             agentCenter.clearError()
         case .reloadAgentCenter:
             agentCenter.clearError()
-            Task { await agentCenter.reload() }
+            agentCenter.reload()
         case .attachAgentConfigured, .removeAgent, .cancelAgentJoin, .setAgentSwitch, .applyAgentTranslation,
              .disableAgentTranslation, .resumeAgent, .allowAI, .aiConsentAnswered, .removeAgentFromChat:
             processAgentCenter(viewAction: viewAction)
         }
     }
 
-    /// The Agent Center's writes, each behind its own control's in-flight key (question 387, F9).
+    /// The Agent Center's writes. Rust takes each, drops a second tap on a control still writing, and says which are out
+    /// (`agentActionsInFlight`), what a refusal means and what «Try again» repeats; the snapshot shows it all.
     private func processAgentCenter(viewAction: NativeCallScreenViewAction) {
         switch viewAction {
-        case .attachAgentConfigured(let agentID, let params):
+        case .attachAgentConfigured(let agentID, let params, let job):
             if let agentMxid = state.agentCenter.candidates.first(where: { $0.id == agentID })?.mxid {
                 state.attachesSent[agentMxid] = params
             }
-            runAgentAction(.add(agentID: agentID)) { await self.agentCenter.attach(agentID: agentID, params: params) }
-        case .removeAgent(let sessionID):
-            runAgentAction(.session(sessionID, .remove)) { await self.agentCenter.remove(sessionID: sessionID) }
-        case .cancelAgentJoin(let sessionID):
-            runAgentAction(.session(sessionID, .remove)) { await self.agentCenter.cancelJoin(sessionID: sessionID) }
+            agentCenter.attach(agentID: agentID, params: params, job: job)
+        case .removeAgent(let sessionID), .cancelAgentJoin(let sessionID):
+            agentCenter.remove(sessionID: sessionID)
         case .setAgentSwitch(let sessionID, let control, let enabled):
-            let (row, job): (NativeAgentCenterErrorScope.Row, NativeCallAssistantJob) = switch control {
-            case .recording: (.recording, .recording)
-            case .summary: (.summary, .summary)
-            case .conversation: (.mainJob, .conversation)
-            }
-            // The latest tap wins (review, 2026-11-30): a second tap while the write is out replaces it. One for the state
-            // already being written is dropped here, before it could free the button the write still holds.
-            let key = NativeCallAgentAction.session(sessionID, row)
-            guard (switchStatesOut[key] ?? agentCenter.switchWriteOut(sessionID: sessionID, control: control)) != enabled else {
-                MXLog.info("Agent Center: the same \(control.rawValue) write is already out; dropping the tap")
-                return
-            }
-            runAgentAction(key, recording: (job, enabled), replacing: enabled) {
-                await self.agentCenter.setSwitch(sessionID: sessionID, control: control, enabled: enabled)
-            }
+            agentCenter.setSwitch(sessionID: sessionID, control: control, enabled: enabled)
         case .applyAgentTranslation(let sessionID, let params):
-            // A start or a move to other languages: «Try again» on Translation repeats a write that turns it on.
-            runAgentAction(.session(sessionID, .translation), recording: (.translation, true)) {
-                await self.agentCenter.setTranslation(sessionID: sessionID, params: params)
-            } then: { isWritten in
-                if isWritten {
-                    self.sendPocketPairIfMoved(from: params, sessionID: sessionID)
-                }
-            }
+            agentCenter.setTranslation(sessionID: sessionID, params: params)
         case .disableAgentTranslation(let sessionID):
             state.pickedTranslationLanguage = nil
-            // Defect 10: whichever control sent the stop (its button, the sheet's row, the capsule), «Try again» repeats it.
-            runAgentAction(.session(sessionID, .translation), recording: (.translation, false)) {
-                await self.agentCenter.disableTranslation(sessionID: sessionID)
-            }
+            agentCenter.disableTranslation(sessionID: sessionID)
         case .resumeAgent(let agentID):
-            runAgentAction(.resume(agentID: agentID)) { await self.agentCenter.resume(agentID: agentID) }
+            agentCenter.resume(agentID: agentID)
         case .allowAI:
             guard let viewModel = agentCenter.makeAIConsentViewModel() else { return }
             state.bindings.aiConsentPrompt = NativeCallAIConsentPrompt(viewModel: viewModel)
@@ -472,9 +491,9 @@ class NativeCallScreenViewModel: NativeCallScreenViewModelType, NativeCallScreen
         case .aiConsentAnswered:
             state.bindings.aiConsentPrompt = nil
             aiConsentCancellable = nil
-            Task { await agentCenter.refreshJoinChecks() }
+            agentCenter.refreshJoinChecks()
         case .removeAgentFromChat(let agentMxid):
-            runAgentAction(.removeFromChat(agentMxid: agentMxid)) { await self.agentCenter.removeFromChat(agentMxid: agentMxid) }
+            agentCenter.removeFromChat(agentMxid: agentMxid)
         default:
             break
         }
@@ -485,33 +504,50 @@ class NativeCallScreenViewModel: NativeCallScreenViewModelType, NativeCallScreen
     /// The own assistant the sheet's buttons act on: in the call, else on its way.
     private var ownControl: NativeCallAgentPresentation.Control? {
         let agents = state.agents
-        return agents.ownAgents.first?.control ?? agents.joining.first(where: \.canControl)
+        return agents.ownAgents.first?.control ?? agents.joining.first
     }
 
+    /// A pick, from what the last look offered: Rust ends a hold with it, or holds a language whose assistant stopped just
+    /// before the tap. The look that follows it comes right after.
     private func setListeningChoice(_ choice: NativeCallListeningChoice) {
-        state.listeningChoice = choice
-        if state.takeoverLanguage != nil {
-            state.takeoverLanguage = nil
-            takeoverTask = nil
-        }
-        if choice != .original {
-            state.pendingListenLanguage = nil
-        }
+        let now = clock.now
+        state.listeningFollow = spiralCallListeningPick(memory: state.listeningFollow,
+                                                        choice: choice.language,
+                                                        options: lastTranslation?.options ?? [],
+                                                        nowMs: now).memory
+        didChooseListening()
+        scheduleNextLook(at: now)
+    }
+
+    /// The choice moved, by a pick or because the call's translation did: the session plays it, and an offer to listen to
+    /// it has nothing left to offer.
+    private func didChooseListening() {
+        let choice = state.listeningChoice
         session.setListeningChoice(choice)
         dropCapsuleEvents { event in
-            if case .translationAvailable(let language, _, _) = event { return choice.language == language }
+            if case .available(let language, _, _) = event { return choice.language == language }
             return false
         }
     }
 
+    /// Hears `language` as soon as a lane carries it.
+    private func listenWhenOffered(_ language: String) {
+        state.listeningFollow.pendingListen = language
+    }
+
     /// Looks at the call's translation again and says what changed: the capsule's events, a lane heard that ended, a
-    /// translation asked for that now runs, the chat's tool at the call's start.
+    /// translation asked for that now runs, the chat's tool at the call's start. Rust decides it, in the order its rules
+    /// ask for: the stops, the state, the choice that follows it, the events between two looks.
     private func updateTranslation() {
-        updateRecordingCover()
+        tellPocketPair()
+        moveToSpeakerOnceTheInterpreterRuns()
+        let now = clock.now
+        let coverLookAt = updateRecordingCover(now: now)
+        let stops = spiralCallTranslationStops(memory: stopMemory, roster: state.callAgents.roster)
+        stopMemory = stops.memory
+
         let next = state.translation
-        let previous = lastTranslation
-        lastTranslation = next
-        if state.bindings.assistantConfirmation == .nothingToTranslate, !next.isNothingToTranslate(into: next.myLanguage) {
+        if state.bindings.assistantConfirmation == .nothingToTranslate, !next.isNothingToTranslate {
             // Someone speaks another language now, or «Translate into» changed: the buttons come back to start it.
             state.bindings.assistantConfirmation = nil
         }
@@ -521,55 +557,70 @@ class NativeCallScreenViewModel: NativeCallScreenViewModelType, NativeCallScreen
             state.pickedTranslationLanguage = nil
         }
 
-        let stops = stopHistory.stops.filter { !seenStopIDs.contains($0.id) }
-        seenStopIDs.formUnion(stops.map(\.id))
-
         // A stopped track goes once a lane carries its language again: continued, or someone else's.
         let carried = Set(next.options.map(\.language))
         if state.stoppedTrackLanguages.contains(where: carried.contains) {
             state.stoppedTrackLanguages.removeAll(where: carried.contains)
         }
-        // D10: listening is a choice of language, not of producer. The lanes in it went, whoever produced them: a
-        // standby may take them over in a moment, so the language holds for the takeover window, the button unchanged.
-        if let held = state.takeoverLanguage, next.options.contains(where: { $0.language == held }) {
-            state.takeoverLanguage = nil
-            takeoverTask = nil
-        }
-        if let language = state.listeningChoice.language, previous?.listeningLanguage == language, next.listeningLanguage == nil {
-            holdForTakeover(language)
-        }
-        if let pending = state.pendingListenLanguage, next.options.contains(where: { $0.language == pending }) {
-            setListeningChoice(.language(pending))
+
+        // D10: listening is a choice of language, not of producer. The lanes in it went, whoever produced them: a standby
+        // may take them over in a moment, so the language holds, the button unchanged, and then goes back to the original.
+        let previous = lastTranslation
+        let choice = state.listeningFollow.choice
+        let followed = spiralCallListeningFollow(memory: state.listeningFollow,
+                                                 previous: previous,
+                                                 next: next,
+                                                 ownIntendedLanguages: state.agents.ownAgents.flatMap(\.live.languages),
+                                                 nowMs: now)
+        state.listeningFollow = followed.memory
+        // The choice's own new state, which the next look compares with; before the session hears of it and calls back.
+        let translation = state.translation
+        lastTranslation = translation
+        scheduleNextLook(at: [coverLookAt, followed.nextLookAtMs].compactMap(\.self).min())
+        if state.listeningFollow.choice != choice {
+            didChooseListening()
         }
 
         // The chat's tool first: when it started your assistant, that is what the capsule says first.
         applyTranslationToolIfNeeded()
         if let previous {
-            let events = NativeCallCapsuleEvent.events(from: previous,
-                                                       to: next,
-                                                       newStops: stops,
-                                                       heardLanguage: previous.listeningLanguage ?? droppedLanguage,
-                                                       ownAgents: state.agents.panel.ownAgentMxids)
-            if !stops.isEmpty {
-                droppedLanguage = nil
+            let events = spiralCallCapsuleEvents(previous: previous,
+                                                 next: translation,
+                                                 newStops: stops.newStops,
+                                                 heardLanguage: previous.listeningLanguage ?? state.listeningFollow.droppedLanguage,
+                                                 ownAgents: state.agents.ownAgentMxids.sorted())
+            if !stops.newStops.isEmpty {
+                // The stop that explains a language that went has been told: a later one mustn't answer for it.
+                state.listeningFollow.droppedLanguage = nil
             }
             // The capsule's «Продолжить» stays in the 文A menu as a stopped track (D6).
-            for case .translationStopped(let language, _, _, _) in events where !state.stoppedTrackLanguages.contains(language) {
+            for case .stopped(let language, _, _, _) in events where !state.stoppedTrackLanguages.contains(language) {
                 state.stoppedTrackLanguages.append(language)
             }
             events.forEach(showCapsuleEvent)
         }
-        updateSpokenLanguageEvent(next)
+        updateSpokenLanguageEvent(translation)
+    }
+
+    private func scheduleNextLook(at time: UInt64?) {
+        guard let time else {
+            nextLookTask = nil
+            return
+        }
+        nextLookTask = Task { [weak self, clock] in
+            guard await clock.wait(until: time) else { return }
+            self?.updateTranslation()
+        }
     }
 
     /// Question 409: someone's assistant translates you — said once per call to a person who never picked their language,
     /// and again after they change it from there.
-    private func updateSpokenLanguageEvent(_ translation: NativeCallTranslationState) {
-        dropCapsuleEvents { $0.isStale(in: translation) }
+    private func updateSpokenLanguageEvent(_ translation: SpiralTranslationState) {
+        dropCapsuleEvents { spiralCallCapsuleEventIsStale(event: $0, state: translation) }
         guard state.callState == .connected,
-              let event = NativeCallCapsuleEvent.spokenLanguageEvent(translation,
-                                                                     announced: announcedSpokenLanguage,
-                                                                     isLanguageChosen: state.isMyLanguageChosen) else { return }
+              let event = spiralCallSpokenLanguageEvent(state: translation,
+                                                        announced: announcedSpokenLanguage,
+                                                        isLanguageChosen: state.isMyLanguageChosen) else { return }
         // A confirmation follows the pick it confirms, or never: it counts as said at once. The first event counts once
         // it shows (`didShowCapsuleEvent`).
         if case .translatingYou(let language, _, _, true) = event {
@@ -578,30 +629,35 @@ class NativeCallScreenViewModel: NativeCallScreenViewModelType, NativeCallScreen
         showCapsuleEvent(event)
     }
 
-    /// Question 404: whose recording covers the call, from the documents and the backend's refusal; the explanation a
-    /// tap opened goes once nobody's recording covers it.
-    private func updateRecordingCover() {
+    /// Question 404: whose recording covers the call, from the documents and the backend's refusal, and whether anyone
+    /// records it at all (REC); the explanation a tap opened goes once nobody's recording covers it. Asked at every look
+    /// from the call's first. Answers when the cover changes by itself.
+    private func updateRecordingCover(now: UInt64) -> UInt64? {
         let agents = state.agents
-        // Until the call is up and the platform has said which assistants are yours, a roster gap or your own assistant
-        // could read as someone else's recording, or its stop.
-        guard state.callState == .connected, agents.panel.isAvailable else { return }
+        // Until the platform has said which assistants are yours, your own could read as someone else's recording: the
+        // cover waits for it, REC doesn't.
+        let ownAgents = agents.panel.isOwnAgentsRead ? agents.ownAgentMxids.sorted() : nil
         let people = (state.humanParticipants.map(\.userID) + state.memberProfiles.keys.sorted()).reduce(into: [String]()) { people, person in
             if !people.contains(person) { people.append(person) }
         }
-        // Yours by its document, not by the tap's optimism: a start that fails keeps «Продовжити».
-        recordingCoverTracker.update(recorders: NativeCallRecordingCoverTracker.recorders(agents, people: people),
-                                     undetermined: NativeCallRecordingCoverTracker.undetermined(agents),
-                                     isOwnRecording: agents.ownAgents.contains { agents.documents[$0.mxid]?.holdsRecording == true },
-                                     refusal: state.agentCenter.recordingRefusal,
-                                     now: Date())
-        if state.recordingCover != recordingCoverTracker.cover {
-            state.recordingCover = recordingCoverTracker.cover
+        let refusal = state.agentCenter.recordingRefusal
+        let fold = spiralCallRecordingCover(memory: coverMemory,
+                                            roster: state.callAgents.roster,
+                                            inputs: .init(ownAgents: ownAgents, people: people, refusal: refusal),
+                                            nowMs: now)
+        coverMemory = fold.memory
+        if state.recordingCover != fold.cover {
+            state.recordingCover = fold.cover
+        }
+        let isRecording = fold.isRecording && !hasCallEnded
+        if state.isRecording != isRecording {
+            state.isRecording = isRecording
         }
         if state.recordingCover?.phase != .recording, state.bindings.assistantConfirmation == .recordingCovered {
             // Theirs stopped while the card was open: the buttons come back, «Продовжити» among them.
             state.bindings.assistantConfirmation = nil
         }
-        if let refusal = state.agentCenter.recordingRefusal, refusal != lastRecordingRefusal {
+        if let refusal, refusal != lastRecordingRefusal {
             lastRecordingRefusal = refusal
             // A start the platform refused as covered — someone else's began before the button could show it — says
             // whose at once, in the sheet that asked.
@@ -609,6 +665,7 @@ class NativeCallScreenViewModel: NativeCallScreenViewModelType, NativeCallScreen
                 state.bindings.assistantConfirmation = .recordingCovered
             }
         }
+        return fold.nextLookAtMs
     }
 
     /// G8 — with an external route in play (AirPods, a car) a binary speaker flip cannot express the choice: the tap
@@ -623,6 +680,7 @@ class NativeCallScreenViewModel: NativeCallScreenViewModelType, NativeCallScreen
         } else {
             let enabled = !state.isSpeakerEnabled
             audioRouting.setSpeakerEnabled(enabled)
+            awaitsInterpreter = false
             state.isSpeakerEnabled = enabled
         }
     }
@@ -634,7 +692,7 @@ class NativeCallScreenViewModel: NativeCallScreenViewModelType, NativeCallScreen
     /// Translation's question is the resting state, so its button brings it back; «nothing to translate» comes from
     /// that question's Start, not from the button. Turning a job off stays one tap. The private call's interpreter keeps
     /// its own pair (L11).
-    private func tapAssistantJob(_ job: NativeCallAssistantJob) {
+    private func tapAssistantJob(_ job: SpiralAssistantJob) {
         if job == .translation, !state.isAssistantPage, isTranslationOffAndOpen {
             // Its question, even over a refusal or a failed join — its Start is the retry.
             state.bindings.assistantConfirmation = .start(.translation)
@@ -667,59 +725,33 @@ class NativeCallScreenViewModel: NativeCallScreenViewModelType, NativeCallScreen
 
     /// A job's question answered yes: turns it on — never off, when it turned on meanwhile
     /// (another device, a room tool).
-    private func confirmAssistantJob(_ job: NativeCallAssistantJob) {
+    private func confirmAssistantJob(_ job: SpiralAssistantJob) {
         state.bindings.assistantConfirmation = nil
         guard !isJobOn(job) else { return }
         toggleAssistantJob(job)
     }
 
-    /// A refusal's «Try again»: the refused write again. A failed language switch already moved your language, so the
-    /// running translation follows it; otherwise the last write of that job says which way it went, and a write that
-    /// went through after all (a lost answer) is left alone rather than reversed. A refused stop is always stopped again,
-    /// never turned into a language move (defect 10).
-    private func retryAssistantJob(_ job: NativeCallAssistantJob) {
+    /// A refusal's «Try again»: Rust repeats the write that was refused, whichever way it went, and leaves alone one that
+    /// went through after all. What it asks back comes through `toggleJob` and `moveTranslation`.
+    private func retryAssistantJob(_ job: SpiralAssistantJob) {
         state.bindings.assistantConfirmation = nil
-        let record = lastWrite(of: job)
-        let isStopRetried = record?.job == .translation && record?.isEnabling == false
-        if job == .translation, !isStopRetried, isJobOn(.translation),
-           let translating = state.translation.ownLanguage, translating != state.myLanguage {
-            followMyLanguage()
+        agentCenter.tryAgain(job: job, facts: .init(isTranslationOn: isJobOn(.translation),
+                                                    isSummaryOn: isJobOn(.summary),
+                                                    isRecordingOn: isJobOn(.recording),
+                                                    isTalking: isJobOn(.conversation),
+                                                    // The interpreter has two, and Rust its pair (`tellPocketPair`).
+                                                    ownLanguage: state.isAssistantPage ? nil : state.translation.ownLanguage,
+                                                    myLanguage: state.myLanguage))
+    }
+
+    /// The tap that was refused, again. A switch from the talk to the interpreter had its pair picked then: it isn't asked for
+    /// again.
+    private func repeatAssistantJob(_ job: SpiralAssistantJob) {
+        guard job == .translation, state.isAssistantPage, !isJobOn(.translation), state.switchingAssistantJob == nil else {
+            toggleAssistantJob(job)
             return
         }
-        let wasEnabling = record?.job == job ? record?.isEnabling == true : !isJobOn(job)
-        guard wasEnabling != isJobOn(job) else { return }
-        toggleAssistantJob(job)
-    }
-
-    /// The last start or turn-off of a job that was actually sent, so «Try again» repeats that one. Only a write its
-    /// control took is recorded: one dropped behind a write in flight (a language move during a stop, a tap during a
-    /// switch) never replaces the record of the write that then fails. The controller holding the error is made with
-    /// this view model and goes with it (`NativeCallScreenCoordinator`), so the record never outlives its error, nor the
-    /// error its record.
-    /// Translation and the talk share one record, because a switch between them is one tap on either. Notes and
-    /// Recording keep their own (`lastSwitchWrite`), so a Notes write taken between a failed stop and its «Try again»
-    /// never turns that stop into a language move.
-    private var lastJobWrite: JobWrite?
-
-    /// The last write of Notes or Recording that was actually sent; only those two jobs set and read it.
-    private var lastSwitchWrite: JobWrite?
-
-    private typealias JobWrite = (job: NativeCallAssistantJob, isEnabling: Bool)
-
-    /// Keeps `write` in its job's record: Notes and Recording apart from Translation and the talk.
-    private func recordJobWrite(_ write: JobWrite) {
-        switch write.job {
-        case .summary, .recording: lastSwitchWrite = write
-        case .translation, .conversation: lastJobWrite = write
-        }
-    }
-
-    /// The record «Try again» on `job` reads.
-    private func lastWrite(of job: NativeCallAssistantJob) -> JobWrite? {
-        switch job {
-        case .summary, .recording: lastSwitchWrite
-        case .translation, .conversation: lastJobWrite
-        }
+        producePocketTranslation(isNeighbourPicked: true)
     }
 
     /// Translation is off and nothing blocks it: its question can stand under the buttons.
@@ -729,34 +761,13 @@ class NativeCallScreenViewModel: NativeCallScreenViewModelType, NativeCallScreen
     }
 
     /// Whether your assistant already does `job`, so a tap turns it off.
-    private func isJobOn(_ job: NativeCallAssistantJob) -> Bool {
+    private func isJobOn(_ job: SpiralAssistantJob) -> Bool {
         let shown = state.agents.ownAgents.first?.shown
         switch job {
         case .translation: return shown?.isTranslating == true || ownControl?.translation.isOn == true
         case .summary: return shown?.isSummaryArmed == true
         case .recording: return shown?.isRecording == true
         case .conversation: return shown?.isConversationActive == true
-        }
-    }
-
-    /// The lanes in the language you hear stopped (D10): it stays chosen while a standby may take them over, and goes
-    /// back to the original (model point 7) only when no lane in it is there once the window runs out. Your own
-    /// assistant standing by in it may take over later still (the sweeper's 30 s): its lanes then bring you back.
-    private func holdForTakeover(_ language: String) {
-        state.takeoverLanguage = language
-        lastTranslation = state.translation
-        takeoverTask = Task { [weak self] in
-            try? await Task.sleep(for: Self.takeoverWindow)
-            guard !Task.isCancelled, let self, state.takeoverLanguage == language else { return }
-            state.takeoverLanguage = nil
-            if !state.translation.options.contains(where: { $0.language == language }) {
-                droppedLanguage = language
-                setListeningChoice(.original)
-                if state.agents.ownAgents.contains(where: { $0.live.languages.contains(language) }) {
-                    state.pendingListenLanguage = language
-                }
-            }
-            lastTranslation = state.translation
         }
     }
 
@@ -770,27 +781,70 @@ class NativeCallScreenViewModel: NativeCallScreenViewModelType, NativeCallScreen
                 if state.translation.options.contains(where: { $0.language == tool.language }) {
                     setListeningChoice(.language(tool.language))
                 } else {
-                    state.pendingListenLanguage = tool.language
+                    toolLanguage = tool.language
+                    listenWhenOffered(tool.language)
                 }
             }
         }
-        // Yours by the agents list, or by the owner its document names before that list is read.
-        let ownUserID = state.ownUserID
-        if !hasShownToolStart,
-           let own = state.agents.agents.first(where: { $0.isOwn || ($0.live.owner != nil && $0.live.owner == ownUserID) }),
-           own.live.isFromTool, own.shown.isTranslating {
+        if !hasShownToolStart, let own = assistantOfTheTool {
             hasShownToolStart = true
             showCapsuleEvent(.toolSwitchedOn(language: own.shown.languages.first ?? state.myLanguage))
         }
     }
 
-    private func showCapsuleEvent(_ event: NativeCallCapsuleEvent) {
+    /// The person's own assistant whose translation the chat's tool turned on, by its document: with several of theirs the
+    /// sheet's buttons may be another's. Theirs by the agents list, or by the owner it names before that list is read.
+    private var assistantOfTheTool: NativeCallAgentPresentation.Agent? {
+        let ownUserID = state.ownUserID
+        return state.agents.agents.first {
+            ($0.isOwn || ($0.live.owner != nil && $0.live.owner == ownUserID)) && $0.live.isFromTool && $0.shown.isTranslating
+        }
+    }
+
+    /// An «Undo» that couldn't turn the tool's translation off: it runs on, on the person's limit, so what said that it was
+    /// turned on says it again where they tapped, with its «Undo». Nothing is said of one that something newer took the place
+    /// of; what went wrong stands on the sheet.
+    private func undoEnded(_ end: SpiralAgentCenterUndoEnd) {
+        guard end == .failed, !hasCallEnded else { return }
+        hasShownToolStart = false
+        applyTranslationToolIfNeeded()
+    }
+
+    /// Whatever the person picks or asks about translation in a call ends the chat setting's say for that call, «Original»
+    /// and «Отменить» included (agreed with Android, 2026-12-22): the language it waits to play is withdrawn, so no
+    /// translation begins by itself later, and a setting read after this picks nothing. A language the person asked for
+    /// themselves keeps its place.
+    private func endTheChatToolsSay() {
+        hasAppliedTool = true
+        guard let toolLanguage else { return }
+        self.toolLanguage = nil
+        if state.listeningFollow.pendingListen == toolLanguage {
+            state.listeningFollow.pendingListen = nil
+        }
+    }
+
+    private func endsTheChatToolsSay(_ viewAction: NativeCallScreenViewAction) -> Bool {
+        switch viewAction {
+        case .setListeningChoice, .produceTranslation, .continueTranslation, .setMyLanguage, .pickTranslationLanguage, .applyPickedTranslationLanguage,
+             .setNeighbourLanguage, .applyAgentTranslation, .disableAgentTranslation:
+            true
+        case .toggleAssistantJob(let job), .confirmAssistantJob(let job), .retryAssistantJob(let job), .pickAssistant(_, let job):
+            job == .translation
+        case .runCapsuleAction:
+            // «Змінити» only opens the language page.
+            state.capsule.current?.action.map { $0 != .changeSpokenLanguage } ?? false
+        default:
+            false
+        }
+    }
+
+    private func showCapsuleEvent(_ event: SpiralCapsuleEvent) {
         guard state.capsule.enqueue(event) else { return }
         didShowCapsuleEvent(event)
     }
 
     /// Events that no longer hold go; one waiting behind a dropped current shows now, as after its turn.
-    private func dropCapsuleEvents(where isStale: (NativeCallCapsuleEvent) -> Bool) {
+    private func dropCapsuleEvents(where isStale: (SpiralCapsuleEvent) -> Bool) {
         let current = state.capsule.current
         state.capsule.drop(where: isStale)
         guard state.capsule.current != current else { return }
@@ -803,7 +857,7 @@ class NativeCallScreenViewModel: NativeCallScreenViewModelType, NativeCallScreen
 
     /// An event became the capsule's: VoiceOver reads it, an action for you taps the hand once (2026-11-12), and its
     /// five seconds start.
-    private func didShowCapsuleEvent(_ event: NativeCallCapsuleEvent) {
+    private func didShowCapsuleEvent(_ event: SpiralCapsuleEvent) {
         announce(event)
         if event.action != nil, !NativeCallHaptics.isAtEar(audioRouting.availableRoutes()) {
             haptics.capsuleEvent()
@@ -816,9 +870,8 @@ class NativeCallScreenViewModel: NativeCallScreenViewModelType, NativeCallScreen
     }
 
     private func scheduleCapsuleAdvance() {
-        capsuleTask = Task { [weak self] in
-            try? await Task.sleep(for: NativeCallCapsuleQueue.duration)
-            guard !Task.isCancelled else { return }
+        capsuleTask = Task { [weak self, clock, end = clock.time(after: NativeCallCapsuleQueue.duration)] in
+            guard await clock.wait(until: end) else { return }
             self?.advanceCapsule()
         }
     }
@@ -833,7 +886,7 @@ class NativeCallScreenViewModel: NativeCallScreenViewModelType, NativeCallScreen
     }
 
     /// VoiceOver reads the event as it expands the capsule.
-    private func announce(_ event: NativeCallCapsuleEvent) {
+    private func announce(_ event: SpiralCapsuleEvent) {
         let copy = NativeCallCapsuleEventCopy(event, viewState: state)
         AccessibilityNotification.Announcement(copy.announcement).post()
     }
@@ -849,11 +902,14 @@ class NativeCallScreenViewModel: NativeCallScreenViewModelType, NativeCallScreen
         case .changeSpokenLanguage:
             showSpokenLanguage()
         case .cancelTool:
-            // D9: «Отменить» turns this call's translation off; the Tool stays armed for the next call.
+            // D9: «Отменить» turns this call's translation off; the Tool stays armed for the next call. Its session may not be
+            // known yet: Rust keeps the wish.
+            let assistant = assistantOfTheTool?.mxid
             setListeningChoice(.original)
-            state.pendingListenLanguage = nil
-            if let control = ownControl {
-                processAgentCenter(viewAction: .disableAgentTranslation(sessionID: control.sessionID))
+            state.listeningFollow.pendingListen = nil
+            state.pickedTranslationLanguage = nil
+            if let assistant {
+                agentCenter.undoChatTranslation(agentMxid: assistant)
             }
         }
     }
@@ -883,7 +939,7 @@ class NativeCallScreenViewModel: NativeCallScreenViewModelType, NativeCallScreen
             // L4.3: everyone is already translated into your language, by someone else's assistant: hear theirs, free.
             if translation.options.contains(where: { $0.language == translation.myLanguage }) {
                 setListeningChoice(.language(translation.myLanguage))
-            } else if translation.isNothingToTranslate(into: translation.myLanguage) {
+            } else if translation.isNothingToTranslate {
                 // Everyone already speaks it: the platform would only stand by, so nothing is asked and the sheet says
                 // why in the buttons' place (operator, 2026-11-15).
                 state.bindings.agentCenterPage = nil
@@ -892,7 +948,7 @@ class NativeCallScreenViewModel: NativeCallScreenViewModelType, NativeCallScreen
             }
             return
         }
-        state.pendingListenLanguage = translation.myLanguage
+        listenWhenOffered(translation.myLanguage)
         if let control = ownControl {
             processAgentCenter(viewAction: .applyAgentTranslation(sessionID: control.sessionID, params: params))
         } else {
@@ -914,7 +970,7 @@ class NativeCallScreenViewModel: NativeCallScreenViewModelType, NativeCallScreen
             setMyLanguage(language == state.phoneLanguage ? nil : language)
             // Your running translation already moved to it with your language: heard once its lanes run.
             if isOwnTranslating {
-                state.pendingListenLanguage = language
+                listenWhenOffered(language)
                 return
             }
         }
@@ -965,10 +1021,12 @@ class NativeCallScreenViewModel: NativeCallScreenViewModelType, NativeCallScreen
         let wasPresented = state.bindings.isAgentCenterPresented
         state.bindings.isAgentCenterPresented = true
         guard !wasPresented else { return }
-        Task {
-            await agentCenter.reload()
-            await agentCenter.refreshJoinChecks()
-        }
+        readAssistants()
+    }
+
+    /// The person's assistants, then whether each can come.
+    private func readAssistants() {
+        agentCenter.reload { [weak self] _ in self?.agentCenter.refreshJoinChecks() }
     }
 
     private func setMyLanguage(_ language: String?) {
@@ -1018,6 +1076,9 @@ class NativeCallScreenViewModel: NativeCallScreenViewModelType, NativeCallScreen
     /// ADR-0094 D1: the code comes from the catalog only; until there is one, the screens name the app's language.
     private func applyMyLanguage(catalog: [String]) {
         let code = myLanguageStore.resolved(catalog: catalog)
+        if let code, code != state.myLanguageCode {
+            agentCenter.myLanguageChanged(code)
+        }
         state.myLanguageCode = code
         state.phoneLanguage = myLanguageStore.phoneCode(catalog: catalog)
         let language = code ?? myLanguageStore.displayLanguage
@@ -1047,23 +1108,37 @@ class NativeCallScreenViewModel: NativeCallScreenViewModelType, NativeCallScreen
         let translation = state.translation
         let isOwnTranslating = state.agents.ownAgents.first?.shown.isTranslating == true || ownControl?.translation.isOn == true
         if isOwnTranslating, let control = ownControl, let code = state.myLanguageCode {
-            let params: VoiceTranslationParams? = if state.isAssistantPage {
-                state.neighbourLanguage.map { .pocket(code, $0) }
+            let params: SpiralVoiceTranslationParams? = if state.isAssistantPage {
+                state.neighbourLanguage.map { .pocket(pair: [code, $0]) }
             } else {
-                .forLanguage(code)
+                .forLanguage(language: code)
             }
             if let params {
                 processAgentCenter(viewAction: .applyAgentTranslation(sessionID: control.sessionID, params: params))
                 // Heard as soon as the new lanes run, as when it was first asked for.
                 if state.listeningChoice != .original {
-                    state.pendingListenLanguage = state.myLanguage
+                    listenWhenOffered(state.myLanguage)
                 }
             }
         }
+        hearInstead(state.myLanguage, among: translation)
+    }
+
+    /// The language move that failed, again: the session and the language Rust names. The interpreter's pair Rust writes itself.
+    private func moveTranslation(sessionID: String, to language: String) {
+        let translation = state.translation
+        processAgentCenter(viewAction: .applyAgentTranslation(sessionID: sessionID, params: .forLanguage(language: language)))
         if state.listeningChoice != .original {
-            let hasLanguage = translation.options.contains { $0.language == state.myLanguage }
-            setListeningChoice(hasLanguage ? .language(state.myLanguage) : .original)
+            listenWhenOffered(language)
         }
+        hearInstead(language, among: translation)
+    }
+
+    /// A translation being heard moves to `language`, or back to the original when there is none in it.
+    private func hearInstead(_ language: String, among translation: SpiralTranslationState) {
+        guard state.listeningChoice != .original else { return }
+        let hasLanguage = translation.options.contains { $0.language == language }
+        setListeningChoice(hasLanguage ? .language(language) : .original)
     }
 
     /// Scenario 8.2: the pocket interpreter, once the neighbour's language is known — your side is always "my
@@ -1081,11 +1156,14 @@ class NativeCallScreenViewModel: NativeCallScreenViewModelType, NativeCallScreen
             state.bindings.isNeighbourLanguagePresented = true
             return
         }
-        let params = VoiceTranslationParams.pocket(mine, neighbour)
-        moveToSpeakerForInterpreter()
+        let params = SpiralVoiceTranslationParams.pocket(pair: [mine, neighbour])
+        // Another pick while it runs, or on its way, starts nothing: an output picked meanwhile stands.
+        if !isInterpreterOnItsWay {
+            awaitsInterpreter = true
+        }
         if let control = ownControl {
             if isTalking {
-                switchToInterpreter(control, params: params)
+                agentCenter.switchToInterpreter(sessionID: control.sessionID, pair: [mine, neighbour])
             } else {
                 processAgentCenter(viewAction: .applyAgentTranslation(sessionID: control.sessionID, params: params))
             }
@@ -1094,117 +1172,63 @@ class NativeCallScreenViewModel: NativeCallScreenViewModelType, NativeCallScreen
         }
     }
 
-    /// AGENT-PLATFORM (407): the person beside you must hear the translation. The interpreter's start brings the call
-    /// off the earpiece, once per start; headphones, Bluetooth and a car keep the sound, and a later pick is kept.
-    private func moveToSpeakerForInterpreter() {
-        guard NativeCallSpeakerPolicy.interpreterMovesToSpeaker(isSpeakerEnabled: state.isSpeakerEnabled,
+    /// Its document says so, whatever was asked for.
+    private var isInterpreterRunning: Bool {
+        state.agents.ownAgents.first.map { $0.live.style == .consecutive && !$0.live.languages.isEmpty } ?? false
+    }
+
+    /// Asked for or running, by its session or its writes.
+    private var isInterpreterOnItsWay: Bool {
+        guard let control = ownControl else {
+            let isAddOut = state.agentActionsInFlight.contains { if case .add = $0 { true } else { false } } || !state.agents.panel.acceptedAttaches.isEmpty
+            return isAddOut && state.attachesSent.values.contains { $0.translation != nil }
+        }
+        return isInterpreterRunning || control.translation.isOn || state.switchingAssistantJob == .translation
+            || state.agentActionsInFlight.contains(.session(control.sessionID, .translation))
+    }
+
+    /// AGENT-PLATFORM (407): the person beside you must hear the translation. The interpreter brings the call off the
+    /// earpiece once it runs, so a refused start leaves a talk at the ear there, and once per start: headphones, Bluetooth
+    /// and a car keep the sound, and the output picked meanwhile or later is kept.
+    private func moveToSpeakerOnceTheInterpreterRuns() {
+        guard awaitsInterpreter, isInterpreterRunning else { return }
+        awaitsInterpreter = false
+        guard state.isAssistantPage,
+              NativeCallSpeakerPolicy.interpreterMovesToSpeaker(isSpeakerEnabled: state.isSpeakerEnabled,
                                                                 hasExternalRoute: audioRouting.hasExternalRoute()) else { return }
         MXLog.info("The pocket interpreter starts: moving the call to the loudspeaker")
         audioRouting.setSpeakerEnabled(true)
         state.isSpeakerEnabled = true
     }
 
-    /// L11, the private call (ADR-0094 D11: talking and translating exclude each other): the talk goes off, then the
-    /// interpreter goes on — two writes in that order, «Перевод» ringed meanwhile. A refused second write leaves the talk
-    /// off and says why on «Перевод», as any failed start does; the talk is never turned back on behind your back.
-    private func switchToInterpreter(_ control: NativeCallAgentPresentation.Control, params: VoiceTranslationParams) {
-        guard beginSwitch(to: .translation, sessionID: control.sessionID) else { return }
-        lastJobWrite = (.translation, true)
-        let sessionID = control.sessionID
-        switchTask = Task { [weak self, agentCenter] in
-            var isWritten = false
-            if await agentCenter.setSwitch(sessionID: sessionID, control: .conversation, enabled: false),
-               self?.isSwitchGoingOn == true {
-                isWritten = await agentCenter.setTranslation(sessionID: sessionID, params: params)
-            }
-            self?.endSwitch(sessionID: sessionID)
-            if isWritten, self?.isSwitchGoingOn == true {
-                self?.sendPocketPairIfMoved(from: params, sessionID: sessionID)
-            }
+    /// S1, DEBT B21: the pair the sheet shows is the pair that runs. Told at every change, so a «Я говорю» or a neighbour
+    /// picked while a pair is being written, or while the assistant is still being added, goes after that write; none once
+    /// this is no assistant's page.
+    private func tellPocketPair() {
+        var shown: (sessionID: String, pair: [String])?
+        if state.isAssistantPage, !hasCallEnded, let control = ownControl,
+           let mine = state.myLanguageCode, let neighbour = state.neighbourLanguage, neighbour != mine {
+            shown = (control.sessionID, [mine, neighbour])
         }
-    }
-
-    /// S1, DEBT B21: the pair the sheet shows is the pair that runs. A «Я говорю» or neighbour pick made while a pair
-    /// was being written — during the talk→interpreter switch, when the interpreter isn't on yet and nothing is sent,
-    /// or a second quick pick the in-flight write drops — would leave the written one running; the latest pair is sent
-    /// once that write lands. Each send is the newest pair, so it settles on the last pick.
-    private func sendPocketPairIfMoved(from written: VoiceTranslationParams, sessionID: String) {
-        guard case .pocket = written, state.isAssistantPage, !hasCallEnded,
-              ownControl?.sessionID == sessionID,
-              let mine = state.myLanguageCode, let neighbour = state.neighbourLanguage, neighbour != mine else { return }
-        let latest = VoiceTranslationParams.pocket(mine, neighbour)
-        guard latest != written else { return }
-        MXLog.info("The pocket pair changed while it was written; sending the latest")
-        processAgentCenter(viewAction: .applyAgentTranslation(sessionID: sessionID, params: latest))
-        if state.listeningChoice != .original {
-            state.pendingListenLanguage = state.myLanguage
+        guard shown?.sessionID != toldPocketPair?.sessionID || shown?.pair != toldPocketPair?.pair else { return }
+        // A person ended the page: Rust keeps a pair it still owes only if `settle` told it of them before the pair goes.
+        if shown == nil, state.isRosterBehindThePeople { return }
+        if let told = toldPocketPair, told.sessionID != shown?.sessionID {
+            agentCenter.pocketPairChanged(sessionID: told.sessionID, pair: nil)
         }
-    }
-
-    /// L11, the other way: the interpreter goes off, then the talk goes on, in one tap. The platform refuses the talk
-    /// while the runtime still runs the interpreter (`conversation.available` is false until it acknowledges the new
-    /// mode), so the second write waits for that — a bounded wait; a talk still refused then says why on «Разговор».
-    private func switchToConversation(_ control: NativeCallAgentPresentation.Control) {
-        guard beginSwitch(to: .conversation, sessionID: control.sessionID) else { return }
-        lastJobWrite = (.conversation, true)
-        let sessionID = control.sessionID
-        switchTask = Task { [weak self, agentCenter] in
-            // The stop is half of the tap on «Разговор»: refused, it says why there, and its «Try again» switches again.
-            if await agentCenter.disableTranslation(sessionID: sessionID, errorRow: .mainJob) {
-                await Self.waitUntilTalkIsAvailable(sessionID: sessionID, agentCenter: agentCenter)
-                if self?.isSwitchGoingOn == true {
-                    _ = await agentCenter.setSwitch(sessionID: sessionID, control: .conversation, enabled: true)
-                }
-            }
-            self?.endSwitch(sessionID: sessionID)
+        if let shown {
+            agentCenter.pocketPairChanged(sessionID: shown.sessionID, pair: shown.pair)
         }
+        toldPocketPair = shown
     }
-
-    /// The switch's next write is still wanted: not cancelled, and the call goes on.
-    private var isSwitchGoingOn: Bool {
-        !Task.isCancelled && !hasCallEnded
-    }
-
-    /// A switch writes both jobs, so it holds both controls while it runs: neither button can race its two writes.
-    private func beginSwitch(to job: NativeCallAssistantJob, sessionID: String) -> Bool {
-        let keys = Self.switchKeys(sessionID: sessionID)
-        guard state.switchingAssistantJob == nil, state.agentActionsInFlight.isDisjoint(with: keys) else { return false }
-        state.agentActionsInFlight.formUnion(keys)
-        state.switchingAssistantJob = job
-        return true
-    }
-
-    private func endSwitch(sessionID: String) {
-        state.switchingAssistantJob = nil
-        state.agentActionsInFlight.subtract(Self.switchKeys(sessionID: sessionID))
-    }
-
-    private static func switchKeys(sessionID: String) -> Set<NativeCallAgentAction> {
-        [.session(sessionID, .translation), .session(sessionID, .mainJob)]
-    }
-
-    private static func waitUntilTalkIsAvailable(sessionID: String, agentCenter: NativeAgentCenterController) async {
-        func isAvailable() -> Bool {
-            agentCenter.snapshot.sessions.first { $0.sessionID == sessionID }?.conversation.isAvailable == true
-        }
-        for _ in 0..<talkWaitAttempts where !isAvailable() && !Task.isCancelled {
-            try? await Task.sleep(for: .milliseconds(500))
-            await agentCenter.reload()
-        }
-    }
-
-    /// Half-second reads: ten seconds for the runtime to leave the interpreter.
-    private static let talkWaitAttempts = 20
 
     /// One of the four buttons: on or off for the assistant in the call (or on its way); with none, the tap brings
     /// one for that job (scenario 2.1).
-    /// A write on the assistant's session records itself once its control takes it (`runAgentAction`, `beginSwitch`).
-    private func toggleAssistantJob(_ job: NativeCallAssistantJob) {
+    private func toggleAssistantJob(_ job: SpiralAssistantJob) {
         // L11: a switch between talking and translating is under way; it ends on its own.
         guard state.switchingAssistantJob == nil || job == .summary || job == .recording else { return }
         guard let control = ownControl else {
             // No assistant yet: the tap brings one for the job, and «Try again» brings it again.
-            recordJobWrite((job, true))
             if job == .translation {
                 produceTranslation()
             } else {
@@ -1228,7 +1252,8 @@ class NativeCallScreenViewModel: NativeCallScreenViewModelType, NativeCallScreen
             let isTalking = shown?.isConversationActive == true
             // L11: in the private call a tap on «Разговор» while the interpreter runs switches to the talk at once.
             if !isTalking, state.isAssistantPage, shown?.isTranslating == true || control.translation.isOn {
-                switchToConversation(control)
+                awaitsInterpreter = false
+                agentCenter.switchToTalk(sessionID: control.sessionID)
             } else {
                 processAgentCenter(viewAction: .setAgentSwitch(sessionID: control.sessionID, control: .conversation, enabled: !isTalking))
             }
@@ -1236,64 +1261,97 @@ class NativeCallScreenViewModel: NativeCallScreenViewModelType, NativeCallScreen
     }
 
     /// Brings your assistant for `job`: the one picked for this chat, the only one, or the sheet asks which (9.3).
-    private func callAssistant(for job: NativeCallAssistantJob, translation: VoiceTranslationParams?) {
+    private func callAssistant(for job: SpiralAssistantJob, translation: SpiralVoiceTranslationParams?) {
         let candidates = state.agents.panel.candidates
         guard let candidate = candidates.first(where: { $0.id == state.pickedAssistantID }) ?? (candidates.count == 1 ? candidates.first : nil) else {
             if candidates.count > 1 {
                 state.bindings.isAgentCenterPresented = true
                 state.bindings.assistantPickerJob = job
+            } else if !state.agents.panel.isAvailable {
+                // 1.0.5: your assistants couldn't be read: the sheet says so and reads again, rather than nothing.
+                state.bindings.agentCenterPage = nil
+                presentAgentCenter()
             }
             return
         }
-        processAgentCenter(viewAction: .attachAgentConfigured(agentID: candidate.id, params: job.attachParams(translation: translation)))
+        processAgentCenter(viewAction: .attachAgentConfigured(agentID: candidate.id, params: job.attachParams(translation: translation), job: job))
+    }
+}
+
+private extension NativeCallScreenViewModel {
+    /// Returns whether the engine took the change, for the CallKit action
+    /// waiting on it.
+    @discardableResult
+    func setMicrophoneEnabled(_ enabled: Bool) async -> Bool {
+        let succeeded = await session.setMicrophoneEnabled(enabled)
+        // That snapshot only reaches the delegate when it CHANGES, and a
+        // refused mute changes nothing — so re-read it here, or the control
+        // keeps whatever the last successful change left on screen.
+        refreshMediaControls()
+        return succeeded
     }
 
-    // MARK: - Private
-
-    /// Serialises Agent Center writes behind one in-flight flag so a
-    /// double-tap cannot race two CAS writes against the same revision.
-    ///
-    /// Failure visibility: the controller reports every failed write into
-    /// the snapshot (`lastError`, rendered by the sheet), so the discarded
-    /// Bool here loses nothing the user was owed.
-    /// `then` runs with the write's result once the control is free again, so it may write the same control.
-    /// `jobWrite` becomes the last job write only when the write is taken, not when it is dropped.
-    /// `replacing`: a switch's state. A second switch action on the control while one is out goes too, and the
-    /// control is free once the newest ends (the controller cancels the older write).
-    private func runAgentAction(_ key: NativeCallAgentAction,
-                                recording jobWrite: JobWrite? = nil,
-                                replacing switchState: Bool? = nil,
-                                _ action: @escaping () async -> Bool,
-                                then: ((Bool) -> Void)? = nil) {
-        guard state.agentActionsInFlight.insert(key).inserted || switchState != nil && switchStatesOut[key] != nil else {
-            // The same control is already writing: its row shows progress and takes no second tap.
-            MXLog.warning("Agent Center action arrived while the same one is in flight; dropping it")
-            return
+    /// The engine's own state, read from its snapshot. While the call is connecting it has neither yet, and the controls
+    /// say what the start will do: a camera that will come on must not read off, or it can't be turned off. Nor while it is held:
+    /// what the resume gives reads on, so that somebody can come back muted. What is live reads on whatever else is said.
+    func refreshMediaControls(from participants: [NativeCallParticipant]? = nil) {
+        let local = (participants ?? session.participants).first(where: \.isLocal)
+        let resume = session.mediaOfTheResume
+        if let isOn = session.microphoneOfTheStart ?? local.map({ $0.isAudioEnabled || resume?.microphone == true }) {
+            state.isMicrophoneEnabled = isOn
         }
-        if let jobWrite {
-            recordJobWrite(jobWrite)
+        if let isOn = session.cameraOfTheStart ?? local.map({ $0.isVideoEnabled || resume?.camera == true }) {
+            state.isCameraEnabled = isOn
         }
-        agentActionGeneration += 1
-        let generation = agentActionGeneration
-        agentActionGenerations[key] = generation
-        switchStatesOut[key] = switchState
+    }
 
-        Task {
-            let result = await action()
-            if agentActionGenerations[key] == generation {
-                agentActionGenerations[key] = nil
-                switchStatesOut[key] = nil
-                state.agentActionsInFlight.remove(key)
+    /// The session asks for the permission first, if nobody was asked yet.
+    func setCameraEnabled(_ enabled: Bool) async {
+        let succeeded = await session.setCameraEnabled(enabled)
+        refreshMediaControls()
+        if enabled, !succeeded { sayWhyTheCameraIsOff() }
+    }
+
+    /// The control is honest by itself (engine-derived), but a camera somebody asked for and didn't get is explained (audit T3).
+    /// Hung up while iOS's question was up, its answer says nothing over the call's end.
+    func sayWhyTheCameraIsOff() {
+        guard !session.isOver else { return }
+        switch session.cameraAccess.permission() {
+        case .authorized:
+            // The engine refused: a busy device, a capture failure.
+            state.bindings.alertInfo = .init(id: .cameraUnavailable,
+                                             title: UntranslatedL10n.screenNativeCallCameraFailedTitle,
+                                             message: UntranslatedL10n.screenNativeCallCameraFailedMessage)
+        case .notDetermined:
+            break // The question is still to come.
+        default:
+            // Phase 4 — the copy says what to do and the button goes there:
+            // the control cannot work until Settings changes, so a plain
+            // OK is a dead end.
+            state.bindings.alertInfo = .init(id: .cameraDenied,
+                                             title: UntranslatedL10n.screenNativeCallCameraDeniedTitle,
+                                             message: UntranslatedL10n.screenNativeCallCameraDeniedMessage,
+                                             primaryButton: .init(title: UntranslatedL10n.screenNativeCallCameraDeniedSettings) { [weak self] in
+                                                 self?.appMediator.openAppSettings()
+                                             },
+                                             secondaryButton: .init(title: L10n.actionCancel, role: .cancel, action: nil))
+        }
+    }
+}
+
+// MARK: - Microphone permission
+
+private extension NativeCallScreenViewModel {
+    /// A call answered on a locked phone couldn't ask; iOS shows its question when the app comes to the front.
+    func askForMicrophoneOnceInFront() {
+        NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)
+            .sink { [weak self] _ in
+                guard let self, session.joinedMuted, session.microphoneAccess.permission() == .notDetermined,
+                      state.callState != .onHold else { return }
+                Task { await self.turnMicrophoneOn() }
             }
-            then?(result)
-        }
+            .store(in: &subscriptions)
     }
-
-    /// The newest `runAgentAction` on each control, so only it frees the control.
-    private var agentActionGenerations: [NativeCallAgentAction: Int] = [:]
-    private var agentActionGeneration = 0
-    /// The state of the newest switch action out on each control, which a tap for the same state doesn't replace.
-    private var switchStatesOut: [NativeCallAgentAction: Bool] = [:]
 
     /// The button does NOT write the mute state: a failed
     /// `setMicrophone` would then show "muted" while the microphone is
@@ -1306,55 +1364,35 @@ class NativeCallScreenViewModel: NativeCallScreenViewModelType, NativeCallScreen
     /// the microphone — audit 2026-09-05, P2); it then comes back through
     /// `.setAudioEnabled` above. When CallKit will not carry it, the change
     /// is applied directly, as before.
-    private func toggleMicrophone() async {
-        let enabled = !state.isMicrophoneEnabled
+    func toggleMicrophone() async {
+        if state.isMicrophoneEnabled {
+            await changeMicrophone(to: false)
+        } else {
+            await turnMicrophoneOn()
+        }
+    }
+
+    /// iOS's question goes first: CallKit gives its action up long before a person answers.
+    func turnMicrophoneOn() async {
+        let wasAskedBefore = session.microphoneAccess.permission() != .notDetermined
+        guard await session.microphoneAccess.isAllowed() else {
+            if wasAskedBefore, !session.isOver {
+                state.bindings.alertInfo = .init(id: .microphoneDenied,
+                                                 title: L10n.dialogPermissionMicrophoneTitleIos(InfoPlistReader.main.bundleDisplayName),
+                                                 message: L10n.dialogPermissionMicrophone,
+                                                 primaryButton: .init(title: L10n.commonSettings) { [weak self] in self?.appMediator.openAppSettings() },
+                                                 secondaryButton: .init(title: L10n.actionNotNow, role: .cancel, action: nil))
+            }
+            return
+        }
+        await changeMicrophone(to: true)
+    }
+
+    func changeMicrophone(to enabled: Bool) async {
         if await callKitService.requestAudioEnabled(enabled, roomID: roomID) {
             return
         }
         await setMicrophoneEnabled(enabled)
-    }
-
-    /// Returns whether the engine took the change, for the CallKit action
-    /// waiting on it.
-    @discardableResult
-    private func setMicrophoneEnabled(_ enabled: Bool) async -> Bool {
-        let succeeded = await session.setMicrophoneEnabled(enabled)
-        // That snapshot only reaches the delegate when it CHANGES, and a
-        // refused mute changes nothing — so re-read it here, or the control
-        // keeps whatever the last successful change left on screen.
-        if let local = session.participants.first(where: \.isLocal) {
-            state.isMicrophoneEnabled = local.isAudioEnabled
-        }
-        return succeeded
-    }
-
-    /// Turning the camera ON asks for permission first: publishing without
-    /// it fails inside the media engine, where the user sees nothing but a
-    /// control that did not work.
-    private func setCameraEnabled(_ enabled: Bool) async {
-        if enabled, await !appMediator.requestAuthorizationIfNeeded() {
-            // Phase 4 — the copy says what to do and the button goes there:
-            // the control cannot work until Settings changes, so a plain
-            // OK is a dead end.
-            state.bindings.alertInfo = .init(id: .cameraDenied,
-                                             title: UntranslatedL10n.screenNativeCallCameraDeniedTitle,
-                                             message: UntranslatedL10n.screenNativeCallCameraDeniedMessage,
-                                             primaryButton: .init(title: UntranslatedL10n.screenNativeCallCameraDeniedSettings) { [weak self] in
-                                                 self?.appMediator.openAppSettings()
-                                             },
-                                             secondaryButton: .init(title: L10n.actionCancel, role: .cancel, action: nil))
-            return
-        }
-        let succeeded = await session.setCameraEnabled(enabled)
-        if enabled, !succeeded {
-            // Permission was granted (checked above), so this is the engine
-            // refusing — a busy device, a capture failure. Log-only left the
-            // tapped control silently off (audit T3): the button stayed
-            // honest (engine-derived) but the user got no word on why.
-            state.bindings.alertInfo = .init(id: .cameraUnavailable,
-                                             title: UntranslatedL10n.screenNativeCallCameraFailedTitle,
-                                             message: UntranslatedL10n.screenNativeCallCameraFailedMessage)
-        }
     }
 }
 
@@ -1362,12 +1400,8 @@ class NativeCallScreenViewModel: NativeCallScreenViewModelType, NativeCallScreen
 
 extension NativeCallScreenViewModel: NativeCallSessionDelegate {
     func nativeCallSessionDidDowngradeToAudio(_ session: NativeCallSession) {
-        // The start-time twin of the engine refusal above: the user asked
-        // for a VIDEO call and got audio — that sentence must be said, not
-        // logged (audit T3).
-        state.bindings.alertInfo = .init(id: .cameraUnavailable,
-                                         title: UntranslatedL10n.screenNativeCallCameraFailedTitle,
-                                         message: UntranslatedL10n.screenNativeCallCameraFailedMessage)
+        refreshMediaControls()
+        sayWhyTheCameraIsOff()
     }
 
     func nativeCallSession(_ session: NativeCallSession, didChangeState state: NativeCallSessionState) {
@@ -1394,7 +1428,7 @@ extension NativeCallScreenViewModel: NativeCallSessionDelegate {
             // Sessions may have been added, removed or reconfigured while we
             // were away, so backend truth is re-read rather than assumed.
             if wasReconnecting {
-                Task { await agentCenter.reload() }
+                agentCenter.reload()
             }
             // CallKit is told about the call only once media is actually up, so
             // the system never shows an active call that cannot carry audio.
@@ -1412,13 +1446,24 @@ extension NativeCallScreenViewModel: NativeCallSessionDelegate {
             self.state.callState = .reconnecting
         case .ended(let reason):
             self.state.callState = .ended(status: Self.endedStatus(for: reason))
-            switchTask = nil
+            callEnd.hasCome = true // AGENT-PLATFORM (1.0.5)
+            // What was said of the running call (no camera, no microphone) isn't true of an ended one, and it stayed
+            // over the chat and the next ring (staging, 2026-12-29). A failed end says its own below.
+            self.state.bindings.alertInfo = nil
+            // The session looks at nothing after the end: what its last look left would keep REC on the ended screen.
+            self.state.isRecording = false
             agentCenter.stop()
             self.state.endedCallDuration = connectedAt.flatMap { Self.durationFormatter.string(from: Date().timeIntervalSince($0)) }
             refreshIdleTimer()
             haptics.ended()
 
             switch reason {
+            // AGENT-PLATFORM (1.0.5, SDK spiral.5/.6): a ring that couldn't be placed says why and what to do about
+            // it, so its alert waits for Close or its button (`DESIGNS/call-ring-refused-copy-1.0.5.md`).
+            case .failed(.ringRefused(let refusal)):
+                showRingRefused(refusal)
+            case .failed(.ringKeysNotShared):
+                showFailedRingAlert(.keys)
             case .failed(let failure):
                 self.state.bindings.alertInfo = AlertInfo(id: .callFailed,
                                                           title: UntranslatedL10n.screenNativeCallErrorTitle,
@@ -1434,8 +1479,8 @@ extension NativeCallScreenViewModel: NativeCallSessionDelegate {
                 // until the user happened to tap. A slightly longer delay than
                 // the other reasons so the message is readable when the screen
                 // IS up.
-                Task { [weak self] in
-                    try? await Task.sleep(for: .seconds(3))
+                Task { [weak self, clock, end = clock.time(after: .seconds(3))] in
+                    _ = await clock.wait(until: end)
                     self?.actionsSubject.send(.dismiss)
                 }
             case .userHungUp:
@@ -1443,8 +1488,8 @@ extension NativeCallScreenViewModel: NativeCallSessionDelegate {
             case .remoteEnded, .declined, .unanswered, .connectionLost, .everyoneLeft:
                 // Leave the outcome on screen long enough to read, the way
                 // phone calls do.
-                Task { [weak self] in
-                    try? await Task.sleep(for: .seconds(1.5))
+                Task { [weak self, clock, end = clock.time(after: .seconds(1.5))] in
+                    _ = await clock.wait(until: end)
                     self?.actionsSubject.send(.dismiss)
                 }
             }
@@ -1479,20 +1524,20 @@ extension NativeCallScreenViewModel: NativeCallSessionDelegate {
         }
         updateGroupFocus()
         updateTranslation()
-        // A membership may carry a new language (ADR-0094 A.1): read from the memberships, no platform round trip.
-        Task { await agentCenter.refreshParticipantLanguages() }
 
-        if let local = participants.first(where: \.isLocal) {
-            state.isMicrophoneEnabled = local.isAudioEnabled
-            // Same single-writer rule as the microphone: the engine's own
-            // state reaches the control, never the last request.
-            state.isCameraEnabled = local.isVideoEnabled
-        }
+        // Same single-writer rule for both: the engine's own state reaches the control, never the last request.
+        refreshMediaControls(from: participants)
     }
 
-    /// A peer switched «Я говорю» mid-call (ADR-0094 A.1): their language reads anew, as with a roster change.
-    func nativeCallSessionDidChangeParticipantLanguages(_ session: NativeCallSession) {
-        Task { await agentCenter.refreshParticipantLanguages() }
+    /// Whom the call is with, once the chat's members and the person's own agents are read. The page of one's own assistant
+    /// may begin or end with it.
+    func nativeCallSession(_ session: NativeCallSession, didChangeParty party: NativeCallParty) {
+        let wasAssistantPage = state.isAssistantPage
+        state.party = party
+        if wasAssistantPage, !state.isAssistantPage {
+            state.bindings.isSelfVideoLarge = false
+        }
+        updateTranslation()
     }
 
     func nativeCallSession(_ session: NativeCallSession, didChangeVideoTiles tiles: [NativeCallVideoTile]) {
@@ -1575,19 +1620,18 @@ extension NativeCallScreenViewModel: NativeCallSessionDelegate {
     /// is therefore the signal to re-read, replacing the `com.spiral.session`
     /// timeline doorbell — one source of truth, pushed to every device alike.
     func nativeCallSessionDidChangeAgentState(_ session: NativeCallSession) {
-        Task { await agentCenter.reload() }
+        agentCenter.reload()
     }
 
     /// Phase 1 — the agent block's languages and wave. This is the agents'
     /// own claim plus the transport's speaking signal, so it reaches the
     /// view directly rather than waiting for the REST reload the doorbell
     /// above kicks off.
-    func nativeCallSession(_ session: NativeCallSession, didChangeAgentClaims claims: NativeCallAgentClaims) {
-        state.agentClaims = claims
+    func nativeCallSession(_ session: NativeCallSession, didChangeAgents agents: NativeCallAgents) {
+        state.callAgents = agents
         // The document caught up with the owner's taps: settle the
         // optimism it now confirms (or contradicts).
-        agentCenter.settleOwnerWrites(against: claims)
-        stopHistory.update(documents: claims.documents)
+        agentCenter.settle(agents.roster)
         updateTranslation()
     }
 
@@ -1614,7 +1658,7 @@ extension NativeCallScreenViewModel: NativeCallSessionDelegate {
         if let registered = await callKitService.setupCallSession(roomID: roomID,
                                                                   roomDisplayName: state.roomName,
                                                                   isVoiceCall: !state.isVideoCall,
-                                                                  callKitID: openedFor, userID: ownUserID) {
+                                                                  callKitID: openedFor, userID: ownUserID, personID: personID) {
             callKitID = registered
             // The screen stopped while CallKit was registering.
             if isStopping {
@@ -1637,7 +1681,100 @@ extension NativeCallScreenViewModel: NativeCallSessionDelegate {
         actionsSubject.send(.didSendRingNotification(eventID: eventID))
     }
 
-    func nativeCallSession(_ session: NativeCallSession, didChangeListening listening: NativeCallListeningState) {
+    func nativeCallSession(_ session: NativeCallSession, didChangeListening listening: SpiralCallListening) {
         state.listening = listening
+    }
+}
+
+// MARK: - A ring that couldn't be placed (AGENT-PLATFORM 1.0.5, SDK spiral.5/.6)
+
+extension NativeCallScreenViewModel {
+    /// AGENT-PLATFORM (1.0.5): told by the coordinator whenever the screen comes or goes from full screen. A refused
+    /// ring's alert can't be seen behind the bar, and ending the call silently would hide why and the way on: the
+    /// screen comes back to full screen for it instead.
+    func setIsFullScreen(_ isFullScreen: Bool) {
+        self.isFullScreen = isFullScreen
+        if !isFullScreen, isAlertWaitingForTap {
+            actionsSubject.send(.expand)
+        }
+    }
+
+    /// Whom the refusal names, in the words the operator approved: one's own device can't be accepted from here (one tap
+    /// would accept an unknown login for good), so its button opens the page it can be removed on; another person's has the
+    /// step that sets them aside, then calls again.
+    private func showRingRefused(_ refusal: NativeCallRingRefusal) {
+        guard refusal.userID != ownUserID else {
+            showFailedRingAlert(.ownDevice) { [weak self] in self?.actionsSubject.send(.showDevices) }
+            return
+        }
+        let name = Self.ringRefusalName(of: refusal.userID, scope: state.scope, ownUserID: ownUserID,
+                                        memberProfiles: state.memberProfiles, roomName: state.roomName)
+        showFailedRingAlert(refusal.insecureDevices == nil ? .identity : .device, name: name) { [weak self] in self?.setAsideAndCallAgain(refusal) }
+    }
+
+    /// The person by their own name in the room. A 1:1's title names its other member, so it stands in only when the
+    /// refusal names that member: nobody else is known in the room (an assistant in a 1:1 isn't its title).
+    static func ringRefusalName(of userID: String, scope: NativeCallScope, ownUserID: String?,
+                                memberProfiles: [String: NativeCallMemberProfile], roomName: String) -> String {
+        if let displayName = memberProfiles[userID]?.displayName, !displayName.isEmpty {
+            return displayName
+        }
+        let others = memberProfiles.keys.filter { $0 != ownUserID && $0 != userID }
+        if scope != .group, others.isEmpty, !roomName.isEmpty {
+            return roomName
+        }
+        return NativeCallFallbackName.make(mxid: userID)
+    }
+
+    private func showFailedRingAlert(_ reason: RefusedCallNotice.Reason, name: String = "", action: (() -> Void)? = nil) {
+        let notice = RefusedCallNotice(roomID: roomID, isVoiceCall: !state.isVideoCall, reason: reason, name: name)
+        let button = notice.action.map { AlertInfo<NativeCallScreenAlertType>.AlertButton(title: $0, action: action) }
+        let close = AlertInfo<NativeCallScreenAlertType>.AlertButton(title: L10n.actionClose, role: button == nil ? nil : .cancel) { [weak self] in
+            self?.actionsSubject.send(.dismiss)
+        }
+        state.bindings.alertInfo = AlertInfo(id: .callFailed,
+                                             title: UntranslatedL10n.screenNativeCallErrorTitle,
+                                             message: notice.message,
+                                             primaryButton: button ?? close,
+                                             secondaryButton: button == nil ? nil : close)
+        isAlertWaitingForTap = true
+        refusedCallNotification?.alertCameUp(notice)
+        if !isFullScreen {
+            actionsSubject.send(.expand)
+        }
+    }
+
+    /// The button: the person is set aside in every chat, then the call is placed again at once. When that fails the
+    /// alert becomes the could-not-connect failure, which closes by itself.
+    private func setAsideAndCallAgain(_ refusal: NativeCallRingRefusal) {
+        guard !isSettingAsideRefusal else { return }
+        isSettingAsideRefusal = true
+        isAlertWaitingForTap = false
+        Task { [weak self] in
+            guard let self else { return }
+            let isSetAside = await setAsideRingRefusal(refusal)
+            if isSetAside {
+                // Stays set: the call is placed once; this screen is replaced by it.
+                actionsSubject.send(.callAgain)
+            } else {
+                isSettingAsideRefusal = false
+                MXLog.warning("The refused ring couldn't be set aside")
+                state.bindings.alertInfo = AlertInfo(id: .callFailed,
+                                                     title: UntranslatedL10n.screenNativeCallErrorTitle,
+                                                     message: NativeCallFailure.couldNotConnectToCall.localizedDescription,
+                                                     primaryButton: .init(title: L10n.actionOk) { [weak self] in
+                                                         self?.actionsSubject.send(.dismiss)
+                                                     })
+                dismissAfterFailure()
+            }
+        }
+    }
+
+    private func dismissAfterFailure() {
+        isAlertWaitingForTap = false
+        failedDismissTask = Task { [weak self, clock, end = clock.time(after: .seconds(3))] in
+            guard await clock.wait(until: end) else { return }
+            self?.actionsSubject.send(.dismiss)
+        }
     }
 }

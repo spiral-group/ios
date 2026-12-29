@@ -1,4 +1,5 @@
 "NSCameraUsageDescription" = "Om videogesprekken te voeren, en om foto's of video's te maken en deze als bericht te verzenden, heeft Spiral toegang tot de camera nodig.";
+"NSContactsUsageDescription" = "Spiral laat zien wie van je contacten hier is. Het verstuurt alleen hashes van hun nummers, nooit namen of de nummers zelf.";
 "NSFaceIDUsageDescription" = "Face ID wordt gebruikt om toegang te krijgen tot je app.";
 "NSMicrophoneUsageDescription" = "Om te bellen, en om berichten met audio op te nemen en te verzenden, heeft Spiral toegang tot de microfoon nodig.";
 "NSPhotoLibraryUsageDescription" = "Maakt het mogelijk om foto's en video's op te slaan in je bibliotheek.";

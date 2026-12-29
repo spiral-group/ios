@@ -37,6 +37,8 @@ struct SpiralAppPostFrame<Surface: View, Expanded: View>: View {
     var standIn: UIImage?
     /// Starts a post that failed again; the card offers Retry when there is one (1.0.4, lane AY).
     var onRetry: (() -> Void)?
+    /// The post isn't to be opened any more (sent in the clear, 1.0.5): a viewer open on it closes, as for a call.
+    var isRefused = false
     /// A draft waits as a card of the chat's, on its bubble. A post keeps its own quiet card (question 359).
     var isChatCard = false
     /// Called as the viewer is asked for, before it shows.
@@ -99,6 +101,9 @@ struct SpiralAppPostFrame<Surface: View, Expanded: View>: View {
             .onChange(of: showsViewer) { _, isShown in
                 if !isShown { reportViewerCovers(false) }
             }
+            .onChange(of: isRefused, initial: true) { _, isRefused in
+                if isRefused { showsViewer = false }
+            }
             .onDisappear { reportViewerCovers(false) }
     }
 
@@ -141,6 +146,8 @@ struct SpiralAppPostFrame<Surface: View, Expanded: View>: View {
                     .background(surfaceColor)
                     .accessibilityElement(children: .combine)
                     .accessibilityLabel(accessibilityLabel)
+                    // AGENT-PLATFORM (1.0.5, as Android's state description): read after the label, and again as it changes.
+                    .accessibilityValue(isLoading ? L10n.commonLoading : "")
                     // The label replaces the card's words, Retry's among them: it stays an action.
                     .accessibilityActions {
                         if let onRetry, !isLoading {
@@ -170,7 +177,8 @@ struct SpiralAppPostFrame<Surface: View, Expanded: View>: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .overlay(alignment: .topTrailing) {
             // A failed post's Retry shows its own try (`retryButton`): a corner mark could land on it in a wide post.
-            // A draft's card starts at the top and its title runs to the trailing edge, where a mark would cover it.
+            // A draft's card starts at the top and its title runs to the trailing edge, where a mark would cover it:
+            // its disc shows the start (`chatCard`).
             if onRetry == nil, !isChatCard {
                 progress
             }
@@ -201,6 +209,8 @@ struct SpiralAppPostFrame<Surface: View, Expanded: View>: View {
         if showsSpinner {
             ProgressView()
                 .controlSize(.small)
+                // The card's value says «Loading…» (1.0.5): the spinner isn't read a second time.
+                .accessibilityHidden(true)
                 // Reads on the app's last picture whatever its colours, as on the card.
                 .padding(6)
                 .background(.compound.bgCanvasDefault.opacity(0.9), in: Circle())
@@ -212,17 +222,53 @@ struct SpiralAppPostFrame<Surface: View, Expanded: View>: View {
     @ViewBuilder
     private var placeholder: some View {
         if isChatCard {
-            ChatCardRow(icon: \.extensions, title: cardTitle) {
-                Text(cardSubtitle)
-                    .font(.compound.bodySM)
-                    .foregroundStyle(.compound.textSecondary)
-            }
-            .padding(.top, 8)
+            chatCard
+                .padding(.top, 8)
             .padding(.horizontal, 8)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         } else {
             card
         }
+    }
+
+    /// A draft's card on its bubble. A preview that ran out of starts says so with Retry (1.0.5), under its line, or
+    /// beside it where a wide draft's card is too short for them stacked, or under the title alone, or last on its own:
+    /// the row never grows.
+    @ViewBuilder
+    private var chatCard: some View {
+        if let onRetry {
+            ViewThatFits(in: .vertical) {
+                ChatCardRow(icon: \.extensions, title: cardTitle) {
+                    chatCardSubtitle
+                    retryButton(onRetry)
+                        .padding(.top, 6)
+                }
+                ChatCardRow(icon: \.extensions, title: cardTitle) {
+                    HStack(spacing: 12) {
+                        chatCardSubtitle
+                        retryButton(onRetry)
+                    }
+                }
+                // At large text sizes: the title and Retry. The spoken label still says the preview couldn't start.
+                ChatCardRow(icon: \.extensions, title: cardTitle) {
+                    retryButton(onRetry)
+                }
+                // Last, the widest draft at the largest sizes: Retry alone, its words capped, so it stays off Send.
+                retryButton(onRetry)
+                    .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+            }
+        } else {
+            // The start shows in the disc: the corner's mark would cover the title.
+            ChatCardRow(icon: \.extensions, isWorking: showsSpinner, title: cardTitle) {
+                chatCardSubtitle
+            }
+        }
+    }
+
+    private var chatCardSubtitle: some View {
+        Text(cardSubtitle)
+            .font(.compound.bodySM)
+            .foregroundStyle(.compound.textSecondary)
     }
 
     private var card: some View {
@@ -514,12 +560,21 @@ struct SpiralAppPostFrame_Previews: PreviewProvider, TestablePreview, SpiralGate
         .padding(16)
         .previewDisplayName("Starting")
 
+        // A draft's preview starting: the spinner in the card's disc, off its title, in the widest shape too.
+        VStack(spacing: 16) {
+            frame(isLoading: true, isChatCard: true)
+            frame(aspectRatio: SpiralAppPost.widestAspectRatio, isLoading: true, isChatCard: true)
+        }
+        .padding(16)
+        .previewDisplayName("A draft starting")
+
         // A post that couldn't start, one stopped by something temporary, and the widest post's short card
-        // (1.0.4, lane AY).
+        // (1.0.4, lane AY); one whose file the server no longer has, with no Retry (1.0.5, D10).
         VStack(spacing: 16) {
             frame(subtitle: UntranslatedL10n.screenPostFailedToStart) { }
             frame(subtitle: UntranslatedL10n.screenPostTryAgainLater) { }
             frame(aspectRatio: SpiralAppPost.widestAspectRatio, subtitle: UntranslatedL10n.screenPostTryAgainLater) { }
+            frame(subtitle: UntranslatedL10n.screenRoomInteractivePostFileGone)
         }
         .padding(16)
         .previewDisplayName("Failed")
@@ -529,6 +584,7 @@ struct SpiralAppPostFrame_Previews: PreviewProvider, TestablePreview, SpiralGate
                               standIn: UIImage? = nil,
                               isLoading: Bool = false,
                               subtitle: String = "Interactive",
+                              isChatCard: Bool = false,
                               onRetry: (() -> Void)? = nil) -> some View {
         SpiralAppPostFrame(aspectRatio: aspectRatio,
                            isReady: false,
@@ -537,7 +593,8 @@ struct SpiralAppPostFrame_Previews: PreviewProvider, TestablePreview, SpiralGate
                            cardSubtitle: subtitle,
                            accessibilityLabel: "Where do we eat?",
                            standIn: standIn,
-                           onRetry: onRetry) {
+                           onRetry: onRetry,
+                           isChatCard: isChatCard) {
             Color.clear
         } expanded: {
             EmptyView()

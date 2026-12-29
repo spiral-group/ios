@@ -20,7 +20,8 @@ struct TimelineItemFactoryTests {
         let senderUserID = "@bob:matrix.org"
         
         let factory = RoomTimelineItemFactory(userID: ownUserID,
-                                              attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder()),
+                                              attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder(),
+                                                                                               permalinkBuilder: .mock),
                                               stateEventStringBuilder: RoomStateEventStringBuilder(userID: ownUserID))
         
         let eventTimelineItem = EventTimelineItem.mockCallInvite(sender: senderUserID)
@@ -196,6 +197,21 @@ struct TimelineItemFactoryTests {
 
         Self.expect(tile, .missed, title: UntranslatedL10n.screenNativeCallTileMissed,
                     subtitle: UntranslatedL10n.screenNativeCallTileCallBack)
+        #expect(tile.isMissed)
+        #expect(tile.callsBackOnTap)
+    }
+
+    /// AGENT-PLATFORM (1.0.5, SDK spiral.10): an assistant that joins to take notes answers nobody's ring; the SDK counts it
+    /// among who joined, not as the answer.
+    @Test
+    func aDMCalleeWhoseAssistantJoinedStillMissedTheCall() throws {
+        let tile = try Self.callTile(.mockRtcNotification(sender: Self.peer, notificationType: "ring",
+                                                          joinedBy: [Self.peer, "@assistant-me:matrix.org"], endedTsMillis: Self.at(32)),
+                                     isDM: true)
+
+        Self.expect(tile, .missed, title: UntranslatedL10n.screenNativeCallTileMissed,
+                    subtitle: UntranslatedL10n.screenNativeCallTileCallBack)
+        #expect(tile.isMissed)
     }
 
     /// Cancel and missed read the same for the callee, by design.
@@ -223,8 +239,7 @@ struct TimelineItemFactoryTests {
                                                           ownUserJoined: true),
                                      isDM: true)
 
-        #expect(tile.callState == .active(activeMembers: [Self.me, Self.peer], isJoined: true,
-                                          callStartTimestamp: Self.date(Self.at(16))))
+        #expect(tile.callState == .active(activeMembers: [Self.me, Self.peer], callStartTimestamp: Self.date(Self.at(16)), isGroup: false, isCallerAlone: false, canJoin: true))
     }
 
     /// A late answer outside the SDK's answer window counts from the callee's join.
@@ -237,8 +252,7 @@ struct TimelineItemFactoryTests {
                                                           ownUserJoined: true),
                                      isDM: true)
 
-        #expect(tile.callState == .active(activeMembers: [Self.peer, Self.me], isJoined: true,
-                                          callStartTimestamp: Self.date(Self.at(31))))
+        #expect(tile.callState == .active(activeMembers: [Self.peer, Self.me], callStartTimestamp: Self.date(Self.at(31)), isGroup: false, isCallerAlone: false, canJoin: true))
     }
 
     /// Still ringing: Join, and no running timer.
@@ -249,7 +263,7 @@ struct TimelineItemFactoryTests {
                                                           joinedBy: [Self.peer]),
                                      isDM: true)
 
-        #expect(tile.callState == .active(activeMembers: [Self.peer], isJoined: false, callStartTimestamp: nil))
+        #expect(tile.callState == .active(activeMembers: [Self.peer], callStartTimestamp: nil, isGroup: false, isCallerAlone: true, canJoin: true))
     }
 
     // MARK: Group
@@ -294,9 +308,9 @@ struct TimelineItemFactoryTests {
                     title: UntranslatedL10n.screenNativeCallTileGroup, subtitle: "29s")
     }
 
-    /// G-third: a member who never joined is told so, not "Incoming call · 46s".
+    /// G-third: a member who never joined missed the group's call, and its title says so (operator 2026-12-22), not "Incoming call · 46s".
     @Test
-    func aGroupMemberWhoNeverJoinedIsToldSo() throws {
+    func aGroupMemberWhoNeverJoinedMissedTheCallAndIsToldSo() throws {
         let tile = try Self.callTile(.mockRtcNotification(sender: Self.peer, notificationType: "ring",
                                                           answeredBy: [Self.third], answeredTsMillis: Self.at(17),
                                                           joinedBy: [Self.peer, Self.third], firstJoinedTsMillis: Self.at(17),
@@ -304,8 +318,23 @@ struct TimelineItemFactoryTests {
                                      isDM: false)
 
         Self.expect(tile, .groupCall(duration: 46, ownUserJoined: false),
-                    title: UntranslatedL10n.screenNativeCallTileGroup,
+                    title: UntranslatedL10n.screenNativeCallTileMissedGroup,
                     subtitle: "46s · \(UntranslatedL10n.screenNativeCallTileNotJoined)")
+        #expect(tile.isMissed)
+        #expect(!tile.callsBackOnTap, "a tap would ring everyone")
+    }
+
+    /// Beside Persian digits a «·» reads as a zero: the tile joins the length with «، » in Persian.
+    @Test
+    func aGroupCallsLengthIsJoinedByTheLanguagesSeparator() throws {
+        defer { Bundle.overrideLocalizations = nil }
+        let tile = try Self.callTile(.mockRtcNotification(sender: Self.peer, notificationType: "ring",
+                                                          joinedBy: [Self.peer, Self.third], firstJoinedTsMillis: Self.at(17),
+                                                          ownUserJoined: false, endedTsMillis: Self.at(63)),
+                                     isDM: false)
+
+        Bundle.overrideLocalizations = ["fa"]
+        #expect(tile.tombstoneSubtitle(for: .groupCall(duration: 46, ownUserJoined: false)) == "46s\u{060C} شما نپیوستید")
     }
 
     /// A decline doesn't hide a group call the others had.
@@ -337,7 +366,7 @@ struct TimelineItemFactoryTests {
                                                           joinedBy: [Self.peer], endedTsMillis: Self.at(10)),
                                      isDM: false)
 
-        Self.expect(tile, .declined(byMe: true), title: UntranslatedL10n.screenNativeCallTileEnded, subtitle: nil)
+        Self.expect(tile, .groupDeclined(byMe: true), title: UntranslatedL10n.screenNativeCallTileEnded, subtitle: nil)
     }
 
     /// G2a: a running group call keeps its Join, however long nobody joined,
@@ -351,8 +380,7 @@ struct TimelineItemFactoryTests {
                                                           joinedBy: [Self.peer, Self.third], firstJoinedTsMillis: Self.at(73)),
                                      isDM: false)
 
-        #expect(tile.callState == .active(activeMembers: [Self.peer, Self.third], isJoined: false,
-                                          callStartTimestamp: Self.date(Self.at(73))))
+        #expect(tile.callState == .active(activeMembers: [Self.peer, Self.third], callStartTimestamp: Self.date(Self.at(73)), isGroup: true, isCallerAlone: false, canJoin: true))
     }
 
     /// A group call its starter still sits in alone: no running timer.
@@ -364,7 +392,84 @@ struct TimelineItemFactoryTests {
                                                           joinedBy: [Self.me], ownUserJoined: true),
                                      isDM: false)
 
-        #expect(tile.callState == .active(activeMembers: [Self.me], isJoined: true, callStartTimestamp: nil))
+        #expect(tile.callState == .active(activeMembers: [Self.me], callStartTimestamp: nil, isGroup: true, isCallerAlone: true, canJoin: false))
+    }
+
+    // MARK: 1.0.5 — Rust decides, the tile draws
+
+    /// The caller on two devices and the callee in: two people, a 1:1 call, counted as people.
+    @Test
+    func aCallerOnTwoDevicesWithTheCalleeInIsAOneToOneCall() throws {
+        let tile = try Self.callTile(.mockRtcNotification(sender: Self.peer, notificationType: "ring",
+                                                          activeMembers: [Self.peer, Self.peer, Self.me], callStartTsMillis: Self.at(0),
+                                                          isJoined: true,
+                                                          answeredBy: [Self.me], answeredTsMillis: Self.at(5),
+                                                          joinedBy: [Self.peer, Self.me], firstJoinedTsMillis: Self.at(5),
+                                                          ownUserJoined: true),
+                                     isDM: true)
+
+        #expect(tile.callState == .active(activeMembers: [Self.peer, Self.me], callStartTimestamp: Self.date(Self.at(5)), isGroup: false, isCallerAlone: false, canJoin: true))
+        #expect(CallNotificationRoomTimelineItem.activeTitle(isGroup: false, isCallerAlone: false, isOutgoing: false, senderName: "Bob")
+            == L10n.commonCallInProgress)
+    }
+
+    /// My own ring nobody answered yet reads as an outgoing call, not as my own name.
+    @Test
+    func myOwnRingingDMCallReadsAsOutgoing() throws {
+        let tile = try Self.callTile(.mockRtcNotification(sender: Self.me, notificationType: "ring",
+                                                          activeMembers: [Self.me], callStartTsMillis: Self.at(0),
+                                                          isJoined: true, joinedBy: [Self.me], ownUserJoined: true),
+                                     isDM: true)
+
+        guard case .active(_, _, let isGroup, let isCallerAlone, _) = tile.callState else {
+            Issue.record("Expected a running call, got \(tile.callState)")
+            return
+        }
+        #expect(CallNotificationRoomTimelineItem.activeTitle(isGroup: isGroup, isCallerAlone: isCallerAlone, isOutgoing: tile.isOutgoing,
+                                                             senderName: "Alice") == UntranslatedL10n.screenNativeCallTileOutgoing)
+    }
+
+    /// My own ring before its call is seen (no running call yet, no end) rings while its window lasts, and the tile
+    /// knows until when.
+    @Test
+    func myOwnRingBeforeItsCallIsSeen() throws {
+        let rang = Date.now
+        let tile = try Self.callTile(.mockRtcNotification(sender: Self.me, notificationType: "ring", timestamp: rang), isDM: true)
+
+        #expect(tile.callState == .active(activeMembers: [], callStartTimestamp: nil, isGroup: false, isCallerAlone: true, canJoin: false))
+        let ringsUntil = try #require(tile.ringsUntil)
+        #expect(abs(ringsUntil.timeIntervalSince(rang) - 30) < 0.01)
+    }
+
+    /// A ring of mine the send queue may still send keeps ringing; one it gave up on reads as cancelled.
+    @Test
+    func onlyARingThatCantBeSentStopsRinging() throws {
+        let ring = EventTimelineItem.mockRtcNotification(sender: Self.me, notificationType: "ring", timestamp: .now)
+        func failedSend(isRecoverable: Bool) -> EventTimelineItem {
+            EventTimelineItem(configuration: .init(sender: Self.me,
+                                                   timestamp: ring.timestamp,
+                                                   localSendState: .sendingFailed(error: .crossVerificationRequired, isRecoverable: isRecoverable),
+                                                   content: ring.content))
+        }
+
+        let mayStillBeSent = try Self.callTile(failedSend(isRecoverable: true), isDM: true)
+        #expect(mayStillBeSent.ringsUntil != nil)
+        guard case .active = mayStillBeSent.callState else {
+            Issue.record("Expected a ringing call, got \(mayStillBeSent.callState)")
+            return
+        }
+        let givenUp = try Self.callTile(failedSend(isRecoverable: false), isDM: true)
+        #expect(givenUp.callState == .tombstoned(outcome: .cancelled))
+        #expect(givenUp.ringsUntil == nil)
+    }
+
+    /// My own ring whose window has passed reads as cancelled, with no timer left to set.
+    @Test
+    func myOwnRingAfterItsWindowIsCancelled() throws {
+        let tile = try Self.callTile(.mockRtcNotification(sender: Self.me, notificationType: "ring"), isDM: true)
+
+        #expect(tile.callState == .tombstoned(outcome: .cancelled))
+        #expect(tile.ringsUntil == nil)
     }
 
     private static let me = "@alice:matrix.org"
@@ -382,7 +487,7 @@ struct TimelineItemFactoryTests {
 
     private static func callTile(_ item: EventTimelineItem, isDM: Bool) throws -> CallNotificationRoomTimelineItem {
         let factory = RoomTimelineItemFactory(userID: me,
-                                              attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder()),
+                                              attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder(), permalinkBuilder: .mock),
                                               stateEventStringBuilder: RoomStateEventStringBuilder(userID: me))
         let proxy = EventTimelineItemProxy(item: item, uniqueID: .init("0"))
         return try #require(factory.buildTimelineItem(for: proxy, isDM: isDM) as? CallNotificationRoomTimelineItem,
@@ -417,7 +522,7 @@ struct TimelineItemFactoryTests {
         let senderUserID = "@bob:matrix.org"
         
         let factory = RoomTimelineItemFactory(userID: ownUserID,
-                                              attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder()),
+                                              attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder(), permalinkBuilder: .mock),
                                               stateEventStringBuilder: RoomStateEventStringBuilder(userID: ownUserID))
         
         let reaction = Reaction(key: "👍", senders: [.init(senderId: ownUserID, timestamp: 1_700_000_000_000, sendState: nil)])
@@ -455,7 +560,7 @@ struct TimelineItemFactoryTests {
     @Test
     func aQuotedPostIsNotMistakenForSomebodyTypingItsName() {
         let factory = RoomTimelineItemFactory(userID: "@alice:matrix.org",
-                                              attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder()),
+                                              attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder(), permalinkBuilder: .mock),
                                               stateEventStringBuilder: RoomStateEventStringBuilder(userID: "@alice:matrix.org"))
 
         let post = MessageType.interactivePost(content: .init(body: "a counter",
@@ -492,7 +597,7 @@ struct TimelineItemFactoryTests {
     @Test
     func aNoticeIsACardOnlyFromAnAgent() throws {
         let factory = RoomTimelineItemFactory(userID: "@alice:spiral.md",
-                                              attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder()),
+                                              attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder(), permalinkBuilder: .mock),
                                               stateEventStringBuilder: RoomStateEventStringBuilder(userID: "@alice:spiral.md"))
         
         let fromAgent = EventTimelineItemProxy(item: .mockSpiralNotice(sender: "@assistant-alice:spiral.md"), uniqueID: .init("0"))
@@ -508,7 +613,7 @@ struct TimelineItemFactoryTests {
     @Test
     func aCallSummaryIsACardOnlyFromAnAgent() throws {
         let factory = RoomTimelineItemFactory(userID: "@alice:spiral.md",
-                                              attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder()),
+                                              attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder(), permalinkBuilder: .mock),
                                               stateEventStringBuilder: RoomStateEventStringBuilder(userID: "@alice:spiral.md"))
         let facts = #"{"kind":"call_summary","title":"Call summary","summary":"We agreed.","decisions":["Ship it"],"action_items":["Send it"]}"#
         
@@ -534,7 +639,7 @@ struct TimelineItemFactoryTests {
     @Test
     func aDraftIsAPublishCardOnlyFromAnAgent() throws {
         let factory = RoomTimelineItemFactory(userID: "@alice:spiral.md",
-                                              attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder()),
+                                              attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder(), permalinkBuilder: .mock),
                                               stateEventStringBuilder: RoomStateEventStringBuilder(userID: "@alice:spiral.md"))
         
         let fromAgent = EventTimelineItemProxy(item: .mockInteractiveDraft(sender: "@assistant-alice:spiral.md"), uniqueID: .init("0"))
@@ -555,7 +660,7 @@ struct TimelineItemFactoryTests {
         let agent = "@assistant-alice:matrix.org"
         let stateEventStringBuilder = RoomStateEventStringBuilder(userID: ownUserID)
         let factory = RoomTimelineItemFactory(userID: ownUserID,
-                                              attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder()),
+                                              attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder(), permalinkBuilder: .mock),
                                               stateEventStringBuilder: stateEventStringBuilder)
         let fallback = """
         {"type":"com.spiral.tools.changed","sender":"\(agent)",
@@ -577,7 +682,7 @@ struct TimelineItemFactoryTests {
     func agentToolRowsAreMarkedForTheFold() throws {
         let agent = "@assistant-alice:matrix.org"
         let factory = RoomTimelineItemFactory(userID: "@alice:matrix.org",
-                                              attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder()),
+                                              attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder(), permalinkBuilder: .mock),
                                               stateEventStringBuilder: RoomStateEventStringBuilder(userID: "@alice:matrix.org"))
         let json = """
         {"type":"com.spiral.tools","state_key":"\(agent)","sender":"\(agent)",
@@ -599,7 +704,7 @@ struct TimelineItemFactoryTests {
     func anEventThatChangedNothingHasNoRow() {
         let agent = "@assistant-alice:matrix.org"
         let factory = RoomTimelineItemFactory(userID: "@alice:matrix.org",
-                                              attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder()),
+                                              attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder(), permalinkBuilder: .mock),
                                               stateEventStringBuilder: RoomStateEventStringBuilder(userID: "@alice:matrix.org"))
         let content = #""content":{"by":"@alice:matrix.org","at":1000,"tools":[{"tool":"summarize","enabled":true}],"changes":[]}"#
         let state = #"{"type":"com.spiral.tools","state_key":"\#(agent)","sender":"\#(agent)",\#(content)}"#
@@ -654,7 +759,7 @@ struct TimelineItemFactoryTests {
     
     private static func textItem(threadSummary: ThreadSummary) throws -> TextRoomTimelineItem {
         let factory = RoomTimelineItemFactory(userID: me,
-                                              attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder()),
+                                              attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder(), permalinkBuilder: .mock),
                                               stateEventStringBuilder: RoomStateEventStringBuilder(userID: me))
         let body = "Interactive post"
         let content = TimelineItemContent.msgLike(content: .init(kind: .message(content: .init(msgType: .text(content: .init(body: body, formatted: nil)),
@@ -675,7 +780,7 @@ extension TimelineItemFactoryTests {
     @Test
     func aQuotedNoticeReadsAsANoticeOnlyFromAnAgent() throws {
         let factory = RoomTimelineItemFactory(userID: "@alice:spiral.md",
-                                              attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder()),
+                                              attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder(), permalinkBuilder: .mock),
                                               stateEventStringBuilder: RoomStateEventStringBuilder(userID: "@alice:spiral.md"))
         let data = #"{"com.spiral.notice":{"kind":"phrase_changed","device_name":"iPhone"}}"#
         let notice = try #require(SpiralNotice(msgtype: SpiralNotice.msgtype, data: data))
@@ -703,7 +808,7 @@ extension TimelineItemFactoryTests {
         let titles = SpiralAppTemplateTitles(defaults: defaults)
         try titles.store(titlesJSON: spiralCatalogParse(indexJson: index, languages: []).titlesJson())
         let factory = RoomTimelineItemFactory(userID: "@alice:spiral.md",
-                                              attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder()),
+                                              attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder(), permalinkBuilder: .mock),
                                               stateEventStringBuilder: RoomStateEventStringBuilder(userID: "@alice:spiral.md"),
                                               templateTitles: titles)
         let post = MessageType.interactivePost(content: .init(body: "", appId: "tpl-tug-of-war", runtime: "1", title: "Перетягування каната",
@@ -731,7 +836,7 @@ extension TimelineItemFactoryTests {
     
     private static func noticeFactory() -> RoomTimelineItemFactory {
         RoomTimelineItemFactory(userID: ownUserID,
-                                attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder()),
+                                attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder(), permalinkBuilder: .mock),
                                 stateEventStringBuilder: RoomStateEventStringBuilder(userID: ownUserID))
     }
     

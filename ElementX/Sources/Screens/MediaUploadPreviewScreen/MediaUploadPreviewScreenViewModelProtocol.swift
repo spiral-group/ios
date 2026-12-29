@@ -11,6 +11,8 @@ import Combine
 protocol MediaUploadPreviewScreenViewModelProtocol {
     var actions: AnyPublisher<MediaUploadPreviewScreenViewModelAction, Never> { get }
     var context: MediaUploadPreviewScreenViewModelType.Context { get }
+    /// AGENT-PLATFORM (1.0.5): the media is going out; it goes on if the screen closes, unlike its preparation.
+    var isSending: Bool { get }
     
     /// Stops any ongoing media processing tasks.
     func stopProcessing()

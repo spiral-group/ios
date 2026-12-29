@@ -106,6 +106,25 @@ struct SpiralSymbolsTests {
         }
     }
 
+    @Test("Beside words an icon is read by them, a symbol and an asset alike, and the words come once")
+    func labelReadsItsWords() {
+        // A system menu names its row after the icon: VoiceOver said «textFormatting» there.
+        #expect(voiceOverLabels(of: CompoundIcon(\.textFormatting).reading("Text formatting")) == ["Text formatting"])
+        #expect(voiceOverLabels(of: CompoundIcon(\CompoundIcons.unmappedForTests).reading("Video call")) == ["Video call"])
+
+        let row = Label("Message removed", icon: \.delete).labelStyle(DrawnLabelStyle())
+        #expect(voiceOverLabels(of: row.accessibilityElement(children: .combine)) == ["Message removed"])
+    }
+
+    @Test("A row's arrow says nothing: VoiceOver read «chevronRight» after every row that opens a page")
+    func rowArrowIsSilent() {
+        let row = HStack {
+            Text("Media and files")
+            ListRowAccessory.navigationLink
+        }
+        #expect(voiceOverLabels(of: row.accessibilityElement(children: .combine)) == ["Media and files"])
+    }
+
     @Test("Every SF Symbol in the table was in iOS 18.0, whatever OS the test runs on")
     func everySymbolIsInIOS18() throws {
         let releases = try symbolReleases()
@@ -139,6 +158,16 @@ struct SpiralSymbolsTests {
     }
 
     // MARK: - Helpers
+
+    /// As the app's own label styles draw one: the icon and the words side by side.
+    private struct DrawnLabelStyle: LabelStyle {
+        func makeBody(configuration: Configuration) -> some View {
+            HStack {
+                configuration.icon
+                configuration.title
+            }
+        }
+    }
 
     /// What changes the symbol iOS draws, its weight or its size.
     private struct Surroundings {

@@ -16,6 +16,7 @@ import Foundation
 import Testing
 
 @MainActor
+@Suite(.streamedStores)
 struct AgentSpacesScreenViewModelTests {
     // MARK: - Helpers
     
@@ -213,8 +214,8 @@ struct AgentSpacesScreenViewModelTests {
     func theBellCountsWhatWaits() async throws {
         let service = AgentPlatformServiceMock()
         service.listMyAgentSpacesReturnValue = .success(.init(spaces: [], provisioningStatus: .ready))
-        service.fetchNotificationsActivityCursorLimitReturnValue = .success(.init(needsAction: [.approval(.init(id: "a1", agentID: "agent-1", draftBody: "x",
-                                                                                                                 targetRoomID: "!r:host", createdAt: .now))],
+        service.fetchNotificationsActivityCursorLimitReturnValue = .success(.init(needsAction: [.init(id: "a1", agentID: "agent-1", draftBody: "x",
+                                                                                                       targetRoomID: "!r:host", createdAt: .now)],
                                                                                   activity: [], nextActivityCursor: nil, lastSeenAt: nil, unseenCount: 0))
         let store = AgentsStore.standalone(service: service)
         let viewModel = makeViewModel(service: service, store: store)

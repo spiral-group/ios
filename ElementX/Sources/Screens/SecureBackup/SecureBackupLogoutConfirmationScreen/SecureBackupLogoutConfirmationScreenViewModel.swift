@@ -32,11 +32,19 @@ class SecureBackupLogoutConfirmationScreenViewModel: SecureBackupLogoutConfirmat
     init(secureBackupController: SecureBackupControllerProtocol,
          homeserverReachabilityPublisher: CurrentValuePublisher<HomeserverReachability, Never>,
          learnMoreURL: URL,
-         mode: SecureBackupLogoutConfirmationScreenViewMode = .saveRecoveryKey) {
+         mode: SecureBackupLogoutConfirmationScreenViewMode = .saveRecoveryKey,
+         accountPublisher: CurrentValuePublisher<UserProfile, Never>? = nil, // AGENT-PLATFORM (1.0.5)
+         mediaProvider: MediaProviderProtocol? = nil) { // AGENT-PLATFORM (1.0.5)
         self.secureBackupController = secureBackupController
         self.homeserverReachabilityPublisher = homeserverReachabilityPublisher
         
-        super.init(initialViewState: .init(learnMoreURL: learnMoreURL, mode: mode))
+        super.init(initialViewState: .init(learnMoreURL: learnMoreURL, mode: mode, account: accountPublisher?.value), mediaProvider: mediaProvider)
+        
+        // AGENT-PLATFORM (1.0.5): its name and avatar as they load or change.
+        accountPublisher?
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] in self?.state.account = $0 }
+            .store(in: &cancellables)
         
         backupUploadStateSubject.combineLatest(homeserverReachabilityPublisher)
             .receive(on: DispatchQueue.main)

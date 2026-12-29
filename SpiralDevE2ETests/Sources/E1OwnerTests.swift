@@ -66,7 +66,7 @@ final class E1OwnerTests: DevE2ETestCase {
         try require(element(A11yIdentifiers.roomScreen.spiralNotice("welcome")), timeout: 60, "the assistant's welcome notice")
 
         let since = now
-        let before = Set(app.staticTexts.allElementsBoundByIndex.map(\.label))
+        let before = Set(messageTexts())
         let token = "e2e-\(fixture.runID)"
         try send("Привіт! Це перевірка \(token). Відповідай коротко.")
         try require(timelineText(containing: token), timeout: 20, "the sent message in the timeline")
@@ -80,10 +80,10 @@ final class E1OwnerTests: DevE2ETestCase {
         XCTAssertFalse(reply["outcome_event_id"]?.isEmpty ?? true, "the reply names its event")
 
         let replyOnScreen = try await eventually("the assistant's reply on screen", timeout: 30) {
-            app.staticTexts.allElementsBoundByIndex.first { $0.label.count > 12 && !$0.label.contains(token) && !before.contains($0.label) }
+            messageTexts().first { !$0.contains(token) && !before.contains($0) }
         }
-        XCTAssertTrue(replyOnScreen.exists)
-        try requireNoMockMiss(replyOnScreen.label, "the assistant's reply")
+        record("on screen: \(replyOnScreen)")
+        try requireNoMockMiss(replyOnScreen, "the assistant's reply")
     }
 
     // MARK: S5
@@ -259,8 +259,8 @@ final class E1OwnerTests: DevE2ETestCase {
     // MARK: S15
 
     /// In the assistant's DM: «+» › Agents opens the chat's tools with the
-    /// assistant and «Add a tool» (question 359, item 12), which opens the
-    /// kinds it can take here without an error.
+    /// assistant and the first kinds of tool it can take here (question 359,
+    /// item 12); a kind opens its own page.
     func testS15RoomToolsScreens() async throws {
         try await ensureSignedIn(owner)
         let assistant = try await ownerAssistant()
@@ -269,9 +269,12 @@ final class E1OwnerTests: DevE2ETestCase {
         try tap(element(A11yIdentifiers.roomScreen.attachmentPickerAgentTools), "+ › Agents")
         try require(element(A11yIdentifiers.agentSheetScreen.agent(assistant.mxid)), timeout: 30, "the assistant in the chat's tools")
         XCTAssertFalse(errorShown(), "the chat's tools show no error")
-        try tap(element(A11yIdentifiers.agentSheetScreen.addTool), timeout: 30, "«Add a tool» under the assistant")
-        try require(element(A11yIdentifiers.addToolScreen.kind("call_summary")), timeout: 30, "the kinds of tool for this chat")
+        // The sheet offers the first kinds itself; «All tools» comes only when there are more.
+        try require(element(A11yIdentifiers.agentSheetScreen.quickAdd("call_summary")), timeout: 30, "«Summarise calls» under the assistant")
+        try require(element(A11yIdentifiers.agentSheetScreen.quickAdd("call_recording")), "«Record calls» under the assistant")
         XCTAssertFalse(errorShown(), "the kinds of tool show no error")
+        try tap(element(A11yIdentifiers.agentSheetScreen.quickAdd("call_summary")), "«Summarise calls»")
+        try require(app.navigationBars["Summarise calls"].firstMatch, timeout: 20, "the tool's own page")
     }
 
     // MARK: S16
@@ -296,7 +299,14 @@ final class E1OwnerTests: DevE2ETestCase {
     }
 
     // MARK: - Helpers
-    
+
+    /// The timeline's message texts: a message reads as a text view, not as a static text.
+    private func messageTexts() -> [String] {
+        app.textViews.allElementsBoundByIndex
+            .map { ($0.value as? String).flatMap { $0.isEmpty ? nil : $0 } ?? $0.label }
+            .filter { $0.count > 12 }
+    }
+
     /// An agent acts on a message only when its sender and the owner allowed
     /// third-party AI: the owner did in the app (S3), the peer does here.
     private func grantAIConsent() async throws {

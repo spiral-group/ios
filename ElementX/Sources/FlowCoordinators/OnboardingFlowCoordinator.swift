@@ -18,6 +18,7 @@ enum OnboardingFlowCoordinatorAction {
 
 class OnboardingFlowCoordinator: FlowCoordinatorProtocol {
     private let userSession: UserSessionProtocol
+    private let hasSeveralAccounts: @MainActor () -> Bool // AGENT-PLATFORM (1.0.5)
     private let appLockService: AppLockServiceProtocol
     private let analyticsService: AnalyticsServiceProtocol
     private let appMediator: AppMediatorProtocol
@@ -84,6 +85,7 @@ class OnboardingFlowCoordinator: FlowCoordinatorProtocol {
          flowParameters: CommonFlowParameters) {
         self.isNewLogin = isNewLogin
         userSession = flowParameters.userSession
+        hasSeveralAccounts = flowParameters.hasSeveralAccounts // AGENT-PLATFORM (1.0.5)
         self.appLockService = appLockService
         analyticsService = flowParameters.analytics
         appMediator = flowParameters.appMediator
@@ -397,7 +399,8 @@ class OnboardingFlowCoordinator: FlowCoordinatorProtocol {
         isAwaitingVerificationState = false
         // AGENT-PLATFORM (1.0.3): no indicator controller, the screen shows its own loader (Sign out stays reachable).
         let parameters = IdentityConfirmationScreenCoordinatorParameters(userSession: userSession,
-                                                                         userSettings: userSettings)
+                                                                         userSettings: userSettings,
+                                                                         hasSeveralAccounts: hasSeveralAccounts) // AGENT-PLATFORM (1.0.5)
         
         let coordinator = IdentityConfirmationScreenCoordinator(parameters: parameters)
         coordinator.actionsPublisher.sink { [weak self] action in

@@ -163,6 +163,131 @@ struct SpiralToolsTimelineWindowTests {
         #expect(Self.banner(armedThen: answered[0]).isEmpty, "the leave the store then gives takes the tools out")
     }
 
+    // MARK: - The re-ask (1.0.5)
+
+    /// The room's store couldn't be read (twice in a row, inside Rust) and the room goes quiet: no next diff comes.
+    /// The window asks the room once more by itself after `reaskDelay`, and the leave it then reads takes the tools out.
+    @Test
+    func aFailedRoomReadIsAskedAgainAfterAQuietSpell() async {
+        let reads = FailingRoomReads(failures: 1, ownUserID: "@me:example.org", memberState: [Self.agent: Self.leave])
+        let sleeps = HeldSleeps()
+        let window = SpiralToolsTimelineWindow(ownUserID: "@me:example.org", sleep: { await sleeps.sleep($0) },
+                                               readRedactedMembership: { reads.read($0, $1, $2) })
+        var reasked: [[SpiralToolsTimelineEvent]] = []
+        window.onReasked = { reasked.append($0) }
+
+        let failed = await window.events(of: [Self.redactedMembership("$l", user: Self.agent)])
+        #expect(Self.banner(armedThen: failed[0]) == ["\(Self.agent)#t1"], "unsettled: the tools stay meanwhile")
+        await sleeps.untilAsked(1)
+        #expect(sleeps.delays == [SpiralToolsTimelineWindow.reaskDelay])
+        #expect(reads.readCount == 1, "nothing is asked before the delay")
+
+        sleeps.releaseAll()
+        await Self.yield { !reasked.isEmpty }
+
+        #expect(reads.readCount == 2)
+        #expect(reasked.count == 1)
+        #expect(reasked.first.map { Self.banner(armedThen: $0[0]) } == [], "the leave takes the tools out")
+    }
+
+    /// A re-ask that fails too waits for the timeline's next diff: one re-ask, never a loop.
+    @Test
+    func theRoomIsReaskedOnlyOnce() async {
+        let reads = FailingRoomReads(failures: 10, ownUserID: "@me:example.org", memberState: [:])
+        let sleeps = HeldSleeps()
+        let window = SpiralToolsTimelineWindow(ownUserID: "@me:example.org", sleep: { await sleeps.sleep($0) },
+                                               readRedactedMembership: { reads.read($0, $1, $2) })
+        var reasked = 0
+        window.onReasked = { _ in reasked += 1 }
+
+        _ = await window.events(of: [Self.redactedMembership("$l", user: Self.agent)])
+        await sleeps.untilAsked(1)
+        sleeps.releaseAll()
+        await Self.yield { reasked == 1 }
+        await Self.yield { false }
+
+        #expect(reasked == 1)
+        #expect(reads.readCount == 2)
+        #expect(sleeps.delays.count == 1, "the re-ask's own failure arms nothing")
+    }
+
+    /// A diff before the delay is its own ask: the waiting re-ask is let go and never answers.
+    @Test
+    func aNewWindowCancelsTheReask() async {
+        let reads = FailingRoomReads(failures: 1, ownUserID: "@me:example.org", memberState: [Self.agent: Self.leave])
+        let sleeps = HeldSleeps()
+        let window = SpiralToolsTimelineWindow(ownUserID: "@me:example.org", sleep: { await sleeps.sleep($0) },
+                                               readRedactedMembership: { reads.read($0, $1, $2) })
+        var reasked = 0
+        window.onReasked = { _ in reasked += 1 }
+        let item = Self.redactedMembership("$l", user: Self.agent)
+
+        _ = await window.events(of: [item])
+        await sleeps.untilAsked(1)
+        let diff = await window.events(of: [item, Self.message("$after", ts: 2)])
+        sleeps.releaseAll()
+        await Self.yield { false }
+
+        #expect(Self.banner(armedThen: diff[0]).isEmpty, "the diff's ask settled it")
+        #expect(reads.readCount == 2)
+        #expect(reasked == 0)
+        #expect(sleeps.cancelled == 1)
+    }
+
+    /// No re-ask outlives the room.
+    @Test
+    func closingTheRoomCancelsTheReask() async {
+        let reads = FailingRoomReads(failures: 1, ownUserID: "@me:example.org", memberState: [Self.agent: Self.leave])
+        let sleeps = HeldSleeps()
+        let window = SpiralToolsTimelineWindow(ownUserID: "@me:example.org", sleep: { await sleeps.sleep($0) },
+                                               readRedactedMembership: { reads.read($0, $1, $2) })
+        var reasked = 0
+        window.onReasked = { _ in reasked += 1 }
+
+        _ = await window.events(of: [Self.redactedMembership("$l", user: Self.agent)])
+        await sleeps.untilAsked(1)
+        window.stop()
+        sleeps.releaseAll()
+        await Self.yield { false }
+
+        #expect(reads.readCount == 1)
+        #expect(reasked == 0)
+        #expect(sleeps.cancelled == 1)
+    }
+
+    /// A window's call still waiting on a room read that then fails, after a newer window has come and answered: the
+    /// newer window spoke last, so the older call arms nothing.
+    @Test
+    func anOlderCallFinishingAfterANewerOneArmsNothing() async {
+        let held = HeldRoomReads(ownUserID: "@me:example.org", fails: true)
+        let sleeps = HeldSleeps()
+        let window = SpiralToolsTimelineWindow(ownUserID: "@me:example.org", sleep: { await sleeps.sleep($0) },
+                                               readRedactedMembership: { await held.read($0, $1, $2) })
+
+        let older = Task { await window.events(of: [Self.redactedMembership("$l", user: Self.agent)]) }
+        await Self.yield { false }
+        let newer = await window.events(of: [Self.message("$a", ts: 1)])
+        held.release()
+        let olderEvents = await older.value
+        await Self.yield { false }
+
+        #expect(newer.count == 1)
+        #expect(olderEvents.count == 1, "the older call still answers, unsettled")
+        #expect(held.readCount == 1)
+        #expect(sleeps.delays.isEmpty)
+    }
+
+    private static let agent = "@assistant-a:example.org"
+    private static let leave = #"{"type":"m.room.member","state_key":"@assistant-a:example.org","sender":"@assistant-a:example.org","#
+        + #""event_id":"$l","origin_server_ts":1,"content":{"membership":"leave"}}"#
+
+    /// Lets the main actor's other tasks run, with no clock, until `done` or a bounded number of turns.
+    private static func yield(until done: () -> Bool) async {
+        for _ in 0..<200 where !done() {
+            await Task.yield()
+        }
+    }
+
     /// The banner's ids when the agent armed a tool and `event` came after.
     private static func banner(armedThen event: SpiralToolsTimelineEvent) -> [String] {
         let armed = #"{"type":"com.spiral.tools","state_key":"@assistant-a:example.org","sender":"@assistant-a:example.org","#
@@ -218,14 +343,17 @@ private nonisolated final class RoomReads: @unchecked Sendable {
 nonisolated final class HeldRoomReads: @unchecked Sendable {
     private let ownUserID: String
     private let memberState: [String: String]
+    private let fails: Bool
     private let lock = NSLock()
     private var reads = 0
     private var released = false
     private var waiting: [CheckedContinuation<Void, Never>] = []
 
-    init(ownUserID: String, memberState: [String: String] = [:]) {
+    /// `fails`: each read, once released, fails as a store that can't be read.
+    init(ownUserID: String, memberState: [String: String] = [:], fails: Bool = false) {
         self.ownUserID = ownUserID
         self.memberState = memberState
+        self.fails = fails
     }
 
     var readCount: Int {
@@ -241,6 +369,9 @@ nonisolated final class HeldRoomReads: @unchecked Sendable {
                 return false
             }
             if goOn { continuation.resume() }
+        }
+        if fails {
+            return .failure(.StoreUnavailable(reason: "store busy"))
         }
         return .success(spiralToolsRedactedMembershipEvent(eventId: eventID, userId: userID, originServerTsMs: timestamp,
                                                            memberStateJson: memberState[userID], ownUserId: ownUserID))
@@ -298,5 +429,74 @@ nonisolated final class FailingRoomReads: @unchecked Sendable {
         }
         return .success(spiralToolsRedactedMembershipEvent(eventId: eventID, userId: userID, originServerTsMs: timestamp,
                                                            memberStateJson: memberState[userID], ownUserId: ownUserID))
+    }
+}
+
+/// The re-ask's waits, each held until the test releases it, or until its task is cancelled.
+nonisolated final class HeldSleeps: @unchecked Sendable {
+    private let lock = NSLock()
+    private var requested: [Duration] = []
+    private var cancelledCount = 0
+    private var released = false
+    private var sleeping: [UUID: CheckedContinuation<Void, Never>] = [:]
+
+    var delays: [Duration] {
+        lock.withLock { requested }
+    }
+
+    var cancelled: Int {
+        lock.withLock { cancelledCount }
+    }
+
+    func sleep(_ duration: Duration) async {
+        let id = UUID()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                let goOn = lock.withLock {
+                    requested.append(duration)
+                    if released { return true }
+                    if Task.isCancelled {
+                        cancelledCount += 1
+                        return true
+                    }
+                    sleeping[id] = continuation
+                    return false
+                }
+                if goOn { continuation.resume() }
+            }
+        } onCancel: {
+            let continuation = lock.withLock {
+                let continuation = sleeping.removeValue(forKey: id)
+                if continuation != nil { cancelledCount += 1 }
+                return continuation
+            }
+            continuation?.resume()
+        }
+    }
+
+    /// Ends every wait, and every wait to come.
+    func releaseAll() {
+        let held = lock.withLock {
+            released = true
+            defer { sleeping = [:] }
+            return Array(sleeping.values)
+        }
+        held.forEach { $0.resume() }
+    }
+
+    /// Returns once `count` waits have been asked for: the main actor's other tasks run first, then, for a caller
+    /// behind a debounce, a short poll. Never the delay itself.
+    func untilAsked(_ count: Int, sourceLocation: SourceLocation = #_sourceLocation) async {
+        for _ in 0..<200 where delays.count < count {
+            await Task.yield()
+        }
+        let deadline = ContinuousClock.now + .seconds(3)
+        while delays.count < count {
+            guard ContinuousClock.now < deadline else {
+                Issue.record("Timed out waiting for the re-ask's wait", sourceLocation: sourceLocation)
+                return
+            }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
     }
 }

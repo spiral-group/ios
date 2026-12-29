@@ -18,6 +18,29 @@ struct TabBarLongPressTests {
     private static let buttonFrames = (0..<4).map { CGRect(x: CGFloat($0) * 90, y: 0, width: 90, height: 50) }
     private static let settingsIndex = 3
 
+    // MARK: - Which layouts have it (1.0.5, Q9 group 5: Chats' gesture banner shows only where it can be used)
+
+    @Test("The bar at compact width and the rail at regular width have the long press")
+    func layoutsWithTheLongPress() {
+        #expect(TabLongPressLayout.offersTabLongPress(horizontalSizeClass: .compact, hasToolbarVerticalEdge: false, hasRail: true))
+        #expect(TabLongPressLayout.offersTabLongPress(horizontalSizeClass: .compact, hasToolbarVerticalEdge: false, hasRail: false))
+        #expect(TabLongPressLayout.offersTabLongPress(horizontalSizeClass: .regular, hasToolbarVerticalEdge: false, hasRail: true))
+    }
+
+    @Test("The system bar at regular width (iPad on iOS 18–25, a bar on a vertical edge) has none")
+    func layoutsWithoutTheLongPress() {
+        #expect(!TabLongPressLayout.offersTabLongPress(horizontalSizeClass: .regular, hasToolbarVerticalEdge: false, hasRail: false))
+        #expect(!TabLongPressLayout.offersTabLongPress(horizontalSizeClass: .regular, hasToolbarVerticalEdge: true, hasRail: true))
+        #expect(!TabLongPressLayout.offersTabLongPress(horizontalSizeClass: nil, hasToolbarVerticalEdge: false, hasRail: true))
+    }
+
+    @Test("A split view that turns iPad on iOS 18–25 compact brings the long press, and back to regular takes it away")
+    func sizeClassChangesFollow() {
+        let compact = TabLongPressLayout.offersTabLongPress(horizontalSizeClass: .compact, hasToolbarVerticalEdge: false, hasRail: false)
+        let regular = TabLongPressLayout.offersTabLongPress(horizontalSizeClass: .regular, hasToolbarVerticalEdge: false, hasRail: false)
+        #expect(compact && !regular)
+    }
+
     // MARK: - The hit test
 
     @Test("A press on the Settings tab's button is on Settings")

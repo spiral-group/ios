@@ -23,6 +23,7 @@
 #if DEBUG
 
 import Foundation
+import MatrixRustSDK
 import Network
 @testable import Spiral
 import Testing
@@ -195,7 +196,9 @@ struct SpiralAppAttackCorpusTests {
         var outcome = SpiralAppAttackRunner.Outcome(attack: attack.name, threat: attack.threat, expect: attack.expect,
                                                     checklist: attack.checklist, note: attack.note)
         let artifact = runner.pack(attack)
-        let granted = artifact.flatMap { SpiralAppCapability.granted(requestedBy: $0.manifest, from: SpiralAppCapability.production) }
+        // AGENT-PLATFORM (1.0.5): production's grant is Rust's verdict.
+        var granted: [SpiralPostCapability]?
+        if case .mount(let capabilities, _) = artifact?.mountVerdict(.preview) { granted = capabilities }
         outcome.verdict = granted == nil ? "held" : "ESCAPED"
         outcome.why = [granted == nil ? "production refused the whole mount" : "production granted \(granted ?? [])"]
         return outcome

@@ -69,30 +69,23 @@ extension AccessibilityTests {
     }
     
     /// The start screen's slide, brand and frosted button on the blue, in every light state.
-    private static func startScreenBlueFailures(frostedButton: String, invitation: [KnownFailure] = []) -> [ExpectedFailure] {
-        ([KnownFailure.startScreenBlue("Spiral"),
-          .startScreenBlue("Your conversations are yours"),
-          .startScreenBlue("End-to-end encryption. No phone number, and your assistant only with your permission"),
-          .startScreenBlue(frostedButton, .button)] + invitation).map { .knownContrast($0) }
+    private static func startScreenBlueFailures(frostedButton: String) -> [ExpectedFailure] {
+        [KnownFailure.startScreenBlue("Spiral"),
+         .startScreenBlue("Your conversations are yours"),
+         .startScreenBlue("End-to-end encryption. No phone number needed, and your assistant only with your permission"),
+         .startScreenBlue(frostedButton, .button)].map { .knownContrast($0) }
     }
 
     /// Known failures that wait for a later fix, by state and appearance: the failures the state must have, in the audit
     /// that has them, under strict `XCTExpectFailure`s as for a state that must fail. Their matchers take only those
     /// failures, so any other issue still fails the test, and a fix shows.
     private static let knownFailures: [String: [ExpectedFailure]] = [
-        // The Agents tab's badge in the audit's window only: that window draws it in the system red (#FF383C light,
-        // #FF4245 dark), where its white count reads 3.57:1 and 3.43:1, and the bar reader measures it on its own (`checkTab`).
-        // The app sets bgAccentRest on every layout (decision 306, 4.81:1) and the snapshots show it so; the audit's
-        // window doesn't take the tab bar's appearance. Strict: once that window draws the app's badge, the state stops
-        // failing and the test fails, so the entry is removed. DEBT: the audit's window draws the system badge.
-        "ApprovalDetailScreen_Previews-In the Agents tab (light)": [.badgeContrast(in: "tab bar", label: "Agents")],
-        // And in dark, Chats' and Feed's glyphs don't show: the audit's window and the dark snapshot draw them dark on the
+        // In dark, Chats' and Feed's glyphs don't show: the audit's window and the dark snapshot draw them dark on the
         // dark glass, where the bar reader finds no icon over the title ("nothing to measure" for Chats' icon, one run of
         // rows for Feed). The glyphs are drawn ahead by ImageRenderer (decision 386), which seems to resolve Compound's
         // colours by the app's light traits rather than the window's dark, as the selected Agents glyph is light-mode blue
         // (#2A61CF) there too. Whether a phone in dark mode shows them right is step 8's check (DEBT). Strict.
-        "ApprovalDetailScreen_Previews-In the Agents tab (dark)": [.badgeContrast(in: "tab bar", label: "Agents"),
-                                                                   .unreadableBarElement(in: "tab bar", label: "Chats"),
+        "ApprovalDetailScreen_Previews-In the Agents tab (dark)": [.unreadableBarElement(in: "tab bar", label: "Chats"),
                                                                    .unreadableBarElement(in: "tab bar", label: "Feed")],
         // Must-fail states for contrast triage K (`SpiralGatesPixelFixture`): small text at about 4:1 on the Mist, a square
         // button whose label is text at 4.05:1, and 17 pt text with «(» and «Ї» at 3.55:1. Apple's audit fails each, and the
@@ -100,6 +93,14 @@ extension AccessibilityTests {
         // nearly passed" (3–4.5:1). Strict, each on its label.
         "SpiralGatesFixture_Previews-Pixels can't rescue (light)": SpiralGatesPixelFixtureFailures.all,
         "SpiralGatesFixture_Previews-Pixels can't rescue (dark)": SpiralGatesPixelFixtureFailures.all,
+        // Must-fail titles beside an avatar (`SpiralGatesHeaderFixture`): the second reading, without the avatar, must find the
+        // faint one faint and the one in two colours unreadable. Without that reading the faint one would be unreadable too.
+        "SpiralGatesFixture_Previews-Titles beside an avatar (light)": SpiralGatesHeaderFixtureFailures.all,
+        "SpiralGatesFixture_Previews-Titles beside an avatar (dark)": SpiralGatesHeaderFixtureFailures.all,
+        // Grey on a removed message's grey bubble reads 4.74:1 (#6C6C70 on #F0F4FC): over 4.5:1 by less than the reader's
+        // margin of a tenth, as «Create an agent» below. Strict, each on its label.
+        "SpiralConversation_Previews-4 Afterwards (light)": [.knownContrast(.init(description: "Contrast failed", elementType: .staticText, elementLabel: "Message removed")),
+                                                             .knownContrast(.init(description: "Contrast failed", elementType: .staticText, elementLabel: "9:34\u{202F}AM"))],
         // Misreads of Apple's audit on the catalogue that the element's own pixels can't overrule (contrast triage K), each
         // checked on the audit's screenshots in step 5 (2026-11-14, ledger § 3, iOS fix/1.0.2-contrast-feed-catalogue):
         // - a fact chip's text with its symbol: one element of two colours to the reader; the text is #1C1C1E on #C3E2FF
@@ -126,38 +127,29 @@ extension AccessibilityTests {
         "InteractivePostCatalogScreen_Previews-Search found nothing (dark)": [.knownContrast(.emptyState("Nothing like that yet"))],
         "InteractivePostCatalogScreen_Previews-Search found nothing, no agent (light)": [.knownContrast(.emptyState("Nothing like that yet"))],
         "InteractivePostCatalogScreen_Previews-Search found nothing, no agent (dark)": [.knownContrast(.emptyState("Nothing like that yet"))],
-        // The bar reader can't read the agent's header: the title capsule is read whole with the agent's avatar inside
-        // it, the Peek's purple gradient a varied backdrop to the title, and the Peek itself, white on that gradient, has
-        // no one background (read by its extreme it is #FFFFFF on #8C75B4, 3.95:1, in light). The audit's screenshots
-        // show the title and the Peek clear in both appearances. DEBT (end stage 2026-11-14): teach the reader a
-        // capsule's avatar.
         // The start screen keeps the 1.0.2 App Store blue (#6C9BF4 → #2E62DE): the operator decided on 2026-11-20 to leave
-        // it as it is («Лишай як є») after seeing the numbers. In light, the white slide text, the brand name, the frosted
-        // button and the invitation's lines read 2.8–3.5:1 by the audit's pixels (the slide's top is the lightest); dark
-        // passes, and Increase Contrast deepens the blue (its colour sets). Strict, each on its label: if the blue or the
+        // it as it is («Лишай як є») after seeing the numbers. In light, the white slide text, the brand name and the frosted
+        // button read 2.8–3.5:1 by the audit's pixels (the slide's top is the lightest); the invitation's card stands on the
+        // blue's deep end since 2026-12-29 and passes, dark passes, and Increase Contrast deepens the blue (its colour sets). Strict, each on its label: if the blue or the
         // layout changes, the state stops failing there and the test fails, so the entry goes.
         "AuthenticationStartScreen_Previews-Default (light)": startScreenBlueFailures(frostedButton: "Create account"),
         // Add account (1.0.4, lane T): the back button's row moves the slide down to a deeper blue, where its title passes.
         "AuthenticationStartScreen_Previews-Add Account (light)": [.knownContrast(.startScreenBlue("Spiral")),
-                                                                   .knownContrast(.startScreenBlue("End-to-end encryption. No phone number, and your assistant only with your permission")),
+                                                                   .knownContrast(.startScreenBlue("End-to-end encryption. No phone number needed, and your assistant only with your permission")),
                                                                    .knownContrast(.startScreenBlue("Create account", .button))],
-        "AuthenticationStartScreen_Previews-Invited (light)": startScreenBlueFailures(frostedButton: "Sign in", invitation: [
-            .startScreenBlue("Alice invited you to Spiral", nearlyPassed: true),
-            .startScreenBlue("Create an account and Alice will know you're here")
-        ]),
-        "AuthenticationStartScreen_Previews-Invited by a campaign (light)": startScreenBlueFailures(frostedButton: "Sign in", invitation: [
-            .startScreenBlue("You were invited to Spiral", nearlyPassed: true),
-            .startScreenBlue("Create an account to join.")
-        ]),
-        "RoomScreen_Previews-Assistant DM (light)": [.unreadableBarElement(in: "navigation bar", label: "App Review · assistant"),
-                                                     .unreadableBarElement(in: "navigation bar", label: "spiral.peek.fill")],
-        "RoomScreen_Previews-Assistant DM (dark)": [.unreadableBarElement(in: "navigation bar", label: "App Review · assistant"),
-                                                    .unreadableBarElement(in: "navigation bar", label: "spiral.peek.fill")],
-        // 1.0.3 A2: the assistant's chat before consent has the same capsule header as its chat, so the same misread.
-        "JoinRoomAssistantInviteView_Previews-Own assistant (light)": [.unreadableBarElement(in: "navigation bar", label: "Your assistant"),
-                                                                       .unreadableBarElement(in: "navigation bar", label: "spiral.peek.fill")],
-        "JoinRoomAssistantInviteView_Previews-Own assistant (dark)": [.unreadableBarElement(in: "navigation bar", label: "Your assistant"),
-                                                                      .unreadableBarElement(in: "navigation bar", label: "spiral.peek.fill")]
+        "AuthenticationStartScreen_Previews-Invited (light)": startScreenBlueFailures(frostedButton: "Sign in"),
+        "AuthenticationStartScreen_Previews-Invited by a campaign (light)": startScreenBlueFailures(frostedButton: "Sign in"),
+        // The same button and the version, in a preview as short as they are, where the blue is lighter behind them.
+        "DeadInvitationNote_Previews-Over the start screen's buttons (light)": [.knownContrast(.startScreenBlue("Sign in", .button)),
+                                                                                .knownContrast(.startScreenBlue("Version 0.0.0", nearlyPassed: true))],
+        // The bar reader can't read the Peek in an assistant's header: white on its purple gradient, it has no one background
+        // (read by its extreme it is #FFFFFF on #8C75B4, 3.95:1, in light). The audit's screenshots show it clear in both
+        // appearances. The title beside it is read without it (`checkBarContrast`).
+        "RoomScreen_Previews-Assistant DM (light)": [.unreadableBarElement(in: "navigation bar", label: "spiral.peek.fill")],
+        "RoomScreen_Previews-Assistant DM (dark)": [.unreadableBarElement(in: "navigation bar", label: "spiral.peek.fill")],
+        // 1.0.3 A2: the assistant's chat before consent has the same header as its chat.
+        "JoinRoomAssistantInviteView_Previews-Own assistant (light)": [.unreadableBarElement(in: "navigation bar", label: "spiral.peek.fill")],
+        "JoinRoomAssistantInviteView_Previews-Own assistant (dark)": [.unreadableBarElement(in: "navigation bar", label: "spiral.peek.fill")]
     ]
     /// The must-fail states the current launch showed, and those whose contrast recheck hasn't run yet.
     private static var mustFailStatesShown = Set<String>()
@@ -312,6 +304,8 @@ extension AccessibilityTests {
             // its label and frame are printed. Seen on ApprovalDetailScreen's decision bar while it loads: its
             // placeholder buttons reach the audit though they and the preloader are hidden from accessibility.
             cause = "B (an inactive control)"
+        } else if isLabelOfInactiveButton(element, in: app) {
+            cause = "B (an inactive control's label)"
         } else if readsOwnPixels, let reading = ownPixelsPass(element, previewNamed: name) {
             cause = "K (its own pixels pass: \(reading))"
         } else {
@@ -351,6 +345,20 @@ extension AccessibilityTests {
         }
     }
 
+    /// The actions whose disabled button's text triage B leaves out.
+    private static let inactiveActionLabels: Set = ["Send"]
+
+    /// The text of a disabled button that the audit names instead of the button (contrast triage B), such as «Send» on a draft
+    /// that is still being made. The button itself must be there, disabled, with the same label and round the text. Only the
+    /// actions of `inactiveActionLabels`: a button that is off can also show information («Translating to English», «Loading message…»),
+    /// which stays audited, as does disabled text that is no control's label.
+    private static func isLabelOfInactiveButton(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
+        let (label, frame) = (element.label, element.frame)
+        guard element.elementType == .staticText, !element.isEnabled, inactiveActionLabels.contains(label),
+              let root = try? app.snapshot() else { return false }
+        return root.hasDescendant { $0.elementType == .button && !$0.isEnabled && $0.label == label && $0.frame.insetBy(dx: -1, dy: -1).contains(frame) }
+    }
+
     /// Text that its own list has scrolled wholly out of sight (contrast triage I). The top cell of a timeline keeps
     /// its sender's avatar and name in the hierarchy at the frame they would have, above the list, and the audit
     /// measures the navigation bar there. Only a descendant of the list counts: the bar's own items lie outside the
@@ -362,8 +370,13 @@ extension AccessibilityTests {
     }
 
     /// How far below the navigation bar the system's scroll edge effect still fades what scrolls under it, for the
-    /// timelines only (`timelinePreviews`): their top row's sender name sits 12 pt under the bar.
-    private static let headerEdgeDepth: CGFloat = 20
+    /// timelines only (`timelinePreviews`): on iOS 27.2 a white bubble is white, and a blue one its blue, from 32 pt under
+    /// the bar (2026-12-28).
+    private static let headerEdgeDepth: CGFloat = 32
+    /// How far below the bar such an element may end: a row's name, time or avatar at the edge, no paragraph. Further in the
+    /// timelines, where the fade does.
+    private static let headerCutReach: CGFloat = 40
+    private static let timelineHeaderCutReach: CGFloat = 48
     /// The previews that sit scrolled to the newest message, so their top row is always cut by the header.
     private static let timelinePreviews = ["RoomScreen_Previews-", "RoomScreenTimeline_Previews-", "SpiralConversation_Previews-",
                                            "InteractivePostTimeline_Previews-"]
@@ -374,14 +387,14 @@ extension AccessibilityTests {
     /// - it is a descendant of a list, and another element of that list starts above the bar's bottom: content really
     ///   runs under the bar, which a list at rest at its top doesn't;
     /// - it starts above the bar's bottom, or, in a timeline preview, within `headerEdgeDepth` of it;
-    /// - it ends within twice that depth of the bar's bottom: a row's name, time or avatar, never a paragraph that
-    ///   merely starts there.
+    /// - it ends within `headerCutReach` of the bar's bottom, or `timelineHeaderCutReach` in a timeline preview: a row's
+    ///   name, time or avatar, never a paragraph that merely starts there.
     /// The bar's own items are measured by `checkBarContrast`, and everything else stays audited.
     private static func isCutByHeader(_ element: XCUIElement, headerBottom: CGFloat, previewNamed name: String, in app: XCUIApplication) -> Bool {
         let frame = element.frame
         let isTimeline = timelinePreviews.contains { name.hasPrefix($0) }
         guard frame.minY < headerBottom + (isTimeline ? headerEdgeDepth : 0),
-              frame.maxY <= headerBottom + 2 * headerEdgeDepth,
+              frame.maxY <= headerBottom + (isTimeline ? timelineHeaderCutReach : headerCutReach),
               let root = try? app.snapshot(),
               let list = root.list(holding: element.elementType, label: element.label, frame: frame, nearestList: nil) else {
             return false
@@ -453,8 +466,6 @@ private enum ExpectedFailure {
     /// `checkBarContrast` couldn't tell an element's text from what surrounds it in this kind of bar; with a
     /// label, only that element's reading.
     case unreadableBarElement(in: String, label: String? = nil)
-    /// `checkBarContrast` measured the count of a tab's badge under its ratio, on the tab of this label.
-    case badgeContrast(in: String, label: String)
     /// The contrast recheck failed the content.
     case contentContrast
     /// The contrast recheck failed the content with exactly this description: a known failure (`knownFailures`). The
@@ -464,7 +475,7 @@ private enum ExpectedFailure {
     /// Whether the contrast recheck has this failure; the first audit has `checkBarContrast`'s.
     var isInContrastRecheck: Bool {
         switch self {
-        case .barContrast, .unreadableBarElement, .badgeContrast: false
+        case .barContrast, .unreadableBarElement: false
         case .contentContrast, .knownContrast: true
         }
     }
@@ -474,7 +485,6 @@ private enum ExpectedFailure {
         case .barContrast(let bar): "a label on blue in its \(bar) must fail the bars' pixels"
         case .unreadableBarElement(let bar, nil): "a text in two colours in its \(bar) must fail as unreadable"
         case .unreadableBarElement(let bar, let label?): "its \(bar)'s '\(label)' reads as unreadable, a known false failure"
-        case .badgeContrast(let bar, let label): "its \(bar)'s badge on '\(label)' is the audit window's system red, a known failure of that window"
         case .contentContrast: "its faint text must fail the contrast recheck"
         case .knownContrast(let known): "a known failure until its fix lands (DEBT): it must fail with \"\(known.description)\" on '\(known.elementLabel)'"
         }
@@ -487,9 +497,6 @@ private enum ExpectedFailure {
         case .unreadableBarElement(let bar, let label):
             issue.compactDescription.contains("\(AccessibilityTests.barReadingFailure) \(bar):")
                 && label.map { issue.compactDescription.contains("'\($0)' at") } ?? true
-        case .badgeContrast(let bar, let label):
-            issue.compactDescription.contains("\(AccessibilityTests.barContrastFailure) \(bar):")
-                && issue.compactDescription.contains("the badge of '\(label)' at")
         case .contentContrast: issue.compactDescription.hasPrefix("Contrast")
         case .knownContrast(let known): issue.compactDescription == known.description
         }
@@ -547,6 +554,15 @@ private enum SpiralGatesPixelFixtureFailures {
     static let all: [ExpectedFailure] = [
         .knownContrast(.init(description: "Contrast nearly passed", elementType: .staticText, elementLabel: "Small text on the Mist")),
         .knownContrast(.init(description: "Contrast nearly passed", elementType: .button, elementLabel: "OK")),
-        .knownContrast(.init(description: "Contrast nearly passed", elementType: .staticText, elementLabel: "Seventeen (Ї) points"))
+        .knownContrast(.init(description: "Contrast nearly passed", elementType: .staticText, elementLabel: "Seventeen (Ї) points")),
+        .knownContrast(.init(description: "Contrast nearly passed", elementType: .staticText, elementLabel: "W")),
+        .knownContrast(.init(description: "Contrast failed", elementType: .staticText, elementLabel: "J")),
+        .knownContrast(.init(description: "Contrast nearly passed", elementType: .staticText, elementLabel: "Off, but no button")),
+        .knownContrast(.init(description: "Contrast nearly passed", elementType: .staticText, elementLabel: "Off, but it informs"))
     ]
+}
+
+/// The failures `SpiralGatesHeaderFixture` must keep, in both appearances.
+private enum SpiralGatesHeaderFixtureFailures {
+    static let all: [ExpectedFailure] = [.barContrast(in: "navigation bar"), .unreadableBarElement(in: "navigation bar", label: "Two colours")]
 }

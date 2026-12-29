@@ -9,8 +9,8 @@
 //
 
 @testable import Spiral
+import SwiftUI
 import Testing
-import UIKit
 
 @MainActor
 struct InvitePeopleScreenViewModelTests {
@@ -26,8 +26,8 @@ struct InvitePeopleScreenViewModelTests {
         return InvitePeopleScreenViewModel(userSession: userSession, userIndicatorController: UserIndicatorControllerMock())
     }
     
-    private func invite(used: Int) -> MyInvite {
-        MyInvite(link: SpiralInviteLink(token: "Qz8Hf72Kd91")!, maxUses: 10, used: used, expiresAt: nil)
+    private func invite(used: Int, of maxUses: Int = 10) -> MyInvite {
+        MyInvite(link: SpiralInviteLink(token: "Qz8Hf72Kd91")!, maxUses: maxUses, used: used, expiresAt: nil)
     }
     
     @Test
@@ -284,5 +284,259 @@ struct InvitePeopleScreenViewModelTests {
         let bare = deferFailure(viewModel.context.observe(\.viewState.invitedBy), timeout: .seconds(1)) { $0?.displayName == nil }
         viewModel.context.send(viewAction: .retry)
         try await bare.fulfill()
+    }
+    
+    /// A limit put back on a link that had none: more came than it has seats (1.0.5).
+    @Test(arguments: [true, false], [0, 12, 23])
+    func moreCameThanTheLinkHasSeats(isLoading: Bool, joined: Int) {
+        var state = InvitePeopleScreenViewState(ownProfile: UserProfile(userID: "@emmm:spiral.md"))
+        state.isLoading = isLoading
+        state.invite = invite(used: 23)
+        state.joined = (0..<joined).map { UserProfile(userID: "@p\($0):spiral.md") }
+        
+        let expected: [InviteSeat] = if joined > 0 {
+            state.joined.map { .joined($0) }
+        } else {
+            (0..<10).map { isLoading ? .loading($0) : .taken($0) }
+        }
+        #expect(state.seats == expected)
+        #expect(state.invite?.isExhausted == true)
+        #expect(state.invitedText == "Invited 23 of 23", "the server's release before still says ten")
+    }
+    
+    /// Everybody the list names is drawn, nameless places only up to ten, and the free ones are counted from the link (1.0.5).
+    @Test(arguments: [
+        (used: 128, maxUses: 128, named: 50, taken: 0, free: 0),
+        (used: 23, maxUses: 23, named: 23, taken: 0, free: 0),
+        (used: 23, maxUses: 23, named: 0, taken: 10, free: 0),
+        (used: 12, maxUses: 12, named: 8, taken: 2, free: 0),
+        (used: 4, maxUses: 10, named: 4, taken: 0, free: 6),
+        (used: 4, maxUses: 10, named: 3, taken: 1, free: 6),
+        (used: 10, maxUses: 10, named: 10, taken: 0, free: 0),
+        (used: 0, maxUses: 10, named: 0, taken: 0, free: 10)
+    ])
+    func seatsOfALink(used: Int, maxUses: Int, named: Int, taken: Int, free: Int) {
+        var state = InvitePeopleScreenViewState(ownProfile: UserProfile(userID: "@emmm:spiral.md"))
+        state.isLoading = false
+        state.invite = invite(used: used, of: maxUses)
+        state.joined = (0..<named).map { UserProfile(userID: "@p\($0):spiral.md") }
+        
+        var expected = state.joined.map { InviteSeat.joined($0) } + (0..<taken).map { .taken($0) }
+        if free > 0 { expected += [.invite] + (1..<free).map { .free($0) } }
+        #expect(state.seats == expected)
+        #expect(state.invitedText == "Invited \(used) of \(maxUses)")
+        #expect(!state.hasEveryoneRow)
+    }
+    
+    // MARK: - A link without a limit (1.0.5)
+    
+    /// Its seats say nothing: here they would be full.
+    private var unlimitedInvite: MyInvite {
+        MyInvite(link: SpiralInviteLink(token: "Qz8Hf72Kd91")!, maxUses: 10, used: 10, expiresAt: nil, isUnlimited: true)
+    }
+    
+    private func joined(_ count: Int, total: Int? = nil, next: String? = nil) -> InviteJoinedPage {
+        .init(joined: (0..<count).map { .init(userID: "@p\($0):spiral.md", joinedAt: .now) }, total: total ?? count, nextCursor: next)
+    }
+    
+    @Test("An unlimited link shows the way to invite, then the nine newest, and only the list's total", arguments: [1, 9, 50])
+    func unlimitedLink(count: Int) async throws {
+        service.fetchMyInviteReturnValue = .success(unlimitedInvite)
+        service.fetchInviteJoinedPageAfterReturnValue = .success(joined(count, total: count == 50 ? 128 : count, next: count == 50 ? "1" : nil))
+        clientProxy.profileForClosure = { .success(UserProfile(userID: $0, displayName: "Name")) }
+        
+        let viewModel = makeViewModel()
+        let faces = min(count, 9)
+        let named = deferFulfillment(viewModel.context.observe(\.viewState.everyone)) { $0?.people.count { $0.name != nil } == faces }
+        try await named.fulfill()
+        try await Task.sleep(for: .milliseconds(50))
+        
+        let state = viewModel.context.viewState
+        #expect(state.seats.map(\.id) == ["invite"] + (0..<faces).map { "joined:@p\($0):spiral.md" })
+        #expect(state.invitedText == UntranslatedL10n.screenInvitePeopleInvitedTotal(count == 50 ? 128 : count))
+        #expect(state.invite?.isExhausted == false)
+        #expect(!service.fetchMyInviteJoinedCalled)
+        #expect(service.fetchInviteJoinedPageAfterCallsCount == 1, "the next page is for the page of everyone")
+        // Theirs and the caller's own: nobody is asked for who isn't shown.
+        #expect(clientProxy.profileForCallsCount == faces + 1)
+    }
+    
+    @Test
+    func theTotalInWords() {
+        #expect(UntranslatedL10n.screenInvitePeopleInvitedTotal(1) == "Invited 1 person")
+        #expect(UntranslatedL10n.screenInvitePeopleInvitedTotal(128) == "Invited 128 people")
+    }
+    
+    @Test
+    func nobodyCameByAnUnlimitedLink() async throws {
+        service.fetchMyInviteReturnValue = .success(unlimitedInvite)
+        service.fetchInviteJoinedPageAfterReturnValue = .success(joined(0))
+        
+        let viewModel = makeViewModel()
+        let read = deferFulfillment(viewModel.context.observe(\.viewState.everyone)) { $0?.isRead == true }
+        try await read.fulfill()
+        
+        #expect(viewModel.context.viewState.seats == [.invite])
+        #expect(viewModel.context.viewState.invitedText == "Nobody invited yet")
+        #expect(!viewModel.context.viewState.hasEveryoneRow)
+    }
+    
+    /// A name the homeserver won't give is asked for once, not with every name and page that comes.
+    @Test
+    func aFaceWithoutANameIsNotAskedForOnEveryState() async throws {
+        service.fetchMyInviteReturnValue = .success(unlimitedInvite)
+        service.fetchInviteJoinedPageAfterClosure = { [joined = joined(12, total: 13, next: "1"), last = joined(13)] in .success($0 == nil ? joined : last) }
+        clientProxy.profileForClosure = { userID in
+            userID == "@p0:spiral.md" ? .failure(.sdkError(ClientProxyMockError.generic)) : .success(UserProfile(userID: userID, displayName: "Name"))
+        }
+        let viewModel = makeViewModel()
+        let named = deferFulfillment(viewModel.context.observe(\.viewState.everyone)) { $0?.people.count { $0.name != nil } == 8 }
+        try await named.fulfill()
+        
+        var people: InvitedPeople?
+        let given = viewModel.actionsPublisher.sink { if case .showEveryone(let list) = $0 { people = list } }
+        viewModel.context.send(viewAction: .showEveryone)
+        let more = deferFulfillment(viewModel.context.observe(\.viewState.everyone)) { $0?.people.count == 13 && $0?.isLoading == false }
+        people?.loadMore()
+        try await more.fulfill()
+        try await Task.sleep(for: .milliseconds(100))
+        given.cancel()
+        
+        #expect(clientProxy.profileForReceivedInvocations.count { $0 == "@p0:spiral.md" } == 1)
+    }
+    
+    /// The page has the shape of nine people or more until they come, and the way to invite works already.
+    @Test
+    func thePlacesStandUntilThePeopleOfAnUnlimitedLinkCome() async throws {
+        let read = HeldRead(answer: .success(joined(9)))
+        service.fetchMyInviteReturnValue = .success(unlimitedInvite)
+        service.fetchInviteJoinedPageAfterClosure = { _ in await read.answer() }
+        
+        let viewModel = makeViewModel()
+        #expect(viewModel.context.viewState.seats == (0..<10).map { .loading($0) }, "whose link it is isn't known")
+        #expect(!viewModel.context.viewState.hasEveryoneRow)
+        let linked = deferFulfillment(viewModel.context.observe(\.viewState.invite)) { $0 != nil }
+        try await linked.fulfill()
+        await read.waitUntilAsked()
+        #expect(viewModel.context.viewState.seats == [.invite] + (1...9).map { .loading($0) })
+        #expect(viewModel.context.viewState.hasEveryoneRow)
+        #expect(viewModel.context.viewState.isLoadingEveryone)
+        #expect(viewModel.context.viewState.invitedText == nil)
+        #expect(viewModel.context.viewState.shareText != nil, "the link itself doesn't wait")
+        
+        let came = deferFulfillment(viewModel.context.observe(\.viewState.seats)) { $0.count == 10 && $0.last == .joined(UserProfile(userID: "@p8:spiral.md")) }
+        read.release()
+        try await came.fulfill()
+        #expect(viewModel.context.viewState.hasEveryoneRow)
+        #expect(!viewModel.context.viewState.isLoadingEveryone)
+    }
+    
+    @Test
+    func aFailedListOfAnUnlimitedLinkIsAskedAgain() async throws {
+        service.fetchMyInviteReturnValue = .success(unlimitedInvite)
+        service.fetchInviteJoinedPageAfterReturnValue = .failure(.serverError(status: 500))
+        clientProxy.profileForClosure = { .success(UserProfile(userID: $0)) }
+        
+        let viewModel = makeViewModel()
+        let failed = deferFulfillment(viewModel.context.observe(\.viewState.everyone)) { $0?.hasFailed == true }
+        try await failed.fulfill()
+        #expect(viewModel.context.viewState.seats == [.invite])
+        #expect(viewModel.context.viewState.invitedText == nil, "not «nobody»")
+        #expect(viewModel.context.viewState.bindings.alertInfo == nil)
+        
+        service.fetchInviteJoinedPageAfterReturnValue = .success(joined(2))
+        let read = deferFulfillment(viewModel.context.observe(\.viewState.seats)) { $0.count == 3 }
+        viewModel.context.send(viewAction: .retryEveryone)
+        try await read.fulfill()
+    }
+    
+    /// The page of everyone goes on from the faces' own list.
+    @Test
+    func thePageOfEveryoneIsGivenTheSameList() async throws {
+        service.fetchMyInviteReturnValue = .success(unlimitedInvite)
+        service.fetchInviteJoinedPageAfterReturnValue = .success(joined(2))
+        clientProxy.profileForClosure = { .success(UserProfile(userID: $0)) }
+        let viewModel = makeViewModel()
+        let read = deferFulfillment(viewModel.context.observe(\.viewState.everyone)) { $0?.isRead == true }
+        try await read.fulfill()
+        
+        var given: InvitedPeople?
+        let shown = deferFulfillment(viewModel.actionsPublisher) { action in
+            if case .showEveryone(let people) = action { given = people }
+            return given != nil
+        }
+        viewModel.context.send(viewAction: .showEveryone)
+        try await shown.fulfill()
+        #expect(given?.statePublisher.value.people.map(\.id) == ["@p0:spiral.md", "@p1:spiral.md"])
+        #expect(service.fetchInviteJoinedPageAfterCallsCount == 1)
+    }
+    
+    @Test
+    func aLinkWithSeatsAsksForNoPages() async throws {
+        service.fetchMyInviteReturnValue = .success(invite(used: 1))
+        service.fetchMyInviteJoinedReturnValue = .success([.init(userID: "@alice:spiral.md", joinedAt: .now)])
+        clientProxy.profileForClosure = { .success(UserProfile(userID: $0)) }
+        let viewModel = makeViewModel()
+        let loaded = deferFulfillment(viewModel.context.observe(\.viewState.joined)) { $0.count == 1 }
+        try await loaded.fulfill()
+        
+        #expect(!service.fetchInviteJoinedPageAfterCalled)
+        #expect(viewModel.context.viewState.everyone == nil)
+        #expect(viewModel.context.viewState.invitedText == "Invited 1 of 10")
+        #expect(viewModel.context.viewState.seats.count == 10)
+    }
+}
+
+/// The share sheet hangs on the disc it was opened from (1.0.5): it closes by itself if the disc is built anew.
+@MainActor
+@Suite(AccessibilityTree())
+struct InviteShareSheetTests {
+    @Test("The sheet opened while the people load stays when they come", arguments: [0, 1, 2, 9], [390.0, 900.0])
+    func staysOpen(count: Int, width: Double) async throws {
+        let people = (0..<count).map { InviteJoinedEntry(userID: "@p\($0):spiral.md", joinedAt: .now) }
+        let read = HeldRead(answer: .success(InviteJoinedPage(joined: people, total: count, nextCursor: nil)))
+        let service = AgentPlatformServiceMock()
+        service.fetchMyInviteReturnValue = try .success(MyInvite(link: #require(SpiralInviteLink(token: "Qz8Hf72Kd91")), maxUses: 10, used: 10, expiresAt: nil, isUnlimited: true))
+        service.fetchInvitedByReturnValue = .success(nil)
+        service.fetchInviteJoinedPageAfterClosure = { _ in await read.answer() }
+        let clientProxy = ClientProxyMock(.init(userID: "@emmm:spiral.md"))
+        clientProxy.profileForClosure = { .success(UserProfile(userID: $0, displayName: "Name")) }
+        let userSession = UserSessionMock(.init(clientProxy: clientProxy))
+        userSession.agentPlatformService = service
+        let viewModel = InvitePeopleScreenViewModel(userSession: userSession, userIndicatorController: UserIndicatorControllerMock())
+        
+        let host = UIHostingController(rootView: ElementNavigationStack { InvitePeopleScreen(context: viewModel.context) })
+        // Only a window in a scene fills a list's rows and presents.
+        let window = try UIWindow(windowScene: #require(UIApplication.shared.connectedScenes.first { $0 is UIWindowScene } as? UIWindowScene))
+        window.frame = CGRect(x: 0, y: 0, width: width, height: 900)
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        host.view.layoutIfNeeded()
+        defer { window.isHidden = true }
+        await read.waitUntilAsked()
+        
+        // The list draws when it draws: a busy Mac takes its time.
+        var drawn: NSObject?
+        for _ in 0..<500 where drawn == nil {
+            try await Task.sleep(for: .milliseconds(10))
+            drawn = AccessibilityElements.all(in: host.view).first {
+                $0.accessibilityLabel?.hasSuffix(UntranslatedL10n.screenInvitePeopleSeatInvite) == true && $0.accessibilityTraits.contains(.button)
+            }
+        }
+        let disc = try #require(drawn)
+        #expect(disc.accessibilityActivate())
+        for _ in 0..<300 where host.presentedViewController == nil || host.presentedViewController?.isBeingPresented == true {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let sheet = try #require(host.presentedViewController)
+        
+        let came = deferFulfillment(viewModel.context.observe(\.viewState.everyone)) { $0?.isRead == true }
+        read.release()
+        try await came.fulfill()
+        try await Task.sleep(for: .seconds(1))
+        
+        #expect(viewModel.context.viewState.seats.count == count + 1)
+        #expect(host.presentedViewController === sheet && !sheet.isBeingDismissed)
+        host.dismiss(animated: false)
     }
 }

@@ -4,6 +4,7 @@
 
 import Combine
 import Foundation
+import MatrixRustSDK
 
 // AGENT-PLATFORM (Brief 0063): app-owned view of the Rust MatrixRTC session.
 // Nothing above this layer imports MatrixRustSDK.
@@ -13,7 +14,37 @@ enum MatrixRTCSessionError: Error {
     /// AGENT-PLATFORM (1.0.4, the ring bound): the join couldn't read the room's members in time, or didn't start
     /// its ring (or publish its membership) in time. Rust rang nobody and withdrew what it may have published.
     case joinConnection
+    /// AGENT-PLATFORM (1.0.5, SDK spiral.5/.6): encrypting the ring was refused over the one person Rust named, whom
+    /// the user had verified. Nobody was rung.
+    case ringRefused(NativeCallRingRefusal)
+    /// AGENT-PLATFORM (1.0.5, SDK spiral.5): the ring's key couldn't be shared (the network, a timeout, or this device
+    /// not verified yet), or a refusal named nobody. Nobody was rung.
+    case ringKeysNotShared
     case sdkError(Error)
+}
+
+/// AGENT-PLATFORM (1.0.5, SDK spiral.6): the one person a ring was refused over, as Rust named them (whom it names, and
+/// in what order over several tries, is Rust's: `ring-refusal-order.json`). `insecureDevices` are their devices they
+/// didn't verify, or `nil` when their verified identity was reset. The own user is the own-device case either way.
+struct NativeCallRingRefusal: Equatable {
+    let userID: String
+    let insecureDevices: [String]?
+
+    /// The person Rust named in `problem`, `nil` when it named nobody (the keys weren't shared).
+    init?(_ problem: SpiralVerifiedUserProblem) {
+        if let userID = problem.changedIdentityUsers.first {
+            self.init(userID: userID, insecureDevices: nil)
+        } else if let named = problem.unsignedDevices.min(by: { $0.key < $1.key }) {
+            self.init(userID: named.key, insecureDevices: named.value)
+        } else {
+            return nil
+        }
+    }
+
+    init(userID: String, insecureDevices: [String]?) {
+        self.userID = userID
+        self.insecureDevices = insecureDevices
+    }
 }
 
 enum NativeCallMedia: Equatable {
@@ -50,6 +81,42 @@ enum NativeCallNotification: Equatable {
 }
 
 struct NativeCallConfiguration: Equatable {
+    /// AGENT-PLATFORM (1.0.5, R-B): whether a call in a room of this encryption state is encrypted. An unknown state
+    /// is encrypted: Rust's rule takes `is_call_encrypted = true` until it is known, so a call never publishes or
+    /// plays clear media on a guess (fail closed). The flow resolves the state before the session where it can.
+    static func isCallEncrypted(_ encryptionState: EncryptionState) -> Bool {
+        encryptionState != .notEncrypted
+    }
+
+    /// How long a call's start waits for the server to say a room's unknown encryption (`encryptionStateForCall`).
+    static let encryptionStateWait: Duration = .milliseconds(1500)
+
+    /// AGENT-PLATFORM (1.0.5, R-B): the encryption state a call about to start takes, on every way a call starts: the
+    /// room's as known, at no wait; else the server's answer (`resolveEncryptionState`), for at most `timeout`, since
+    /// the client's request can retry for minutes on a stalled network while CallKit already shows the call. Still
+    /// unknown then, the call is encrypted (`isCallEncrypted`); the request is cancelled and its late answer unused.
+    static func encryptionStateForCall(in roomProxy: JoinedRoomProxyProtocol, timeout: Duration = encryptionStateWait) async -> EncryptionState {
+        let known = roomProxy.infoPublisher.value.encryptionState
+        guard known == .unknown else { return known }
+        let resolve = Task { await roomProxy.resolveEncryptionState() }
+        let race = EncryptionStateRace()
+        let resolved = await withCheckedContinuation { (continuation: CheckedContinuation<EncryptionState?, Never>) in
+            race.continuation = continuation
+            Task { race.finish(await resolve.value) }
+            race.timer = Task {
+                try? await Task.sleep(for: timeout)
+                guard !Task.isCancelled else { return }
+                race.finish(nil)
+            }
+        }
+        guard let resolved else {
+            resolve.cancel()
+            MXLog.warning("The encryption of \(roomProxy.id) wasn't known within \(timeout); the call is encrypted")
+            return .unknown
+        }
+        return resolved
+    }
+
     /// Above this many joined humans a fresh call notifies instead of
     /// ringing (ADR-0079 D3). Formerly the native-eligibility cap; every room
     /// is native now, so this is the only thing the figure still guards.
@@ -60,30 +127,45 @@ struct NativeCallConfiguration: Equatable {
     /// What starting a NEW call in this room sends. Joining an ongoing call
     /// sends nothing, whatever this says.
     let freshCallNotification: NativeCallNotification
+    /// Who is in the chat of an `.assistant` call, as the start knows it; nil in one with people. Whom the call is with is
+    /// Rust's to tell from it (`spiral_call_party`), and it is told again of every change (`NativeCallSession.setChat`).
+    let chat: SpiralAssistantChat?
     
-    init(media: NativeCallMedia, scope: NativeCallScope, freshCallNotification: NativeCallNotification = .ring) {
+    init(media: NativeCallMedia, scope: NativeCallScope, freshCallNotification: NativeCallNotification = .ring, chat: SpiralAssistantChat? = nil) {
         self.media = media
         self.scope = scope
+        self.chat = scope == .assistant ? chat ?? SpiralAssistantChat(joined: nil, hinted: []) : nil
         self.freshCallNotification = freshCallNotification
     }
     
     /// `members` are the room's loaded members (empty, or partial, while
     /// they load).
     init(media: NativeCallMedia, roomInfo: RoomInfoProxyProtocol, members: [RoomMemberProxyProtocol], ownUserID: String) {
-        self.media = media
         let activeAgentHintsCount = Self.activeAgentHintsCount(roomInfo: roomInfo, members: members, ownUserID: ownUserID)
-        scope = Self.scope(isDM: roomInfo.isDM,
-                           joinedMembersCount: roomInfo.joinedMembersCount,
-                           activeAgentHintsCount: activeAgentHintsCount,
-                           otherMemberIDs: Self.otherMemberIDs(members: members,
-                                                               ownUserID: ownUserID,
-                                                               heroIDs: roomInfo.heroes.map(\.userId),
-                                                               joinedMembersCount: roomInfo.joinedMembersCount),
-                           ownUserID: ownUserID)
-        freshCallNotification = Self.freshCallNotification(isDM: roomInfo.isDM,
-                                                           isSpace: roomInfo.isSpace,
-                                                           isPrivate: roomInfo.isPrivate,
-                                                           joinedMembersCount: roomInfo.joinedMembersCount - activeAgentHintsCount)
+        let otherMemberIDs = Self.otherMemberIDs(members: members,
+                                                 ownUserID: ownUserID,
+                                                 heroIDs: roomInfo.heroes.map(\.userId),
+                                                 joinedMembersCount: roomInfo.joinedMembersCount)
+        self.init(media: media,
+                  scope: Self.scope(isDM: roomInfo.isDM,
+                                    joinedMembersCount: roomInfo.joinedMembersCount,
+                                    activeAgentHintsCount: activeAgentHintsCount,
+                                    otherMemberIDs: otherMemberIDs,
+                                    ownUserID: ownUserID),
+                  freshCallNotification: Self.freshCallNotification(isDM: roomInfo.isDM,
+                                                                    isSpace: roomInfo.isSpace,
+                                                                    isPrivate: roomInfo.isPrivate,
+                                                                    joinedMembersCount: roomInfo.joinedMembersCount - activeAgentHintsCount),
+                  chat: Self.assistantChat(roomInfo: roomInfo, members: members))
+    }
+
+    /// Who is in the chat, as it is and whole, for Rust to tell whom the call is with: who joined, nil while the members
+    /// aren't all loaded, and whomever the room names until then.
+    static func assistantChat(roomInfo: RoomInfoProxyProtocol, members: [RoomMemberProxyProtocol]) -> SpiralAssistantChat {
+        SpiralAssistantChat(joined: membersAreLoaded(members, joinedMembersCount: roomInfo.joinedMembersCount)
+            ? members.filter { $0.membership == .join }.map(\.userID)
+            : nil,
+            hinted: roomInfo.serviceMembers + roomInfo.heroes.map(\.userId))
     }
 
     /// How many of this server's agents the room's member hints name that have joined: an agent only invited doesn't
@@ -325,4 +407,17 @@ protocol MatrixRTCSessionProtocol: AnyObject {
     /// synced back. The SDK counts only joined members of the room (bug S2),
     /// and fails while a call member's room membership can't be told yet.
     func memberships() async -> Result<[MatrixRTCParticipant], MatrixRTCSessionError>
+}
+
+/// The first of `encryptionStateForCall`'s answer and its time running out.
+private final class EncryptionStateRace {
+    var continuation: CheckedContinuation<EncryptionState?, Never>?
+    var timer: Task<Void, Never>?
+
+    func finish(_ state: EncryptionState?) {
+        timer?.cancel()
+        timer = nil
+        continuation?.resume(returning: state)
+        continuation = nil
+    }
 }

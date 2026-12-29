@@ -19,6 +19,7 @@ enum RoomMemberDetailsScreenViewModelAction {
 struct RoomMemberDetailsScreenViewState: BindableState {
     let userID: String
     var memberDetails: RoomMemberDetails?
+    var permalink: URL?
     var verificationState: UserIdentityVerificationState?
     var isOwnMemberDetails = false
     var isProcessingIgnoreRequest = false
@@ -51,7 +52,7 @@ struct RoomMemberDetailsScreenViewState: BindableState {
     }
     
     var showVerifyIdentitySection: Bool {
-        verificationState == .notVerified && !isOwnMemberDetails && agentProfile?.offersVerify != false // AGENT-PLATFORM (Brief 0083, question 359)
+        verificationState == .notVerified && !isOwnMemberDetails && agentProfile == nil // AGENT-PLATFORM (1.0.5): only people are verified.
     }
     
     var showWithdrawVerificationSection: Bool {

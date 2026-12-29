@@ -19,6 +19,7 @@ struct SpiralPrivacyManifestTests {
         let entries = try #require(manifest["NSPrivacyCollectedDataTypes"] as? [[String: Any]])
         let types = Set(entries.compactMap { $0["NSPrivacyCollectedDataType"] as? String })
         #expect(types == ["NSPrivacyCollectedDataTypeName",
+                          "NSPrivacyCollectedDataTypePhoneNumber",
                           "NSPrivacyCollectedDataTypeEmailsOrTextMessages",
                           "NSPrivacyCollectedDataTypePhotosorVideos",
                           "NSPrivacyCollectedDataTypeAudioData",

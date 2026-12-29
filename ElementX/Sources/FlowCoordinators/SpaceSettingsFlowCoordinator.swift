@@ -217,7 +217,8 @@ final class SpaceSettingsFlowCoordinator: FlowCoordinatorProtocol {
                                                                          analyticsService: flowParameters.analytics,
                                                                          userIndicatorController: flowParameters.userIndicatorController,
                                                                          notificationSettings: flowParameters.userSession.clientProxy.notificationSettings,
-                                                                         attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder())))
+                                                                         attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder(),
+                                                                                                                          permalinkBuilder: PermalinkBuilder(userSettings: flowParameters.userSession.userSettings))))
         
         var leftRoom = false
         coordinator.actions.sink { [weak self] action in
@@ -241,6 +242,7 @@ final class SpaceSettingsFlowCoordinator: FlowCoordinatorProtocol {
                  .presentPinnedEventsTimeline, .presentMediaEventsTimeline, .presentKnockingRequestsListScreen,
                  .presentThreadList, // AGENT-PLATFORM (Brief 0083, decision 344): a space has no «Threads» row
                  .presentAgents, // AGENT-PLATFORM (decision 192): a space has no «Агенты» row
+                 .presentImagePacks,
                  .presentAgentRow: // AGENT-PLATFORM (Brief 0083, question 359): a space is no agent's DM
                 fatalError("Not handled in the space context")
             }

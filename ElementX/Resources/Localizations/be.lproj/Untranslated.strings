@@ -74,7 +74,6 @@
 "screen_notifications_hub_empty_title" = "Вы ўсё прагледзелі";
 "screen_notifications_hub_empty_subtitle" = "Ухваленні, запыты згоды і актыўнасць вашых агентаў будуць з’яўляцца тут.";
 "screen_notifications_hub_kind_approval" = "Ухваленне";
-"screen_notifications_hub_kind_verification" = "Праверка";
 "state_event_spiral_tools_updated" = "%1$@ абнавіў(-ла) інструменты агента";
 "state_event_spiral_tools_active" = "%1$@: %2$@";
 "state_event_spiral_tools_off" = "%1$@ адключыў(-ла) усе інструменты";
@@ -114,25 +113,6 @@
 "notification_approval_action_auth_required_title" = "Патрабуецца ўваход";
 "notification_approval_action_auth_required_body" = "Адкрыйце Spiral, каб увайсці і завяршыць ухваленне.";
 "notification_approval_body" = "Ваш агент чакае вашай згоды на паведамленне. Націсніце, каб праглядзець.";
-"notification_verification_body" = "Хтосьці хоча праверыць вашага агента. Націсніце, каб параўнаць эмодзі.";
-"screen_verification_detail_title" = "Праверка";
-"screen_verification_detail_loading_title" = "Загрузка праверкі";
-"screen_verification_detail_loading_subtitle" = "Атрымліваем апошні стан ад вашага агента.";
-"screen_verification_detail_waiting_title" = "Чакаем эмодзі";
-"screen_verification_detail_waiting_subtitle" = "Ваш агент і запытальнік яшчэ абменьваюцца ключамі. Пацягніце ўніз, каб абнавіць, калі яны будуць гатовыя.";
-"screen_verification_detail_compare_title" = "Параўнайце эмодзі";
-"screen_verification_detail_compare_subtitle" = "Гэтыя сем эмодзі павінны супадаць з тымі, што бачыць запытальнік, у тым жа парадку.";
-"screen_verification_detail_warning" = "Не спадзявайцеся на Matrix для пацвярджэння супадзення. Звярыце эмодзі з запытальнікам праз іншы давераны канал — па тэлефоне, асабіста або ў Signal — перш чым націскаць «Супадаюць». Фармальнае пацвярджэнне пазбаўляе праверку сэнсу.";
-"screen_verification_detail_action_match" = "Супадаюць";
-"screen_verification_detail_action_mismatch" = "Не супадаюць";
-"screen_verification_detail_awaiting_title" = "Амаль гатова";
-"screen_verification_detail_awaiting_subtitle" = "Вы пацвердзілі. Цяпер чакаем пацвярджэння з другога боку.";
-"screen_verification_detail_confirmed_title" = "Праверана";
-"screen_verification_detail_confirmed_subtitle" = "Ваш агент і запытальнік завяршылі перакрыжаванае падпісанне.";
-"screen_verification_detail_cancelled_title" = "Праверка адменена";
-"screen_verification_detail_cancelled_subtitle" = "Гэта праверка была адменена. Папрасіце запытальніка паспрабаваць зноў са свайго боку.";
-"screen_verification_detail_cancelled_remote_subtitle" = "Другі бок адмяніў праверку, або час чакання скончыўся да прыняцця рашэння.";
-"screen_verification_detail_rejected_subtitle" = "Вы адхілілі праверку. Запытальнік апавешчаны.";
 "screen_agent_activity_title" = "Актыўнасць";
 "screen_agent_activity_empty_title" = "Пакуль нічога";
 "screen_agent_activity_empty_subtitle" = "Ваш агент яшчэ не рабіў дзеянняў, якія варта запісаць. Новыя запісы будуць з’яўляцца тут па меры яго працы.";
@@ -337,6 +317,8 @@
 "common_verification_failed_spiral" = "Не ўдалося пацвердзіць";
 "screen_session_verification_failed_subtitle_spiral" = "Час запыту скончыўся, яго адхілілі або эмодзі не супалі.";
 "a11y_session_verification_time_limited_action_required_spiral" = "У вас ёсць хвіліна, каб пацвердзіць.";
+/* AGENT-PLATFORM (1.0.5; EN and UK approved by the operator 2026-12-22): verifying somebody while one of your own devices isn't verified. The two sentences after the first are those of screen_native_call_ring_refused_own_device. Both have the button screen_settings_devices_title, and name that page's place. */
+"screen_session_verification_own_device_not_verified" = "Адна з вашых прылад не праверана, таму вы пакуль не можаце правяраць іншых людзей. Калі яна ваша, адкрыйце на ёй Spiral і праверце яе там. Калі не, выдаліце яе ў Наладах → Бяспека → Прылады і сеансы.";
 "banner_set_up_recovery_title_spiral" = "Захавайце доступ да паведамленняў";
 "banner_set_up_recovery_content_spiral" = "Вашы паведамленні аўтаматычна захоўваюцца ў рэзервовай копіі. Калі вы страціце ўсе прылады, ключ аднаўлення верне гісторыю паведамленняў, і не давядзецца пачынаць з нуля.";
 "banner_set_up_recovery_submit_spiral" = "Стварыць ключ аднаўлення";
@@ -347,7 +329,13 @@
 /* AGENT-PLATFORM (Brief 0083): Settings' sign-out alert, in the identity screen's words, and the profile, call and filter labels that fell back to English. */
 "screen_signout_confirmation_dialog_title_spiral" = "Выйсці?";
 "screen_signout_confirmation_dialog_content_spiral" = "Гэтая прылада выйдзе са Spiral. Каб карыстацца ўліковым запісам тут, трэба будзе ўвайсці зноў.";
+"screen_signed_out_title_spiral" = "Вы выйшлі на гэтай прыладзе";
+"screen_signed_out_content_spiral" = "Ваш уліковы запіс выйшаў тут: з іншай прылады ці з браўзера, або ўліковы запіс выдалены. Каб і далей карыстацца Spiral, увайдзіце або стварыце ўліковы запіс.";
 "screen_signout_confirmation_dialog_submit_spiral" = "Выйсці";
+"screen_signout_server_unreachable_title_spiral" = "Няма сувязі з серверам";
+"screen_signout_server_unreachable_content_spiral" = "Калі выйсці зараз, гэтая прылада застанецца ў спісе прылад вашага ўліковага запісу. Яе можна будзе выдаліць там пазней. Або застаньцеся і паспрабуйце яшчэ раз, калі з’явіцца сувязь.";
+"screen_signout_server_unreachable_only_device_spiral" = "Калі гэта ваша адзіная прылада, для аднаўлення зашыфраваных чатаў спатрэбіцца ключ аднаўлення.";
+"screen_signout_server_unreachable_submit_spiral" = "Усё роўна выйсці";
 "screen_profile_action_call" = "Званок";
 "screen_profile_action_more" = "Яшчэ";
 "a11y_native_call_show_controls" = "Паказаць кіраванне";
@@ -357,7 +345,7 @@
 "screen_room_typing_dm_ios" = "піша…";
 
 /* Brief 0083, question 359: an agent's page and its Chats screen. */
-"screen_profile_agent_kind_assistant" = "Памочнік";
+"screen_profile_agent_kind_assistant" = "Асістэнт";
 "screen_profile_agent_kind_agent" = "Агент";
 "screen_agent_chats_empty" = "Гэты агент яшчэ не далучыўся ні да аднаго пакоя.";
 "screen_agent_detail_chats_section" = "Чаты";
@@ -419,6 +407,7 @@
 "screen_post_failed_to_start" = "Не ўдалося запусціць гэты допіс";
 "screen_post_tap_to_open" = "Націсніце, каб адкрыць";
 "screen_post_try_again_later" = "Зараз не ўдалося адкрыць допіс. Паспрабуйце яшчэ раз";
+"screen_post_not_opened_unencrypted" = "Незашыфраваны допіс не адкрыты.";
 "screen_interactive_post_move_not_counted" = "Нехта пахадзіў раней — ваш ход не залічаны.";
 "screen_interactive_catalog_all_count" = "Усе %1$d";
 "screen_interactive_catalog_error_title" = "Не ўдалося загрузіць каталог";
@@ -516,7 +505,7 @@
 "screen_native_call_assistants_reason_consent_room_detail" = "Асістэнты змогуць далучацца, калі дазволяць усе";
 "screen_native_call_assistants_learn_more" = "Падрабязней";
 "screen_native_call_assistants_consent_room_explainer" = "ШІ ў званку запускаецца, толькі калі яго дазволілі ўсе ўдзельнікі чата. Кожны вырашае сам у наладах, і свой выбар вы таксама можаце змяніць там.";
-"screen_native_call_assistants_reason_ask_to_join" = "Толькі адміністратары могуць дадаваць удзельнікаў у гэты чат";
+"screen_native_call_assistants_reason_cannot_add_members" = "Вы не можаце дадаваць удзельнікаў у гэты чат";
 "screen_native_call_assistants_reason_ask_to_join_detail" = "Папрасіце адміністратара дадаць вашага асістэнта";
 "screen_native_call_assistants_copy_id" = "Скапіяваць ID асістэнта";
 "screen_native_call_assistants_reason_budget" = "Тыднёвы ліміт вычарпаны";
@@ -638,7 +627,8 @@
 "screen_native_call_capsule_stopped_owner_left" = "%1$@ · выйшаў са званка";
 "screen_native_call_assistants_status_starting" = "Запускае пераклад…";
 "screen_native_call_translation_tool_fallback_detail" = "Траціць ваш ліміт ШІ";
-"screen_native_call_translation_tool_footer_shared" = "Званкі гэтага чата вы чуеце на выбранай мове. Калі перакладае ваш асістэнт, інструмент бачаць усе ў чаце.";
+"screen_native_call_translation_tool_no_assistant" = "У гэтым чаце няма вашага асістэнта.";
+"screen_native_call_translation_tool_footer_shared" = "Калі гэта ўключана, а званок перакладае чыйсьці асістэнт, вы чуеце пераклад на выбранай мове. Калі перакладае ваш асістэнт, інструмент бачаць усе ў чаце.";
 
 /* AGENT-PLATFORM (question 394): the weekly Limit page. Weekday phrases (on_/until_) carry their own preposition and case. Localazy: change %1$@ -> %1$s */
 "notice_ai_budget_reached_title" = "Тыднёвы ліміт ШІ вычарпаны";
@@ -800,15 +790,16 @@
 "screen_feed_composer_error_not_accepted_message" = "Допіс павінен мець тэкст і не больш за 5 000 сімвалаў.";
 "screen_feed_composer_error_unsupported_message" = "Стужка пакуль не прымае такі тып допісаў.";
 "screen_feed_composer_error_server_message" = "Нешта пайшло не так на баку Spiral. Паспрабуйце яшчэ раз; паўторная спроба не апублікуе яго двойчы.";
-"screen_feed_rules_title" = "Некалькі простых правіл";
-"screen_feed_rules_intro" = "Стужка — для ўсіх у Spiral. Каб тут было добра:";
-"screen_feed_rules_kind" = "Будзьце добразычлівымі. Ніякай нянавісці, цкавання ці пагроз.";
-"screen_feed_rules_no_harm" = "Нічога, што шкодзіць людзям, і ніколі — сэксуальнага зместу з удзелам непаўналетніх.";
+"screen_feed_rules_title" = "Правілы стужкі";
+"screen_feed_rules_intro" = "Стужку можа чытаць кожны ў Spiral. Перад першым допісам ці каментарыем прачытайце яе правілы.";
+"screen_feed_rules_kind" = "Будзьце добразычлівымі: без нянавісці, цкавання і пагроз.";
+"screen_feed_rules_no_harm" = "Без сэксуальнага зместу і ніколі — нічога, што сэксуалізуе дзіця ці ставіць яго пад пагрозу.";
 "screen_feed_rules_privacy" = "Не распаўсюджвайце прыватную інфармацыю іншых людзей.";
-"screen_feed_rules_no_scams" = "Ніякага ашуканства, спаму ці спасылак на шкодныя сайты.";
+"screen_feed_rules_law" = "Нічога незаконнага — без продажу наркотыкаў ці зброі і без размяшчэння войскаў ці месцаў удараў.";
+"screen_feed_rules_no_scams" = "Без спаму, ашуканства і спасылак на шкодныя сайты.";
 "screen_feed_rules_own_content" = "Публікуйце толькі тое, чым маеце права дзяліцца.";
-"screen_feed_rules_moderation" = "Допісы бачныя ўсім у Spiral. Мадэратар разглядае скаргі, звычайна на працягу 24 гадзін, і можа выдаляць допісы або прыпыняць магчымасць публікацыі за парушэнне гэтых правіл. Пытанні: support@spiral.md";
-"screen_feed_rules_agree" = "Зразумела, апублікаваць";
+"screen_feed_rules_moderation" = "Вашы допісы і каментарыі бачныя кожнаму ўліковаму запісу Spiral. Некаторыя з іх перад паказам затрымліваюць на праверку, а мадэратар рэагуе на скаргі, звычайна на працягу 24 гадзін. За парушэнне гэтых правіл ваш допіс могуць выдаліць або прыпыніць вам магчымасць публікацыі. Поўныя правілы — ва Умовах выкарыстання, раздзел 6. Пытанні і абскарджанні: support@spiral.md";
+"screen_feed_rules_agree" = "Пагадзіцца і апублікаваць";
 "screen_feed_rules_accept_failed" = "Не ўдалося захаваць ваш адказ. Паспрабуйце яшчэ раз.";
 "screen_feed_own_posts" = "Вашы допісы";
 "screen_feed_post_delete" = "Выдаліць допіс";
@@ -883,7 +874,7 @@
 "screen_feed_comments_turned_off" = "Каментарыі адключаныя";
 "screen_feed_comments_turned_on" = "Каментарыі ўключаныя";
 "screen_feed_comments_toggle_failed" = "Не ўдалося змяніць налады каментарыяў";
-"screen_feed_rules_agree_comment" = "Зразумела, каментаваць";
+"screen_feed_rules_agree_comment" = "Пагадзіцца і каментаваць";
 "screen_feed_comment_update_required_message" = "Правілы стужкі змяніліся. Абнавіце Spiral, каб прачытаць новыя правілы, а потым пракаментуйце. Ваш тэкст захаваны.";
 "screen_feed_comment_read_only_message" = "Вы па-ранейшаму можаце чытаць стужку. Паспрабуйце пазней.";
 "screen_feed_comment_error_link_refused_message" = "Спасылка ў вашым каментарыі вядзе на сайт, заблакіраваны ў Spiral. Выдаліце яе, каб адправіць.";
@@ -1042,6 +1033,8 @@
 "screen_agent_activity_reason_capability_always_requires_consent" = "Заўсёды спачатку пытаецца ў вас";
 "screen_native_call_swap" = "Памяняць";
 "screen_room_interactive_draft_bad_digest" = "Гэты чарнавік нельга апублікаваць: яго код не адпавядае кантрольнай суме.";
+"screen_room_interactive_draft_file_gone" = "Гэты чарнавік больш не адкрыць";
+"screen_room_interactive_post_file_gone" = "Гэты допіс не адкрываецца.";
 "screen_agent_blocked_empty" = "Заблакіраваных няма";
 "screen_ai_consent_prompt_content" = "Асістэнты адпраўляюць вашы паведамленні і голас з размоў з імі гэтым пастаўшчыкам ШІ, каб адказваць, падсумоўваць і перакладаць. Толькі калі вы гэта дазволіце.";
 "screen_agent_activity_reason_ai_consent_needed_notice" = "ШІ яшчэ не дазволены";
@@ -1062,6 +1055,7 @@
 "a11y_message_read" = "Прачытана";
 "screen_legal_information_source_code_spiral" = "Зыходны код";
 "screen_native_call_tile_not_joined" = "Вы не далучыліся";
+"common_call_length_separator" = " · ";
 "screen_agent_settings_show_in_search_footer" = "Ці могуць людзі знайсці яго ў пошуку. Хто ведае яго адрас, усё роўна зможа яму пісаць.";
 "screen_agent_edit_tone_calm" = "Спакойны";
 "screen_agent_activity_action_listed_members" = "Атрымаў спіс удзельнікаў чата";
@@ -1178,7 +1172,7 @@
 "a11y_native_call_bar" = "Ідзе званок з %1$@. Націсніце, каб вярнуцца.";
 "screen_agent_activity_action_read_call_summary" = "Прачытаў вынікі званка";
 "screen_ai_consent_prompt_title" = "Дазволіць ШІ іншых кампаній?";
-"screen_agent_edit_voice_language_footer" = "Асістэнт заўсёды адказвае на мове, на якой вы гаворыце. Гэта налада вызначае, як ён чуе званкі, і мову вынікаў званкоў.";
+"screen_agent_edit_voice_language_footer" = "Асістэнт пачынае размову на гэтай мове і пяройдзе на іншую, калі вы папросіце або загаворыце на ёй. На гэтай жа мове ён піша вынікі званкоў.";
 "screen_agent_activity_reason_blocked_visitor" = "Заблакіраваны чалавек";
 "screen_deactivate_account_spiral_list_item_1_bold_part" = "Назаўсёды адключыць";
 "screen_native_call_agent_center_recording_live" = "Запіс…";
@@ -1282,6 +1276,12 @@
 "screen_legal_information_based_on_element_spiral" = "Створана на аснове Element X ад Element. Праграма і сервер Matrix, з якім яна працуе (Synapse), — свабоднае праграмнае забеспячэнне па ліцэнзіі GNU Affero General Public License.";
 "notice_recording_moved_title" = "Запіс званка";
 "screen_native_call_failure_disconnected" = "Званок перарваўся.";
+"screen_native_call_ring_refused_identity" = "Правераная лічбавая асоба %1$@ была скінута, таму званок не пачаўся. Калі вы патэлефануеце, праверка гэтага чалавека будзе адклікана ва ўсіх чатах.";
+"screen_native_call_ring_refused_device" = "У %1$@ ёсць неправераная прылада, таму званок не пачаўся. Калі вы патэлефануеце, вы будзеце прымаць гэтую прыладу і надалей, ва ўсіх чатах.";
+"screen_native_call_ring_refused_own_device" = "Адна з вашых прылад не праверана, таму званок не пачаўся. Калі яна ваша, адкрыйце на ёй Spiral і праверце яе там. Калі не, выдаліце яе ў Наладах → Бяспека → Прылады і сеансы.";
+"screen_native_call_ring_refused_keys" = "Не ўдалося абараніць званок. Паспрабуйце яшчэ раз і пераканайцеся, што гэтая прылада праверана.";
+"screen_native_call_ring_refused_withdraw_and_call" = "Адклікаць праверку і патэлефанаваць";
+"screen_native_call_ring_refused_call_anyway" = "Усё роўна патэлефанаваць";
 "screen_room_member_details_agent_block_footer" = "Ваш агент папрасіў заблакіраваць гэтага чалавека. Разблакіроўка тут не змяняе «Заблакіраваць карыстальніка», што дзейнічае для ўсіх вашых агентаў.";
 "screen_agent_activity_reason_no_contact_relationship" = "Не з вашых кантактаў";
 "screen_room_alias_link_not_found" = "Гэта спасылка не вядзе ні ў які чат.";
@@ -1293,6 +1293,9 @@
 "screen_invite_people_seat_taken" = "Занята";
 "screen_invite_people_chain_footer" = "Адна спасылка на %1$d чалавек, яна не абнаўляецца. Націсніце на чалавека, каб адкрыць яго профіль.";
 "screen_invite_people_all_used" = "Усе запрашэнні выкарыстаны";
+"screen_invite_people_nobody_yet" = "Пакуль нікога не запрасілі";
+"screen_invite_people_everyone" = "Усе запрошаныя";
+"screen_invite_people_unlimited_footer" = "Адна спасылка на колькі заўгодна чалавек. Націсніце на чалавека, каб адкрыць яго профіль.";
 "screen_approval_detail_escalation_cold_outreach" = "Ваш агент хоча ўпершыню напісаць камусьці.";
 "screen_start_invited_by" = "%1$@ запрасіў(-ла) вас у Spiral";
 "screen_agent_spaces_section_retry" = "Націсніце, каб паспрабаваць яшчэ раз.";
@@ -1313,6 +1316,7 @@
 "screen_settings_devices_title" = "Прылады і сеансы";
 "screen_agent_activity_action_worked_on_post" = "Працаваў з вамі над допісам";
 "screen_native_call_tile_missed" = "Прапушчаны званок";
+"screen_native_call_tile_missed_group" = "Прапушчаны групавы званок";
 "screen_native_call_camera_denied_message" = "Уключыце доступ да камеры для Spiral у Наладах, каб паказваць сваё відэа.";
 "notice_ai_consent_needed_body" = "%1$@ працуе з ШІ. Каб атрымліваць адказы, дазвольце ШІ ў наладах.";
 "screen_agent_tools_list_needs_update_message" = "Гэтая версія праграмы не можа паказаць, калі працуе інструмент. Вы ўсё роўна можаце яго выключыць.";
@@ -1341,6 +1345,8 @@
 "screen_native_call_agent_center_talking" = "Асістэнт гаворыць";
 "screen_native_call_tile_call_back" = "Націсніце, каб ператэлефанаваць";
 "notice_reply_failed_body" = "У мяне нешта пайшло не так. Адпраўце, калі ласка, яшчэ раз.";
+"notice_action_done_reply_failed_title" = "Зроблена, без адказу";
+"notice_action_done_reply_failed_body" = "Зроблена, але адказаць не атрымалася. Адпраўляць яшчэ раз не трэба.";
 "screen_native_call_status_connecting_detail" = "Наладжваецца шыфраванне";
 "screen_edit_profile_bio_too_long" = "Апісанне можа мець не больш за %1$d сімвалаў. Скараціце яго, каб захаваць.";
 "a11y_native_call_agent_block_role" = "%1$@, %2$@";
@@ -1402,6 +1408,7 @@
 "screen_account_route_end_call_to_switch" = "Завяршыце званок, каб пераключыць уліковы запіс.";
 "screen_call_back_sign_in_to_account" = "Увайдзіце ў той уліковы запіс, каб ператэлефанаваць.";
 "screen_call_back_open_chat" = "Адкрыйце чат, каб ператэлефанаваць.";
+"screen_call_back_person_not_found_ios" = "Spiral не знаходзіць гэтага чалавека па нумары.";
 "screen_account_route_not_opened" = "Пераключыцеся на той уліковы запіс, каб гэта ўбачыць.";
 "screen_account_route_still_loading" = "Той уліковы запіс яшчэ загружаецца. Паспрабуйце праз хвіліну.";
 "screen_account_switcher_title" = "Уліковыя запісы";
@@ -1469,6 +1476,9 @@
 "screen_native_call_held_call_pill" = "%@ на ўтрыманні";
 "screen_native_call_status_ended" = "Званок скончаны";
 "screen_start_invited_hint" = "Стварыце ўліковы запіс, каб далучыцца.";
+"screen_start_invitation_expired" = "Гэта запрашэнне больш не дзейнічае. Папрасіце новае.";
+"screen_start_invitation_used_up" = "Па гэтым запрашэнні ўжо далучыліся ўсе, каго яно дазваляла. Папрасіце запрашэнне ў іншага чалавека са Spiral.";
+"screen_start_invitation_unknown" = "Такога запрашэння няма.";
 "screen_agent_room_tool_audience_others" = "для ўсіх, акрамя мяне";
 "screen_room_interactive_post_marker_updated" = "Абноўлена «%1$@» у «%2$@»";
 "screen_approval_detail_block_room_title" = "Дзе напісаў гэты чалавек";
@@ -1544,6 +1554,7 @@
 "screen_room_member_details_erase_assistant_memory_nothing" = "У вашых асістэнтаў нічога не было пра %1$@";
 "screen_room_interactive_draft_code" = "Код";
 "screen_agent_detail_add_to_chat_empty_message" = "Агент далучаецца да групавога чата, у якім ёсць вы. Яго нельга дадаць у чат з адным суразмоўцам або ў чат, дзе ён ужо ёсць. Стварыце групавы чат і вярніцеся сюды.";
+"screen_agent_detail_add_to_chat_empty_no_invite_message" = "У вашых групавых чатах вы не можаце запрашаць людзей. Папрасіце адміністратара чата дазволіць гэта або стварыце ўласны групавы чат.";
 "screen_room_details_agents" = "Агенты";
 "state_event_spiral_tool_off_by_you" = "Вы выключылі %1$@";
 "screen_agent_detail_control_section" = "Кіраванне";
@@ -1578,7 +1589,7 @@
 
 // AGENT-PLATFORM (1.0.3 onboarding): the start screen's stories, the notifications prompt and the invited welcome.
 "screen_start_slide_privacy_title" = "Вашы размовы — вашы";
-"screen_start_slide_privacy_subtitle" = "Скразное шыфраванне. Без нумара тэлефона, а асістэнт — толькі з вашага дазволу";
+"screen_start_slide_privacy_subtitle" = "Скразное шыфраванне. Нумар тэлефона не патрэбны, а асістэнт — толькі з вашага дазволу";
 "screen_start_slide_calls_title" = "Званкі з перакладам";
 "screen_start_slide_calls_subtitle" = "Асістэнт далучаецца і перакладае ўжывую";
 "screen_start_slide_assistant_title" = "Асістэнт побач";
@@ -1614,6 +1625,108 @@
 "screen_room_agents_cancel_invite_message" = "Скасоўвае запрашэнне для %1$@. Уладальнік можа запрасіць яго зноў.";
 "screen_room_agents_remove_from_chat_message" = "Прыбірае %1$@ з гэтага чата. Яго інструменты ў гэтым чаце перастануць працаваць. Уладальнік зможа дадаць яго зноў.";
 "screen_room_timeline_not_translated" = "Не перакладзена";
+"screen_room_timeline_ai_notice" = "Вам адказвае ШІ, не чалавек";
 "crypto_identity_change_pin_violation_got_it_spiral" = "Зразумела";
-"screen_room_interactive_post_accept_invite_first" = "Прыміце запрашэнне асістэнта, потым стварыце допіс яшчэ раз.";
 "screen_room_header_connecting" = "Падключэнне…";
+"screen_age_check_closed_title" = "Тут Spiral толькі для дарослых";
+"screen_age_check_closed_message" = "На вас распаўсюджваецца закон аб крамах праграм, і паводле яго Spiral толькі для людзей ад 18 гадоў. App Store паведамляе, што вам менш за 18 гадоў.";
+"screen_age_check_again" = "Праверыць яшчэ раз";
+"screen_age_check_source_title" = "Адкуль гэтыя даныя";
+"screen_age_check_source_message" = "Узроставы дыяпазон дае App Store паводле даных вашага ўліковага запісу Apple. Spiral не можа яго змяніць. Калі лічыце, што гэта памылка, звярніцеся ў Apple або напішыце ў Spiral Support.";
+"screen_age_check_delete_account" = "Выдаліць уліковы запіс";
+"screen_age_check_account_kept" = "Ваш уліковы запіс не выдалены.";
+"screen_age_check_sign_in" = "Увайдзіце, каб экспартаваць або выдаліць даныя";
+"screen_age_check_share_title" = "Абагульце ўзроставы дыяпазон";
+"screen_age_check_share_message" = "Закон аб крамах праграм патрабуе, каб Spiral праверыў, што вам споўнілася 18 гадоў. Spiral бачыць толькі дыяпазон, а не дату нараджэння, і не захоўвае яго.";
+"screen_age_check_data_and_account" = "Даныя і ўліковы запіс";
+"screen_age_check_failed" = "Не ўдалося праверыць ваш узрост. Праверце злучэнне і паспрабуйце яшчэ раз.";
+"screen_age_check_try_again" = "Паўтарыць";
+
+/* The delete flow's title, as on the closed app's card that leads there: upstream's is English or says deactivate. */
+"screen_deactivate_account_title" = "Выдаліць уліковы запіс";
+"screen_report_problem_mail_subject" = "Spiral: паведамленне пра праблему";
+"screen_report_problem_mail_body" = "Апішыце, калі ласка, што здарылася і чаго вы чакалі. Журналы праграмы далучаны.";
+"screen_search_people_title" = "Людзі ў Spiral";
+"screen_search_people_has_chat" = "у вас ёсць чат";
+"screen_search_people_new_chat" = "Новы чат";
+
+/* AGENT-PLATFORM (1.0.5, Q9 group 5): upstream's gesture banner teaches Spiral's long press on the Settings tab. EN and UK approved by the operator 2026-12-21. */
+"banner_swipe_avatar_title" = "Утрымлівайце аватар, каб змяніць уліковы запіс";
+"banner_swipe_avatar_content" = "Націсніце і ўтрымлівайце свой аватар на ўкладцы «Налады», каб пераключацца паміж уліковымі запісамі, не адкрываючы налады.";
+
+/* AGENT-PLATFORM (1.0.5, the Calls tab, Contacts and the phone number; EN and UK approved by the operator 2026-12-22). The Calls tab. «Calls» is also the screen's title and its first part. The two «history» texts belong to deleting one row and a row «(2)». */
+"screen_home_tab_calls" = "Званкі";
+"screen_calls_filter_all" = "Усе званкі";
+"screen_calls_filter_missed" = "Прапушчаныя";
+"screen_calls_delete_title" = "Выдаліць гэты званок?";
+"screen_calls_delete_message" = "Ён знікне з гісторыі на ўсіх вашых прыладах. У чаце званок застанецца.";
+"screen_calls_delete_several_message" = "Яны знікнуць з гісторыі на ўсіх вашых прыладах. У чаце яны застануцца.";
+"screen_calls_delete_failed" = "Не ўдалося выдаліць. Паспрабуйце яшчэ раз.";
+"screen_calls_loading_older" = "Загружаюцца ранейшыя званкі…";
+"screen_calls_empty_title" = "Званкоў пакуль няма";
+"screen_calls_empty_message" = "Тут будуць званкі з усіх вашых чатаў.";
+"screen_calls_empty_action" = "Знайсці, каму пазваніць";
+"screen_calls_empty_missed_title" = "Прапушчаных званкоў няма";
+
+/* AGENT-PLATFORM (1.0.5): a call started while the person is in another one asks first. %1$@: whom or which chat they call. EN and UK approved by the operator 2026-12-23. */
+"screen_calls_end_current_title" = "Завяршыць бягучы званок?";
+"screen_calls_end_current_message" = "Каб патэлефанаваць %1$@, гэта размова будзе завершана.";
+"screen_calls_end_current_action" = "Завяршыць і патэлефанаваць";
+"notification_call_not_started_title" = "Званок не пачаўся";
+"notification_call_not_started_message" = "Вы ўжо ў званку. Завяршыце яго, каб патэлефанаваць %1$@.";
+
+/* The Calls tab's second part, Contacts. «Only codes…» is a privacy promise: a translation says no more and no less. `_android`: Android's Contacts app; `_ios`: iOS's limited access. */
+"screen_contacts_title" = "Кантакты";
+"screen_contacts_section_on_spiral" = "Ужо ў Spiral";
+"screen_contacts_section_chats" = "Людзі, з якімі ёсць чат";
+"screen_contacts_section_assistants" = "Асістэнты";
+"screen_contacts_add_number_title" = "Паглядзіце, хто са знаёмых тут";
+"screen_contacts_add_number_message" = "Дадайце свой нумар, каб убачыць, хто з вашых кантактаў ёсць у Spiral.";
+"screen_contacts_find_title" = "Знайдзіце знаёмых";
+"screen_contacts_find_message" = "Пакажам, хто з вашых кантактаў ужо ў Spiral. Адпраўляем толькі коды нумароў (хэшы), без імёнаў.";
+"screen_contacts_find_privacy" = "Адпраўляюцца толькі коды, створаныя з нумароў (хэшы). Імёны і нумары застаюцца на тэлефоне, а сервер гэтых кодаў не захоўвае.";
+"screen_contacts_find_buttons_android" = "Spiral таксама дадасць гэтым людзям у праграме «Кантакты» свае кнопкі званка і паведамлення.";
+"screen_contacts_denied_title" = "Няма доступу да кантактаў";
+"screen_contacts_denied_message" = "Каб убачыць, хто ёсць у Spiral, дазвольце доступ да кантактаў у Наладах.";
+"screen_contacts_limited_title_ios" = "Spiral бачыць толькі выбраныя вамі кантакты";
+"screen_contacts_limited_message_ios" = "Каб дадаць іншых, дакраніцеся да «Кантакты» ў Наладах.";
+"screen_contacts_limited_action_ios" = "Выбраць яшчэ кантакты";
+"screen_contacts_nobody_found_title" = "З вашых кантактаў пакуль нікога";
+"screen_contacts_nobody_found_message" = "Хтосьці мог адключыць пошук па нумары.";
+"screen_contacts_check_failed_title" = "Не ўдалося праверыць кантакты";
+"screen_contacts_check_failed_message" = "Праверце злучэнне і паспрабуйце яшчэ раз.";
+"screen_contacts_limit_reached" = "Астатнія кантакты праверым заўтра.";
+"screen_contacts_empty_title" = "Кантактаў пакуль няма";
+"screen_contacts_empty_message" = "Тут будуць вашы знаёмыя і людзі, з якімі ёсць чат.";
+"screen_contacts_call_after_invite" = "Патэлефанаваць можна будзе, калі чалавек прыме запрашэнне.";
+
+/* Settings → Phone number. The title is the Settings row's too, and the number's words are those of the page on id.spiral.md. «Spiral doesn't keep…» is a privacy promise. */
+"screen_phone_number_title" = "Нумар тэлефона";
+"screen_phone_number_add" = "Дадаць нумар тэлефона";
+"screen_phone_number_empty_title" = "Каб сябры вас знайшлі";
+"screen_phone_number_empty_message" = "Сябры, у якіх ёсць ваш нумар, змогуць знайсці вас у Spiral, а вы ўбачыце, хто з вашых кантактаў тут.";
+"screen_phone_number_empty_footer" = "Код прыйдзе ў Telegram, таму пакажыце нумар, на якім ёсць Telegram.";
+"screen_phone_number_confirmed" = "Пацверджана ў Telegram";
+"screen_phone_number_footer" = "Spiral не захоўвае нумар цалкам: толькі створаны з яго код (хэш), код краіны, апошнія дзве лічбы і даўжыню нумара.";
+"screen_phone_number_findable_title" = "Мяне можна знайсці па нумары";
+"screen_phone_number_findable_on_footer" = "Людзі, у якіх ваш нумар ёсць у кантактах, могуць знайсці вас у Spiral.";
+"screen_phone_number_findable_off_footer" = "Па нумары вас не знайсці. Вы па-ранейшаму бачыце, хто з вашых кантактаў тут.";
+"screen_phone_number_change" = "Змяніць нумар";
+"screen_phone_number_remove" = "Прыбраць нумар";
+"screen_phone_number_remove_title" = "Прыбраць ваш нумар тэлефона?";
+"screen_phone_number_remove_message" = "Па ім вас больш не знойдуць, а вы не будзеце бачыць, хто з вашых кантактаў ёсць у Spiral. Нумар можна дадаць зноў.";
+"screen_phone_number_save_failed" = "Не ўдалося захаваць. Паспрабуйце яшчэ раз.";
+"screen_phone_number_link_other_account" = "Гэтую спасылку пачалі ў іншым акаўнце, таму ваш нумар не дададзены. Пачніце яшчэ раз: Налады → Нумар тэлефона.";
+"screen_phone_number_link_expired" = "Спасылка ўжо не дзейнічае. Пачніце яшчэ раз.";
+"screen_phone_number_taken" = "Гэты нумар дадалі да іншага акаўнта Spiral менш як 7 дзён таму, таму перанесці яго сюды пакуль нельга. Паспрабуйце пазней.";
+
+/* The assistant's card when the person's number was confirmed on another account (`phone_number_moved`, ADR-0100). The body names the Settings row above. */
+"notice_phone_number_moved_title" = "Ваш нумар перайшоў у іншы акаўнт";
+"notice_phone_number_moved_body" = "Ваш нумар тэлефона пацвердзілі ў іншым акаўнце Spiral, таму яго прыбралі з вашага. Людзі больш не знойдуць вас па ім. Калі нумар усё яшчэ ваш, вы зможаце дадаць яго зноў у Наладах → Нумар тэлефона праз 7 дзён.";
+
+/* A chat that nobody else is in: whoever left or never came, whatever their gender (approved 2026-12-23). */
+"common_empty_chat" = "Пусты чат";
+"common_empty_chat_was" = "%1$@ (не ў чаце)";
+
+/* Upstream dropped these words though their English is the same (lost-translations.py). */
+"rich_text_editor_url_placeholder" = "Спасылка";

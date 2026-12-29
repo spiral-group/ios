@@ -11,11 +11,13 @@ import Foundation
 import Testing
 
 enum LogCapture {
-    /// Runs `body` and returns what it logged at info and above, as a released build writes it: its own lines and those of
+    /// Runs `body` and returns what it logged at `level` and above (info: what a released build writes): its own lines and those of
     /// the tasks it starts, and nobody else's. A marker logged last proves the capture worked, so an empty capture never
     /// passes for a clean one.
-    static func text(isolation: isolated (any Actor)? = #isolation, during body: () async throws -> Void) async throws -> String {
-        let capture = MXLog.Capture()
+    static func text(level: LogLevel = .info,
+                     isolation: isolated (any Actor)? = #isolation,
+                     during body: () async throws -> Void) async throws -> String {
+        let capture = MXLog.Capture(level: level)
         let marker = "log-capture-end-\(UUID().uuidString)"
         try await MXLog.$capture.withValue(capture) {
             try await body()

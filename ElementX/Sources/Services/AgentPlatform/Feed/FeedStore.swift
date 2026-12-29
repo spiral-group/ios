@@ -64,7 +64,7 @@ nonisolated struct FeedPendingComment: Identifiable, Equatable {
     let key: UUID
     let postID: String
     let text: String
-    let replyTo: FeedCommentReply?
+    var replyTo: FeedCommentReply?
     let author: FeedAuthor
     let createdAt: Date
     var delivery: FeedDelivery
@@ -77,6 +77,16 @@ nonisolated struct FeedPendingComment: Identifiable, Equatable {
     var comment: FeedComment {
         FeedComment(id: "pending-\(key.uuidString.lowercased())", postID: postID, author: author, text: text, replyTo: replyTo,
                     createdAt: createdAt, state: .visible, heldReason: nil, isAuthor: true, canDelete: false, isSensitive: false)
+    }
+}
+
+/// A comment typed and not sent, with the one it answers.
+nonisolated struct FeedUnsentComment: Equatable {
+    var text = ""
+    var replyingTo: FeedComment?
+
+    var isEmpty: Bool {
+        text.isEmpty && replyingTo == nil
     }
 }
 
@@ -120,6 +130,9 @@ final class FeedStore {
     /// The texts of what the person sent, by key; kept for the session (a draft's check needs a row's text after it went).
     @ObservationIgnored private var postTexts: [String: (text: String, createdAt: Date)] = [:]
     @ObservationIgnored private var commentDrafts: [String: FeedPendingComment] = [:]
+    /// What was typed under each post and not sent, one for however many screens show the post. In memory alone: it goes with
+    /// the signed-in session. Not observed: a screen reads it as it comes to the front.
+    @ObservationIgnored private var unsentComments: [String: FeedUnsentComment] = [:]
     /// Why a send failed, by key, as the service said it.
     @ObservationIgnored private var sendErrors: [String: FeedError] = [:]
     /// The answers of sends, by key, for whoever awaits them.
@@ -226,6 +239,14 @@ final class FeedStore {
 
     func pendingComments(on postID: String) -> [FeedPendingComment] {
         pendingComments.filter { $0.postID == postID }
+    }
+
+    func unsentComment(on postID: String) -> FeedUnsentComment {
+        unsentComments[postID.lowercased()] ?? FeedUnsentComment()
+    }
+
+    func setUnsentComment(_ comment: FeedUnsentComment, on postID: String) {
+        unsentComments[postID.lowercased()] = comment.isEmpty ? nil : comment
     }
 
     func isLikeInFlight(postID: String) -> Bool {
@@ -495,6 +516,7 @@ final class FeedStore {
 
     /// The author deleted it.
     func removePost(_ postID: String) {
+        setUnsentComment(FeedUnsentComment(), on: postID)
         core.removePost(post: postID)
         postsChanged([postID])
         syncMirror()
@@ -624,6 +646,12 @@ final class FeedStore {
     func discardComment(_ key: UUID) {
         postsChanged(commentDrafts[key.spiralKey].map { [$0.postID] } ?? [])
         _ = core.discardComment(key: key.spiralKey)
+        syncMirror()
+    }
+
+    /// The comment it answers is gone: its Retry sends the same text without the reply. The server kept nothing under the key.
+    func dropReply(ofComment key: UUID) {
+        commentDrafts[key.spiralKey]?.replyTo = nil
         syncMirror()
     }
 
@@ -799,7 +827,7 @@ final class FeedStore {
 // MARK: - The core's terms
 
 /// A list's read is answered by its screen, which wrote the page already: kept or failed.
-private nonisolated final class FeedListAnswer: SpiralFeedListAnswerer {
+private final nonisolated class FeedListAnswer: SpiralFeedListAnswerer {
     private let answer: SpiralFeedListAnswer
 
     init(_ answer: SpiralFeedListAnswer) {
@@ -812,7 +840,7 @@ private nonisolated final class FeedListAnswer: SpiralFeedListAnswerer {
 }
 
 /// Tells that a view's value changed; the store reads the value itself, on the main actor.
-private nonisolated final class FeedChangeListener: SpiralFeedListener {
+private final nonisolated class FeedChangeListener: SpiralFeedListener {
     private let onChange: @MainActor () -> Void
     private let onTheirWay: WorkOnItsWay
 
@@ -831,7 +859,7 @@ private nonisolated final class FeedChangeListener: SpiralFeedListener {
 }
 
 /// A count of hand-overs from the SDK's threads to the main queue that haven't run yet.
-nonisolated final class WorkOnItsWay: @unchecked Sendable {
+final nonisolated class WorkOnItsWay: @unchecked Sendable {
     private let lock = NSLock()
     private var stored = 0
 

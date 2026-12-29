@@ -83,8 +83,7 @@ targets:
         SWIFT_OBJC_INTERFACE_HEADER_NAME: GeneratedInterface-Swift.h
         SWIFT_VERSION: 6
         SWIFT_APPROACHABLE_CONCURRENCY: YES
-        OTHER_SWIFT_FLAGS:
-        - "-DIS_NSE"
+        OTHER_SWIFT_FLAGS: "-DIS_NSE"
       configs:
         # AGENT-PLATFORM: Xcode compilation caching, Debug (the test
         # configuration) only; Release/archive builds stay uncached.
@@ -123,6 +122,8 @@ targets:
     - path: ../../ElementX/Sources/Other/Extensions/NSRegularExpresion.swift
     - path: ../../ElementX/Sources/Other/Extensions/ProcessInfo.swift
     - path: ../../ElementX/Sources/Other/Extensions/String.swift
+    # AGENT-PLATFORM (1.0.5): the list separator, for an action notification's body.
+    - path: ../../ElementX/Sources/Other/Extensions/String+ListSeparator.swift
     - path: ../../ElementX/Sources/Other/Extensions/Task.swift
     - path: ../../ElementX/Sources/Other/Extensions/UNNotificationContent.swift
     - path: ../../ElementX/Sources/Other/Extensions/URL.swift
@@ -133,6 +134,8 @@ targets:
     # HTMLParsing above) recognises our own spiral.md smart links, so
     # the NSE needs the codec too.
     - path: ../../ElementX/Sources/Services/AgentPlatform/SpiralLink.swift
+    # AGENT-PLATFORM: AttributedStringBuilder makes the help lines' numbers tappable.
+    - path: ../../ElementX/Sources/Services/AgentPlatform/CrisisHelpLines.swift
     # AGENT-PLATFORM (Brief 0073): `RoomMessageEventStringBuilder` previews a
     # client-rendered notice in the reader's language.
     - path: ../../ElementX/Sources/Services/AgentPlatform/SpiralNotice.swift
@@ -151,12 +154,8 @@ targets:
     - path: ../../ElementX/Sources/Other/InfoPlistReader.swift
     - path: ../../ElementX/Sources/Other/Logging
     - path: ../../ElementX/Sources/Other/MatrixEntityRegex.swift
-    # AGENT-PLATFORM: target-portable parsers for approval-bot,
-    # verification-bot AND v2 action-proposal (owner-DM consent)
-    # event markers, shared between NSE (decorate path) and
-    # UnitTests (parser coverage). The three parsers are
-    # siblings — same shape, different marker key + version
-    # gating per family.
+    # AGENT-PLATFORM: the content of a Spiral direct push, shared between
+    # the NSE and UnitTests.
     - path: ../../ElementX/Sources/Other/SpiralPushContentBuilder.swift
     # AGENT-PLATFORM: feed (Brief 0082): the name and text of a like, comment or reply push.
     - path: ../../ElementX/Sources/Services/AgentPlatform/Feed/FeedPushActivityReader.swift
@@ -175,13 +174,18 @@ targets:
     - path: ../../ElementX/Sources/Services/AlertTones/NotificationToneManager.swift
     - path: ../../ElementX/Sources/Services/AlertTones/NotificationToneManagerProtocol.swift
     - path: ../../ElementX/Sources/Services/CallKit/CallKitServiceConstants.swift
+    # AGENT-PLATFORM (1.0.5): what `CallKitRoomRouting` of that file keeps beside its table; not used here.
+    - path: ../../ElementX/Sources/Services/AgentPlatform/Calls/MatchedCalls.swift
     - path: ../../ElementX/Sources/Services/Client/ClientBuilderFactory.swift
     - path: ../../ElementX/Sources/Services/Client/ClientFactory.swift
     - path: ../../ElementX/Sources/Services/Client/ClientFactoryProtocol.swift
     - path: ../../ElementX/Sources/Services/Keychain/KeychainController.swift
     - path: ../../ElementX/Sources/Services/Keychain/KeychainControllerProtocol.swift
     - path: ../../ElementX/Sources/Services/Media/Provider
+      excludes:
+        - RemoteLogoutAvatarMediaProvider.swift
     - path: ../../ElementX/Sources/Services/Notification/NotificationConstants.swift
+    - path: ../../ElementX/Sources/Services/Permalinks/PermalinkBuilder.swift
     - path: ../../ElementX/Sources/Services/Room/RoomSummary/RoomMessageEventStringBuilder.swift
     - path: ../../ElementX/Sources/Services/UserSession/RestorationToken.swift
     - path: ../../ElementX/Sources/Services/UserSession/SessionDirectories.swift

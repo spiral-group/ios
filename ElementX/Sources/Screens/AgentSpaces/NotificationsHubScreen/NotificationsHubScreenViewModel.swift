@@ -20,8 +20,8 @@ typealias NotificationsHubScreenViewModelType = StateStoreViewModelV2<Notificati
 /// session's `AgentsStore`:
 ///
 /// 1. **Needs action** and the visitors' entries — `.needsAction`, the same
-///    read the tab badge holds, read again on `approval.changed`,
-///    `verification.changed` and `notification.*`; the activity's answer
+///    read the tab badge holds, read again on `approval.changed`
+///    and `notification.*`; the activity's answer
 ///    carries it too. A failed read with nothing shown is a retry row.
 /// 2. **Activity** — `.hubActivity`, read again on `agent.activity` with as
 ///    many rows as it holds; the bottom sentinel appends the next page.
@@ -99,13 +99,8 @@ class NotificationsHubScreenViewModel: NotificationsHubScreenViewModelType, Noti
                 return
             }
         case .selectNeedsAction(let id):
-            guard let item = state.needsAction.first(where: { $0.id == id }) else { return }
-            switch item.kind {
-            case .approval:
-                actionsSubject.send(.selectApproval(id: item.subjectID))
-            case .verification:
-                actionsSubject.send(.selectVerification(id: item.subjectID))
-            }
+            guard state.needsAction.contains(where: { $0.id == id }) else { return }
+            actionsSubject.send(.selectApproval(id: id))
         case .selectVisitorMessage(let id):
             guard let entry = store.visitorMessages?.first(where: { $0.id == id }) else { return }
             Task { await open(entry) }
@@ -212,34 +207,20 @@ class NotificationsHubScreenViewModel: NotificationsHubScreenViewModelType, Noti
     /// A card says whom it is about, so two pending cards for two visitors
     /// read differently: the person's name, else their Matrix ID; a card that
     /// names nobody says where (`AgentRoomLabel`).
-    static func mapNeedsActionItem(_ item: NeedsActionItem,
+    static func mapNeedsActionItem(_ approval: ApprovalSummary,
                                    clientProxy: any ClientProxyProtocol,
                                    counterpartNames: [String: String],
                                    agentNames: [String: String] = [:]) -> NeedsActionListItem {
-        switch item {
-        case .approval(let approval):
-            NeedsActionListItem(id: item.id,
-                                kind: .approval,
-                                subjectID: approval.id,
-                                preview: trimPreview(approval.draftBody),
-                                detail: approval.counterpartMXID.map { counterpartNames[$0] ?? $0 }
-                                    ?? AgentRoomLabel.text(for: approval.targetRoomID, clientProxy: clientProxy),
-                                createdAt: approval.createdAt,
-                                agentName: agentNames[approval.agentID])
-        case .verification(let verification):
-            NeedsActionListItem(id: item.id,
-                                kind: .verification,
-                                subjectID: verification.id,
-                                preview: verification.requesterUserID,
-                                detail: verification.requesterDeviceID,
-                                createdAt: verification.createdAt)
-        }
+        NeedsActionListItem(id: approval.id,
+                            preview: trimPreview(approval.draftBody),
+                            detail: approval.counterpartMXID.map { counterpartNames[$0] ?? $0 }
+                                ?? AgentRoomLabel.text(for: approval.targetRoomID, clientProxy: clientProxy),
+                            createdAt: approval.createdAt,
+                            agentName: agentNames[approval.agentID])
     }
 
-    private func lookUpCounterparts(needsAction: [NeedsActionItem], visitorEntries: [VisitorMessage]) {
-        let wanted = needsAction.compactMap { item -> String? in
-            if case .approval(let approval) = item { approval.counterpartMXID } else { nil }
-        } + visitorEntries.map(\.visitorMXID)
+    private func lookUpCounterparts(needsAction: [ApprovalSummary], visitorEntries: [VisitorMessage]) {
+        let wanted = needsAction.compactMap(\.counterpartMXID) + visitorEntries.map(\.visitorMXID)
         for userID in Set(wanted) where counterpartNames[userID] == nil && !counterpartLookups.contains(userID) {
             counterpartLookups.insert(userID)
             Task { [weak self, clientProxy] in

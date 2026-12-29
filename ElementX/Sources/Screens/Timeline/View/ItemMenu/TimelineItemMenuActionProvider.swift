@@ -7,6 +7,7 @@
 //
 
 import Foundation
+import MatrixRustSDK // AGENT-PLATFORM (1.0.5)
 
 struct TimelineItemMenuActionProvider {
     let timelineItem: RoomTimelineItemProtocol
@@ -21,6 +22,8 @@ struct TimelineItemMenuActionProvider {
     let emojiProvider: EmojiProviderProtocol
     /// Whether anyone has read the message, for "Seen by". AGENT-PLATFORM (Brief 0083, question 357)
     var hasReaders = false
+    /// AGENT-PLATFORM (1.0.5, posts in clear): the room's encryption, for whether a post may be forwarded.
+    var roomEncryption: EncryptionState = .unknown
     
     // swiftlint:disable:next cyclomatic_complexity
     func makeActions() -> TimelineItemMenuActions? {
@@ -65,7 +68,7 @@ struct TimelineItemMenuActionProvider {
             }
         }
         
-        if item.isForwardable {
+        if item.isForwardable(roomEncryption: roomEncryption) { // AGENT-PLATFORM (1.0.5)
             actions.append(.forward(itemID: item.id))
         }
         
@@ -113,7 +116,8 @@ struct TimelineItemMenuActionProvider {
         
         // Not `isEditable`: the SDK says no for every custom msgtype, and the
         // change is made in the post's thread, not in a composer.
-        if item is InteractivePostRoomTimelineItem, item.isOutgoing, item.isRemoteMessage, canCurrentUserSendMessage {
+        // A post that doesn't open isn't changed either (1.0.5, B3a).
+        if item is InteractivePostRoomTimelineItem, item.isOutgoing, item.isRemoteMessage, canCurrentUserSendMessage, item.opensIfAPost(roomEncryption: roomEncryption) {
             actions.append(.editInteractivePost)
         }
         

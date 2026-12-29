@@ -214,20 +214,30 @@ final class SpiralAppInstance {
     }
 
     /// Run the artifact. The session is its owner's to start.
-    /// - Parameter title: the post's title, which the shell names its page by for a screen reader; nil for none.
-    func start(_ artifact: SpiralAppArtifact, instanceID: String, title: String? = nil) async -> Outcome {
-        guard let capabilities = SpiralAppCapability.granted(requestedBy: artifact.manifest,
-                                                             from: SpiralAppCapability.production) else {
-            // Refused whole rather than granted in part: an app expecting
-            // something it will not get is better not started than started
-            // half-working, inside a frame whose console reaches nobody.
-            // AGENT-PLATFORM (1.0.4, lane BD): final, as a newer runtime is. The registry checks this before it
-            // takes a host (`SpiralAppHostRegistry.mountIfStillWanted`); here it only guards the mount.
-            MXLog.error("[SpiralApp] \(instanceID) asked for a capability this runtime does not grant")
+    /// - Parameters:
+    ///   - judged: a fetched post's event runtime, or a preview, whose manifest stands for its event.
+    ///   - title: the post's title, which the shell names its page by for a screen reader; nil for none.
+    func start(_ artifact: SpiralAppArtifact, judged: SpiralAppJudged, instanceID: String, title: String? = nil) async -> Outcome {
+        // AGENT-PLATFORM (1.0.5, `fix/1.0.5-post-reader-in-rust`): Rust's verdict decides the runtime, the manifest's
+        // required fields and the all-or-nothing grant (`spiralPostMountVerdict`), as on Android. The registry asks it
+        // before it takes a host (`SpiralAppHostRegistry.mayMount`); here it is what the mount is built from.
+        let granted: [SpiralPostCapability]
+        let runtime: String
+        switch artifact.mountVerdict(judged) {
+        case .mount(let capabilities, let mountRuntime):
+            granted = capabilities
+            runtime = mountRuntime
+        case .needsNewerApp:
+            MXLog.info("[SpiralApp] \(instanceID) needs a newer app than this build")
             return .needsNewerApp
+        case .refused(let reason):
+            // Refused whole rather than granted in part: an app expecting something it will not get is better not
+            // started than started half-working, inside a frame whose console reaches nobody.
+            MXLog.error("[SpiralApp] \(instanceID) is not run here: \(reason)")
+            return .refused
         }
 
-        granted = SpiralAppBridge.granted(capabilities)
+        self.granted = granted
         do {
             try await host.waitUntilReady()
             // A cold shell is a long wait, and a stop during it has given the
@@ -235,7 +245,8 @@ final class SpiralAppInstance {
             guard !isStopped else { return .interrupted }
             try await host.mount(SpiralAppMount(instanceID: instanceID,
                                                 artifact: artifact,
-                                                capabilities: capabilities,
+                                                capabilities: granted.map { spiralPostCapabilityName(capability: $0) },
+                                                runtime: runtime,
                                                 viewerID: session.context["userId"] as? String ?? "",
                                                 title: title))
             // The read has been going on all this while, and usually got here
@@ -246,9 +257,6 @@ final class SpiralAppInstance {
             // later than the shell's budget leaves the app starting from `{}`,
             // and the row's cover stays on until it is in.
             return await session.hasReadableState() ? .started : .unreadable
-        } catch SpiralAppHostError.newerRuntime {
-            MXLog.info("[SpiralApp] \(instanceID) needs runtime \(artifact.runtimeVersion), newer than this build")
-            return .needsNewerApp
         } catch {
             MXLog.error("[SpiralApp] could not mount \(instanceID): \(error)")
             return SpiralAppInstance.isInterrupted(error) ? .interrupted : .refused

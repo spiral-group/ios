@@ -101,11 +101,15 @@ class RoomScreenViewModel: RoomScreenViewModelType, RoomScreenViewModelProtocol 
          ongoingCallRoomIDPublisher: CurrentValuePublisher<String?, Never>,
          analyticsService: AnalyticsServiceProtocol,
          userIndicatorController: UserIndicatorControllerProtocol,
-         restSeedRetrySleep: @escaping @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) }) {
+         restSeedRetrySleep: @escaping @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) },
+         // AGENT-PLATFORM (1.0.5): the tools window's one re-ask waits this out; tests pass one they release.
+         toolsReaskSleep: @escaping @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) },
+         toolsDebounce: DispatchQueue.SchedulerTimeType.Stride = .milliseconds(300)) { // AGENT-PLATFORM (1.0.5)
         clientProxy = userSession.clientProxy
         self.restSeedRetrySleep = restSeedRetrySleep
-        // AGENT-PLATFORM (1.0.4, lane CG): a membership redacted live is read by the room.
-        toolsWindow = SpiralToolsTimelineWindow(ownUserID: roomProxy.ownUserID) { [roomProxy] eventID, userID, timestamp in
+        // AGENT-PLATFORM (1.0.4, lane CG): a membership redacted live is read by the room. 1.0.5: a read that failed
+        // is asked again once by the window itself, after a few seconds (`toolsReaskSleep`).
+        toolsWindow = SpiralToolsTimelineWindow(ownUserID: roomProxy.ownUserID, sleep: toolsReaskSleep) { [roomProxy] eventID, userID, timestamp in
             await roomProxy.spiralToolsRedactedMembership(eventID: eventID, userID: userID, originServerTimestamp: timestamp)
         }
         presenceObserverService = userSession.presenceObserverService
@@ -117,12 +121,12 @@ class RoomScreenViewModel: RoomScreenViewModelType, RoomScreenViewModelProtocol 
         agentPlatformService = userSession.agentPlatformService
         
         self.initialSelectedPinnedEventID = initialSelectedPinnedEventID
-        pinnedEventStringBuilder = .pinnedEventStringBuilder(userID: roomProxy.ownUserID)
+        pinnedEventStringBuilder = .pinnedEventStringBuilder(userID: roomProxy.ownUserID, permalinkBuilder: PermalinkBuilder(userSettings: userSettings))
         
         let viewState = RoomScreenViewState(roomTitle: roomProxy.infoPublisher.value.displayNameOrID,
                                             roomAvatar: roomProxy.infoPublisher.value.avatar,
                                             isNativeCallingEnabled: userSettings.app.nativeCallEnabled,
-                                            hasOngoingCall: roomProxy.infoPublisher.value.hasRoomCall,
+                                            hasOngoingCall: roomProxy.infoPublisher.value.hasCallToJoin(ownUserID: roomProxy.ownUserID), // AGENT-PLATFORM (1.0.5)
                                             isDM: roomProxy.infoPublisher.value.isDM,
                                             hasSuccessor: roomProxy.infoPublisher.value.successor != nil,
                                             roomHistorySharingState: roomProxy.infoPublisher.value.historySharingState)
@@ -158,9 +162,14 @@ class RoomScreenViewModel: RoomScreenViewModelType, RoomScreenViewModelProtocol 
         // agents whose event scrolled out of the window. Snapshot is read once
         // on open (timeline keeps it live thereafter). Rust's
         // `spiralToolsBanner` makes the banner from both.
+        // AGENT-PLATFORM (1.0.5): a quiet room brings no next diff; the window's own re-ask settles the banner.
+        toolsWindow.onReasked = { [weak self] events in
+            guard let self, !isStopped else { return }
+            showActiveToolsBanner(events: events)
+        }
         buildActiveToolsBanner(timelineItems: roomProxy.timeline.timelineItemProvider.itemProxies)
         roomProxy.timeline.timelineItemProvider.updatePublisher
-            .debounce(for: .milliseconds(300), scheduler: DispatchQueue.main)
+            .debounce(for: toolsDebounce, scheduler: DispatchQueue.main)
             .sink { [weak self] updatedItems, _ in
                 self?.buildActiveToolsBanner(timelineItems: updatedItems)
             }
@@ -371,7 +380,9 @@ class RoomScreenViewModel: RoomScreenViewModelType, RoomScreenViewModelProtocol 
         isStopped = true
         restSeedRead = nil
         toolsBannerBuild?.cancel() // AGENT-PLATFORM (1.0.4, lane CG)
-        // Work around QLPreviewController dismissal issues, see the InteractiveQuickLookModifier.
+        toolsWindow.stop() // AGENT-PLATFORM (1.0.5): no re-ask outlives the room
+        // AGENT-PLATFORM: no mark as read here, only the rows seen are (`277aad5e24`), where upstream 26.12 marks the room.
+        state.bindings.mediaPreviewViewModel?.dismissImmediately()
         state.bindings.mediaPreviewViewModel = nil
     }
     
@@ -617,7 +628,7 @@ class RoomScreenViewModel: RoomScreenViewModelType, RoomScreenViewModelProtocol 
         state.dmRecipientDetails.statusEmoji = roomInfo.statusEmoji
         observeDMPresence(roomInfo.dmUserID)
         updateMemberCount(roomInfo: roomInfo, members: roomProxy.membersPublisher.value) // AGENT-PLATFORM (1.0.4)
-        state.hasOngoingCall = roomInfo.hasRoomCall
+        state.hasOngoingCall = roomInfo.hasCallToJoin(ownUserID: roomProxy.ownUserID) // AGENT-PLATFORM (1.0.5)
         state.activeRoomCallIntent = roomInfo.activeRoomCallIntent
         state.hasSuccessor = roomInfo.successor != nil
         state.isDM = roomInfo.isDM

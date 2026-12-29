@@ -1,0 +1,6238 @@
+{
+ "about": "Golden vectors of what a call notification (m.rtc.notification) amounts to, from the own user's point of view, for the chat's call tile and the room list's row alike (matrix-sdk-ui timeline::spiral_call: resolve_call, call_of_item, latest_call; the FFI's spiral_call_of_content and Room.spiral_latest_call). Rules: the apps' call tile rules as they were (iOS RoomTimelineItemFactory dmCallOutcome/groupCallOutcome/activeCallStart, Android CallTile.resolve, which agreed), moved into Rust for 1.0.5 (the operator 2026-12-10 and 2026-12-17). can_join (the operator 2026-12-20): somebody other than my own user is in the call, whoever rang; the app also asks whether this device is in the call. An assistant of my server is nobody in a call: it answers nobody and keeps no call running, unless the call is mine and no other person is joined or invited to the room (`agents_answer`). is_missed says what counts as missed by me (`DESIGNS/call-history-rust-read.md` §§ 3.3, 4.3, 11; the operator 2026-12-22; the reviews of the same day). Written by hand from the rules, not computed by the code under test.",
+ "format": "facts_cases: {name, facts, expect}. `facts` is the FFI's RtcNotification content as the app has it (sender, own_user_id, is_dm as the room info says, notification_type, call_intent, declined_by, active_members, is_joined, outcome with millisecond timestamps, and its `agents_answer`: whether an assistant of my server counts as somebody in this call; and `rings_for_ms`, how long the ring still rings from now, negative when it stopped that long ago, the tile's `ring_ts_millis` is now plus it minus the ring's 30 s lifetime; and `send_failed`, a local echo the send queue gave up on). An expectation's `rings: true` says the answer carries `rings_until_ts_millis` (when it turns with no event), the ring's timestamp plus its lifetime; scenarios' rings last 30 s, `expect` the SpiralCall: `outcome` (ringing (someone else's ring that still rings, before the room has its call; in a group too) | running | declined | missed | cancelled | answered | group | group_declined | ended) with its fields (running: started_ts, is_group, caller_alone, own_in_call, can_join (someone else is in it: another person, or an assistant of another server); declined and group_declined: by_me; answered: length_secs; group: length_secs, own_joined; lengths in whole seconds, null when an end is unknown), `is_missed` (someone else's ring that has stopped, with no call running: in a direct chat the outcome missed, in a group a ring I neither joined on any device nor declined; never a plain notification), `kind` (voice | video) and `direction` (incoming | outgoing). The app maps it to its words and icon. scenarios (run by the SDK only, through both the timeline's tile and the room list's row, which must agree): {name, is_dm, base_ago_ms, steps}; each step syncs its events (`at`: milliseconds after a base `base_ago_ms` before now; users me, bob, carol, agent, assistant-bob (an assistant of my server), or name:server for another server's; `dm_with` names whose direct chat it is, bob's when unsaid; `members` who else is joined, with their member events (unsaid: bob, or two members this device doesn't know), and `invited` who is only invited; a join or leave is a call membership of the user's only device unless it names its `device`, a join's membership `expires_ms` after it, an hour when unsaid, and a redacted_leave the redaction of that membership; a ring's lifetime is 30 s, and one with an `id` is an earlier ring, whose tile `earlier` expects by that id), then expects the SpiralCall (started_ts in ms after the base) or null (the room's latest event is no call); `refresh` says the latest event stayed the ring, so the room list must be told the room changed.",
+ "facts_cases": [
+  {
+   "name": "dm: the callee joined before the end, after the answer window",
+   "facts": {
+    "sender": "@bob:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": true,
+    "notification_type": "ring",
+    "call_intent": "audio",
+    "declined_by": [],
+    "active_members": [],
+    "is_joined": false,
+    "outcome": {
+     "answered_by": [],
+     "answered_ts": null,
+     "joined_by": [
+      "@bob:spiral.md",
+      "@me:spiral.md"
+     ],
+     "first_joined_ts": 1040000,
+     "own_user_joined": true,
+     "ended_ts": 1100000,
+     "agents_answer": false
+    },
+    "rings_for_ms": -600000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "answered",
+    "length_secs": 60,
+    "is_missed": false,
+    "kind": "voice",
+    "direction": "incoming"
+   }
+  },
+  {
+   "name": "dm: the callee joined and no end is known yet",
+   "facts": {
+    "sender": "@bob:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": true,
+    "notification_type": "ring",
+    "call_intent": "audio",
+    "declined_by": [],
+    "active_members": [],
+    "is_joined": false,
+    "outcome": {
+     "answered_by": [],
+     "answered_ts": null,
+     "joined_by": [
+      "@bob:spiral.md",
+      "@me:spiral.md"
+     ],
+     "first_joined_ts": 1040000,
+     "own_user_joined": true,
+     "ended_ts": null,
+     "agents_answer": false
+    },
+    "rings_for_ms": -600000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "answered",
+    "length_secs": null,
+    "is_missed": false,
+    "kind": "voice",
+    "direction": "incoming"
+   }
+  },
+  {
+   "name": "dm: a join after the end is no answer",
+   "facts": {
+    "sender": "@bob:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": true,
+    "notification_type": "ring",
+    "call_intent": "audio",
+    "declined_by": [],
+    "active_members": [],
+    "is_joined": false,
+    "outcome": {
+     "answered_by": [],
+     "answered_ts": null,
+     "joined_by": [
+      "@bob:spiral.md",
+      "@me:spiral.md"
+     ],
+     "first_joined_ts": 1100000,
+     "own_user_joined": true,
+     "ended_ts": 1090000,
+     "agents_answer": false
+    },
+    "rings_for_ms": -600000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "missed",
+    "is_missed": true,
+    "kind": "voice",
+    "direction": "incoming"
+   }
+  },
+  {
+   "name": "dm: the length runs from the answer, not from an earlier join",
+   "facts": {
+    "sender": "@bob:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": true,
+    "notification_type": "ring",
+    "call_intent": "audio",
+    "declined_by": [],
+    "active_members": [],
+    "is_joined": false,
+    "outcome": {
+     "answered_by": [
+      "@me:spiral.md"
+     ],
+     "answered_ts": 1005000,
+     "joined_by": [
+      "@bob:spiral.md",
+      "@me:spiral.md"
+     ],
+     "first_joined_ts": 1003000,
+     "own_user_joined": true,
+     "ended_ts": 1065000,
+     "agents_answer": false
+    },
+    "rings_for_ms": -600000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "answered",
+    "length_secs": 60,
+    "is_missed": false,
+    "kind": "voice",
+    "direction": "incoming"
+   }
+  },
+  {
+   "name": "dm: the length is in whole seconds, cut down",
+   "facts": {
+    "sender": "@bob:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": true,
+    "notification_type": "ring",
+    "call_intent": "audio",
+    "declined_by": [],
+    "active_members": [],
+    "is_joined": false,
+    "outcome": {
+     "answered_by": [
+      "@me:spiral.md"
+     ],
+     "answered_ts": 1005000,
+     "joined_by": [],
+     "first_joined_ts": 1005000,
+     "own_user_joined": true,
+     "ended_ts": 1094500,
+     "agents_answer": false
+    },
+    "rings_for_ms": -600000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "answered",
+    "length_secs": 89,
+    "is_missed": false,
+    "kind": "voice",
+    "direction": "incoming"
+   }
+  },
+  {
+   "name": "dm: the length clamps at zero",
+   "facts": {
+    "sender": "@bob:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": true,
+    "notification_type": "ring",
+    "call_intent": "audio",
+    "declined_by": [],
+    "active_members": [],
+    "is_joined": false,
+    "outcome": {
+     "answered_by": [
+      "@me:spiral.md"
+     ],
+     "answered_ts": 1050000,
+     "joined_by": [],
+     "first_joined_ts": 1050000,
+     "own_user_joined": true,
+     "ended_ts": 1040000,
+     "agents_answer": false
+    },
+    "rings_for_ms": -600000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "answered",
+    "length_secs": 0,
+    "is_missed": false,
+    "kind": "voice",
+    "direction": "incoming"
+   }
+  },
+  {
+   "name": "dm: a plain notification nobody joined is ended, not missed",
+   "facts": {
+    "sender": "@bob:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": true,
+    "notification_type": "notification",
+    "call_intent": "audio",
+    "declined_by": [],
+    "active_members": [],
+    "is_joined": false,
+    "outcome": {
+     "answered_by": [],
+     "answered_ts": null,
+     "joined_by": [],
+     "first_joined_ts": null,
+     "own_user_joined": false,
+     "ended_ts": null,
+     "agents_answer": false
+    },
+    "rings_for_ms": -600000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "ended",
+    "is_missed": false,
+    "kind": "voice",
+    "direction": "incoming"
+   }
+  },
+  {
+   "name": "dm: our plain notification nobody joined is ended, not cancelled",
+   "facts": {
+    "sender": "@me:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": true,
+    "notification_type": "notification",
+    "call_intent": "audio",
+    "declined_by": [],
+    "active_members": [],
+    "is_joined": false,
+    "outcome": {
+     "answered_by": [],
+     "answered_ts": null,
+     "joined_by": [],
+     "first_joined_ts": null,
+     "own_user_joined": false,
+     "ended_ts": null,
+     "agents_answer": false
+    },
+    "rings_for_ms": -600000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "ended",
+    "is_missed": false,
+    "kind": "voice",
+    "direction": "outgoing"
+   }
+  },
+  {
+   "name": "dm: a notification with no type is no ring",
+   "facts": {
+    "sender": "@bob:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": true,
+    "notification_type": null,
+    "call_intent": "audio",
+    "declined_by": [],
+    "active_members": [],
+    "is_joined": false,
+    "outcome": {
+     "answered_by": [],
+     "answered_ts": null,
+     "joined_by": [],
+     "first_joined_ts": null,
+     "own_user_joined": false,
+     "ended_ts": null,
+     "agents_answer": false
+    },
+    "rings_for_ms": -600000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "ended",
+    "is_missed": false,
+    "kind": "voice",
+    "direction": "incoming"
+   }
+  },
+  {
+   "name": "dm: someone else's ring nobody answered is missed",
+   "facts": {
+    "sender": "@bob:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": true,
+    "notification_type": "ring",
+    "call_intent": "audio",
+    "declined_by": [],
+    "active_members": [],
+    "is_joined": false,
+    "outcome": {
+     "answered_by": [],
+     "answered_ts": null,
+     "joined_by": [],
+     "first_joined_ts": null,
+     "own_user_joined": false,
+     "ended_ts": null,
+     "agents_answer": false
+    },
+    "rings_for_ms": -600000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "missed",
+    "is_missed": true,
+    "kind": "voice",
+    "direction": "incoming"
+   }
+  },
+  {
+   "name": "dm: our ring nobody answered is cancelled",
+   "facts": {
+    "sender": "@me:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": true,
+    "notification_type": "ring",
+    "call_intent": "audio",
+    "declined_by": [],
+    "active_members": [],
+    "is_joined": false,
+    "outcome": {
+     "answered_by": [],
+     "answered_ts": null,
+     "joined_by": [],
+     "first_joined_ts": null,
+     "own_user_joined": false,
+     "ended_ts": null,
+     "agents_answer": false
+    },
+    "rings_for_ms": -600000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "cancelled",
+    "is_missed": false,
+    "kind": "voice",
+    "direction": "outgoing"
+   }
+  },
+  {
+   "name": "dm: our ring still ringing, before our membership comes back, is ringing",
+   "facts": {
+    "sender": "@me:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": true,
+    "notification_type": "ring",
+    "call_intent": "audio",
+    "declined_by": [],
+    "active_members": [],
+    "is_joined": false,
+    "outcome": {
+     "answered_by": [],
+     "answered_ts": null,
+     "joined_by": [],
+     "first_joined_ts": null,
+     "own_user_joined": false,
+     "ended_ts": null,
+     "agents_answer": false
+    },
+    "rings_for_ms": 20000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "running",
+    "started_ts": null,
+    "is_group": false,
+    "caller_alone": true,
+    "own_in_call": true,
+    "can_join": false,
+    "rings": true,
+    "is_missed": false,
+    "kind": "voice",
+    "direction": "outgoing"
+   }
+  },
+  {
+   "name": "dm: our ring not sent yet, timed by this device, is ringing while it rings",
+   "facts": {
+    "sender": "@me:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": true,
+    "notification_type": "ring",
+    "call_intent": "audio",
+    "declined_by": [],
+    "active_members": [],
+    "is_joined": false,
+    "outcome": {
+     "answered_by": [],
+     "answered_ts": null,
+     "joined_by": [],
+     "first_joined_ts": null,
+     "own_user_joined": false,
+     "ended_ts": null,
+     "agents_answer": false
+    },
+    "rings_for_ms": 29000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "running",
+    "started_ts": null,
+    "is_group": false,
+    "caller_alone": true,
+    "own_in_call": true,
+    "can_join": false,
+    "rings": true,
+    "is_missed": false,
+    "kind": "voice",
+    "direction": "outgoing"
+   }
+  },
+  {
+   "name": "dm: our plain notification within its window is no ring: ended",
+   "facts": {
+    "sender": "@me:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": true,
+    "notification_type": "notification",
+    "call_intent": "audio",
+    "declined_by": [],
+    "active_members": [],
+    "is_joined": false,
+    "outcome": {
+     "answered_by": [],
+     "answered_ts": null,
+     "joined_by": [],
+     "first_joined_ts": null,
+     "own_user_joined": false,
+     "ended_ts": null,
+     "agents_answer": false
+    },
+    "rings_for_ms": 20000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "ended",
+    "is_missed": false,
+    "kind": "voice",
+    "direction": "outgoing"
+   }
+  },
+  {
+   "name": "dm: our ring never sent, past its window, is cancelled",
+   "facts": {
+    "sender": "@me:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": true,
+    "notification_type": "ring",
+    "call_intent": "audio",
+    "declined_by": [],
+    "active_members": [],
+    "is_joined": false,
+    "outcome": {
+     "answered_by": [],
+     "answered_ts": null,
+     "joined_by": [],
+     "first_joined_ts": null,
+     "own_user_joined": false,
+     "ended_ts": null,
+     "agents_answer": false
+    },
+    "rings_for_ms": -5000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "cancelled",
+    "is_missed": false,
+    "kind": "voice",
+    "direction": "outgoing"
+   }
+  },
+  {
+   "name": "dm: our ring the send queue gave up on is cancelled, though its window lasts",
+   "facts": {
+    "sender": "@me:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": true,
+    "notification_type": "ring",
+    "call_intent": "audio",
+    "declined_by": [],
+    "active_members": [],
+    "is_joined": false,
+    "outcome": {
+     "answered_by": [],
+     "answered_ts": null,
+     "joined_by": [],
+     "first_joined_ts": null,
+     "own_user_joined": false,
+     "ended_ts": null,
+     "agents_answer": false
+    },
+    "rings_for_ms": 20000,
+    "send_failed": true
+   },
+   "expect": {
+    "outcome": "cancelled",
+    "is_missed": false,
+    "kind": "voice",
+    "direction": "outgoing"
+   }
+  },
+  {
+   "name": "group: our call before our membership comes back is live, ringing",
+   "facts": {
+    "sender": "@me:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": false,
+    "notification_type": "notification",
+    "call_intent": "audio",
+    "declined_by": [],
+    "active_members": [],
+    "is_joined": false,
+    "outcome": {
+     "answered_by": [],
+     "answered_ts": null,
+     "joined_by": [],
+     "first_joined_ts": null,
+     "own_user_joined": false,
+     "ended_ts": null,
+     "agents_answer": false
+    },
+    "rings_for_ms": 20000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "running",
+    "started_ts": null,
+    "is_group": true,
+    "caller_alone": true,
+    "own_in_call": true,
+    "can_join": false,
+    "rings": true,
+    "is_missed": false,
+    "kind": "voice",
+    "direction": "outgoing"
+   }
+  },
+  {
+   "name": "group: our call nobody joined, past its window, is ended",
+   "facts": {
+    "sender": "@me:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": false,
+    "notification_type": "notification",
+    "call_intent": "audio",
+    "declined_by": [],
+    "active_members": [],
+    "is_joined": false,
+    "outcome": {
+     "answered_by": [],
+     "answered_ts": null,
+     "joined_by": [],
+     "first_joined_ts": null,
+     "own_user_joined": false,
+     "ended_ts": null,
+     "agents_answer": false
+    },
+    "rings_for_ms": -1000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "ended",
+    "is_missed": false,
+    "kind": "voice",
+    "direction": "outgoing"
+   }
+  },
+  {
+   "name": "group: our call the send queue gave up on is ended",
+   "facts": {
+    "sender": "@me:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": false,
+    "notification_type": "notification",
+    "call_intent": "audio",
+    "declined_by": [],
+    "active_members": [],
+    "is_joined": false,
+    "outcome": {
+     "answered_by": [],
+     "answered_ts": null,
+     "joined_by": [],
+     "first_joined_ts": null,
+     "own_user_joined": false,
+     "ended_ts": null,
+     "agents_answer": false
+    },
+    "rings_for_ms": 20000,
+    "send_failed": true
+   },
+   "expect": {
+    "outcome": "ended",
+    "is_missed": false,
+    "kind": "voice",
+    "direction": "outgoing"
+   }
+  },
+  {
+   "name": "dm: our ring that stopped ringing with nobody joined is cancelled",
+   "facts": {
+    "sender": "@me:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": true,
+    "notification_type": "ring",
+    "call_intent": "audio",
+    "declined_by": [],
+    "active_members": [],
+    "is_joined": false,
+    "outcome": {
+     "answered_by": [],
+     "answered_ts": null,
+     "joined_by": [],
+     "first_joined_ts": null,
+     "own_user_joined": false,
+     "ended_ts": null,
+     "agents_answer": false
+    },
+    "rings_for_ms": -1000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "cancelled",
+    "is_missed": false,
+    "kind": "voice",
+    "direction": "outgoing"
+   }
+  },
+  {
+   "name": "dm: our ring still ringing that we left is cancelled",
+   "facts": {
+    "sender": "@me:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": true,
+    "notification_type": "ring",
+    "call_intent": "audio",
+    "declined_by": [],
+    "active_members": [],
+    "is_joined": false,
+    "outcome": {
+     "answered_by": [],
+     "answered_ts": null,
+     "joined_by": [
+      "@me:spiral.md"
+     ],
+     "first_joined_ts": null,
+     "own_user_joined": true,
+     "ended_ts": 1010000,
+     "agents_answer": false
+    },
+    "rings_for_ms": 20000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "cancelled",
+    "is_missed": false,
+    "kind": "voice",
+    "direction": "outgoing"
+   }
+  },
+  {
+   "name": "dm: someone else's ring still ringing, with no call, isn't counted as missed until it stops",
+   "facts": {
+    "sender": "@bob:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": true,
+    "notification_type": "ring",
+    "call_intent": "audio",
+    "declined_by": [],
+    "active_members": [],
+    "is_joined": false,
+    "outcome": {
+     "answered_by": [],
+     "answered_ts": null,
+     "joined_by": [],
+     "first_joined_ts": null,
+     "own_user_joined": false,
+     "ended_ts": null,
+     "agents_answer": false
+    },
+    "rings_for_ms": 20000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "ringing",
+    "is_missed": false,
+    "rings": true,
+    "kind": "voice",
+    "direction": "incoming"
+   }
+  },
+  {
+   "name": "dm: declined by me",
+   "facts": {
+    "sender": "@bob:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": true,
+    "notification_type": "ring",
+    "call_intent": "audio",
+    "declined_by": [
+     "@me:spiral.md"
+    ],
+    "active_members": [],
+    "is_joined": false,
+    "outcome": {
+     "answered_by": [],
+     "answered_ts": null,
+     "joined_by": [],
+     "first_joined_ts": null,
+     "own_user_joined": false,
+     "ended_ts": null,
+     "agents_answer": false
+    },
+    "rings_for_ms": -600000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "declined",
+    "by_me": true,
+    "is_missed": false,
+    "kind": "voice",
+    "direction": "incoming"
+   }
+  },
+  {
+   "name": "dm: our ring declined by them",
+   "facts": {
+    "sender": "@me:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": true,
+    "notification_type": "ring",
+    "call_intent": "audio",
+    "declined_by": [
+     "@bob:spiral.md"
+    ],
+    "active_members": [],
+    "is_joined": false,
+    "outcome": {
+     "answered_by": [],
+     "answered_ts": null,
+     "joined_by": [],
+     "first_joined_ts": null,
+     "own_user_joined": false,
+     "ended_ts": null,
+     "agents_answer": false
+    },
+    "rings_for_ms": -600000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "declined",
+    "by_me": false,
+    "is_missed": false,
+    "kind": "voice",
+    "direction": "outgoing"
+   }
+  },
+  {
+   "name": "dm: a decline wins over a join",
+   "facts": {
+    "sender": "@bob:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": true,
+    "notification_type": "ring",
+    "call_intent": "audio",
+    "declined_by": [
+     "@me:spiral.md"
+    ],
+    "active_members": [],
+    "is_joined": false,
+    "outcome": {
+     "answered_by": [],
+     "answered_ts": null,
+     "joined_by": [],
+     "first_joined_ts": 1004000,
+     "own_user_joined": false,
+     "ended_ts": 1010000,
+     "agents_answer": false
+    },
+    "rings_for_ms": -600000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "declined",
+    "by_me": true,
+    "is_missed": false,
+    "kind": "voice",
+    "direction": "incoming"
+   }
+  },
+  {
+   "name": "group: we joined",
+   "facts": {
+    "sender": "@bob:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": false,
+    "notification_type": "notification",
+    "call_intent": "audio",
+    "declined_by": [],
+    "active_members": [],
+    "is_joined": false,
+    "outcome": {
+     "answered_by": [],
+     "answered_ts": null,
+     "joined_by": [
+      "@bob:spiral.md",
+      "@carol:spiral.md",
+      "@me:spiral.md"
+     ],
+     "first_joined_ts": 1005000,
+     "own_user_joined": true,
+     "ended_ts": 1065000,
+     "agents_answer": false
+    },
+    "rings_for_ms": -600000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "group",
+    "length_secs": 60,
+    "own_joined": true,
+    "is_missed": false,
+    "kind": "voice",
+    "direction": "incoming"
+   }
+  },
+  {
+   "name": "group: we started it, our own membership not loaded",
+   "facts": {
+    "sender": "@me:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": false,
+    "notification_type": "notification",
+    "call_intent": "audio",
+    "declined_by": [],
+    "active_members": [],
+    "is_joined": false,
+    "outcome": {
+     "answered_by": [],
+     "answered_ts": null,
+     "joined_by": [
+      "@carol:spiral.md"
+     ],
+     "first_joined_ts": 1005000,
+     "own_user_joined": false,
+     "ended_ts": 1065000,
+     "agents_answer": false
+    },
+    "rings_for_ms": -600000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "group",
+    "length_secs": 60,
+    "own_joined": true,
+    "is_missed": false,
+    "kind": "voice",
+    "direction": "outgoing"
+   }
+  },
+  {
+   "name": "group: someone else's that we didn't join",
+   "facts": {
+    "sender": "@bob:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": false,
+    "notification_type": "notification",
+    "call_intent": "audio",
+    "declined_by": [],
+    "active_members": [],
+    "is_joined": false,
+    "outcome": {
+     "answered_by": [],
+     "answered_ts": null,
+     "joined_by": [
+      "@bob:spiral.md",
+      "@carol:spiral.md"
+     ],
+     "first_joined_ts": 1005000,
+     "own_user_joined": false,
+     "ended_ts": 1065000,
+     "agents_answer": false
+    },
+    "rings_for_ms": -600000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "group",
+    "length_secs": 60,
+    "own_joined": false,
+    "is_missed": false,
+    "kind": "voice",
+    "direction": "incoming"
+   }
+  },
+  {
+   "name": "group: the length is unknown without an end",
+   "facts": {
+    "sender": "@bob:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": false,
+    "notification_type": "notification",
+    "call_intent": "audio",
+    "declined_by": [],
+    "active_members": [],
+    "is_joined": false,
+    "outcome": {
+     "answered_by": [],
+     "answered_ts": null,
+     "joined_by": [
+      "@bob:spiral.md",
+      "@carol:spiral.md"
+     ],
+     "first_joined_ts": 1005000,
+     "own_user_joined": false,
+     "ended_ts": null,
+     "agents_answer": false
+    },
+    "rings_for_ms": -600000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "group",
+    "length_secs": null,
+    "own_joined": false,
+    "is_missed": false,
+    "kind": "voice",
+    "direction": "incoming"
+   }
+  },
+  {
+   "name": "group: nobody else joined and nobody declined: ended",
+   "facts": {
+    "sender": "@bob:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": false,
+    "notification_type": "ring",
+    "call_intent": "audio",
+    "declined_by": [],
+    "active_members": [],
+    "is_joined": false,
+    "outcome": {
+     "answered_by": [],
+     "answered_ts": null,
+     "joined_by": [],
+     "first_joined_ts": null,
+     "own_user_joined": false,
+     "ended_ts": null,
+     "agents_answer": false
+    },
+    "rings_for_ms": -600000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "ended",
+    "is_missed": true,
+    "kind": "voice",
+    "direction": "incoming"
+   }
+  },
+  {
+   "name": "group: nobody else joined, declined by me",
+   "facts": {
+    "sender": "@bob:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": false,
+    "notification_type": "ring",
+    "call_intent": "audio",
+    "declined_by": [
+     "@me:spiral.md"
+    ],
+    "active_members": [],
+    "is_joined": false,
+    "outcome": {
+     "answered_by": [],
+     "answered_ts": null,
+     "joined_by": [],
+     "first_joined_ts": null,
+     "own_user_joined": false,
+     "ended_ts": null,
+     "agents_answer": false
+    },
+    "rings_for_ms": -600000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "group_declined",
+    "by_me": true,
+    "is_missed": false,
+    "kind": "voice",
+    "direction": "incoming"
+   }
+  },
+  {
+   "name": "group: nobody else joined, declined by someone else",
+   "facts": {
+    "sender": "@bob:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": false,
+    "notification_type": "ring",
+    "call_intent": "audio",
+    "declined_by": [
+     "@carol:spiral.md"
+    ],
+    "active_members": [],
+    "is_joined": false,
+    "outcome": {
+     "answered_by": [],
+     "answered_ts": null,
+     "joined_by": [],
+     "first_joined_ts": null,
+     "own_user_joined": false,
+     "ended_ts": null,
+     "agents_answer": false
+    },
+    "rings_for_ms": -600000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "group_declined",
+    "by_me": false,
+    "is_missed": true,
+    "kind": "voice",
+    "direction": "incoming"
+   }
+  },
+  {
+   "name": "group: a join wins over a decline",
+   "facts": {
+    "sender": "@bob:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": false,
+    "notification_type": "ring",
+    "call_intent": "audio",
+    "declined_by": [
+     "@carol:spiral.md"
+    ],
+    "active_members": [],
+    "is_joined": false,
+    "outcome": {
+     "answered_by": [],
+     "answered_ts": null,
+     "joined_by": [
+      "@bob:spiral.md",
+      "@me:spiral.md"
+     ],
+     "first_joined_ts": 1005000,
+     "own_user_joined": true,
+     "ended_ts": 1065000,
+     "agents_answer": false
+    },
+    "rings_for_ms": -600000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "group",
+    "length_secs": 60,
+    "own_joined": true,
+    "is_missed": false,
+    "kind": "voice",
+    "direction": "incoming"
+   }
+  },
+  {
+   "name": "running: the caller alone, still ringing",
+   "facts": {
+    "sender": "@bob:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": true,
+    "notification_type": "ring",
+    "call_intent": "audio",
+    "declined_by": [],
+    "active_members": [
+     "@bob:spiral.md"
+    ],
+    "is_joined": false,
+    "outcome": {
+     "answered_by": [],
+     "answered_ts": null,
+     "joined_by": [
+      "@bob:spiral.md"
+     ],
+     "first_joined_ts": null,
+     "own_user_joined": false,
+     "ended_ts": null,
+     "agents_answer": false
+    },
+    "rings_for_ms": -600000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "running",
+    "started_ts": null,
+    "is_group": false,
+    "caller_alone": true,
+    "own_in_call": false,
+    "can_join": true,
+    "is_missed": false,
+    "kind": "voice",
+    "direction": "incoming"
+   }
+  },
+  {
+   "name": "running: a person counts once whatever their devices",
+   "facts": {
+    "sender": "@bob:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": true,
+    "notification_type": "ring",
+    "call_intent": "audio",
+    "declined_by": [],
+    "active_members": [
+     "@bob:spiral.md",
+     "@bob:spiral.md"
+    ],
+    "is_joined": false,
+    "outcome": {
+     "answered_by": [],
+     "answered_ts": null,
+     "joined_by": [
+      "@bob:spiral.md"
+     ],
+     "first_joined_ts": null,
+     "own_user_joined": false,
+     "ended_ts": null,
+     "agents_answer": false
+    },
+    "rings_for_ms": -600000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "running",
+    "started_ts": null,
+    "is_group": false,
+    "caller_alone": true,
+    "own_in_call": false,
+    "can_join": true,
+    "is_missed": false,
+    "kind": "voice",
+    "direction": "incoming"
+   }
+  },
+  {
+   "name": "running dm: two people, started at the answer",
+   "facts": {
+    "sender": "@bob:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": true,
+    "notification_type": "ring",
+    "call_intent": "audio",
+    "declined_by": [],
+    "active_members": [
+     "@bob:spiral.md",
+     "@me:spiral.md"
+    ],
+    "is_joined": true,
+    "outcome": {
+     "answered_by": [
+      "@me:spiral.md"
+     ],
+     "answered_ts": 1006000,
+     "joined_by": [
+      "@bob:spiral.md",
+      "@me:spiral.md"
+     ],
+     "first_joined_ts": 1004000,
+     "own_user_joined": true,
+     "ended_ts": null,
+     "agents_answer": false
+    },
+    "rings_for_ms": -600000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "running",
+    "started_ts": 1006000,
+    "is_group": false,
+    "caller_alone": false,
+    "own_in_call": true,
+    "can_join": true,
+    "is_missed": false,
+    "kind": "voice",
+    "direction": "incoming"
+   }
+  },
+  {
+   "name": "running dm: with no answer, started at the first join",
+   "facts": {
+    "sender": "@bob:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": true,
+    "notification_type": "ring",
+    "call_intent": "audio",
+    "declined_by": [],
+    "active_members": [
+     "@bob:spiral.md",
+     "@me:spiral.md"
+    ],
+    "is_joined": true,
+    "outcome": {
+     "answered_by": [],
+     "answered_ts": null,
+     "joined_by": [
+      "@bob:spiral.md",
+      "@me:spiral.md"
+     ],
+     "first_joined_ts": 1040000,
+     "own_user_joined": true,
+     "ended_ts": null,
+     "agents_answer": false
+    },
+    "rings_for_ms": -600000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "running",
+    "started_ts": 1040000,
+    "is_group": false,
+    "caller_alone": false,
+    "own_in_call": true,
+    "can_join": true,
+    "is_missed": false,
+    "kind": "voice",
+    "direction": "incoming"
+   }
+  },
+  {
+   "name": "running dm: an assistant in it makes three, a group call",
+   "facts": {
+    "sender": "@bob:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": true,
+    "notification_type": "ring",
+    "call_intent": "audio",
+    "declined_by": [],
+    "active_members": [
+     "@assistant-x:spiral.md",
+     "@bob:spiral.md",
+     "@me:spiral.md"
+    ],
+    "is_joined": true,
+    "outcome": {
+     "answered_by": [
+      "@me:spiral.md",
+      "@assistant-x:spiral.md"
+     ],
+     "answered_ts": 1004000,
+     "joined_by": [
+      "@bob:spiral.md",
+      "@me:spiral.md",
+      "@assistant-x:spiral.md"
+     ],
+     "first_joined_ts": 1004000,
+     "own_user_joined": true,
+     "ended_ts": null,
+     "agents_answer": false
+    },
+    "rings_for_ms": -600000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "running",
+    "started_ts": 1004000,
+    "is_group": true,
+    "caller_alone": false,
+    "own_in_call": true,
+    "can_join": true,
+    "is_missed": false,
+    "kind": "voice",
+    "direction": "incoming"
+   }
+  },
+  {
+   "name": "running group: started at the first join, not the answer",
+   "facts": {
+    "sender": "@bob:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": false,
+    "notification_type": "ring",
+    "call_intent": "audio",
+    "declined_by": [],
+    "active_members": [
+     "@bob:spiral.md",
+     "@carol:spiral.md"
+    ],
+    "is_joined": false,
+    "outcome": {
+     "answered_by": [
+      "@carol:spiral.md"
+     ],
+     "answered_ts": 1006000,
+     "joined_by": [
+      "@bob:spiral.md",
+      "@carol:spiral.md"
+     ],
+     "first_joined_ts": 1004000,
+     "own_user_joined": false,
+     "ended_ts": null,
+     "agents_answer": false
+    },
+    "rings_for_ms": -600000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "running",
+    "started_ts": 1004000,
+    "is_group": true,
+    "caller_alone": false,
+    "own_in_call": false,
+    "can_join": true,
+    "is_missed": false,
+    "kind": "voice",
+    "direction": "incoming"
+   }
+  },
+  {
+   "name": "running: a decline doesn't end a call still running",
+   "facts": {
+    "sender": "@bob:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": true,
+    "notification_type": "ring",
+    "call_intent": "audio",
+    "declined_by": [
+     "@me:spiral.md"
+    ],
+    "active_members": [
+     "@bob:spiral.md"
+    ],
+    "is_joined": false,
+    "outcome": {
+     "answered_by": [],
+     "answered_ts": null,
+     "joined_by": [
+      "@bob:spiral.md"
+     ],
+     "first_joined_ts": null,
+     "own_user_joined": false,
+     "ended_ts": null,
+     "agents_answer": false
+    },
+    "rings_for_ms": -600000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "running",
+    "started_ts": null,
+    "is_group": false,
+    "caller_alone": true,
+    "own_in_call": false,
+    "can_join": true,
+    "is_missed": false,
+    "kind": "voice",
+    "direction": "incoming"
+   }
+  },
+  {
+   "name": "join: my other device rang and nobody answered yet, no",
+   "facts": {
+    "sender": "@me:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": true,
+    "notification_type": "ring",
+    "call_intent": "audio",
+    "declined_by": [],
+    "active_members": [
+     "@me:spiral.md"
+    ],
+    "is_joined": true,
+    "outcome": {
+     "answered_by": [],
+     "answered_ts": null,
+     "joined_by": [
+      "@me:spiral.md"
+     ],
+     "first_joined_ts": null,
+     "own_user_joined": true,
+     "ended_ts": null,
+     "agents_answer": false
+    },
+    "rings_for_ms": -600000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "running",
+    "started_ts": null,
+    "is_group": false,
+    "caller_alone": true,
+    "own_in_call": true,
+    "can_join": false,
+    "is_missed": false,
+    "kind": "voice",
+    "direction": "outgoing"
+   }
+  },
+  {
+   "name": "join: my other device rang and somebody answered, yes",
+   "facts": {
+    "sender": "@me:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": true,
+    "notification_type": "ring",
+    "call_intent": "audio",
+    "declined_by": [],
+    "active_members": [
+     "@bob:spiral.md",
+     "@me:spiral.md"
+    ],
+    "is_joined": true,
+    "outcome": {
+     "answered_by": [
+      "@bob:spiral.md"
+     ],
+     "answered_ts": 1006000,
+     "joined_by": [
+      "@me:spiral.md",
+      "@bob:spiral.md"
+     ],
+     "first_joined_ts": 1006000,
+     "own_user_joined": true,
+     "ended_ts": null,
+     "agents_answer": false
+    },
+    "rings_for_ms": -600000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "running",
+    "started_ts": 1006000,
+    "is_group": false,
+    "caller_alone": false,
+    "own_in_call": true,
+    "can_join": true,
+    "is_missed": false,
+    "kind": "voice",
+    "direction": "outgoing"
+   }
+  },
+  {
+   "name": "join: a group call I'm alone in, no",
+   "facts": {
+    "sender": "@me:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": false,
+    "notification_type": "ring",
+    "call_intent": "audio",
+    "declined_by": [],
+    "active_members": [
+     "@me:spiral.md"
+    ],
+    "is_joined": true,
+    "outcome": {
+     "answered_by": [],
+     "answered_ts": null,
+     "joined_by": [
+      "@me:spiral.md"
+     ],
+     "first_joined_ts": null,
+     "own_user_joined": true,
+     "ended_ts": null,
+     "agents_answer": false
+    },
+    "rings_for_ms": -600000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "running",
+    "started_ts": null,
+    "is_group": true,
+    "caller_alone": true,
+    "own_in_call": true,
+    "can_join": false,
+    "is_missed": false,
+    "kind": "voice",
+    "direction": "outgoing"
+   }
+  },
+  {
+   "name": "join: somebody else's ring my other device answered, yes",
+   "facts": {
+    "sender": "@bob:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": true,
+    "notification_type": "ring",
+    "call_intent": "audio",
+    "declined_by": [],
+    "active_members": [
+     "@bob:spiral.md",
+     "@me:spiral.md"
+    ],
+    "is_joined": true,
+    "outcome": {
+     "answered_by": [
+      "@me:spiral.md"
+     ],
+     "answered_ts": 1006000,
+     "joined_by": [
+      "@bob:spiral.md",
+      "@me:spiral.md"
+     ],
+     "first_joined_ts": 1006000,
+     "own_user_joined": true,
+     "ended_ts": null,
+     "agents_answer": false
+    },
+    "rings_for_ms": -600000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "running",
+    "started_ts": 1006000,
+    "is_group": false,
+    "caller_alone": false,
+    "own_in_call": true,
+    "can_join": true,
+    "is_missed": false,
+    "kind": "voice",
+    "direction": "incoming"
+   }
+  },
+  {
+   "name": "join: somebody else rang, my other device answered and they left, no",
+   "facts": {
+    "sender": "@bob:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": true,
+    "notification_type": "ring",
+    "call_intent": "audio",
+    "declined_by": [],
+    "active_members": [
+     "@me:spiral.md"
+    ],
+    "is_joined": true,
+    "outcome": {
+     "answered_by": [
+      "@me:spiral.md"
+     ],
+     "answered_ts": 1006000,
+     "joined_by": [
+      "@bob:spiral.md",
+      "@me:spiral.md"
+     ],
+     "first_joined_ts": 1006000,
+     "own_user_joined": true,
+     "ended_ts": null,
+     "agents_answer": false
+    },
+    "rings_for_ms": -600000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "running",
+    "started_ts": 1006000,
+    "is_group": false,
+    "caller_alone": false,
+    "own_in_call": true,
+    "can_join": false,
+    "is_missed": false,
+    "kind": "voice",
+    "direction": "incoming"
+   }
+  },
+  {
+   "name": "over: only an assistant of my server is left",
+   "facts": {
+    "sender": "@bob:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": true,
+    "notification_type": "ring",
+    "call_intent": "audio",
+    "declined_by": [],
+    "active_members": [
+     "@assistant-bob:spiral.md"
+    ],
+    "is_joined": false,
+    "outcome": {
+     "answered_by": [
+      "@me:spiral.md"
+     ],
+     "answered_ts": 1006000,
+     "joined_by": [
+      "@bob:spiral.md",
+      "@me:spiral.md"
+     ],
+     "first_joined_ts": 1006000,
+     "own_user_joined": true,
+     "ended_ts": null,
+     "agents_answer": false
+    },
+    "rings_for_ms": -600000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "answered",
+    "length_secs": null,
+    "is_missed": false,
+    "kind": "voice",
+    "direction": "incoming"
+   }
+  },
+  {
+   "name": "join: my other device and an assistant of my server, no",
+   "facts": {
+    "sender": "@bob:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": true,
+    "notification_type": "ring",
+    "call_intent": "audio",
+    "declined_by": [],
+    "active_members": [
+     "@assistant-me-2:spiral.md",
+     "@me:spiral.md"
+    ],
+    "is_joined": true,
+    "outcome": {
+     "answered_by": [
+      "@me:spiral.md"
+     ],
+     "answered_ts": 1006000,
+     "joined_by": [
+      "@bob:spiral.md",
+      "@me:spiral.md"
+     ],
+     "first_joined_ts": 1006000,
+     "own_user_joined": true,
+     "ended_ts": null,
+     "agents_answer": false
+    },
+    "rings_for_ms": -600000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "running",
+    "started_ts": 1006000,
+    "is_group": false,
+    "caller_alone": false,
+    "own_in_call": true,
+    "can_join": false,
+    "is_missed": false,
+    "kind": "voice",
+    "direction": "incoming"
+   }
+  },
+  {
+   "name": "join: an assistant of another server is left, yes",
+   "facts": {
+    "sender": "@bob:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": true,
+    "notification_type": "ring",
+    "call_intent": "audio",
+    "declined_by": [],
+    "active_members": [
+     "@assistant-x:elsewhere.org"
+    ],
+    "is_joined": false,
+    "outcome": {
+     "answered_by": [
+      "@me:spiral.md"
+     ],
+     "answered_ts": 1006000,
+     "joined_by": [
+      "@bob:spiral.md",
+      "@me:spiral.md"
+     ],
+     "first_joined_ts": 1006000,
+     "own_user_joined": true,
+     "ended_ts": null,
+     "agents_answer": false
+    },
+    "rings_for_ms": -600000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "running",
+    "started_ts": 1006000,
+    "is_group": false,
+    "caller_alone": false,
+    "own_in_call": false,
+    "can_join": true,
+    "is_missed": false,
+    "kind": "voice",
+    "direction": "incoming"
+   }
+  },
+  {
+   "name": "join: a person with an assistant of my server, yes",
+   "facts": {
+    "sender": "@me:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": false,
+    "notification_type": "ring",
+    "call_intent": "audio",
+    "declined_by": [],
+    "active_members": [
+     "@assistant-bob:spiral.md",
+     "@bob:spiral.md",
+     "@me:spiral.md"
+    ],
+    "is_joined": true,
+    "outcome": {
+     "answered_by": [],
+     "answered_ts": null,
+     "joined_by": [
+      "@me:spiral.md"
+     ],
+     "first_joined_ts": null,
+     "own_user_joined": true,
+     "ended_ts": null,
+     "agents_answer": false
+    },
+    "rings_for_ms": -600000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "running",
+    "started_ts": null,
+    "is_group": true,
+    "caller_alone": false,
+    "own_in_call": true,
+    "can_join": true,
+    "is_missed": false,
+    "kind": "voice",
+    "direction": "outgoing"
+   }
+  },
+  {
+   "name": "video: the intent is video",
+   "facts": {
+    "sender": "@bob:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": true,
+    "notification_type": "ring",
+    "call_intent": "video",
+    "declined_by": [],
+    "active_members": [],
+    "is_joined": false,
+    "outcome": {
+     "answered_by": [],
+     "answered_ts": null,
+     "joined_by": [],
+     "first_joined_ts": null,
+     "own_user_joined": false,
+     "ended_ts": null,
+     "agents_answer": false
+    },
+    "rings_for_ms": -600000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "missed",
+    "is_missed": true,
+    "kind": "video",
+    "direction": "incoming"
+   }
+  },
+  {
+   "name": "video: no intent is video",
+   "facts": {
+    "sender": "@bob:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": true,
+    "notification_type": "ring",
+    "call_intent": null,
+    "declined_by": [],
+    "active_members": [],
+    "is_joined": false,
+    "outcome": {
+     "answered_by": [],
+     "answered_ts": null,
+     "joined_by": [],
+     "first_joined_ts": null,
+     "own_user_joined": false,
+     "ended_ts": null,
+     "agents_answer": false
+    },
+    "rings_for_ms": -600000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "missed",
+    "is_missed": true,
+    "kind": "video",
+    "direction": "incoming"
+   }
+  },
+  {
+   "name": "missed: the caller left while the ring's window lasts, at once",
+   "facts": {
+    "sender": "@bob:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": true,
+    "notification_type": "ring",
+    "call_intent": "audio",
+    "declined_by": [],
+    "active_members": [],
+    "is_joined": false,
+    "outcome": {
+     "answered_by": [],
+     "answered_ts": null,
+     "joined_by": [
+      "@bob:spiral.md"
+     ],
+     "first_joined_ts": null,
+     "own_user_joined": false,
+     "ended_ts": 1005000,
+     "agents_answer": false
+    },
+    "rings_for_ms": 20000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "missed",
+    "is_missed": true,
+    "kind": "voice",
+    "direction": "incoming"
+   }
+  },
+  {
+   "name": "missed: declined by me while the ring's window lasts, no",
+   "facts": {
+    "sender": "@bob:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": true,
+    "notification_type": "ring",
+    "call_intent": "audio",
+    "declined_by": [
+     "@me:spiral.md"
+    ],
+    "active_members": [],
+    "is_joined": false,
+    "outcome": {
+     "answered_by": [],
+     "answered_ts": null,
+     "joined_by": [],
+     "first_joined_ts": null,
+     "own_user_joined": false,
+     "ended_ts": null,
+     "agents_answer": false
+    },
+    "rings_for_ms": 20000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "declined",
+    "by_me": true,
+    "is_missed": false,
+    "kind": "voice",
+    "direction": "incoming"
+   }
+  },
+  {
+   "name": "missed: only an assistant of my server joined, the answer of nobody",
+   "facts": {
+    "sender": "@bob:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": true,
+    "notification_type": "ring",
+    "call_intent": "audio",
+    "declined_by": [],
+    "active_members": [],
+    "is_joined": false,
+    "outcome": {
+     "answered_by": [],
+     "answered_ts": null,
+     "joined_by": [
+      "@bob:spiral.md",
+      "@assistant-bob:spiral.md"
+     ],
+     "first_joined_ts": null,
+     "own_user_joined": false,
+     "ended_ts": 1030000,
+     "agents_answer": false
+    },
+    "rings_for_ms": -600000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "missed",
+    "is_missed": true,
+    "kind": "voice",
+    "direction": "incoming"
+   }
+  },
+  {
+   "name": "missed: an assistant of another server answered, a person: no",
+   "facts": {
+    "sender": "@bob:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": true,
+    "notification_type": "ring",
+    "call_intent": "audio",
+    "declined_by": [],
+    "active_members": [],
+    "is_joined": false,
+    "outcome": {
+     "answered_by": [
+      "@assistant-x:elsewhere.org"
+     ],
+     "answered_ts": 1004000,
+     "joined_by": [
+      "@bob:spiral.md",
+      "@assistant-x:elsewhere.org"
+     ],
+     "first_joined_ts": 1004000,
+     "own_user_joined": false,
+     "ended_ts": 1030000,
+     "agents_answer": false
+    },
+    "rings_for_ms": -600000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "answered",
+    "length_secs": 26,
+    "is_missed": false,
+    "kind": "voice",
+    "direction": "incoming"
+   }
+  },
+  {
+   "name": "missed: a group's ring others answered, that I neither joined nor declined",
+   "facts": {
+    "sender": "@bob:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": false,
+    "notification_type": "ring",
+    "call_intent": "audio",
+    "declined_by": [],
+    "active_members": [],
+    "is_joined": false,
+    "outcome": {
+     "answered_by": [
+      "@carol:spiral.md"
+     ],
+     "answered_ts": 1005000,
+     "joined_by": [
+      "@bob:spiral.md",
+      "@carol:spiral.md"
+     ],
+     "first_joined_ts": 1005000,
+     "own_user_joined": false,
+     "ended_ts": 1065000,
+     "agents_answer": false
+    },
+    "rings_for_ms": -600000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "group",
+    "length_secs": 60,
+    "own_joined": false,
+    "is_missed": true,
+    "kind": "voice",
+    "direction": "incoming"
+   }
+  },
+  {
+   "name": "missed: a group's ring others answered, that I declined, no",
+   "facts": {
+    "sender": "@bob:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": false,
+    "notification_type": "ring",
+    "call_intent": "audio",
+    "declined_by": [
+     "@me:spiral.md"
+    ],
+    "active_members": [],
+    "is_joined": false,
+    "outcome": {
+     "answered_by": [
+      "@carol:spiral.md"
+     ],
+     "answered_ts": 1005000,
+     "joined_by": [
+      "@bob:spiral.md",
+      "@carol:spiral.md"
+     ],
+     "first_joined_ts": 1005000,
+     "own_user_joined": false,
+     "ended_ts": 1065000,
+     "agents_answer": false
+    },
+    "rings_for_ms": -600000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "group",
+    "length_secs": 60,
+    "own_joined": false,
+    "is_missed": false,
+    "kind": "voice",
+    "direction": "incoming"
+   }
+  },
+  {
+   "name": "missed: a group's ring still ringing, before the room has its call, not yet",
+   "facts": {
+    "sender": "@bob:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": false,
+    "notification_type": "ring",
+    "call_intent": "audio",
+    "declined_by": [],
+    "active_members": [],
+    "is_joined": false,
+    "outcome": {
+     "answered_by": [],
+     "answered_ts": null,
+     "joined_by": [],
+     "first_joined_ts": null,
+     "own_user_joined": false,
+     "ended_ts": null,
+     "agents_answer": false
+    },
+    "rings_for_ms": 20000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "ringing",
+    "rings": true,
+    "is_missed": false,
+    "kind": "voice",
+    "direction": "incoming"
+   }
+  },
+  {
+   "name": "ringing: a group's ring somebody else declined still rings for me",
+   "facts": {
+    "sender": "@bob:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": false,
+    "notification_type": "ring",
+    "call_intent": "audio",
+    "declined_by": [
+     "@carol:spiral.md"
+    ],
+    "active_members": [],
+    "is_joined": false,
+    "outcome": {
+     "answered_by": [],
+     "answered_ts": null,
+     "joined_by": [],
+     "first_joined_ts": null,
+     "own_user_joined": false,
+     "ended_ts": null,
+     "agents_answer": false
+    },
+    "rings_for_ms": 20000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "ringing",
+    "rings": true,
+    "is_missed": false,
+    "kind": "voice",
+    "direction": "incoming"
+   }
+  },
+  {
+   "name": "missed: a group's ring the caller stopped while its window lasts, at once",
+   "facts": {
+    "sender": "@bob:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": false,
+    "notification_type": "ring",
+    "call_intent": "audio",
+    "declined_by": [],
+    "active_members": [],
+    "is_joined": false,
+    "outcome": {
+     "answered_by": [],
+     "answered_ts": null,
+     "joined_by": [
+      "@bob:spiral.md"
+     ],
+     "first_joined_ts": null,
+     "own_user_joined": false,
+     "ended_ts": 1005000,
+     "agents_answer": false
+    },
+    "rings_for_ms": 20000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "ended",
+    "is_missed": true,
+    "kind": "voice",
+    "direction": "incoming"
+   }
+  },
+  {
+   "name": "missed: a group call that only notified, never",
+   "facts": {
+    "sender": "@bob:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": false,
+    "notification_type": "notification",
+    "call_intent": "audio",
+    "declined_by": [],
+    "active_members": [],
+    "is_joined": false,
+    "outcome": {
+     "answered_by": [],
+     "answered_ts": null,
+     "joined_by": [],
+     "first_joined_ts": null,
+     "own_user_joined": false,
+     "ended_ts": null,
+     "agents_answer": false
+    },
+    "rings_for_ms": -600000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "ended",
+    "is_missed": false,
+    "kind": "voice",
+    "direction": "incoming"
+   }
+  },
+  {
+   "name": "missed: a group call that only notified, within its window, never",
+   "facts": {
+    "sender": "@bob:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": false,
+    "notification_type": "notification",
+    "call_intent": "audio",
+    "declined_by": [],
+    "active_members": [],
+    "is_joined": false,
+    "outcome": {
+     "answered_by": [],
+     "answered_ts": null,
+     "joined_by": [],
+     "first_joined_ts": null,
+     "own_user_joined": false,
+     "ended_ts": null,
+     "agents_answer": false
+    },
+    "rings_for_ms": 20000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "ended",
+    "is_missed": false,
+    "kind": "voice",
+    "direction": "incoming"
+   }
+  },
+  {
+   "name": "missed: my own group ring nobody joined, never",
+   "facts": {
+    "sender": "@me:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": false,
+    "notification_type": "ring",
+    "call_intent": "audio",
+    "declined_by": [],
+    "active_members": [],
+    "is_joined": false,
+    "outcome": {
+     "answered_by": [],
+     "answered_ts": null,
+     "joined_by": [
+      "@me:spiral.md"
+     ],
+     "first_joined_ts": null,
+     "own_user_joined": true,
+     "ended_ts": 1030000,
+     "agents_answer": false
+    },
+    "rings_for_ms": -600000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "ended",
+    "is_missed": false,
+    "kind": "voice",
+    "direction": "outgoing"
+   }
+  },
+  {
+   "name": "missed: a direct chat's ring the caller declined itself, no",
+   "facts": {
+    "sender": "@bob:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": true,
+    "notification_type": "ring",
+    "call_intent": "audio",
+    "declined_by": [
+     "@bob:spiral.md"
+    ],
+    "active_members": [],
+    "is_joined": false,
+    "outcome": {
+     "answered_by": [],
+     "answered_ts": null,
+     "joined_by": [
+      "@bob:spiral.md"
+     ],
+     "first_joined_ts": null,
+     "own_user_joined": false,
+     "ended_ts": 1010000,
+     "agents_answer": false
+    },
+    "rings_for_ms": -600000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "declined",
+    "by_me": false,
+    "is_missed": false,
+    "kind": "voice",
+    "direction": "incoming"
+   }
+  },
+  {
+   "name": "over: the caller left and only an assistant is still in: missed",
+   "facts": {
+    "sender": "@bob:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": true,
+    "notification_type": "ring",
+    "call_intent": "audio",
+    "declined_by": [],
+    "active_members": [
+     "@assistant-bob:spiral.md"
+    ],
+    "is_joined": false,
+    "outcome": {
+     "answered_by": [],
+     "answered_ts": null,
+     "joined_by": [
+      "@bob:spiral.md",
+      "@assistant-bob:spiral.md"
+     ],
+     "first_joined_ts": null,
+     "own_user_joined": false,
+     "ended_ts": 1030000,
+     "agents_answer": false
+    },
+    "rings_for_ms": -600000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "missed",
+    "is_missed": true,
+    "kind": "voice",
+    "direction": "incoming"
+   }
+  },
+  {
+   "name": "over: I hung up and only an assistant is still in: cancelled",
+   "facts": {
+    "sender": "@me:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": true,
+    "notification_type": "ring",
+    "call_intent": "audio",
+    "declined_by": [],
+    "active_members": [
+     "@assistant-bob:spiral.md"
+    ],
+    "is_joined": false,
+    "outcome": {
+     "answered_by": [],
+     "answered_ts": null,
+     "joined_by": [
+      "@me:spiral.md",
+      "@assistant-bob:spiral.md"
+     ],
+     "first_joined_ts": null,
+     "own_user_joined": true,
+     "ended_ts": 1030000,
+     "agents_answer": false
+    },
+    "rings_for_ms": -600000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "cancelled",
+    "is_missed": false,
+    "kind": "voice",
+    "direction": "outgoing"
+   }
+  },
+  {
+   "name": "over: a group's people left and only assistants are still in",
+   "facts": {
+    "sender": "@bob:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": false,
+    "notification_type": "ring",
+    "call_intent": "audio",
+    "declined_by": [],
+    "active_members": [
+     "@assistant-bob:spiral.md",
+     "@assistant-two:spiral.md"
+    ],
+    "is_joined": false,
+    "outcome": {
+     "answered_by": [
+      "@carol:spiral.md"
+     ],
+     "answered_ts": 1005000,
+     "joined_by": [
+      "@bob:spiral.md",
+      "@carol:spiral.md",
+      "@assistant-bob:spiral.md",
+      "@assistant-two:spiral.md"
+     ],
+     "first_joined_ts": 1005000,
+     "own_user_joined": false,
+     "ended_ts": 1065000,
+     "agents_answer": false
+    },
+    "rings_for_ms": -600000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "group",
+    "length_secs": 60,
+    "own_joined": false,
+    "is_missed": true,
+    "kind": "voice",
+    "direction": "incoming"
+   }
+  },
+  {
+   "name": "ringing: an assistant is in it with the caller: the caller is alone",
+   "facts": {
+    "sender": "@bob:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": true,
+    "notification_type": "ring",
+    "call_intent": "audio",
+    "declined_by": [],
+    "active_members": [
+     "@assistant-bob:spiral.md",
+     "@bob:spiral.md"
+    ],
+    "is_joined": false,
+    "outcome": {
+     "answered_by": [],
+     "answered_ts": null,
+     "joined_by": [
+      "@bob:spiral.md",
+      "@assistant-bob:spiral.md"
+     ],
+     "first_joined_ts": null,
+     "own_user_joined": false,
+     "ended_ts": null,
+     "agents_answer": false
+    },
+    "rings_for_ms": -600000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "running",
+    "started_ts": null,
+    "is_group": false,
+    "caller_alone": true,
+    "own_in_call": false,
+    "can_join": true,
+    "is_missed": false,
+    "kind": "voice",
+    "direction": "incoming"
+   }
+  },
+  {
+   "name": "ringing: two assistants are in it with the caller: the caller is alone, no group call",
+   "facts": {
+    "sender": "@bob:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": true,
+    "notification_type": "ring",
+    "call_intent": "audio",
+    "declined_by": [],
+    "active_members": [
+     "@assistant-bob:spiral.md",
+     "@assistant-two:spiral.md",
+     "@bob:spiral.md"
+    ],
+    "is_joined": false,
+    "outcome": {
+     "answered_by": [],
+     "answered_ts": null,
+     "joined_by": [
+      "@bob:spiral.md",
+      "@assistant-bob:spiral.md",
+      "@assistant-two:spiral.md"
+     ],
+     "first_joined_ts": null,
+     "own_user_joined": false,
+     "ended_ts": null,
+     "agents_answer": false
+    },
+    "rings_for_ms": -600000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "running",
+    "started_ts": null,
+    "is_group": false,
+    "caller_alone": true,
+    "own_in_call": false,
+    "can_join": true,
+    "is_missed": false,
+    "kind": "voice",
+    "direction": "incoming"
+   }
+  },
+  {
+   "name": "ringing: my ring, two assistants in it with me: I'm alone, no group call",
+   "facts": {
+    "sender": "@me:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": true,
+    "notification_type": "ring",
+    "call_intent": "audio",
+    "declined_by": [],
+    "active_members": [
+     "@assistant-bob:spiral.md",
+     "@assistant-two:spiral.md",
+     "@me:spiral.md"
+    ],
+    "is_joined": true,
+    "outcome": {
+     "answered_by": [],
+     "answered_ts": null,
+     "joined_by": [
+      "@me:spiral.md",
+      "@assistant-bob:spiral.md",
+      "@assistant-two:spiral.md"
+     ],
+     "first_joined_ts": null,
+     "own_user_joined": true,
+     "ended_ts": null,
+     "agents_answer": false
+    },
+    "rings_for_ms": -600000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "running",
+    "started_ts": null,
+    "is_group": false,
+    "caller_alone": true,
+    "own_in_call": true,
+    "can_join": false,
+    "is_missed": false,
+    "kind": "voice",
+    "direction": "outgoing"
+   }
+  },
+  {
+   "name": "ringing: a group's, an assistant in it with the caller: the caller is alone",
+   "facts": {
+    "sender": "@bob:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": false,
+    "notification_type": "ring",
+    "call_intent": "audio",
+    "declined_by": [],
+    "active_members": [
+     "@assistant-bob:spiral.md",
+     "@bob:spiral.md"
+    ],
+    "is_joined": false,
+    "outcome": {
+     "answered_by": [],
+     "answered_ts": null,
+     "joined_by": [
+      "@bob:spiral.md",
+      "@assistant-bob:spiral.md"
+     ],
+     "first_joined_ts": null,
+     "own_user_joined": false,
+     "ended_ts": null,
+     "agents_answer": false
+    },
+    "rings_for_ms": -600000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "running",
+    "started_ts": null,
+    "is_group": true,
+    "caller_alone": true,
+    "own_in_call": false,
+    "can_join": true,
+    "is_missed": false,
+    "kind": "voice",
+    "direction": "incoming"
+   }
+  },
+  {
+   "name": "ringing: my ring before my membership is back, an assistant already in",
+   "facts": {
+    "sender": "@me:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": true,
+    "notification_type": "ring",
+    "call_intent": "audio",
+    "declined_by": [],
+    "active_members": [
+     "@assistant-bob:spiral.md"
+    ],
+    "is_joined": false,
+    "outcome": {
+     "answered_by": [],
+     "answered_ts": null,
+     "joined_by": [
+      "@assistant-bob:spiral.md"
+     ],
+     "first_joined_ts": null,
+     "own_user_joined": false,
+     "ended_ts": null,
+     "agents_answer": false
+    },
+    "rings_for_ms": 20000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "running",
+    "started_ts": null,
+    "is_group": false,
+    "caller_alone": true,
+    "own_in_call": true,
+    "can_join": false,
+    "rings": true,
+    "is_missed": false,
+    "kind": "voice",
+    "direction": "outgoing"
+   }
+  },
+  {
+   "name": "assistants only: my assistant answered in its own chat",
+   "facts": {
+    "sender": "@me:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": true,
+    "notification_type": "ring",
+    "call_intent": "audio",
+    "declined_by": [],
+    "active_members": [
+     "@assistant-bob:spiral.md",
+     "@me:spiral.md"
+    ],
+    "is_joined": true,
+    "outcome": {
+     "answered_by": [
+      "@assistant-bob:spiral.md"
+     ],
+     "answered_ts": 1002000,
+     "joined_by": [
+      "@me:spiral.md",
+      "@assistant-bob:spiral.md"
+     ],
+     "first_joined_ts": 1002000,
+     "own_user_joined": true,
+     "ended_ts": null,
+     "agents_answer": true
+    },
+    "rings_for_ms": -600000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "running",
+    "started_ts": 1002000,
+    "is_group": false,
+    "caller_alone": false,
+    "own_in_call": true,
+    "can_join": false,
+    "is_missed": false,
+    "kind": "voice",
+    "direction": "outgoing"
+   }
+  },
+  {
+   "name": "assistants only: I left my assistant in its own chat, the call runs until it leaves",
+   "facts": {
+    "sender": "@me:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": true,
+    "notification_type": "ring",
+    "call_intent": "audio",
+    "declined_by": [],
+    "active_members": [
+     "@assistant-bob:spiral.md"
+    ],
+    "is_joined": false,
+    "outcome": {
+     "answered_by": [
+      "@assistant-bob:spiral.md"
+     ],
+     "answered_ts": 1002000,
+     "joined_by": [
+      "@me:spiral.md",
+      "@assistant-bob:spiral.md"
+     ],
+     "first_joined_ts": 1002000,
+     "own_user_joined": true,
+     "ended_ts": 1060000,
+     "agents_answer": true
+    },
+    "rings_for_ms": -600000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "running",
+    "started_ts": 1002000,
+    "is_group": false,
+    "caller_alone": false,
+    "own_in_call": false,
+    "can_join": false,
+    "is_missed": false,
+    "kind": "voice",
+    "direction": "outgoing"
+   }
+  },
+  {
+   "name": "assistants only: a group of me and assistants, a group call with its length",
+   "facts": {
+    "sender": "@me:spiral.md",
+    "own_user_id": "@me:spiral.md",
+    "is_dm": false,
+    "notification_type": "ring",
+    "call_intent": "audio",
+    "declined_by": [],
+    "active_members": [],
+    "is_joined": false,
+    "outcome": {
+     "answered_by": [
+      "@assistant-bob:spiral.md",
+      "@assistant-two:spiral.md"
+     ],
+     "answered_ts": 1002000,
+     "joined_by": [
+      "@me:spiral.md",
+      "@assistant-bob:spiral.md",
+      "@assistant-two:spiral.md"
+     ],
+     "first_joined_ts": 1002000,
+     "own_user_joined": true,
+     "ended_ts": 1062000,
+     "agents_answer": true
+    },
+    "rings_for_ms": -600000,
+    "send_failed": false
+   },
+   "expect": {
+    "outcome": "group",
+    "length_secs": 60,
+    "own_joined": true,
+    "is_missed": false,
+    "kind": "voice",
+    "direction": "outgoing"
+   }
+  }
+ ],
+ "scenarios": [
+  {
+   "name": "an incoming ring nobody answers: ringing, then missed once the caller leaves",
+   "is_dm": true,
+   "base_ago_ms": 1800000,
+   "steps": [
+    {
+     "events": [
+      {
+       "join": {
+        "user": "bob",
+        "at": -1000
+       }
+      },
+      {
+       "ring": {
+        "from": "bob",
+        "at": 0,
+        "type": "ring",
+        "intent": "audio"
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "running",
+      "started_ts": null,
+      "is_group": false,
+      "caller_alone": true,
+      "own_in_call": false,
+      "can_join": true,
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "incoming"
+     },
+     "refresh": false
+    },
+    {
+     "events": [
+      {
+       "leave": {
+        "user": "bob",
+        "at": 30000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "missed",
+      "is_missed": true,
+      "kind": "voice",
+      "direction": "incoming"
+     },
+     "refresh": true
+    }
+   ]
+  },
+  {
+   "name": "a decline after the ring turns missed into declined",
+   "is_dm": true,
+   "base_ago_ms": 1800000,
+   "steps": [
+    {
+     "events": [
+      {
+       "join": {
+        "user": "bob",
+        "at": -1000
+       }
+      },
+      {
+       "ring": {
+        "from": "bob",
+        "at": 0,
+        "type": "ring",
+        "intent": "audio"
+       }
+      },
+      {
+       "leave": {
+        "user": "bob",
+        "at": 20000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "missed",
+      "is_missed": true,
+      "kind": "voice",
+      "direction": "incoming"
+     },
+     "refresh": false
+    },
+    {
+     "events": [
+      {
+       "decline": {
+        "from": "me",
+        "at": 25000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "declined",
+      "by_me": true,
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "incoming"
+     },
+     "refresh": true
+    }
+   ]
+  },
+  {
+   "name": "our join answers the ring; the leaves end it with its length",
+   "is_dm": true,
+   "base_ago_ms": 1800000,
+   "steps": [
+    {
+     "events": [
+      {
+       "join": {
+        "user": "bob",
+        "at": -1000
+       }
+      },
+      {
+       "ring": {
+        "from": "bob",
+        "at": 0,
+        "type": "ring",
+        "intent": "audio"
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "running",
+      "started_ts": null,
+      "is_group": false,
+      "caller_alone": true,
+      "own_in_call": false,
+      "can_join": true,
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "incoming"
+     },
+     "refresh": false
+    },
+    {
+     "events": [
+      {
+       "join": {
+        "user": "me",
+        "at": 5000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "running",
+      "started_ts": 5000,
+      "is_group": false,
+      "caller_alone": false,
+      "own_in_call": true,
+      "can_join": true,
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "incoming"
+     },
+     "refresh": true
+    },
+    {
+     "events": [
+      {
+       "leave": {
+        "user": "bob",
+        "at": 94000
+       }
+      },
+      {
+       "leave": {
+        "user": "me",
+        "at": 94500
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "answered",
+      "length_secs": 89,
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "incoming"
+     },
+     "refresh": true
+    }
+   ]
+  },
+  {
+   "name": "the caller leaves and our other device is still in: no call to join",
+   "is_dm": true,
+   "base_ago_ms": 1800000,
+   "steps": [
+    {
+     "events": [
+      {
+       "join": {
+        "user": "bob",
+        "at": -1000
+       }
+      },
+      {
+       "ring": {
+        "from": "bob",
+        "at": 0,
+        "type": "ring",
+        "intent": "audio"
+       }
+      },
+      {
+       "join": {
+        "user": "me",
+        "at": 5000
+       }
+      },
+      {
+       "leave": {
+        "user": "bob",
+        "at": 60000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "running",
+      "started_ts": 5000,
+      "is_group": false,
+      "caller_alone": false,
+      "own_in_call": true,
+      "can_join": false,
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "incoming"
+     },
+     "refresh": false
+    }
+   ]
+  },
+  {
+   "name": "our ring, answered and ended",
+   "is_dm": true,
+   "base_ago_ms": 1800000,
+   "steps": [
+    {
+     "events": [
+      {
+       "join": {
+        "user": "me",
+        "at": -1000
+       }
+      },
+      {
+       "ring": {
+        "from": "me",
+        "at": 0,
+        "type": "ring",
+        "intent": "audio"
+       }
+      },
+      {
+       "join": {
+        "user": "bob",
+        "at": 3000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "running",
+      "started_ts": 3000,
+      "is_group": false,
+      "caller_alone": false,
+      "own_in_call": true,
+      "can_join": true,
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "outgoing"
+     },
+     "refresh": false
+    },
+    {
+     "events": [
+      {
+       "leave": {
+        "user": "bob",
+        "at": 62000
+       }
+      },
+      {
+       "leave": {
+        "user": "me",
+        "at": 63000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "answered",
+      "length_secs": 60,
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "outgoing"
+     },
+     "refresh": true
+    }
+   ]
+  },
+  {
+   "name": "our ring nobody answered is cancelled",
+   "is_dm": true,
+   "base_ago_ms": 1800000,
+   "steps": [
+    {
+     "events": [
+      {
+       "join": {
+        "user": "me",
+        "at": -1000
+       }
+      },
+      {
+       "ring": {
+        "from": "me",
+        "at": 0,
+        "type": "ring",
+        "intent": "audio"
+       }
+      },
+      {
+       "leave": {
+        "user": "me",
+        "at": 30000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "cancelled",
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "outgoing"
+     },
+     "refresh": false
+    }
+   ]
+  },
+  {
+   "name": "a join after the ring window still answers",
+   "is_dm": true,
+   "base_ago_ms": 1800000,
+   "steps": [
+    {
+     "events": [
+      {
+       "join": {
+        "user": "bob",
+        "at": -1000
+       }
+      },
+      {
+       "ring": {
+        "from": "bob",
+        "at": 0,
+        "type": "ring",
+        "intent": "audio"
+       }
+      },
+      {
+       "join": {
+        "user": "me",
+        "at": 40000
+       }
+      },
+      {
+       "leave": {
+        "user": "bob",
+        "at": 99000
+       }
+      },
+      {
+       "leave": {
+        "user": "me",
+        "at": 100000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "answered",
+      "length_secs": 60,
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "incoming"
+     },
+     "refresh": false
+    }
+   ]
+  },
+  {
+   "name": "a plain notification in a DM that nobody joined is ended",
+   "is_dm": true,
+   "base_ago_ms": 1800000,
+   "steps": [
+    {
+     "events": [
+      {
+       "join": {
+        "user": "bob",
+        "at": -1000
+       }
+      },
+      {
+       "ring": {
+        "from": "bob",
+        "at": 0,
+        "type": "notification",
+        "intent": "audio"
+       }
+      },
+      {
+       "leave": {
+        "user": "bob",
+        "at": 30000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "ended",
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "incoming"
+     },
+     "refresh": false
+    }
+   ]
+  },
+  {
+   "name": "a group call others joined and we didn't",
+   "is_dm": false,
+   "base_ago_ms": 1800000,
+   "steps": [
+    {
+     "events": [
+      {
+       "join": {
+        "user": "bob",
+        "at": -1000
+       }
+      },
+      {
+       "ring": {
+        "from": "bob",
+        "at": 0,
+        "type": "notification",
+        "intent": "video"
+       }
+      },
+      {
+       "join": {
+        "user": "carol",
+        "at": 5000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "running",
+      "started_ts": 5000,
+      "is_group": true,
+      "caller_alone": false,
+      "own_in_call": false,
+      "can_join": true,
+      "is_missed": false,
+      "kind": "video",
+      "direction": "incoming"
+     },
+     "refresh": false
+    },
+    {
+     "events": [
+      {
+       "leave": {
+        "user": "carol",
+        "at": 65000
+       }
+      },
+      {
+       "leave": {
+        "user": "bob",
+        "at": 66000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "group",
+      "length_secs": 61,
+      "own_joined": false,
+      "is_missed": false,
+      "kind": "video",
+      "direction": "incoming"
+     },
+     "refresh": true
+    }
+   ]
+  },
+  {
+   "name": "a group call we started, our own membership not loaded",
+   "is_dm": false,
+   "base_ago_ms": 1800000,
+   "steps": [
+    {
+     "events": [
+      {
+       "ring": {
+        "from": "me",
+        "at": 0,
+        "type": "notification",
+        "intent": "audio"
+       }
+      },
+      {
+       "join": {
+        "user": "carol",
+        "at": 5000
+       }
+      },
+      {
+       "leave": {
+        "user": "carol",
+        "at": 65000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "group",
+      "length_secs": 60,
+      "own_joined": true,
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "outgoing"
+     },
+     "refresh": false
+    }
+   ]
+  },
+  {
+   "name": "a group call nobody else joined, that someone declined",
+   "is_dm": false,
+   "base_ago_ms": 1800000,
+   "steps": [
+    {
+     "events": [
+      {
+       "join": {
+        "user": "bob",
+        "at": -1000
+       }
+      },
+      {
+       "ring": {
+        "from": "bob",
+        "at": 0,
+        "type": "notification",
+        "intent": "audio"
+       }
+      },
+      {
+       "leave": {
+        "user": "bob",
+        "at": 30000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "ended",
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "incoming"
+     },
+     "refresh": false
+    },
+    {
+     "events": [
+      {
+       "decline": {
+        "from": "carol",
+        "at": 31000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "group_declined",
+      "by_me": false,
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "incoming"
+     },
+     "refresh": true
+    }
+   ]
+  },
+  {
+   "name": "a DM call an assistant joined is a group call",
+   "is_dm": true,
+   "base_ago_ms": 1800000,
+   "steps": [
+    {
+     "events": [
+      {
+       "join": {
+        "user": "bob",
+        "at": -1000
+       }
+      },
+      {
+       "ring": {
+        "from": "bob",
+        "at": 0,
+        "type": "ring",
+        "intent": "audio"
+       }
+      },
+      {
+       "join": {
+        "user": "me",
+        "at": 4000
+       }
+      },
+      {
+       "join": {
+        "user": "agent",
+        "at": 6000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "running",
+      "started_ts": 4000,
+      "is_group": true,
+      "caller_alone": false,
+      "own_in_call": true,
+      "can_join": true,
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "incoming"
+     },
+     "refresh": false
+    }
+   ]
+  },
+  {
+   "name": "a DM call with only an assistant of my server left is over",
+   "is_dm": true,
+   "base_ago_ms": 1800000,
+   "steps": [
+    {
+     "events": [
+      {
+       "join": {
+        "user": "bob",
+        "at": -1000
+       }
+      },
+      {
+       "ring": {
+        "from": "bob",
+        "at": 0,
+        "type": "ring",
+        "intent": "audio"
+       }
+      },
+      {
+       "join": {
+        "user": "me",
+        "at": 4000
+       }
+      },
+      {
+       "join": {
+        "user": "assistant-bob",
+        "at": 6000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "running",
+      "started_ts": 4000,
+      "is_group": true,
+      "caller_alone": false,
+      "own_in_call": true,
+      "can_join": true,
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "incoming"
+     },
+     "refresh": false
+    },
+    {
+     "events": [
+      {
+       "leave": {
+        "user": "bob",
+        "at": 60000
+       }
+      },
+      {
+       "leave": {
+        "user": "me",
+        "at": 61000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "answered",
+      "length_secs": 57,
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "incoming"
+     },
+     "refresh": true
+    }
+   ]
+  },
+  {
+   "name": "a crashed caller's membership counts for four hours at most",
+   "is_dm": true,
+   "base_ago_ms": 18000000,
+   "steps": [
+    {
+     "events": [
+      {
+       "join": {
+        "user": "bob",
+        "at": -1000,
+        "expires_ms": 21600000
+       }
+      },
+      {
+       "ring": {
+        "from": "bob",
+        "at": 0,
+        "type": "ring",
+        "intent": "audio"
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "missed",
+      "is_missed": true,
+      "kind": "voice",
+      "direction": "incoming"
+     },
+     "refresh": false
+    }
+   ]
+  },
+  {
+   "name": "a call that starts after the ring's call is over, with no ring, is not the ring's",
+   "is_dm": true,
+   "base_ago_ms": 1800000,
+   "steps": [
+    {
+     "events": [
+      {
+       "join": {
+        "user": "bob",
+        "at": -1000
+       }
+      },
+      {
+       "ring": {
+        "from": "bob",
+        "at": 0,
+        "type": "ring",
+        "intent": "audio"
+       }
+      },
+      {
+       "leave": {
+        "user": "bob",
+        "at": 30000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "missed",
+      "is_missed": true,
+      "kind": "voice",
+      "direction": "incoming"
+     },
+     "refresh": false
+    },
+    {
+     "events": [
+      {
+       "join": {
+        "user": "bob",
+        "at": 600000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "missed",
+      "is_missed": true,
+      "kind": "voice",
+      "direction": "incoming"
+     },
+     "refresh": false
+    }
+   ]
+  },
+  {
+   "name": "a ring that arrives before the room has its call",
+   "is_dm": true,
+   "base_ago_ms": 1800000,
+   "steps": [
+    {
+     "events": [
+      {
+       "ring": {
+        "from": "bob",
+        "at": 0,
+        "type": "ring",
+        "intent": "audio"
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "missed",
+      "is_missed": true,
+      "kind": "voice",
+      "direction": "incoming"
+     },
+     "refresh": false
+    },
+    {
+     "events": [
+      {
+       "join": {
+        "user": "bob",
+        "at": -1000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "running",
+      "started_ts": null,
+      "is_group": false,
+      "caller_alone": true,
+      "own_in_call": false,
+      "can_join": true,
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "incoming"
+     },
+     "refresh": true
+    }
+   ]
+  },
+  {
+   "name": "a ring during a call already running takes it",
+   "is_dm": false,
+   "base_ago_ms": 1800000,
+   "steps": [
+    {
+     "events": [
+      {
+       "join": {
+        "user": "bob",
+        "at": -300000
+       }
+      },
+      {
+       "join": {
+        "user": "carol",
+        "at": -290000
+       }
+      }
+     ],
+     "expect": null,
+     "refresh": false
+    },
+    {
+     "events": [
+      {
+       "ring": {
+        "from": "me",
+        "at": 0,
+        "type": "notification",
+        "intent": "audio"
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "running",
+      "started_ts": null,
+      "is_group": true,
+      "caller_alone": false,
+      "own_in_call": false,
+      "can_join": true,
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "outgoing"
+     },
+     "refresh": false
+    }
+   ]
+  },
+  {
+   "name": "a redacted call membership is a departure",
+   "is_dm": true,
+   "base_ago_ms": 1800000,
+   "steps": [
+    {
+     "events": [
+      {
+       "join": {
+        "user": "bob",
+        "at": -1000
+       }
+      },
+      {
+       "ring": {
+        "from": "bob",
+        "at": 0,
+        "type": "ring",
+        "intent": "audio"
+       }
+      },
+      {
+       "join": {
+        "user": "me",
+        "at": 5000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "running",
+      "started_ts": 5000,
+      "is_group": false,
+      "caller_alone": false,
+      "own_in_call": true,
+      "can_join": true,
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "incoming"
+     },
+     "refresh": false
+    },
+    {
+     "events": [
+      {
+       "redacted_leave": {
+        "user": "me",
+        "at": 60000
+       }
+      },
+      {
+       "leave": {
+        "user": "bob",
+        "at": 62000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "answered",
+      "length_secs": 57,
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "incoming"
+     },
+     "refresh": true
+    }
+   ]
+  },
+  {
+   "name": "a device still in the call keeps it the ring's, though another device left and came back late",
+   "is_dm": true,
+   "base_ago_ms": 1800000,
+   "steps": [
+    {
+     "events": [
+      {
+       "join": {
+        "user": "bob",
+        "at": -60000,
+        "device": "BOB_PHONE"
+       }
+      },
+      {
+       "join": {
+        "user": "bob",
+        "at": -1000
+       }
+      },
+      {
+       "ring": {
+        "from": "bob",
+        "at": 0,
+        "type": "ring",
+        "intent": "audio"
+       }
+      },
+      {
+       "join": {
+        "user": "me",
+        "at": 6000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "running",
+      "started_ts": 6000,
+      "is_group": false,
+      "caller_alone": false,
+      "own_in_call": true,
+      "can_join": true,
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "incoming"
+     },
+     "refresh": false
+    },
+    {
+     "events": [
+      {
+       "leave": {
+        "user": "me",
+        "at": 30000
+       }
+      },
+      {
+       "leave": {
+        "user": "bob",
+        "at": 40000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "running",
+      "started_ts": 6000,
+      "is_group": false,
+      "caller_alone": true,
+      "own_in_call": false,
+      "can_join": true,
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "incoming"
+     },
+     "refresh": true
+    },
+    {
+     "events": [
+      {
+       "join": {
+        "user": "bob",
+        "at": 100000
+       }
+      },
+      {
+       "leave": {
+        "user": "bob",
+        "at": 110000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "running",
+      "started_ts": 6000,
+      "is_group": false,
+      "caller_alone": true,
+      "own_in_call": false,
+      "can_join": true,
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "incoming"
+     },
+     "refresh": false
+    }
+   ]
+  },
+  {
+   "name": "our ring reads as ringing until our membership comes back, and cancelled once we leave",
+   "is_dm": true,
+   "base_ago_ms": 5000,
+   "steps": [
+    {
+     "events": [
+      {
+       "ring": {
+        "from": "me",
+        "at": 0,
+        "type": "ring",
+        "intent": "audio"
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "running",
+      "started_ts": null,
+      "is_group": false,
+      "caller_alone": true,
+      "own_in_call": true,
+      "can_join": false,
+      "rings": true,
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "outgoing"
+     },
+     "refresh": false
+    },
+    {
+     "events": [
+      {
+       "join": {
+        "user": "me",
+        "at": -500
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "running",
+      "started_ts": null,
+      "is_group": false,
+      "caller_alone": true,
+      "own_in_call": true,
+      "can_join": false,
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "outgoing"
+     },
+     "refresh": false
+    },
+    {
+     "events": [
+      {
+       "leave": {
+        "user": "me",
+        "at": 2000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "cancelled",
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "outgoing"
+     },
+     "refresh": true
+    }
+   ]
+  },
+  {
+   "name": "our group call reads as live until our membership comes back",
+   "is_dm": false,
+   "base_ago_ms": 5000,
+   "steps": [
+    {
+     "events": [
+      {
+       "ring": {
+        "from": "me",
+        "at": 0,
+        "type": "notification",
+        "intent": "audio"
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "running",
+      "started_ts": null,
+      "is_group": true,
+      "caller_alone": true,
+      "own_in_call": true,
+      "can_join": false,
+      "rings": true,
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "outgoing"
+     },
+     "refresh": false
+    },
+    {
+     "events": [
+      {
+       "join": {
+        "user": "me",
+        "at": -500
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "running",
+      "started_ts": null,
+      "is_group": true,
+      "caller_alone": true,
+      "own_in_call": true,
+      "can_join": false,
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "outgoing"
+     },
+     "refresh": true
+    }
+   ]
+  },
+  {
+   "name": "our ring with no membership, long stopped ringing, is cancelled",
+   "is_dm": true,
+   "base_ago_ms": 1800000,
+   "steps": [
+    {
+     "events": [
+      {
+       "ring": {
+        "from": "me",
+        "at": 0,
+        "type": "ring",
+        "intent": "audio"
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "cancelled",
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "outgoing"
+     },
+     "refresh": false
+    }
+   ]
+  },
+  {
+   "name": "a newer message takes the row",
+   "is_dm": true,
+   "base_ago_ms": 1800000,
+   "steps": [
+    {
+     "events": [
+      {
+       "join": {
+        "user": "bob",
+        "at": -1000
+       }
+      },
+      {
+       "ring": {
+        "from": "bob",
+        "at": 0,
+        "type": "ring",
+        "intent": "audio"
+       }
+      },
+      {
+       "leave": {
+        "user": "bob",
+        "at": 30000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "missed",
+      "is_missed": true,
+      "kind": "voice",
+      "direction": "incoming"
+     },
+     "refresh": false
+    },
+    {
+     "events": [
+      {
+       "message": {
+        "from": "bob",
+        "at": 120000
+       }
+      }
+     ],
+     "expect": null,
+     "refresh": false
+    }
+   ]
+  },
+  {
+   "name": "an assistant joins a call I don't pick up: missed as soon as the caller leaves, not when it does",
+   "is_dm": true,
+   "base_ago_ms": 1800000,
+   "steps": [
+    {
+     "events": [
+      {
+       "join": {
+        "user": "bob",
+        "at": -1000
+       }
+      },
+      {
+       "ring": {
+        "from": "bob",
+        "at": 0,
+        "type": "ring",
+        "intent": "audio"
+       }
+      },
+      {
+       "join": {
+        "user": "assistant-bob",
+        "at": 2000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "running",
+      "started_ts": null,
+      "is_group": false,
+      "caller_alone": true,
+      "own_in_call": false,
+      "can_join": true,
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "incoming"
+     },
+     "refresh": false
+    },
+    {
+     "events": [
+      {
+       "leave": {
+        "user": "bob",
+        "at": 30000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "missed",
+      "is_missed": true,
+      "kind": "voice",
+      "direction": "incoming"
+     },
+     "refresh": true
+    },
+    {
+     "events": [
+      {
+       "leave": {
+        "user": "assistant-bob",
+        "at": 55000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "missed",
+      "is_missed": true,
+      "kind": "voice",
+      "direction": "incoming"
+     },
+     "refresh": false
+    }
+   ]
+  },
+  {
+   "name": "an assistant joins my call nobody picks up: cancelled as soon as I leave, not when it does",
+   "is_dm": true,
+   "base_ago_ms": 1800000,
+   "steps": [
+    {
+     "events": [
+      {
+       "join": {
+        "user": "me",
+        "at": -1000
+       }
+      },
+      {
+       "ring": {
+        "from": "me",
+        "at": 0,
+        "type": "ring",
+        "intent": "audio"
+       }
+      },
+      {
+       "join": {
+        "user": "assistant-bob",
+        "at": 2000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "running",
+      "started_ts": null,
+      "is_group": false,
+      "caller_alone": true,
+      "own_in_call": true,
+      "can_join": false,
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "outgoing"
+     },
+     "refresh": false
+    },
+    {
+     "events": [
+      {
+       "leave": {
+        "user": "me",
+        "at": 30000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "cancelled",
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "outgoing"
+     },
+     "refresh": true
+    },
+    {
+     "events": [
+      {
+       "leave": {
+        "user": "assistant-bob",
+        "at": 55000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "cancelled",
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "outgoing"
+     },
+     "refresh": false
+    }
+   ]
+  },
+  {
+   "name": "a call I didn't pick up though an assistant joined, read whole: missed",
+   "is_dm": true,
+   "base_ago_ms": 1800000,
+   "steps": [
+    {
+     "events": [
+      {
+       "join": {
+        "user": "bob",
+        "at": -1000
+       }
+      },
+      {
+       "ring": {
+        "from": "bob",
+        "at": 0,
+        "type": "ring",
+        "intent": "audio"
+       }
+      },
+      {
+       "join": {
+        "user": "assistant-bob",
+        "at": 2000
+       }
+      },
+      {
+       "leave": {
+        "user": "bob",
+        "at": 30000
+       }
+      },
+      {
+       "leave": {
+        "user": "assistant-bob",
+        "at": 32000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "missed",
+      "is_missed": true,
+      "kind": "voice",
+      "direction": "incoming"
+     },
+     "refresh": false
+    }
+   ]
+  },
+  {
+   "name": "my call nobody picked up though an assistant joined, read whole: cancelled",
+   "is_dm": true,
+   "base_ago_ms": 1800000,
+   "steps": [
+    {
+     "events": [
+      {
+       "join": {
+        "user": "me",
+        "at": -1000
+       }
+      },
+      {
+       "ring": {
+        "from": "me",
+        "at": 0,
+        "type": "ring",
+        "intent": "audio"
+       }
+      },
+      {
+       "join": {
+        "user": "assistant-bob",
+        "at": 2000
+       }
+      },
+      {
+       "leave": {
+        "user": "me",
+        "at": 30000
+       }
+      },
+      {
+       "leave": {
+        "user": "assistant-bob",
+        "at": 32000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "cancelled",
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "outgoing"
+     },
+     "refresh": false
+    }
+   ]
+  },
+  {
+   "name": "an assistant joins before I answer and leaves last: the length is the people's",
+   "is_dm": true,
+   "base_ago_ms": 1800000,
+   "steps": [
+    {
+     "events": [
+      {
+       "join": {
+        "user": "bob",
+        "at": -1000
+       }
+      },
+      {
+       "ring": {
+        "from": "bob",
+        "at": 0,
+        "type": "ring",
+        "intent": "audio"
+       }
+      },
+      {
+       "join": {
+        "user": "assistant-bob",
+        "at": 2000
+       }
+      },
+      {
+       "join": {
+        "user": "me",
+        "at": 8000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "running",
+      "started_ts": 8000,
+      "is_group": true,
+      "caller_alone": false,
+      "own_in_call": true,
+      "can_join": true,
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "incoming"
+     },
+     "refresh": false
+    },
+    {
+     "events": [
+      {
+       "leave": {
+        "user": "bob",
+        "at": 67000
+       }
+      },
+      {
+       "leave": {
+        "user": "me",
+        "at": 68000
+       }
+      },
+      {
+       "leave": {
+        "user": "assistant-bob",
+        "at": 90000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "answered",
+      "length_secs": 60,
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "incoming"
+     },
+     "refresh": true
+    }
+   ]
+  },
+  {
+   "name": "an assistant joins before the callee answers my call and leaves last: the length is the people's",
+   "is_dm": true,
+   "base_ago_ms": 1800000,
+   "steps": [
+    {
+     "events": [
+      {
+       "join": {
+        "user": "me",
+        "at": -1000
+       }
+      },
+      {
+       "ring": {
+        "from": "me",
+        "at": 0,
+        "type": "ring",
+        "intent": "audio"
+       }
+      },
+      {
+       "join": {
+        "user": "assistant-bob",
+        "at": 2000
+       }
+      },
+      {
+       "join": {
+        "user": "bob",
+        "at": 8000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "running",
+      "started_ts": 8000,
+      "is_group": true,
+      "caller_alone": false,
+      "own_in_call": true,
+      "can_join": true,
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "outgoing"
+     },
+     "refresh": false
+    },
+    {
+     "events": [
+      {
+       "leave": {
+        "user": "bob",
+        "at": 67000
+       }
+      },
+      {
+       "leave": {
+        "user": "me",
+        "at": 68000
+       }
+      },
+      {
+       "leave": {
+        "user": "assistant-bob",
+        "at": 90000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "answered",
+      "length_secs": 60,
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "outgoing"
+     },
+     "refresh": true
+    }
+   ]
+  },
+  {
+   "name": "an assistant joins after I answered and leaves last: the length is the people's",
+   "is_dm": true,
+   "base_ago_ms": 1800000,
+   "steps": [
+    {
+     "events": [
+      {
+       "join": {
+        "user": "bob",
+        "at": -1000
+       }
+      },
+      {
+       "ring": {
+        "from": "bob",
+        "at": 0,
+        "type": "ring",
+        "intent": "audio"
+       }
+      },
+      {
+       "join": {
+        "user": "me",
+        "at": 5000
+       }
+      },
+      {
+       "join": {
+        "user": "assistant-bob",
+        "at": 7000
+       }
+      },
+      {
+       "leave": {
+        "user": "bob",
+        "at": 64000
+       }
+      },
+      {
+       "leave": {
+        "user": "me",
+        "at": 65000
+       }
+      },
+      {
+       "leave": {
+        "user": "assistant-bob",
+        "at": 90000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "answered",
+      "length_secs": 60,
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "incoming"
+     },
+     "refresh": false
+    }
+   ]
+  },
+  {
+   "name": "an assistant joins after the callee answered my call and leaves last: the length is the people's",
+   "is_dm": true,
+   "base_ago_ms": 1800000,
+   "steps": [
+    {
+     "events": [
+      {
+       "join": {
+        "user": "me",
+        "at": -1000
+       }
+      },
+      {
+       "ring": {
+        "from": "me",
+        "at": 0,
+        "type": "ring",
+        "intent": "audio"
+       }
+      },
+      {
+       "join": {
+        "user": "bob",
+        "at": 5000
+       }
+      },
+      {
+       "join": {
+        "user": "assistant-bob",
+        "at": 7000
+       }
+      },
+      {
+       "leave": {
+        "user": "bob",
+        "at": 64000
+       }
+      },
+      {
+       "leave": {
+        "user": "me",
+        "at": 65000
+       }
+      },
+      {
+       "leave": {
+        "user": "assistant-bob",
+        "at": 90000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "answered",
+      "length_secs": 60,
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "outgoing"
+     },
+     "refresh": false
+    }
+   ]
+  },
+  {
+   "name": "an assistant that joined after the ring's window stays alone: the call is over, with the people's length",
+   "is_dm": true,
+   "base_ago_ms": 1800000,
+   "steps": [
+    {
+     "events": [
+      {
+       "join": {
+        "user": "bob",
+        "at": -1000
+       }
+      },
+      {
+       "ring": {
+        "from": "bob",
+        "at": 0,
+        "type": "ring",
+        "intent": "audio"
+       }
+      },
+      {
+       "join": {
+        "user": "me",
+        "at": 5000
+       }
+      },
+      {
+       "join": {
+        "user": "assistant-bob",
+        "at": 40000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "running",
+      "started_ts": 5000,
+      "is_group": true,
+      "caller_alone": false,
+      "own_in_call": true,
+      "can_join": true,
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "incoming"
+     },
+     "refresh": false
+    },
+    {
+     "events": [
+      {
+       "leave": {
+        "user": "bob",
+        "at": 64000
+       }
+      },
+      {
+       "leave": {
+        "user": "me",
+        "at": 65000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "answered",
+      "length_secs": 60,
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "incoming"
+     },
+     "refresh": true
+    },
+    {
+     "events": [
+      {
+       "leave": {
+        "user": "assistant-bob",
+        "at": 90000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "answered",
+      "length_secs": 60,
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "incoming"
+     },
+     "refresh": false
+    }
+   ]
+  },
+  {
+   "name": "I answer after the caller left only an assistant behind: not missed, with no length",
+   "is_dm": true,
+   "base_ago_ms": 1800000,
+   "steps": [
+    {
+     "events": [
+      {
+       "join": {
+        "user": "bob",
+        "at": -1000
+       }
+      },
+      {
+       "ring": {
+        "from": "bob",
+        "at": 0,
+        "type": "ring",
+        "intent": "audio"
+       }
+      },
+      {
+       "join": {
+        "user": "assistant-bob",
+        "at": 2000
+       }
+      },
+      {
+       "leave": {
+        "user": "bob",
+        "at": 10000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "missed",
+      "is_missed": true,
+      "kind": "voice",
+      "direction": "incoming"
+     },
+     "refresh": false
+    },
+    {
+     "events": [
+      {
+       "join": {
+        "user": "me",
+        "at": 12000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "running",
+      "started_ts": null,
+      "is_group": false,
+      "caller_alone": false,
+      "own_in_call": true,
+      "can_join": false,
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "incoming"
+     },
+     "refresh": true
+    },
+    {
+     "events": [
+      {
+       "leave": {
+        "user": "me",
+        "at": 20000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "answered",
+      "length_secs": null,
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "incoming"
+     },
+     "refresh": true
+    },
+    {
+     "events": [
+      {
+       "leave": {
+        "user": "assistant-bob",
+        "at": 21000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "answered",
+      "length_secs": null,
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "incoming"
+     },
+     "refresh": false
+    }
+   ]
+  },
+  {
+   "name": "an assistant of another server answers a call I don't pick up: a person, so answered",
+   "is_dm": true,
+   "base_ago_ms": 1800000,
+   "steps": [
+    {
+     "events": [
+      {
+       "join": {
+        "user": "bob",
+        "at": -1000
+       }
+      },
+      {
+       "ring": {
+        "from": "bob",
+        "at": 0,
+        "type": "ring",
+        "intent": "audio"
+       }
+      },
+      {
+       "join": {
+        "user": "assistant-x:elsewhere.org",
+        "at": 2000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "running",
+      "started_ts": 2000,
+      "is_group": false,
+      "caller_alone": false,
+      "own_in_call": false,
+      "can_join": true,
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "incoming"
+     },
+     "refresh": false
+    },
+    {
+     "events": [
+      {
+       "leave": {
+        "user": "bob",
+        "at": 30000
+       }
+      },
+      {
+       "leave": {
+        "user": "assistant-x:elsewhere.org",
+        "at": 32000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "answered",
+      "length_secs": 30,
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "incoming"
+     },
+     "refresh": true
+    }
+   ]
+  },
+  {
+   "name": "an assistant of another server answers my call: a person",
+   "is_dm": true,
+   "base_ago_ms": 1800000,
+   "steps": [
+    {
+     "events": [
+      {
+       "join": {
+        "user": "me",
+        "at": -1000
+       }
+      },
+      {
+       "ring": {
+        "from": "me",
+        "at": 0,
+        "type": "ring",
+        "intent": "audio"
+       }
+      },
+      {
+       "join": {
+        "user": "assistant-x:elsewhere.org",
+        "at": 2000
+       }
+      },
+      {
+       "leave": {
+        "user": "me",
+        "at": 30000
+       }
+      },
+      {
+       "leave": {
+        "user": "assistant-x:elsewhere.org",
+        "at": 32000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "answered",
+      "length_secs": 30,
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "outgoing"
+     },
+     "refresh": false
+    }
+   ]
+  },
+  {
+   "name": "my assistant's own chat: it answers, and the length is the call's",
+   "is_dm": true,
+   "dm_with": "assistant-bob",
+   "base_ago_ms": 1800000,
+   "steps": [
+    {
+     "events": [
+      {
+       "join": {
+        "user": "me",
+        "at": -1000
+       }
+      },
+      {
+       "ring": {
+        "from": "me",
+        "at": 0,
+        "type": "ring",
+        "intent": "audio"
+       }
+      },
+      {
+       "join": {
+        "user": "assistant-bob",
+        "at": 2000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "running",
+      "started_ts": 2000,
+      "is_group": false,
+      "caller_alone": false,
+      "own_in_call": true,
+      "can_join": false,
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "outgoing"
+     },
+     "refresh": false
+    },
+    {
+     "events": [
+      {
+       "leave": {
+        "user": "me",
+        "at": 61000
+       }
+      },
+      {
+       "leave": {
+        "user": "assistant-bob",
+        "at": 62000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "answered",
+      "length_secs": 60,
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "outgoing"
+     },
+     "refresh": true
+    }
+   ]
+  },
+  {
+   "name": "my assistant's own chat: it never joins, cancelled",
+   "is_dm": true,
+   "dm_with": "assistant-bob",
+   "base_ago_ms": 1800000,
+   "steps": [
+    {
+     "events": [
+      {
+       "join": {
+        "user": "me",
+        "at": -1000
+       }
+      },
+      {
+       "ring": {
+        "from": "me",
+        "at": 0,
+        "type": "ring",
+        "intent": "audio"
+       }
+      },
+      {
+       "leave": {
+        "user": "me",
+        "at": 30000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "cancelled",
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "outgoing"
+     },
+     "refresh": false
+    }
+   ]
+  },
+  {
+   "name": "a group's ring I ignore while others talk: missed once the call ends",
+   "is_dm": false,
+   "base_ago_ms": 1800000,
+   "steps": [
+    {
+     "events": [
+      {
+       "join": {
+        "user": "bob",
+        "at": -1000
+       }
+      },
+      {
+       "ring": {
+        "from": "bob",
+        "at": 0,
+        "type": "ring",
+        "intent": "audio"
+       }
+      },
+      {
+       "join": {
+        "user": "carol",
+        "at": 5000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "running",
+      "started_ts": 5000,
+      "is_group": true,
+      "caller_alone": false,
+      "own_in_call": false,
+      "can_join": true,
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "incoming"
+     },
+     "refresh": false
+    },
+    {
+     "events": [
+      {
+       "leave": {
+        "user": "carol",
+        "at": 65000
+       }
+      },
+      {
+       "leave": {
+        "user": "bob",
+        "at": 66000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "group",
+      "length_secs": 61,
+      "own_joined": false,
+      "is_missed": true,
+      "kind": "voice",
+      "direction": "incoming"
+     },
+     "refresh": true
+    }
+   ]
+  },
+  {
+   "name": "a group's ring nobody joins but an assistant: ended, and I missed it",
+   "is_dm": false,
+   "base_ago_ms": 1800000,
+   "steps": [
+    {
+     "events": [
+      {
+       "join": {
+        "user": "bob",
+        "at": -1000
+       }
+      },
+      {
+       "ring": {
+        "from": "bob",
+        "at": 0,
+        "type": "ring",
+        "intent": "audio"
+       }
+      },
+      {
+       "join": {
+        "user": "assistant-bob",
+        "at": 2000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "running",
+      "started_ts": null,
+      "is_group": true,
+      "caller_alone": true,
+      "own_in_call": false,
+      "can_join": true,
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "incoming"
+     },
+     "refresh": false
+    },
+    {
+     "events": [
+      {
+       "leave": {
+        "user": "bob",
+        "at": 30000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "ended",
+      "is_missed": true,
+      "kind": "voice",
+      "direction": "incoming"
+     },
+     "refresh": true
+    },
+    {
+     "events": [
+      {
+       "leave": {
+        "user": "assistant-bob",
+        "at": 40000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "ended",
+      "is_missed": true,
+      "kind": "voice",
+      "direction": "incoming"
+     },
+     "refresh": false
+    }
+   ]
+  },
+  {
+   "name": "a group's ring I join: not missed",
+   "is_dm": false,
+   "base_ago_ms": 1800000,
+   "steps": [
+    {
+     "events": [
+      {
+       "join": {
+        "user": "bob",
+        "at": -1000
+       }
+      },
+      {
+       "ring": {
+        "from": "bob",
+        "at": 0,
+        "type": "ring",
+        "intent": "audio"
+       }
+      },
+      {
+       "join": {
+        "user": "me",
+        "at": 5000
+       }
+      },
+      {
+       "leave": {
+        "user": "bob",
+        "at": 65000
+       }
+      },
+      {
+       "leave": {
+        "user": "me",
+        "at": 66000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "group",
+      "length_secs": 61,
+      "own_joined": true,
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "incoming"
+     },
+     "refresh": false
+    }
+   ]
+  },
+  {
+   "name": "a group's ring I decline after it ended: no longer missed",
+   "is_dm": false,
+   "base_ago_ms": 1800000,
+   "steps": [
+    {
+     "events": [
+      {
+       "join": {
+        "user": "bob",
+        "at": -1000
+       }
+      },
+      {
+       "ring": {
+        "from": "bob",
+        "at": 0,
+        "type": "ring",
+        "intent": "audio"
+       }
+      },
+      {
+       "join": {
+        "user": "carol",
+        "at": 5000
+       }
+      },
+      {
+       "leave": {
+        "user": "carol",
+        "at": 65000
+       }
+      },
+      {
+       "leave": {
+        "user": "bob",
+        "at": 66000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "group",
+      "length_secs": 61,
+      "own_joined": false,
+      "is_missed": true,
+      "kind": "voice",
+      "direction": "incoming"
+     },
+     "refresh": false
+    },
+    {
+     "events": [
+      {
+       "decline": {
+        "from": "me",
+        "at": 70000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "group",
+      "length_secs": 61,
+      "own_joined": false,
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "incoming"
+     },
+     "refresh": true
+    }
+   ]
+  },
+  {
+   "name": "a group call that only notified and nobody joined: not missed",
+   "is_dm": false,
+   "base_ago_ms": 1800000,
+   "steps": [
+    {
+     "events": [
+      {
+       "join": {
+        "user": "bob",
+        "at": -1000
+       }
+      },
+      {
+       "ring": {
+        "from": "bob",
+        "at": 0,
+        "type": "notification",
+        "intent": "audio"
+       }
+      },
+      {
+       "leave": {
+        "user": "bob",
+        "at": 30000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "ended",
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "incoming"
+     },
+     "refresh": false
+    }
+   ]
+  },
+  {
+   "name": "a ring my other device answered: not missed",
+   "is_dm": true,
+   "base_ago_ms": 1800000,
+   "steps": [
+    {
+     "events": [
+      {
+       "join": {
+        "user": "bob",
+        "at": -1000
+       }
+      },
+      {
+       "ring": {
+        "from": "bob",
+        "at": 0,
+        "type": "ring",
+        "intent": "audio"
+       }
+      },
+      {
+       "join": {
+        "user": "me",
+        "at": 5000,
+        "device": "ME_PHONE"
+       }
+      },
+      {
+       "leave": {
+        "user": "bob",
+        "at": 64000
+       }
+      },
+      {
+       "leave": {
+        "user": "me",
+        "at": 65000,
+        "device": "ME_PHONE"
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "answered",
+      "length_secs": 60,
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "incoming"
+     },
+     "refresh": false
+    }
+   ]
+  },
+  {
+   "name": "a group's ring my other device answered: not missed",
+   "is_dm": false,
+   "base_ago_ms": 1800000,
+   "steps": [
+    {
+     "events": [
+      {
+       "join": {
+        "user": "bob",
+        "at": -1000
+       }
+      },
+      {
+       "ring": {
+        "from": "bob",
+        "at": 0,
+        "type": "ring",
+        "intent": "audio"
+       }
+      },
+      {
+       "join": {
+        "user": "me",
+        "at": 5000,
+        "device": "ME_PHONE"
+       }
+      },
+      {
+       "leave": {
+        "user": "me",
+        "at": 20000,
+        "device": "ME_PHONE"
+       }
+      },
+      {
+       "join": {
+        "user": "carol",
+        "at": 25000
+       }
+      },
+      {
+       "leave": {
+        "user": "carol",
+        "at": 64000
+       }
+      },
+      {
+       "leave": {
+        "user": "bob",
+        "at": 65000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "group",
+      "length_secs": 60,
+      "own_joined": true,
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "incoming"
+     },
+     "refresh": false
+    }
+   ]
+  },
+  {
+   "name": "two assistants join a call I don't pick up: ringing, then missed",
+   "is_dm": true,
+   "base_ago_ms": 1800000,
+   "steps": [
+    {
+     "events": [
+      {
+       "join": {
+        "user": "bob",
+        "at": -1000
+       }
+      },
+      {
+       "ring": {
+        "from": "bob",
+        "at": 0,
+        "type": "ring",
+        "intent": "audio"
+       }
+      },
+      {
+       "join": {
+        "user": "assistant-bob",
+        "at": 2000
+       }
+      },
+      {
+       "join": {
+        "user": "assistant-two",
+        "at": 3000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "running",
+      "started_ts": null,
+      "is_group": false,
+      "caller_alone": true,
+      "own_in_call": false,
+      "can_join": true,
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "incoming"
+     },
+     "refresh": false
+    },
+    {
+     "events": [
+      {
+       "leave": {
+        "user": "bob",
+        "at": 30000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "missed",
+      "is_missed": true,
+      "kind": "voice",
+      "direction": "incoming"
+     },
+     "refresh": true
+    },
+    {
+     "events": [
+      {
+       "leave": {
+        "user": "assistant-bob",
+        "at": 40000
+       }
+      },
+      {
+       "leave": {
+        "user": "assistant-two",
+        "at": 41000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "missed",
+      "is_missed": true,
+      "kind": "voice",
+      "direction": "incoming"
+     },
+     "refresh": false
+    }
+   ]
+  },
+  {
+   "name": "I answer just after the caller hung up: not missed, with no length",
+   "is_dm": true,
+   "base_ago_ms": 1800000,
+   "steps": [
+    {
+     "events": [
+      {
+       "join": {
+        "user": "bob",
+        "at": -1000
+       }
+      },
+      {
+       "ring": {
+        "from": "bob",
+        "at": 0,
+        "type": "ring",
+        "intent": "audio"
+       }
+      },
+      {
+       "leave": {
+        "user": "bob",
+        "at": 10000
+       }
+      },
+      {
+       "join": {
+        "user": "me",
+        "at": 11000
+       }
+      },
+      {
+       "leave": {
+        "user": "me",
+        "at": 12000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "answered",
+      "length_secs": null,
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "incoming"
+     },
+     "refresh": false
+    }
+   ]
+  },
+  {
+   "name": "I join after the ring's window, when the caller has left: missed",
+   "is_dm": true,
+   "base_ago_ms": 1800000,
+   "steps": [
+    {
+     "events": [
+      {
+       "join": {
+        "user": "bob",
+        "at": -1000
+       }
+      },
+      {
+       "ring": {
+        "from": "bob",
+        "at": 0,
+        "type": "ring",
+        "intent": "audio"
+       }
+      },
+      {
+       "leave": {
+        "user": "bob",
+        "at": 20000
+       }
+      },
+      {
+       "join": {
+        "user": "me",
+        "at": 40000
+       }
+      },
+      {
+       "leave": {
+        "user": "me",
+        "at": 41000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "missed",
+      "is_missed": true,
+      "kind": "voice",
+      "direction": "incoming"
+     },
+     "refresh": false
+    }
+   ]
+  },
+  {
+   "name": "a group of me and two assistants: they answer, and the length is the call's",
+   "is_dm": false,
+   "members": [
+    "assistant-bob",
+    "assistant-two"
+   ],
+   "base_ago_ms": 1800000,
+   "steps": [
+    {
+     "events": [
+      {
+       "join": {
+        "user": "me",
+        "at": -1000
+       }
+      },
+      {
+       "ring": {
+        "from": "me",
+        "at": 0,
+        "type": "ring",
+        "intent": "audio"
+       }
+      },
+      {
+       "join": {
+        "user": "assistant-bob",
+        "at": 2000
+       }
+      },
+      {
+       "join": {
+        "user": "assistant-two",
+        "at": 3000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "running",
+      "started_ts": 2000,
+      "is_group": true,
+      "caller_alone": false,
+      "own_in_call": true,
+      "can_join": false,
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "outgoing"
+     },
+     "refresh": false
+    },
+    {
+     "events": [
+      {
+       "leave": {
+        "user": "me",
+        "at": 61000
+       }
+      },
+      {
+       "leave": {
+        "user": "assistant-bob",
+        "at": 62000
+       }
+      },
+      {
+       "leave": {
+        "user": "assistant-two",
+        "at": 62000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "group",
+      "length_secs": 60,
+      "own_joined": true,
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "outgoing"
+     },
+     "refresh": true
+    }
+   ]
+  },
+  {
+   "name": "an assistant's chat not marked direct: it answers, and the length is the call's",
+   "is_dm": false,
+   "members": [
+    "assistant-bob"
+   ],
+   "base_ago_ms": 1800000,
+   "steps": [
+    {
+     "events": [
+      {
+       "join": {
+        "user": "me",
+        "at": -1000
+       }
+      },
+      {
+       "ring": {
+        "from": "me",
+        "at": 0,
+        "type": "ring",
+        "intent": "audio"
+       }
+      },
+      {
+       "join": {
+        "user": "assistant-bob",
+        "at": 2000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "running",
+      "started_ts": 2000,
+      "is_group": true,
+      "caller_alone": false,
+      "own_in_call": true,
+      "can_join": false,
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "outgoing"
+     },
+     "refresh": false
+    },
+    {
+     "events": [
+      {
+       "leave": {
+        "user": "me",
+        "at": 61000
+       }
+      },
+      {
+       "leave": {
+        "user": "assistant-bob",
+        "at": 62000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "group",
+      "length_secs": 60,
+      "own_joined": true,
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "outgoing"
+     },
+     "refresh": true
+    }
+   ]
+  },
+  {
+   "name": "an assistant's chat with a second assistant added: they answer",
+   "is_dm": false,
+   "dm_with": "assistant-bob",
+   "members": [
+    "assistant-bob",
+    "assistant-two"
+   ],
+   "base_ago_ms": 1800000,
+   "steps": [
+    {
+     "events": [
+      {
+       "join": {
+        "user": "me",
+        "at": -1000
+       }
+      },
+      {
+       "ring": {
+        "from": "me",
+        "at": 0,
+        "type": "ring",
+        "intent": "audio"
+       }
+      },
+      {
+       "join": {
+        "user": "assistant-two",
+        "at": 2000
+       }
+      },
+      {
+       "leave": {
+        "user": "me",
+        "at": 61000
+       }
+      },
+      {
+       "leave": {
+        "user": "assistant-two",
+        "at": 62000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "group",
+      "length_secs": 60,
+      "own_joined": true,
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "outgoing"
+     },
+     "refresh": false
+    }
+   ]
+  },
+  {
+   "name": "an assistant's chat with a person added: its join is no answer",
+   "is_dm": false,
+   "dm_with": "assistant-bob",
+   "members": [
+    "assistant-bob",
+    "bob"
+   ],
+   "base_ago_ms": 1800000,
+   "steps": [
+    {
+     "events": [
+      {
+       "join": {
+        "user": "me",
+        "at": -1000
+       }
+      },
+      {
+       "ring": {
+        "from": "me",
+        "at": 0,
+        "type": "ring",
+        "intent": "audio"
+       }
+      },
+      {
+       "join": {
+        "user": "assistant-bob",
+        "at": 2000
+       }
+      },
+      {
+       "leave": {
+        "user": "me",
+        "at": 61000
+       }
+      },
+      {
+       "leave": {
+        "user": "assistant-bob",
+        "at": 62000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "ended",
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "outgoing"
+     },
+     "refresh": false
+    }
+   ]
+  },
+  {
+   "name": "a person who rang and left the chat: an assistant's join is still no answer",
+   "is_dm": false,
+   "members": [
+    "assistant-bob"
+   ],
+   "base_ago_ms": 1800000,
+   "steps": [
+    {
+     "events": [
+      {
+       "join": {
+        "user": "bob",
+        "at": -1000
+       }
+      },
+      {
+       "ring": {
+        "from": "bob",
+        "at": 0,
+        "type": "ring",
+        "intent": "audio"
+       }
+      },
+      {
+       "join": {
+        "user": "assistant-bob",
+        "at": 2000
+       }
+      },
+      {
+       "leave": {
+        "user": "bob",
+        "at": 30000
+       }
+      },
+      {
+       "leave": {
+        "user": "assistant-bob",
+        "at": 32000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "ended",
+      "is_missed": true,
+      "kind": "voice",
+      "direction": "incoming"
+     },
+     "refresh": false
+    }
+   ]
+  },
+  {
+   "name": "a second ring eight seconds after the first, and I answer: neither is missed",
+   "is_dm": true,
+   "base_ago_ms": 1800000,
+   "steps": [
+    {
+     "events": [
+      {
+       "join": {
+        "user": "bob",
+        "at": -1000
+       }
+      },
+      {
+       "ring": {
+        "from": "bob",
+        "at": 0,
+        "type": "ring",
+        "intent": "audio",
+        "id": "$first"
+       }
+      },
+      {
+       "ring": {
+        "from": "bob",
+        "at": 8000,
+        "type": "ring",
+        "intent": "audio"
+       }
+      },
+      {
+       "join": {
+        "user": "me",
+        "at": 12000
+       }
+      },
+      {
+       "leave": {
+        "user": "bob",
+        "at": 71000
+       }
+      },
+      {
+       "leave": {
+        "user": "me",
+        "at": 72000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "answered",
+      "length_secs": 60,
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "incoming"
+     },
+     "refresh": false,
+     "earlier": {
+      "$first": {
+       "outcome": "answered",
+       "length_secs": null,
+       "is_missed": false,
+       "kind": "voice",
+       "direction": "incoming"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "a second ring eight seconds after the first, and I don't answer: both are missed",
+   "is_dm": true,
+   "base_ago_ms": 1800000,
+   "steps": [
+    {
+     "events": [
+      {
+       "join": {
+        "user": "bob",
+        "at": -1000
+       }
+      },
+      {
+       "ring": {
+        "from": "bob",
+        "at": 0,
+        "type": "ring",
+        "intent": "audio",
+        "id": "$first"
+       }
+      },
+      {
+       "ring": {
+        "from": "bob",
+        "at": 8000,
+        "type": "ring",
+        "intent": "audio"
+       }
+      },
+      {
+       "leave": {
+        "user": "bob",
+        "at": 38000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "missed",
+      "is_missed": true,
+      "kind": "voice",
+      "direction": "incoming"
+     },
+     "refresh": false,
+     "earlier": {
+      "$first": {
+       "outcome": "missed",
+       "is_missed": true,
+       "kind": "voice",
+       "direction": "incoming"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "my phone dies while I ring Bob, my membership still counts, and he calls back: his join just before his ring is no answer to mine",
+   "is_dm": true,
+   "base_ago_ms": 1800000,
+   "steps": [
+    {
+     "events": [
+      {
+       "join": {
+        "user": "me",
+        "at": -1000,
+        "expires_ms": 14400000
+       }
+      },
+      {
+       "ring": {
+        "from": "me",
+        "at": 0,
+        "type": "ring",
+        "intent": "audio",
+        "id": "$first"
+       }
+      },
+      {
+       "join": {
+        "user": "bob",
+        "at": 120000
+       }
+      },
+      {
+       "ring": {
+        "from": "bob",
+        "at": 121000,
+        "type": "ring",
+        "intent": "audio"
+       }
+      },
+      {
+       "leave": {
+        "user": "bob",
+        "at": 150000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "running",
+      "started_ts": null,
+      "is_group": false,
+      "caller_alone": false,
+      "own_in_call": true,
+      "can_join": false,
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "incoming"
+     },
+     "refresh": false,
+     "earlier": {
+      "$first": {
+       "outcome": "cancelled",
+       "is_missed": false,
+       "kind": "voice",
+       "direction": "outgoing"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "the same, but his ring comes more than 10 s after his join (a known limit)",
+   "why": "A join that far before a ring belongs to the call before it, which the server still had me in: he joined that one. A wider margin would take his join from the call he answers late, before he hangs up and calls back. Meeting it takes a ring sent late, as his app doesn't ring while it sees me in the call.",
+   "is_dm": true,
+   "base_ago_ms": 1800000,
+   "steps": [
+    {
+     "events": [
+      {
+       "join": {
+        "user": "me",
+        "at": -1000,
+        "expires_ms": 14400000
+       }
+      },
+      {
+       "ring": {
+        "from": "me",
+        "at": 0,
+        "type": "ring",
+        "intent": "audio",
+        "id": "$first"
+       }
+      },
+      {
+       "join": {
+        "user": "bob",
+        "at": 105000
+       }
+      },
+      {
+       "ring": {
+        "from": "bob",
+        "at": 120000,
+        "type": "ring",
+        "intent": "audio"
+       }
+      },
+      {
+       "leave": {
+        "user": "bob",
+        "at": 150000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "running",
+      "started_ts": null,
+      "is_group": false,
+      "caller_alone": false,
+      "own_in_call": true,
+      "can_join": false,
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "incoming"
+     },
+     "refresh": false,
+     "earlier": {
+      "$first": {
+       "outcome": "answered",
+       "length_secs": null,
+       "is_missed": false,
+       "kind": "voice",
+       "direction": "outgoing"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "the caller's other device clears an old membership while it rings: still ringing",
+   "is_dm": true,
+   "base_ago_ms": 5000,
+   "steps": [
+    {
+     "events": [
+      {
+       "ring": {
+        "from": "bob",
+        "at": 0,
+        "type": "ring",
+        "intent": "audio"
+       }
+      },
+      {
+       "leave": {
+        "user": "bob",
+        "at": 1000,
+        "device": "BOB_OLD"
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "ringing",
+      "rings": true,
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "incoming"
+     },
+     "refresh": false
+    },
+    {
+     "events": [
+      {
+       "join": {
+        "user": "bob",
+        "at": -500
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "running",
+      "started_ts": null,
+      "is_group": false,
+      "caller_alone": true,
+      "own_in_call": false,
+      "can_join": true,
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "incoming"
+     },
+     "refresh": true
+    }
+   ]
+  },
+  {
+   "name": "a person invited to my assistant's chat hasn't joined yet: the assistant's join is no answer",
+   "is_dm": false,
+   "members": [
+    "assistant-bob"
+   ],
+   "invited": [
+    "bob"
+   ],
+   "base_ago_ms": 1800000,
+   "steps": [
+    {
+     "events": [
+      {
+       "join": {
+        "user": "me",
+        "at": -1000
+       }
+      },
+      {
+       "ring": {
+        "from": "me",
+        "at": 0,
+        "type": "ring",
+        "intent": "audio"
+       }
+      },
+      {
+       "join": {
+        "user": "assistant-bob",
+        "at": 2000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "running",
+      "started_ts": null,
+      "is_group": true,
+      "caller_alone": true,
+      "own_in_call": true,
+      "can_join": false,
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "outgoing"
+     },
+     "refresh": false
+    },
+    {
+     "events": [
+      {
+       "leave": {
+        "user": "me",
+        "at": 30000
+       }
+      }
+     ],
+     "expect": {
+      "outcome": "ended",
+      "is_missed": false,
+      "kind": "voice",
+      "direction": "outgoing"
+     },
+     "refresh": true
+    }
+   ]
+  }
+ ]
+}

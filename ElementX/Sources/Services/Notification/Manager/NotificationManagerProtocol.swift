@@ -37,6 +37,8 @@ protocol NotificationManagerProtocol: AnyObject {
     
     func start()
     func register(with deviceToken: Data) async
+    /// AGENT-PLATFORM (1.0.5): registers every account's pushes again, or takes off those no longer enabled.
+    func updateRegistrations() async
     func registrationFailed(with error: Error)
     func showLocalNotification(with title: String, subtitle: String?) async
     

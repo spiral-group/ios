@@ -74,7 +74,6 @@
 "screen_notifications_hub_empty_title" = "Rydych chi wedi dal i fyny";
 "screen_notifications_hub_empty_subtitle" = "Bydd cymeradwyaethau, ceisiadau cydsyniad a gweithgaredd eich asiantau'n ymddangos yma.";
 "screen_notifications_hub_kind_approval" = "Cymeradwyaeth";
-"screen_notifications_hub_kind_verification" = "Dilysiad";
 "state_event_spiral_tools_updated" = "Diweddarodd %1$@ offer yr asiant";
 "state_event_spiral_tools_active" = "%1$@: %2$@";
 "state_event_spiral_tools_off" = "Diffoddodd %1$@ bob teclyn";
@@ -114,25 +113,6 @@
 "notification_approval_action_auth_required_title" = "Angen mewngofnodi";
 "notification_approval_action_auth_required_body" = "Agorwch Spiral i fewngofnodi a gorffen y gymeradwyaeth.";
 "notification_approval_body" = "Mae eich asiant yn aros am eich caniatâd ar neges. Tapiwch i adolygu.";
-"notification_verification_body" = "Mae rhywun am ddilysu eich asiant. Tapiwch i gymharu emojis.";
-"screen_verification_detail_title" = "Dilysu";
-"screen_verification_detail_loading_title" = "Wrthi'n llwytho'r dilysiad";
-"screen_verification_detail_loading_subtitle" = "Wrthi'n nôl y cyflwr diweddaraf o'ch asiant.";
-"screen_verification_detail_waiting_title" = "Yn aros am emojis";
-"screen_verification_detail_waiting_subtitle" = "Mae eich asiant a'r ceisiwr yn dal i gyfnewid allweddi. Tynnwch i lawr i adnewyddu unwaith y byddant yn barod.";
-"screen_verification_detail_compare_title" = "Cymharu emojis";
-"screen_verification_detail_compare_subtitle" = "Dylai'r saith emoji hyn gyfateb i'r hyn mae'r ceisiwr yn ei weld, yn yr un drefn.";
-"screen_verification_detail_warning" = "Peidiwch â dibynnu ar Matrix i gadarnhau'r cyfatebiad. Cymharwch â'r ceisiwr trwy sianel ymddiriedol wahanol — ffôn, wyneb yn wyneb, neu Signal — cyn tapio Maen nhw'n cyfateb. Mae stampio rwber yn trechu'r pwynt.";
-"screen_verification_detail_action_match" = "Maen nhw'n cyfateb";
-"screen_verification_detail_action_mismatch" = "Dydyn nhw ddim yn cyfateb";
-"screen_verification_detail_awaiting_title" = "Bron â gorffen";
-"screen_verification_detail_awaiting_subtitle" = "Fe wnaethoch chi gadarnhau. Nawr yn aros i'r ochr arall anfon eu cadarnhad.";
-"screen_verification_detail_confirmed_title" = "Wedi ei wirio";
-"screen_verification_detail_confirmed_subtitle" = "Mae eich asiant a'r ceisiwr wedi cwblhau croes-lofnodi.";
-"screen_verification_detail_cancelled_title" = "Dilysiad wedi'i ganslo";
-"screen_verification_detail_cancelled_subtitle" = "Cafodd y dilysiad hwn ei ganslo. Gallwch ofyn i'r ceisiwr roi cynnig arall o'i ochr ef.";
-"screen_verification_detail_cancelled_remote_subtitle" = "Canslodd yr ochr arall y dilysiad, neu daeth i ben cyn i benderfyniad gael ei wneud.";
-"screen_verification_detail_rejected_subtitle" = "Fe wnaethoch chi wrthod y dilysiad. Mae'r ceisiwr wedi cael ei hysbysu.";
 "screen_agent_activity_title" = "Gweithgaredd";
 "screen_agent_activity_empty_title" = "Dim byd eto";
 "screen_agent_activity_empty_subtitle" = "Nid yw eich asiant wedi cymryd unrhyw gamau i'w cofnodi. Bydd cofnodion newydd yn ymddangos yma wrth iddo weithio.";
@@ -337,6 +317,8 @@
 "common_verification_failed_spiral" = "Methu cadarnhau";
 "screen_session_verification_failed_subtitle_spiral" = "Daeth y cais i ben, cafodd ei wrthod, neu doedd yr emojis ddim yn cyfateb.";
 "a11y_session_verification_time_limited_action_required_spiral" = "Mae gennych chi funud i gadarnhau.";
+/* AGENT-PLATFORM (1.0.5; EN and UK approved by the operator 2026-12-22): verifying somebody while one of your own devices isn't verified. The two sentences after the first are those of screen_native_call_ring_refused_own_device. Both have the button screen_settings_devices_title, and name that page's place. */
+"screen_session_verification_own_device_not_verified" = "Mae un o'ch dyfeisiau heb ei dilysu, felly ni allwch ddilysu pobl eraill eto. Os eich dyfais chi yw hi, agorwch Spiral arni a'i dilysu yno. Os nad e, tynnwch hi yn Gosodiadau → Diogelwch → Dyfeisiau a sesiynau.";
 "banner_set_up_recovery_title_spiral" = "Cadwch fynediad at eich negeseuon";
 "banner_set_up_recovery_content_spiral" = "Mae copi wrth gefn o’ch negeseuon yn cael ei wneud yn awtomatig. Os byddwch chi’n colli eich holl ddyfeisiau, bydd allwedd adfer yn dod â hanes eich negeseuon yn ôl, felly fydd dim rhaid i chi ddechrau o’r dechrau.";
 "banner_set_up_recovery_submit_spiral" = "Creu allwedd adfer";
@@ -347,7 +329,13 @@
 /* AGENT-PLATFORM (Brief 0083): Settings' sign-out alert, in the identity screen's words, and the profile, call and filter labels that fell back to English. */
 "screen_signout_confirmation_dialog_title_spiral" = "Allgofnodi?";
 "screen_signout_confirmation_dialog_content_spiral" = "Bydd y ddyfais hon yn cael ei hallgofnodi o Spiral. Bydd angen i chi fewngofnodi eto i ddefnyddio’ch cyfrif yma.";
+"screen_signed_out_title_spiral" = "Wedi allgofnodi ar y ddyfais hon";
+"screen_signed_out_content_spiral" = "Cafodd eich cyfrif ei allgofnodi yma, o ddyfais arall neu o’r we, neu cafodd y cyfrif ei ddileu. I barhau i ddefnyddio Spiral, mewngofnodwch neu crëwch gyfrif.";
 "screen_signout_confirmation_dialog_submit_spiral" = "Allgofnodi";
+"screen_signout_server_unreachable_title_spiral" = "Methu cyrraedd y gweinydd";
+"screen_signout_server_unreachable_content_spiral" = "Os allgofnodwch nawr, bydd y ddyfais hon yn aros yn rhestr dyfeisiau eich cyfrif. Gallwch ei thynnu oddi yno yn nes ymlaen, neu aros a rhoi cynnig arall arni pan fyddwch ar-lein.";
+"screen_signout_server_unreachable_only_device_spiral" = "Os mai dyma’ch unig ddyfais, bydd angen eich allwedd adfer arnoch i adfer eich sgyrsiau wedi’u hamgryptio.";
+"screen_signout_server_unreachable_submit_spiral" = "Allgofnodi beth bynnag";
 "screen_profile_action_call" = "Galw";
 "screen_profile_action_more" = "Mwy";
 "a11y_native_call_show_controls" = "Dangos y rheolyddion";
@@ -419,6 +407,7 @@
 "screen_post_failed_to_start" = "Methu cychwyn y postiad hwn";
 "screen_post_tap_to_open" = "Tapiwch i agor";
 "screen_post_try_again_later" = "Methu agor y postiad nawr. Rhowch gynnig arall arni";
+"screen_post_not_opened_unencrypted" = "Ni agorwyd postiad heb ei amgryptio.";
 "screen_interactive_post_move_not_counted" = "Symudodd rhywun yn gyntaf, felly ni chyfrifwyd eich symudiad.";
 "screen_interactive_catalog_all_count" = "Pob un (%1$d)";
 "screen_interactive_catalog_error_title" = "Methu llwytho'r catalog";
@@ -516,7 +505,7 @@
 "screen_native_call_assistants_reason_consent_room_detail" = "Gall cynorthwywyr ymuno pan fydd pawb wedi gwneud";
 "screen_native_call_assistants_learn_more" = "Dysgu mwy";
 "screen_native_call_assistants_consent_room_explainer" = "Mae AI mewn galwad yn dechrau dim ond pan fydd pawb yn y sgwrs hon wedi ei ganiatáu. Mae pob person yn penderfynu drosto'i hun yn y Gosodiadau, a gallwch newid eich dewis eich hun yno hefyd.";
-"screen_native_call_assistants_reason_ask_to_join" = "Dim ond gweinyddwyr all ychwanegu aelodau at y sgwrs hon";
+"screen_native_call_assistants_reason_cannot_add_members" = "Allwch chi ddim ychwanegu aelodau at y sgwrs hon";
 "screen_native_call_assistants_reason_ask_to_join_detail" = "Gofynnwch i weinyddwr ychwanegu eich cynorthwyydd";
 "screen_native_call_assistants_copy_id" = "Copïo ID y cynorthwyydd";
 "screen_native_call_assistants_reason_budget" = "Wedi cyrraedd y terfyn wythnosol";
@@ -638,7 +627,8 @@
 "screen_native_call_capsule_stopped_owner_left" = "%1$@ · wedi gadael yr alwad";
 "screen_native_call_assistants_status_starting" = "Yn dechrau cyfieithu…";
 "screen_native_call_translation_tool_fallback_detail" = "Yn defnyddio'ch terfyn AI";
-"screen_native_call_translation_tool_footer_shared" = "Rydych chi'n clywed galwadau'r sgwrs hon yn yr iaith a ddewiswch. Os yw'ch cynorthwyydd yn cyfieithu, mae pawb yn y sgwrs yn gweld yr offeryn.";
+"screen_native_call_translation_tool_no_assistant" = "Does gennych chi ddim cynorthwyydd yn y sgwrs hon.";
+"screen_native_call_translation_tool_footer_shared" = "Pan fydd hwn ymlaen a chynorthwyydd rhywun yn cyfieithu galwad yma, byddwch chi'n ei chlywed yn yr iaith a ddewiswch. Os yw'ch cynorthwyydd yn cyfieithu, mae pawb yn y sgwrs yn gweld yr offeryn.";
 
 /* AGENT-PLATFORM (question 394): the weekly Limit page. Weekday phrases (on_/until_) carry their own preposition and case. Localazy: change %1$@ -> %1$s */
 "notice_ai_budget_reached_title" = "Mae'r terfyn DA wythnosol wedi'i ddefnyddio";
@@ -800,15 +790,16 @@
 "screen_feed_composer_error_not_accepted_message" = "Mae angen rhywfaint o destun ar bost, a dim mwy na 5,000 nod.";
 "screen_feed_composer_error_unsupported_message" = "Dyw'r ffrwd ddim yn gallu derbyn y math hwn o bost eto.";
 "screen_feed_composer_error_server_message" = "Aeth rhywbeth o'i le ar ochr Spiral. Ceisiwch eto; fydd ceisio eto ddim yn ei bostio ddwywaith.";
-"screen_feed_rules_title" = "Ychydig o reolau syml";
-"screen_feed_rules_intro" = "Mae'r ffrwd ar gyfer pawb ar Spiral. Er mwyn ei chadw'n lle da:";
-"screen_feed_rules_kind" = "Byddwch yn garedig. Dim casineb, aflonyddu na bygythiadau.";
-"screen_feed_rules_no_harm" = "Dim byd sy'n niweidio pobl, a byth gynnwys rhywiol sy'n ymwneud â phlant dan oed.";
+"screen_feed_rules_title" = "Rheolau'r ffrwd";
+"screen_feed_rules_intro" = "Gall pawb ar Spiral ddarllen y ffrwd. Cyn eich post neu sylw cyntaf, darllenwch ei rheolau.";
+"screen_feed_rules_kind" = "Byddwch yn garedig: dim casineb, aflonyddu na bygythiadau.";
+"screen_feed_rules_no_harm" = "Dim cynnwys rhywiol, a byth unrhyw beth sy'n rhywioli plentyn neu'n ei beryglu.";
 "screen_feed_rules_privacy" = "Peidiwch â rhannu gwybodaeth breifat pobl eraill.";
-"screen_feed_rules_no_scams" = "Dim sgamiau, sbam na dolenni i wefannau niweidiol.";
+"screen_feed_rules_law" = "Dim byd anghyfreithlon — dim cyffuriau nac arfau ar werth, a dim safleoedd milwyr na lleoliadau ymosodiadau milwrol.";
+"screen_feed_rules_no_scams" = "Dim sbam, sgamiau na dolenni i wefannau niweidiol.";
 "screen_feed_rules_own_content" = "Postiwch ddim ond yr hyn y mae gennych hawl i'w rannu.";
-"screen_feed_rules_moderation" = "Mae postiadau'n gyhoeddus i bawb ar Spiral. Mae cymedrolwr yn adolygu adroddiadau, fel arfer o fewn 24 awr, a gall dynnu postiadau neu atal postio am dorri'r rheolau hyn. Cwestiynau: support@spiral.md";
-"screen_feed_rules_agree" = "Iawn, postio";
+"screen_feed_rules_moderation" = "Mae eich postiadau a'ch sylwadau'n gyhoeddus i bob cyfrif Spiral. Caiff rhai eu dal i'w hadolygu cyn iddynt ymddangos, ac mae cymedrolwr yn gweithredu ar adroddiadau, fel arfer o fewn 24 awr. Gall torri'r rheolau hyn arwain at dynnu eich post neu atal eich gallu i bostio. Mae'r rheolau llawn yn y Telerau Defnyddio, adran 6. Cwestiynau ac apeliadau: support@spiral.md";
+"screen_feed_rules_agree" = "Cytuno a phostio";
 "screen_feed_rules_accept_failed" = "Methu cadw eich ateb. Ceisiwch eto.";
 "screen_feed_own_posts" = "Eich postiadau";
 "screen_feed_post_delete" = "Dileu'r post";
@@ -883,7 +874,7 @@
 "screen_feed_comments_turned_off" = "Sylwadau wedi'u diffodd";
 "screen_feed_comments_turned_on" = "Sylwadau wedi'u troi ymlaen";
 "screen_feed_comments_toggle_failed" = "Methu newid y sylwadau";
-"screen_feed_rules_agree_comment" = "Iawn, rhoi sylw";
+"screen_feed_rules_agree_comment" = "Cytuno a rhoi sylw";
 "screen_feed_comment_update_required_message" = "Mae rheolau'r ffrwd wedi newid. Diweddarwch Spiral i ddarllen y rheolau newydd, yna rhowch sylw. Mae eich testun wedi'i gadw.";
 "screen_feed_comment_read_only_message" = "Gallwch barhau i ddarllen y ffrwd. Ceisiwch eto yn nes ymlaen.";
 "screen_feed_comment_error_link_refused_message" = "Mae dolen yn eich sylw yn arwain at wefan sydd wedi'i rhwystro ar Spiral. Tynnwch hi i anfon.";
@@ -1042,6 +1033,8 @@
 "screen_agent_activity_reason_capability_always_requires_consent" = "Yn gofyn i chi gyntaf bob tro";
 "screen_native_call_swap" = "Cyfnewid";
 "screen_room_interactive_draft_bad_digest" = "Does dim modd cyhoeddi'r drafft hwn: dydy ei god a'i grynhoad ddim yn cyfateb.";
+"screen_room_interactive_draft_file_gone" = "Does dim modd agor y drafft hwn mwyach";
+"screen_room_interactive_post_file_gone" = "Does dim modd agor y postiad hwn.";
 "screen_agent_blocked_empty" = "Does neb wedi'i rwystro";
 "screen_ai_consent_prompt_content" = "Mae cynorthwywyr yn anfon eich negeseuon a'ch llais mewn sgyrsiau gyda nhw at y darparwyr DA hyn er mwyn ateb, crynhoi a chyfieithu. Dim ond os ydych chi'n caniatáu hynny.";
 "screen_agent_activity_reason_ai_consent_needed_notice" = "Dydy DA ddim wedi'i ganiatáu eto";
@@ -1062,6 +1055,7 @@
 "a11y_message_read" = "Wedi'i darllen";
 "screen_legal_information_source_code_spiral" = "Cod ffynhonnell";
 "screen_native_call_tile_not_joined" = "Wnaethoch chi ddim ymuno";
+"common_call_length_separator" = " · ";
 "screen_agent_settings_show_in_search_footer" = "A all pobl ddod o hyd iddo wrth chwilio. Gall unrhyw un sydd â'i gyfeiriad ysgrifennu ato o hyd.";
 "screen_agent_edit_tone_calm" = "Tawel";
 "screen_agent_activity_action_listed_members" = "Wedi rhestru'r bobl mewn sgwrs";
@@ -1178,7 +1172,7 @@
 "a11y_native_call_bar" = "Galwad ar y gweill gyda %1$@. Tapiwch i ddychwelyd.";
 "screen_agent_activity_action_read_call_summary" = "Wedi darllen crynodeb galwad";
 "screen_ai_consent_prompt_title" = "Caniatáu DA trydydd parti?";
-"screen_agent_edit_voice_language_footer" = "Mae'r cynorthwyydd bob amser yn ateb yn yr iaith rydych chi'n ei siarad. Mae hyn yn gosod sut mae'n clywed galwadau ac iaith crynodebau galwadau.";
+"screen_agent_edit_voice_language_footer" = "Mae'r cynorthwyydd yn dechrau galwadau yn yr iaith hon ac yn newid os byddwch chi'n gofyn neu'n dechrau siarad iaith arall. Mae crynodebau galwadau yn yr iaith hon hefyd.";
 "screen_agent_activity_reason_blocked_visitor" = "Person wedi'i rwystro";
 "screen_deactivate_account_spiral_list_item_1_bold_part" = "Analluogi'n barhaol";
 "screen_native_call_agent_center_recording_live" = "Yn recordio…";
@@ -1282,6 +1276,12 @@
 "screen_legal_information_based_on_element_spiral" = "Yn seiliedig ar Element X, gan Element. Mae'r ap, a'r gweinydd Matrix mae'n siarad ag ef (Synapse), yn feddalwedd rydd o dan Drwydded Gyhoeddus Gyffredinol GNU Affero.";
 "notice_recording_moved_title" = "Recordiad galwad";
 "screen_native_call_failure_disconnected" = "Datgysylltodd yr alwad.";
+"screen_native_call_ring_refused_identity" = "Cafodd hunaniaeth ddilysedig %1$@ ei hailosod, felly ni wnaed yr alwad. Os byddwch yn galw, bydd dilysiad y person hwn yn cael ei dynnu'n ôl ym mhob sgwrs.";
+"screen_native_call_ring_refused_device" = "Mae gan %1$@ ddyfais sydd heb ei dilysu, felly ni wnaed yr alwad. Os byddwch yn galw, byddwch yn derbyn y ddyfais honno o hyn ymlaen, ym mhob sgwrs.";
+"screen_native_call_ring_refused_own_device" = "Mae un o'ch dyfeisiau heb ei dilysu, felly ni wnaed yr alwad. Os eich dyfais chi yw hi, agorwch Spiral arni a'i dilysu yno. Os nad e, tynnwch hi yn Gosodiadau → Diogelwch → Dyfeisiau a sesiynau.";
+"screen_native_call_ring_refused_keys" = "Methu diogelu'r alwad. Rhowch gynnig arall arni, a gwiriwch fod y ddyfais hon wedi'i dilysu.";
+"screen_native_call_ring_refused_withdraw_and_call" = "Tynnu'r dilysiad yn ôl a galw";
+"screen_native_call_ring_refused_call_anyway" = "Galw beth bynnag";
 "screen_room_member_details_agent_block_footer" = "Gofynnodd eich asiant am eu rhwystro. Dydy dadrwystro yma ddim yn newid Rhwystro defnyddiwr, sy'n cynnwys eich holl asiantau.";
 "screen_agent_activity_reason_no_contact_relationship" = "Ddim yn un o'ch cysylltiadau";
 "screen_room_alias_link_not_found" = "Dydy'r ddolen hon ddim yn arwain at unrhyw sgwrs.";
@@ -1293,6 +1293,9 @@
 "screen_invite_people_seat_taken" = "Wedi'i gymryd";
 "screen_invite_people_chain_footer" = "Un ddolen ar gyfer %1$d o bobl, a dydy hi ddim yn adnewyddu. Tapiwch berson i agor ei broffil.";
 "screen_invite_people_all_used" = "Pob gwahoddiad wedi'i ddefnyddio";
+"screen_invite_people_nobody_yet" = "Neb wedi’i wahodd eto";
+"screen_invite_people_everyone" = "Pawb rydych wedi’u gwahodd";
+"screen_invite_people_unlimited_footer" = "Un ddolen ar gyfer unrhyw nifer o bobl. Tapiwch berson i agor ei broffil.";
 "screen_approval_detail_escalation_cold_outreach" = "Mae eich asiant am ysgrifennu at rywun am y tro cyntaf.";
 "screen_start_invited_by" = "Gwahoddodd %1$@ chi i Spiral";
 "screen_agent_spaces_section_retry" = "Tapiwch i roi cynnig arall arni.";
@@ -1313,6 +1316,7 @@
 "screen_settings_devices_title" = "Dyfeisiau a sesiynau";
 "screen_agent_activity_action_worked_on_post" = "Wedi gweithio ar bostiad gyda chi";
 "screen_native_call_tile_missed" = "Galwad a gollwyd";
+"screen_native_call_tile_missed_group" = "Galwad grŵp a gollwyd";
 "screen_native_call_camera_denied_message" = "Trowch fynediad camera ymlaen i Spiral yn y Gosodiadau i rannu eich fideo.";
 "notice_ai_consent_needed_body" = "Mae %1$@ yn gweithio gyda DA. I gael atebion, caniatewch DA yn y Gosodiadau.";
 "screen_agent_tools_list_needs_update_message" = "Dydy'r fersiwn hon o'r ap ddim yn gallu dangos pryd mae'r teclyn yn rhedeg. Gallwch ei ddiffodd o hyd.";
@@ -1341,6 +1345,8 @@
 "screen_native_call_agent_center_talking" = "Mae'r cynorthwyydd yn siarad";
 "screen_native_call_tile_call_back" = "Tapiwch i alw'n ôl";
 "notice_reply_failed_body" = "Aeth rhywbeth o'i le ar fy ochr i. Anfonwch ef eto.";
+"notice_action_done_reply_failed_title" = "Wedi'i wneud, dim ateb";
+"notice_action_done_reply_failed_body" = "Wedi'i wneud, ond methais ag ateb. Does dim angen ei anfon eto.";
 "screen_native_call_status_connecting_detail" = "Yn gosod amgryptio";
 "screen_edit_profile_bio_too_long" = "Gall bywgraffiad fod hyd at %1$d nod. Byrhewch ef i'w gadw.";
 "a11y_native_call_agent_block_role" = "%1$@, %2$@";
@@ -1402,6 +1408,7 @@
 "screen_account_route_end_call_to_switch" = "Gorffennwch yr alwad i newid cyfrifon.";
 "screen_call_back_sign_in_to_account" = "Mewngofnodwch i'r cyfrif hwnnw i alw'n ôl.";
 "screen_call_back_open_chat" = "Agorwch y sgwrs i alw'n ôl.";
+"screen_call_back_person_not_found_ios" = "Dyw Spiral ddim yn gallu dod o hyd i'r person hwn drwy ei rif.";
 "screen_account_route_not_opened" = "Newidiwch i'r cyfrif hwnnw i'w weld.";
 "screen_account_route_still_loading" = "Mae'r cyfrif hwnnw'n dal i lwytho. Rhowch gynnig arall arni mewn munud.";
 "screen_account_switcher_title" = "Cyfrifon";
@@ -1468,6 +1475,9 @@
 "screen_native_call_held_call_pill" = "%@ yn aros";
 "screen_native_call_status_ended" = "Galwad wedi dod i ben";
 "screen_start_invited_hint" = "Crëwch gyfrif i ymuno.";
+"screen_start_invitation_expired" = "Nid yw'r gwahoddiad hwn yn ddilys mwyach. Gofynnwch am un newydd.";
+"screen_start_invitation_used_up" = "Mae pawb roedd y gwahoddiad hwn yn eu caniatáu eisoes wedi ymuno. Gofynnwch i berson arall yn Spiral am wahoddiad.";
+"screen_start_invitation_unknown" = "Does dim gwahoddiad o'r fath.";
 "screen_agent_room_tool_audience_others" = "i bawb heblaw fi";
 "screen_room_interactive_post_marker_updated" = "Wedi diweddaru “%1$@” yn “%2$@”";
 "screen_approval_detail_block_room_title" = "Ble ysgrifennon nhw";
@@ -1543,6 +1553,7 @@
 "screen_room_member_details_erase_assistant_memory_nothing" = "Doedd gan eich cynorthwywyr ddim byd am %1$@";
 "screen_room_interactive_draft_code" = "Cod";
 "screen_agent_detail_add_to_chat_empty_message" = "Mae asiant yn ymuno â sgwrs grŵp rydych chi ynddi. Does dim modd ei ychwanegu at sgwrs gydag un person arall, nac at sgwrs mae eisoes ynddi. Dechreuwch sgwrs grŵp, yna dewch yn ôl yma.";
+"screen_agent_detail_add_to_chat_empty_no_invite_message" = "Dydy eich sgyrsiau grŵp ddim yn gadael i chi wahodd pobl. Gofynnwch i weinyddwr sgwrs adael i chi, neu dechreuwch sgwrs grŵp eich hun.";
 "screen_room_details_agents" = "Asiantau";
 "state_event_spiral_tool_off_by_you" = "Fe wnaethoch chi ddiffodd %1$@";
 "screen_agent_detail_control_section" = "Rheoli";
@@ -1577,7 +1588,7 @@
 
 // AGENT-PLATFORM (1.0.3 onboarding): the start screen's stories, the notifications prompt and the invited welcome.
 "screen_start_slide_privacy_title" = "Eich sgyrsiau, eich busnes chi";
-"screen_start_slide_privacy_subtitle" = "Amgryptio o un pen i’r llall. Dim rhif ffôn, a’ch cynorthwyydd dim ond gyda’ch caniatâd";
+"screen_start_slide_privacy_subtitle" = "Amgryptio o un pen i’r llall. Does dim angen rhif ffôn, a’ch cynorthwyydd dim ond gyda’ch caniatâd";
 "screen_start_slide_calls_title" = "Galwadau gyda chyfieithu";
 "screen_start_slide_calls_subtitle" = "Mae’ch cynorthwyydd yn ymuno ac yn cyfieithu’n fyw";
 "screen_start_slide_assistant_title" = "Cynorthwyydd wrth law";
@@ -1613,6 +1624,124 @@
 "screen_room_agents_cancel_invite_message" = "Yn canslo'r gwahoddiad i %1$@. Gall ei berchennog ei wahodd eto.";
 "screen_room_agents_remove_from_chat_message" = "Yn tynnu %1$@ o'r sgwrs hon. Mae ei offer yn y sgwrs hon yn dod i ben. Gall ei berchennog ei ychwanegu eto.";
 "screen_room_timeline_not_translated" = "Heb ei gyfieithu";
+"screen_room_timeline_ai_notice" = "DA yw hwn, nid person";
 "crypto_identity_change_pin_violation_got_it_spiral" = "Wedi deall";
-"screen_room_interactive_post_accept_invite_first" = "Derbyniwch wahoddiad eich cynorthwyydd, yna gwnewch y postiad eto.";
 "screen_room_header_connecting" = "Yn cysylltu…";
+"screen_age_check_closed_title" = "Yma, dim ond i oedolion y mae Spiral";
+"screen_age_check_closed_message" = "Mae cyfraith am siopau apiau yn berthnasol i chi, ac yn ôl y gyfraith honno dim ond i bobl 18 oed a throsodd y mae Spiral. Mae'r App Store yn dweud eich bod dan 18 oed.";
+"screen_age_check_again" = "Gwirio eto";
+"screen_age_check_source_title" = "O ble y daw'r wybodaeth hon";
+"screen_age_check_source_message" = "Yr App Store sy'n darparu'r ystod oedran o'ch cyfrif Apple. Ni all Spiral ei newid. Os ydych yn credu bod hyn yn gamgymeriad, cysylltwch ag Apple neu ysgrifennwch at Spiral Support.";
+"screen_age_check_delete_account" = "Dileu cyfrif";
+"screen_age_check_account_kept" = "Nid yw eich cyfrif wedi'i ddileu.";
+"screen_age_check_sign_in" = "Mewngofnodwch i allforio neu ddileu";
+"screen_age_check_share_title" = "Rhannwch eich ystod oedran";
+"screen_age_check_share_message" = "Mae cyfraith am siopau apiau yn gofyn i Spiral wirio eich bod yn 18 oed neu'n hŷn. Nid yw Spiral yn gweld eich dyddiad geni, dim ond ystod oedran, ac nid yw'n ei chadw.";
+"screen_age_check_data_and_account" = "Data a chyfrif";
+"screen_age_check_failed" = "Methu gwirio eich oedran. Gwiriwch eich cysylltiad a rhowch gynnig arall arni.";
+"screen_age_check_try_again" = "Rhoi cynnig arall arni";
+
+/* The delete flow: its title, and Settings' row and the screen's own button, as on the closed app's card that leads there.
+   Upstream's are English or say deactivate. */
+"screen_deactivate_account_title" = "Dileu cyfrif";
+"action_delete_account" = "Dileu cyfrif";
+"screen_report_problem_mail_subject" = "Spiral: adroddiad am broblem";
+"screen_report_problem_mail_body" = "Disgrifiwch beth ddigwyddodd a beth roeddech chi'n ei ddisgwyl. Mae logiau'r ap wedi'u hatodi.";
+"screen_search_people_title" = "Pobl ar Spiral";
+"screen_search_people_has_chat" = "mae gennych sgwrs";
+"screen_search_people_new_chat" = "Sgwrs newydd";
+
+/* AGENT-PLATFORM (1.0.5, Q9 group 5): upstream's gesture banner teaches Spiral's long press on the Settings tab. EN and UK approved by the operator 2026-12-21. */
+"banner_swipe_avatar_title" = "Daliwch eich afatar i newid cyfrif";
+"banner_swipe_avatar_content" = "Cyffyrddwch a dal eich afatar ar y tab Gosodiadau i newid rhwng eich cyfrifon heb agor Gosodiadau.";
+
+/* AGENT-PLATFORM (1.0.5, the Calls tab, Contacts and the phone number; EN and UK approved by the operator 2026-12-22). The Calls tab. «Calls» is also the screen's title and its first part. The two «history» texts belong to deleting one row and a row «(2)». */
+"screen_home_tab_calls" = "Galwadau";
+"screen_calls_filter_all" = "Pob galwad";
+"screen_calls_filter_missed" = "Wedi'u colli";
+"screen_calls_delete_title" = "Dileu'r alwad hon?";
+"screen_calls_delete_message" = "Bydd yn diflannu o'r hanes ar eich holl ddyfeisiau. Mae'r sgwrs yn dal i ddangos yr alwad.";
+"screen_calls_delete_several_message" = "Byddant yn diflannu o'r hanes ar eich holl ddyfeisiau. Mae'r sgwrs yn dal i'w dangos.";
+"screen_calls_delete_failed" = "Methu dileu. Rhowch gynnig arall arni.";
+"screen_calls_loading_older" = "Yn llwytho galwadau hŷn…";
+"screen_calls_empty_title" = "Dim galwadau eto";
+"screen_calls_empty_message" = "Bydd galwadau o'ch holl sgyrsiau yn ymddangos yma.";
+"screen_calls_empty_action" = "Dod o hyd i rywun i'w ffonio";
+"screen_calls_empty_missed_title" = "Dim galwadau a gollwyd";
+
+/* AGENT-PLATFORM (1.0.5): a call started while the person is in another one asks first. %1$@: whom or which chat they call. EN and UK approved by the operator 2026-12-23. */
+"screen_calls_end_current_title" = "Dod â'r alwad bresennol i ben?";
+"screen_calls_end_current_message" = "Mae galw %1$@ yn dod â'r alwad rydych chi ynddi i ben.";
+"screen_calls_end_current_action" = "Gorffen a galw";
+"notification_call_not_started_title" = "Ni ddechreuodd yr alwad";
+"notification_call_not_started_message" = "Rydych chi eisoes mewn galwad. Dewch â hi i ben er mwyn galw %1$@.";
+
+/* The Calls tab's second part, Contacts. «Only codes…» is a privacy promise: a translation says no more and no less. `_android`: Android's Contacts app; `_ios`: iOS's limited access. */
+"screen_contacts_title" = "Cysylltiadau";
+"screen_contacts_section_on_spiral" = "Eisoes ar Spiral";
+"screen_contacts_section_chats" = "Pobl rydych yn sgwrsio â nhw";
+"screen_contacts_section_assistants" = "Cynorthwywyr";
+"screen_contacts_add_number_title" = "Gweld pwy rydych yn eu hadnabod yma";
+"screen_contacts_add_number_message" = "Ychwanegwch eich rhif ffôn i weld pwy o'ch cysylltiadau sydd ar Spiral.";
+"screen_contacts_find_title" = "Dod o hyd i bobl rydych yn eu hadnabod";
+"screen_contacts_find_message" = "Byddwn yn dangos pwy o'ch cysylltiadau sydd eisoes ar Spiral. Dim ond codau'r rhifau (hashiau) rydym yn eu hanfon, heb enwau.";
+"screen_contacts_find_privacy" = "Dim ond codau a wneir o'r rhifau (hashiau) sy'n cael eu hanfon. Mae enwau a rhifau yn aros ar eich ffôn, a dyw'r gweinydd ddim yn cadw'r codau.";
+"screen_contacts_find_buttons_android" = "Mae Spiral hefyd yn ychwanegu ei fotymau galw a neges at y bobl hyn yn eich ap Cysylltiadau.";
+"screen_contacts_denied_title" = "Dim mynediad i'ch cysylltiadau";
+"screen_contacts_denied_message" = "I weld pwy sydd ar Spiral, caniatewch fynediad i gysylltiadau yn y Gosodiadau.";
+"screen_contacts_limited_title_ios" = "Dim ond y cysylltiadau a ddewisoch y mae Spiral yn eu gweld";
+"screen_contacts_limited_message_ios" = "I ychwanegu mwy, tapiwch Cysylltiadau yn y Gosodiadau.";
+"screen_contacts_limited_action_ios" = "Dewis mwy o gysylltiadau";
+"screen_contacts_nobody_found_title" = "Neb o'ch cysylltiadau eto";
+"screen_contacts_nobody_found_message" = "Efallai fod rhai pobl wedi dewis peidio â chael eu canfod drwy eu rhif.";
+"screen_contacts_check_failed_title" = "Methu gwirio eich cysylltiadau";
+"screen_contacts_check_failed_message" = "Gwiriwch eich cysylltiad â'r rhyngrwyd a rhowch gynnig arall arni.";
+"screen_contacts_limit_reached" = "Bydd gweddill eich cysylltiadau yn cael eu gwirio yfory.";
+"screen_contacts_empty_title" = "Dim cysylltiadau eto";
+"screen_contacts_empty_message" = "Bydd pobl rydych yn eu hadnabod a phobl rydych yn sgwrsio â nhw yn ymddangos yma.";
+"screen_contacts_call_after_invite" = "Gallwch ffonio ar ôl iddyn nhw dderbyn y gwahoddiad.";
+
+/* Settings → Phone number. The title is the Settings row's too, and the number's words are those of the page on id.spiral.md. «Spiral doesn't keep…» is a privacy promise. */
+"screen_phone_number_title" = "Rhif ffôn";
+"screen_phone_number_add" = "Ychwanegu eich rhif ffôn";
+"screen_phone_number_empty_title" = "Er mwyn i ffrindiau ddod o hyd i chi";
+"screen_phone_number_empty_message" = "Gall ffrindiau sydd â'ch rhif ddod o hyd i chi ar Spiral, a gallwch chi weld pwy o'ch cysylltiadau sydd yma.";
+"screen_phone_number_empty_footer" = "Mae'r cod yn dod drwy Telegram, felly defnyddiwch rif sydd â Telegram.";
+"screen_phone_number_confirmed" = "Wedi'i gadarnhau yn Telegram";
+"screen_phone_number_footer" = "Dyw Spiral ddim yn cadw'r rhif cyfan: dim ond cod a wnaed ohono (hash), y wlad, y ddau ddigid olaf a faint o ddigidau sydd ynddo.";
+"screen_phone_number_findable_title" = "Gadael i bobl ddod o hyd i mi drwy fy rhif";
+"screen_phone_number_findable_on_footer" = "Gall pobl sydd â'ch rhif yn eu cysylltiadau ddod o hyd i chi ar Spiral.";
+"screen_phone_number_findable_off_footer" = "All pobl ddim dod o hyd i chi drwy eich rhif. Rydych chi'n dal i weld pwy o'ch cysylltiadau sydd yma.";
+"screen_phone_number_change" = "Newid y rhif";
+"screen_phone_number_remove" = "Tynnu'r rhif";
+"screen_phone_number_remove_title" = "Tynnu eich rhif ffôn?";
+"screen_phone_number_remove_message" = "Fydd pobl ddim yn dod o hyd i chi drwyddo, a fyddwch chi ddim yn gweld pwy o'ch cysylltiadau sydd ar Spiral. Gallwch ei ychwanegu eto yn nes ymlaen.";
+"screen_phone_number_save_failed" = "Methu cadw. Rhowch gynnig arall arni.";
+"screen_phone_number_link_other_account" = "Cafodd y ddolen hon ei dechrau ar gyfrif arall, felly chafodd eich rhif mo'i ychwanegu. Dechreuwch eto yn Gosodiadau → Rhif ffôn.";
+"screen_phone_number_link_expired" = "Mae'r ddolen wedi dod i ben. Dechreuwch eto.";
+"screen_phone_number_taken" = "Cafodd y rhif hwn ei ychwanegu at gyfrif Spiral arall lai na 7 diwrnod yn ôl, felly does dim modd ei symud yma eto. Rhowch gynnig arall arni nes ymlaen.";
+
+/* The assistant's card when the person's number was confirmed on another account (`phone_number_moved`, ADR-0100). The body names the Settings row above. */
+"notice_phone_number_moved_title" = "Mae eich rhif wedi symud i gyfrif arall";
+"notice_phone_number_moved_body" = "Cafodd eich rhif ffôn ei gadarnhau ar gyfrif Spiral arall, felly cafodd ei dynnu o'ch un chi. Fydd pobl ddim yn dod o hyd i chi drwyddo mwyach. Os eich rhif chi yw e o hyd, gallwch ei ychwanegu eto yn Gosodiadau → Rhif ffôn ymhen 7 diwrnod.";
+
+/* AGENT-PLATFORM (1.0.5): Element's strings the Calls tab shows, still English in Element's own table; in the words of Spiral's call strings. */
+"action_delete" = "Dileu";
+"action_voice_call" = "Galwad sain";
+"action_video_call" = "Galwad fideo";
+"common_group_call_in_progress" = "Galwad grŵp ar y gweill";
+"common_call_declined" = "Galwad wedi'i gwrthod";
+"common_call_you_declined" = "Rydych chi wedi gwrthod galwad";
+
+/* A chat that nobody else is in: whoever left or never came, whatever their gender (approved 2026-12-23). */
+"common_empty_chat" = "Sgwrs wag";
+"common_empty_chat_was" = "%1$@ (ddim yn y sgwrs)";
+
+/* Upstream dropped these words though their English is the same (lost-translations.py). */
+"rich_text_editor_url_placeholder" = "Dolen";
+"screen_create_room_room_address_section_title" = "Cyfeiriad yr ystafell";
+"screen_home_tab_chats" = "Sgyrsiau";
+"screen_roomlist_main_space_title" = "Sgyrsiau";
+"screen_roomlist_mark_as_read" = "Marcio fel wedi'i ddarllen";
+"screen_security_and_privacy_room_address_section_header" = "Cyfeiriad yr ystafell";
+"screen_key_backup_disable_confirmation_action_turn_off" = "Dileu";

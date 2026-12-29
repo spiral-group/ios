@@ -252,7 +252,7 @@ struct KeychainControllerTests {
                 deviceId: deviceId,
                 homeserverUrl: "homeserverUrl",
                 oauthData: "oauthData",
-                slidingSyncVersion: .native)
+                slidingSyncVersion: .unstable)
     }
 
     private func makeRestorationToken(session: Session) -> RestorationToken {
@@ -470,6 +470,6 @@ private extension Session {
                 deviceId: deviceID,
                 homeserverUrl: homeserverURL,
                 oauthData: "oauthData",
-                slidingSyncVersion: .native)
+                slidingSyncVersion: .unstable)
     }
 }

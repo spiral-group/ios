@@ -1,4 +1,5 @@
 "NSCameraUsageDescription" = "Pro videohovory a pro pořizování snímků nebo videí a jejich odesílání jako zprávy potřebuje Spiral přístup k fotoaparátu.";
+"NSContactsUsageDescription" = "Spiral ukazuje, kdo z vašich kontaktů tu je. Odesílá jen hashe jejich čísel, nikdy jména ani samotná čísla.";
 "NSFaceIDUsageDescription" = "K přístupu do aplikace se používá Face ID.";
 "NSMicrophoneUsageDescription" = "Pro hovory a pro nahrávání a odesílání zpráv se zvukem potřebuje Spiral přístup k mikrofonu.";
 "NSPhotoLibraryUsageDescription" = "To vám umožní ukládat obrázky a videa do knihovny fotografií.";

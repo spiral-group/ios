@@ -40,7 +40,7 @@ struct IdentifierTextTests {
     /// The agent card's status line: only the address is a run in no language, after a status too.
     @Test
     func onlyTheAddressInTheStatusLineIsAnIdentifierRun() {
-        let line = SpiralAgentStatusLine.text(statusTitle: "Online", details: "@x:server")
+        let line = SpiralAgentStatusLine.text(statusTitle: "Online", details: "@x:server", separator: " · ")
         #expect(String(line.characters) == "Online\u{00A0}· @x:server")
         let runs = line.runs.map { (String(line[$0.range].characters), $0.languageIdentifier) }
         #expect(runs.count == 2)
@@ -49,10 +49,10 @@ struct IdentifierTextTests {
         #expect(runs.last?.0 == "@x:server")
         #expect(runs.last?.1 == "zxx")
 
-        let addressOnly = SpiralAgentStatusLine.text(statusTitle: nil, details: "@x:server")
+        let addressOnly = SpiralAgentStatusLine.text(statusTitle: nil, details: "@x:server", separator: " · ")
         #expect(addressOnly.runs.map(\.languageIdentifier) == ["zxx"])
 
-        let facts = SpiralAgentStatusLine.text(statusTitle: "Online", details: "4 chats · 2 tools")
+        let facts = SpiralAgentStatusLine.text(statusTitle: "Online", details: "4 chats · 2 tools", separator: " · ")
         #expect(String(facts.characters) == "Online\u{00A0}· 4 chats\u{00A0}· 2 tools")
         #expect(facts.runs.allSatisfy { $0.languageIdentifier == nil })
     }

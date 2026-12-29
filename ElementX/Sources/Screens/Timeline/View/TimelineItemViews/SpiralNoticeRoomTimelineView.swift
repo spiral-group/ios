@@ -14,15 +14,13 @@ struct SpiralNoticeRoomTimelineView: View {
     @Environment(\.openURL) private var openURL
     // Nil outside a timeline (previews): a relayed note then names its sender by MXID.
     @Environment(\.timelineContext) private var context
+    @Environment(\.timelineRowContext) private var rowContext
     
     let timelineItem: SpiralNoticeRoomTimelineItem
     
     /// A relayed note's sender by name, once their profile is read. Keyed by
     /// the user it is for: a recycled row keeps its state for the next notice.
     @State private var relayedSender: (userID: String, displayName: String)?
-
-    /// Whether the reader allowed AI, for the AI consent notice: nil until read.
-    @State private var readerAllowsAI: Bool?
     
     var body: some View {
         // AGENT-PLATFORM (1.0.3 A3): the assistant's welcome is a hello with starters, not a card.
@@ -54,6 +52,7 @@ struct SpiralNoticeRoomTimelineView: View {
                     }
                 }
             }
+            .opacity(isWaitingForConsent ? 0 : 1)
             
             Text(timelineItem.timestamp.formattedTime())
                 .font(.compound.bodyXS)
@@ -69,13 +68,19 @@ struct SpiralNoticeRoomTimelineView: View {
         .accessibilityAddTraits(isActionable ? .isButton : .isStaticText)
         .accessibilityHint(hint ?? "")
         .accessibilityIdentifier(A11yIdentifiers.roomScreen.spiralNotice(timelineItem.notice.kind.wireName))
+        .accessibilityHidden(isWaitingForConsent)
         .frame(maxWidth: 340, alignment: .leading)
         .padding(.trailing, 48) // As a message's.
         .padding(.horizontal, 16)
         .padding(.vertical, ChatCardLayout.rowPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
         .task(id: relayedFromUserID) { await resolveRelayedSender() }
-        .task(id: timelineItem.id) { await resolveReaderAllowsAI() }
+    }
+    
+    /// An AI consent notice before the reader's consent is known: its card stands empty, as either of its two texts
+    /// may turn out wrong.
+    private var isWaitingForConsent: Bool {
+        if case .aiConsentNeeded = timelineItem.notice.kind { rowContext.spiralReaderAI == .unknown } else { false }
     }
     
     private var icon: KeyPath<CompoundIcons, Image> {
@@ -85,7 +90,9 @@ struct SpiralNoticeRoomTimelineView: View {
         case .phraseChanged: \.key
         case .appleLinked: \.key // The fallback; `systemSymbol` draws Apple's logo.
         case .googleLinked: \.key // Not drawn: `brandMark` is Google's G.
+        case .phoneNumberMoved: \.mobile
         case .replyFailed: \.error
+        case .actionDoneReplyFailed: \.checkCircle // Done, so not the failure's red: nothing to send again.
         case .replyWithheld: \.info
         case .aiBudgetReached: \.time
         case .aiCategoryPaused: \.pause
@@ -115,7 +122,9 @@ struct SpiralNoticeRoomTimelineView: View {
         case .phraseChanged: UntranslatedL10n.noticePhraseChangedTitle
         case .appleLinked: UntranslatedL10n.noticeAppleLinkedTitle
         case .googleLinked: UntranslatedL10n.noticeGoogleLinkedTitle
+        case .phoneNumberMoved: UntranslatedL10n.noticePhoneNumberMovedTitle
         case .replyFailed: UntranslatedL10n.noticeReplyFailedTitle
+        case .actionDoneReplyFailed: UntranslatedL10n.noticeActionDoneReplyFailedTitle
         case .replyWithheld: UntranslatedL10n.noticeReplyWithheldTitle
         case .aiBudgetReached: UntranslatedL10n.noticeAiBudgetReachedTitle
         case .aiCategoryPaused(let category, let pauseUntil): SpiralNotice.categoryPausedTitle(category, pauseUntil: pauseUntil)
@@ -123,10 +132,10 @@ struct SpiralNoticeRoomTimelineView: View {
         case .introSuggestion: UntranslatedL10n.noticeIntroSuggestionTitle
         case .summaryMovedToDM: UntranslatedL10n.noticeSummaryMovedTitle
         case .recordingMovedToDM: UntranslatedL10n.noticeRecordingMovedTitle
-        case .relayedToOwner(_, let fromUserID, _):
-            Self.relayedTitle(fromUserID: fromUserID,
-                              ownUserID: context?.viewState.ownUserID,
-                              displayName: relayedSenderName(fromUserID))
+        case .relayedToOwner(_, let fromUserID, _, _):
+            SpiralNotice.relayedTitle(fromUserID: fromUserID,
+                                      ownUserID: context?.viewState.ownUserID,
+                                      displayName: relayedSenderName(fromUserID))
         case .aiConsentNeeded: Self.aiConsentTitle(readerAllowsAI: readerAllowsAI)
         }
     }
@@ -149,8 +158,12 @@ struct SpiralNoticeRoomTimelineView: View {
             UntranslatedL10n.noticeAppleLinkedBody
         case .googleLinked:
             UntranslatedL10n.noticeGoogleLinkedBody
+        case .phoneNumberMoved:
+            UntranslatedL10n.noticePhoneNumberMovedBody
         case .replyFailed:
             UntranslatedL10n.noticeReplyFailedBody
+        case .actionDoneReplyFailed:
+            UntranslatedL10n.noticeActionDoneReplyFailedBody
         case .replyWithheld:
             UntranslatedL10n.noticeReplyWithheldBody
         // The end of the limit's window, named by weekday and date: the card stays in the timeline.
@@ -170,7 +183,7 @@ struct SpiralNoticeRoomTimelineView: View {
         case .recordingMovedToDM:
             UntranslatedL10n.noticeRecordingMovedBody
         // The note, then where it was said: the room by name, never its ID.
-        case .relayedToOwner(let note, _, let roomID):
+        case .relayedToOwner(let note, _, _, let roomID):
             "\(note)\n\n\(Self.relayedRoomLine(roomName: context?.viewState.roomNameForIDResolver?(roomID)))"
         case .aiConsentNeeded(let agentDisplayName):
             Self.aiConsentBody(agentName: Self.liveName(sender: timelineItem.sender, fallback: agentDisplayName),
@@ -183,25 +196,29 @@ struct SpiralNoticeRoomTimelineView: View {
         subtitle.components(separatedBy: "\n\n")
     }
     
+    private var readerAllowsAI: Bool {
+        rowContext.spiralReaderAI == .allowed
+    }
+    
     /// The title agrees with the body (operator, 2026-12-08): a reader who
     /// has allowed AI is not told that replies need it.
-    static func aiConsentTitle(readerAllowsAI: Bool?) -> String {
-        readerAllowsAI == true
+    static func aiConsentTitle(readerAllowsAI: Bool) -> String {
+        readerAllowsAI
             ? UntranslatedL10n.noticeAiConsentNeededAllowedTitle
             : UntranslatedL10n.noticeAiConsentNeededTitle
     }
 
     /// Decision 150. Someone who has allowed AI since — or anyone else reading
     /// the room who has — is not asked to; a failed read still offers the way.
-    static func aiConsentBody(agentName: String, readerAllowsAI: Bool?) -> String {
-        readerAllowsAI == true
+    static func aiConsentBody(agentName: String, readerAllowsAI: Bool) -> String {
+        readerAllowsAI
             ? UntranslatedL10n.noticeAiConsentNeededAllowedBody(agentName)
             : UntranslatedL10n.noticeAiConsentNeededBody(agentName)
     }
 
     /// The visible action under a card's text; nil for the cards whose tile alone opens something.
     private var actionTitle: String? {
-        guard case .aiConsentNeeded = timelineItem.notice.kind, readerAllowsAI != true else { return nil }
+        guard case .aiConsentNeeded = timelineItem.notice.kind, !readerAllowsAI else { return nil }
         return UntranslatedL10n.noticeAiConsentNeededAction
     }
     
@@ -209,9 +226,9 @@ struct SpiralNoticeRoomTimelineView: View {
     private var isActionable: Bool {
         switch timelineItem.notice.kind {
         case .referralJoined, .introSuggestion: true
-        case .relayedToOwner(_, let fromUserID, _): fromUserID != context?.viewState.ownUserID
-        case .aiConsentNeeded: readerAllowsAI != true
-        case .welcome, .phraseChanged, .appleLinked, .googleLinked, .replyFailed, .replyWithheld, .aiBudgetReached, .aiCategoryPaused, .messagePassedToOwner,
+        case .relayedToOwner(_, let fromUserID, _, _): fromUserID != context?.viewState.ownUserID
+        case .aiConsentNeeded: rowContext.spiralReaderAI == .notAllowed
+        case .welcome, .phraseChanged, .appleLinked, .googleLinked, .phoneNumberMoved, .replyFailed, .actionDoneReplyFailed, .replyWithheld, .aiBudgetReached, .aiCategoryPaused, .messagePassedToOwner,
              .summaryMovedToDM, .recordingMovedToDM: false
         }
     }
@@ -229,14 +246,6 @@ struct SpiralNoticeRoomTimelineView: View {
         return UntranslatedL10n.noticeReferralJoinedHint
     }
     
-    /// "From you", "From Bob" — or the MXID until their name is known.
-    static func relayedTitle(fromUserID: String, ownUserID: String?, displayName: String?) -> String {
-        if fromUserID == ownUserID {
-            return UntranslatedL10n.noticeRelayedToOwnerTitleYou
-        }
-        return UntranslatedL10n.noticeRelayedToOwnerTitle(displayName ?? fromUserID)
-    }
-    
     /// A room the owner is in has a name here; the visitor's DM with the
     /// assistant, where most notes come from, has none.
     static func relayedRoomLine(roomName: String?) -> String {
@@ -248,7 +257,7 @@ struct SpiralNoticeRoomTimelineView: View {
     
     /// Someone other than the owner whose note this is; nil for every other card.
     private var relayedFromUserID: String? {
-        guard case .relayedToOwner(_, let fromUserID, _) = timelineItem.notice.kind,
+        guard case .relayedToOwner(_, let fromUserID, _, _) = timelineItem.notice.kind,
               fromUserID != context?.viewState.ownUserID else {
             return nil
         }
@@ -264,12 +273,6 @@ struct SpiralNoticeRoomTimelineView: View {
         return relayedSender.displayName
     }
     
-    private func resolveReaderAllowsAI() async {
-        guard case .aiConsentNeeded = timelineItem.notice.kind,
-              let resolver = context?.viewState.spiralAIConsentResolver else { return }
-        readerAllowsAI = await resolver()
-    }
-
     private func resolveRelayedSender() async {
         guard let userID = relayedFromUserID, relayedSenderName(userID) == nil,
               let name = await context?.viewState.spiralDisplayNameResolver?(userID) else {
@@ -297,10 +300,10 @@ struct SpiralNoticeRoomTimelineView: View {
             return
         case .referralJoined(let joinedUserID, _): userID = joinedUserID
         case .introSuggestion(let candidateAgentID, _, _): userID = candidateAgentID
-        case .relayedToOwner(_, let fromUserID, _):
+        case .relayedToOwner(_, let fromUserID, _, _):
             guard isActionable else { return }
             userID = fromUserID
-        case .welcome, .phraseChanged, .appleLinked, .googleLinked, .replyFailed, .replyWithheld, .aiBudgetReached, .aiCategoryPaused, .messagePassedToOwner,
+        case .welcome, .phraseChanged, .appleLinked, .googleLinked, .phoneNumberMoved, .replyFailed, .actionDoneReplyFailed, .replyWithheld, .aiBudgetReached, .aiCategoryPaused, .messagePassedToOwner,
              .summaryMovedToDM, .recordingMovedToDM:
             return
         }
@@ -341,8 +344,14 @@ struct SpiralNoticeRoomTimelineView_Previews: PreviewProvider, TestablePreview, 
         notice(#"{"kind":"google_linked"}"#)
             .previewDisplayName("Google linked")
             .previewLayout(.sizeThatFits)
+        notice(#"{"kind":"phone_number_moved"}"#)
+            .previewDisplayName("Phone number moved")
+            .previewLayout(.sizeThatFits)
         notice(#"{"kind":"reply_failed"}"#)
             .previewDisplayName("Reply failed")
+            .previewLayout(.sizeThatFits)
+        notice(#"{"kind":"action_done_reply_failed"}"#)
+            .previewDisplayName("Done, reply failed")
             .previewLayout(.sizeThatFits)
         notice(#"{"kind":"reply_withheld"}"#)
             .previewDisplayName("Reply withheld")

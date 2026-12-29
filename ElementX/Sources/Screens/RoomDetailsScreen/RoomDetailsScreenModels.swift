@@ -23,6 +23,7 @@ enum RoomDetailsScreenViewModelAction: Equatable {
     case leftRoom
     case requestEditDetailsPresentation
     case requestPollsHistoryPresentation
+    case requestImagePacksPresentation
     case requestRolesAndPermissionsPresentation
     case startCall(isVoiceCall: Bool)
     case displayPinnedEventsTimeline
@@ -39,6 +40,7 @@ enum RoomDetailsScreenViewModelAction: Equatable {
 
 struct DMRecipientInfo {
     var member: RoomMemberDetails
+    var permalink: URL?
     var verificationState: UserIdentityVerificationState?
 }
 
@@ -163,9 +165,7 @@ struct RoomDetailsScreenViewState: BindableState {
         if dmUserID == nil, canInviteUsers {
             shortcuts.append(.invite)
         }
-        if let permalink = dmRecipientInfo?.member.permalink {
-            shortcuts.append(.share(link: permalink))
-        } else if let permalink {
+        if let permalink = dmRecipientInfo?.permalink ?? permalink {
             shortcuts.append(.share(link: permalink))
         }
         return shortcuts
@@ -288,6 +288,7 @@ enum RoomDetailsScreenViewAction {
     case processToggleMuteNotifications
     case displayAvatar(URL)
     case processTapPolls
+    case processTapImagePacks
     case toggleFavourite(isFavourite: Bool)
     case processTapRolesAndPermissions
     case processTapSecurityAndPrivacy

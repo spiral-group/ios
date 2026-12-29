@@ -13,6 +13,7 @@
 
 import Combine
 import Compound
+import MatrixRustSDK
 import SpiralTokens
 import SwiftUI
 
@@ -99,6 +100,8 @@ struct CallMotionLabCallSetup: Equatable {
     var isMyCameraOn = true
     var isTheirCameraOn = true
     var isMuted = false
+    /// You are the one who speaks (`-SpiralCallMotionLabYouSpeak YES`), for your own picture's corner tile.
+    var doYouSpeak = false
     var agent = AgentState.speaking
     /// Starts with your picture large, as after a tap on the corner tile.
     var isSwapped = false
@@ -112,9 +115,11 @@ struct CallMotionLabCallSetup: Equatable {
         setup.isVideo = defaults.bool(forKey: "SpiralCallMotionLabCallVideo")
         let count = defaults.integer(forKey: "SpiralCallMotionLabGroupCount")
         setup.groupCount = [3, 4, 6, 8, 12].contains(count) ? count : 4
-        setup.isMyCameraOn = defaults.object(forKey: "SpiralCallMotionLabMyCamera") as? Bool ?? true
-        setup.isTheirCameraOn = defaults.object(forKey: "SpiralCallMotionLabTheirCamera") as? Bool ?? true
+        // `bool(forKey:)` reads a launch argument's `NO`, which is a string; without one the cameras are on.
+        setup.isMyCameraOn = defaults.object(forKey: "SpiralCallMotionLabMyCamera") == nil || defaults.bool(forKey: "SpiralCallMotionLabMyCamera")
+        setup.isTheirCameraOn = defaults.object(forKey: "SpiralCallMotionLabTheirCamera") == nil || defaults.bool(forKey: "SpiralCallMotionLabTheirCamera")
         setup.isMuted = defaults.bool(forKey: "SpiralCallMotionLabMuted")
+        setup.doYouSpeak = defaults.bool(forKey: "SpiralCallMotionLabYouSpeak")
         setup.agent = AgentState(rawValue: defaults.string(forKey: "SpiralCallMotionLabAgentState") ?? "") ?? .speaking
         setup.isSwapped = defaults.bool(forKey: "SpiralCallMotionLabSwapped")
         setup.isPictureDim = defaults.string(forKey: "SpiralCallMotionLabCallPicture") == "Dim"
@@ -248,13 +253,14 @@ enum CallMotionLabCallModel {
         let model = NativeCallScreenViewModel(session: NativeCallSession(rtcSession: rtcSession,
                                                                          isRoomEncrypted: true,
                                                                          notifyRoom: true,
-                                                                         configuration: .init(media: setup.isVideo ? .video : .audio, scope: scope),
+                                                                         configuration: .init(media: setup.isVideo ? .video : .audio, scope: scope,
+                                                                                              chat: .init(joined: [me, agent], hinted: [])),
+                                                                         ownAgents: .read(agents: [agent]),
                                                                          transport: transport),
                                               callKitService: CallKitServiceMock(.init()),
                                               agentCenter: NativeAgentCenterController(agentPlatformService: nil,
                                                                                        roomID: "!lab:example.org",
-                                                                                       roomMemberMxids: { [] },
-                                                                                       inviteAgent: { _ in false }),
+                                                                                       room: .none),
                                               appMediator: AppMediatorMock(.init()),
                                               audioRouting: .inert,
                                               mediaProvider: look.mediaProvider,
@@ -264,15 +270,15 @@ enum CallMotionLabCallModel {
                                               scope: scope,
                                               roomAvatar: .heroes([setup.kind == .assistant
                                                       ? UserProfile(userID: agent, displayName: roomName, avatarURL: look.avatarURL)
-                                                      : UserProfile(userID: person, displayName: roomName)]))
+                                                      : UserProfile(userID: person, displayName: roomName)]),
+                                              myLanguageStore: .onDevice(of: nil))
 
         var state = model.state
         state.callState = .connected
         state.callConnectedAt = Date(timeIntervalSinceNow: -42)
         state.isMicrophoneEnabled = !setup.isMuted
         state.isCameraEnabled = setup.isVideo && setup.isMyCameraOn
-        state.agentCenter.isAvailable = true
-        state.agentCenter.isConfigured = true
+        state.agentCenter = NativeCallScreen_Previews.agentCenter()
         state.bindings.isSelfVideoLarge = setup.isSwapped
 
         let hasAgent = setup.kind == .assistant || setup.kind == .joined || setup.agent != .none
@@ -286,7 +292,7 @@ enum CallMotionLabCallModel {
         case .group: people = (1..<setup.groupCount).map { ("@p\($0):example.org", groupNames[($0 - 1) % groupNames.count]) }
         }
 
-        var participants = [NativeCallScreen_Previews.participant(me, isLocal: true, isMuted: setup.isMuted)]
+        var participants = [NativeCallScreen_Previews.participant(me, isSpeaking: setup.doYouSpeak, isLocal: true, isMuted: setup.isMuted)]
         participants += people.enumerated().map { index, person in
             NativeCallScreen_Previews.participant(person.id, isSpeaking: index == 0 && !speaking, isMuted: index == 2)
         }
@@ -297,18 +303,17 @@ enum CallMotionLabCallModel {
         if hasAgent {
             participants.append(NativeCallScreen_Previews.participant(agent, role: .agent, isSpeaking: speaking))
             profiles[agent] = .init(displayName: look.displayName, avatarURL: look.avatarURL)
-            state.agentClaims.documents = [agent: claim(agentState)]
-            state.agentClaims.speaking = speaking ? [agent] : []
+            var documents = [agent: claim(agentState)]
             // One's own agent has a session one controls; someone else's has none on this device.
             if setup.isAgentMine || agentState == .error {
-                state.agentCenter = NativeAgentCenterSnapshot(isConfigured: true, isAvailable: true, isLoading: false,
-                                                              sessions: [session(agent: agent, isFailed: agentState == .error)])
+                state.agentCenter = NativeCallScreen_Previews.agentCenter(ofSessions: [session(agent: agent, isFailed: agentState == .error)])
             }
             if setup.hasSecondAgent {
                 participants.append(NativeCallScreen_Previews.participant(secondAgent, role: .agent, isSpeaking: false))
                 profiles[secondAgent] = .init(displayName: "Mira Testova · assistant")
-                state.agentClaims.documents[secondAgent] = .make()
+                documents[secondAgent] = .make()
             }
+            state.setAgents(.make(participants: participants, documents: documents, speaking: speaking ? [agent] : []))
         }
         state.participants = participants
         state.memberProfiles = profiles
@@ -328,28 +333,26 @@ enum CallMotionLabCallModel {
         return model
     }
 
-    private static func claim(_ state: CallMotionLabCallSetup.AgentState) -> SpiralAgentStateReader.AgentClaim {
+    private static func claim(_ state: CallMotionLabCallSetup.AgentState) -> SpiralAgentState {
         switch state {
         case .none, .listening, .speaking: .make(conversation: true)
         case .waiting: .make(conversation: true, callGate: .waiting)
         case .translating: .make(translation: .producing("en", speakers: ["@bob:example.org"]))
-        case .paused: .make(translation: .init(isActive: false, style: nil, source: .override, forLanguage: "en", pocket: nil, owner: nil,
-                                               lanes: [], stoppedReason: .translationPaused))
+        case .paused: .make(translation: .make(isActive: false, source: .override, forLanguage: "en", stoppedReason: .translationPaused))
         case .notes: .make(recording: true, summaryArmed: true)
         case .recording, .error: .make(recording: true)
         case .leaving: .make(conversation: true, lifecycle: .leaving)
         }
     }
 
-    private static func session(agent: String, isFailed: Bool) -> NativeAgentCenterSession {
-        NativeAgentCenterSession(sessionID: "lab-session",
-                                 agentMxid: agent,
-                                 canControl: true,
-                                 isEnding: false,
-                                 recording: .init(isEnabled: true, revision: 1, delivery: isFailed ? .failed : .notArmed, isStopped: false),
-                                 summary: .init(isEnabled: isFailed, revision: 1, delivery: isFailed ? .failed : .notArmed, isStopped: false),
-                                 translation: .unknown,
-                                 conversation: .unknown)
+    private static func session(agent: String, isFailed: Bool) -> NativeAgentCenterFixture.Session {
+        var session = NativeCallScreen_Previews.session("lab-session", of: agent, isRecording: true)
+        if isFailed {
+            session.recording.delivery = "failed"
+            session.summary.isEnabled = true
+            session.summary.delivery = "failed"
+        }
+        return session
     }
 }
 
@@ -380,7 +383,7 @@ final class CallMotionLabVideoRenderer: NativeCallVideoRendering {
         false
     }
 
-    func pictureInPictureVideoView(for source: NativeCallVideoSource) -> UIView? {
+    func pictureInPictureVideoView(for source: NativeCallVideoSource, onDrawingChange: @escaping (Bool) -> Void) -> UIView? {
         nil
     }
 

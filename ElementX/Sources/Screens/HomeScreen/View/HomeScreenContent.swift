@@ -11,6 +11,7 @@ import SpiralComponents // AGENT-PLATFORM (Brief 0083)
 import SwiftUI
 
 struct HomeScreenContent: View {
+    @Environment(\.offersTabLongPress) private var offersTabLongPress // AGENT-PLATFORM (1.0.5, Q9 group 5)
     @ObservedObject var context: HomeScreenViewModel.Context
     let scrollViewAdapter: ScrollViewAdapter
     
@@ -112,21 +113,30 @@ struct HomeScreenContent: View {
     @ViewBuilder
     private var topSection: some View {
         // An empty VStack causes glitches within the room list
-        if shouldShowFiltersRow || context.viewState.shouldShowBanner { // AGENT-PLATFORM (Brief 0083)
+        if shouldShowFiltersRow || context.viewState.shouldShowBanner || showsMultiAccountGestureBanner { // AGENT-PLATFORM (Brief 0083; 1.0.5, Q9 group 5)
             VStack(spacing: 0) {
                 if shouldShowFiltersRow { // AGENT-PLATFORM (Brief 0083)
                     RoomListFiltersView(state: $context.filtersState)
                 }
                 
+                // AGENT-PLATFORM (Element X 26.12.3 sync): Spiral's banners keep their own blocks and margins. (1.0.5, Q9
+                // group 5) Chats has no avatar to swipe, so the gesture banner teaches the long press on the Settings tab.
                 if case let .show(state) = context.viewState.securityBannerMode {
                     HomeScreenRecoveryKeyConfirmationBanner(state: state, context: context)
                 } else if context.viewState.shouldShowNewSoundBanner {
                     HomeScreenNewSoundBanner { context.send(viewAction: .dismissNewSoundBanner) }
+                } else if showsMultiAccountGestureBanner {
+                    HomeScreenMultiAccountGestureBanner { context.send(viewAction: .dismissMultiAccountGestureBanner) }
                 }
             }
             .background(Color.compound.bgCanvasDefault)
             .readHeight($topSectionHeight)
         }
+    }
+    
+    // AGENT-PLATFORM (1.0.5, Q9 group 5): follows the layout, so a size-class change (split view) shows or hides it.
+    private var showsMultiAccountGestureBanner: Bool {
+        context.viewState.showsMultiAccountGestureBanner(offersTabLongPress: offersTabLongPress)
     }
     
     // AGENT-PLATFORM (Brief 0083): the filter menu is in the bar; the list shows the tokens only while filtering.

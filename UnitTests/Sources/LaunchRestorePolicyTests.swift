@@ -4,6 +4,7 @@
 
 @testable import Spiral
 import Testing
+import UIKit
 
 struct LaunchRestorePolicyTests {
     @Test
@@ -35,5 +36,22 @@ struct LaunchRestorePolicyTests {
     @Test(arguments: [AppCoordinatorStateMachine.State.restoringSession, .running])
     func startDoesNothingAfterAnEarlyRestore(state: AppCoordinatorStateMachine.State) {
         #expect(LaunchRestorePolicy.startEvent(state: state, hasAccounts: true) == nil)
+    }
+    
+    // MARK: - The cached rooms (1.0.5)
+    
+    @Test(arguments: [UIScene.ActivationState.foregroundInactive, .foregroundActive])
+    func aForegroundLaunchWaitsForItsCachedRooms(state: UIScene.ActivationState) {
+        #expect(LaunchRestorePolicy.waitsForCachedRooms(sceneStates: [state], isCallInProgress: false))
+    }
+    
+    @Test
+    func aCallNeverWaitsForCachedRooms() {
+        #expect(!LaunchRestorePolicy.waitsForCachedRooms(sceneStates: [.foregroundActive], isCallInProgress: true))
+    }
+    
+    @Test(arguments: [[], [UIScene.ActivationState.background], [.unattached]])
+    func aBackgroundLaunchDoesNotWaitForCachedRooms(states: [UIScene.ActivationState]) {
+        #expect(!LaunchRestorePolicy.waitsForCachedRooms(sceneStates: states, isCallInProgress: false))
     }
 }

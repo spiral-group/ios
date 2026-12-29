@@ -2,9 +2,9 @@
 // Copyright 2026 the Spiral authors. AGPL-3.0-or-later.
 //
 // AGENT-PLATFORM: feed (Brief 0082). The Feed tab, second after Chats (D-P9),
-// in the split shell of the Spaces and Agents tabs. Latest is the root; a
-// post, Activity and the notices push on the same stack (as the Agents tab's
-// details do); an author, the composer (lane I2), the chat picker of a share,
+// in the split shell of the Spaces and Agents tabs. Latest is the list; a
+// post, Activity and the notices are its pages, which open by the rule of
+// `TabColumns`; an author, the composer (lane I2), the chat picker of a share,
 // a report (lane I3) and who liked a post (lane I5) open as sheets; a report
 // from the author sheet opens over it, and a person in who-liked opens in
 // that sheet. Cross-tab moves (a chat with the author) bubble up. The tab's
@@ -25,12 +25,12 @@ enum FeedTabFlowCoordinatorAction {
 class FeedTabFlowCoordinator: FlowCoordinatorProtocol {
     private let flowParameters: CommonFlowParameters
     private let navigationSplitCoordinator: NavigationSplitCoordinator
-    private let sidebarNavigationStackCoordinator: NavigationStackCoordinator
+    private let columns: TabColumns
 
     enum State: StateType {
         /// The state machine hasn't started.
         case initial
-        /// Latest, with any posts pushed over it.
+        /// Latest, with any pages open beside it, or over it in one column.
         case feed
         /// The author sheet is presented.
         case authorSheet
@@ -66,6 +66,8 @@ class FeedTabFlowCoordinator: FlowCoordinatorProtocol {
     private var cancellables: Set<AnyCancellable> = []
     /// Over the session's store, shared by every feed screen: a like one at a time across them.
     private var engagement: FeedEngagementController?
+    /// The screen the sheet shown was opened from: a post opened in it opens as from there.
+    private weak var sheetOpener: (any CoordinatorProtocol)?
 
     private let actionsSubject: PassthroughSubject<FeedTabFlowCoordinatorAction, Never> = .init()
     var actionsPublisher: AnyPublisher<FeedTabFlowCoordinatorAction, Never> {
@@ -87,8 +89,7 @@ class FeedTabFlowCoordinator: FlowCoordinatorProtocol {
         self.navigationSplitCoordinator = navigationSplitCoordinator
         self.flowParameters = flowParameters
 
-        sidebarNavigationStackCoordinator = NavigationStackCoordinator(navigationSplitCoordinator: navigationSplitCoordinator)
-        navigationSplitCoordinator.setSidebarCoordinator(sidebarNavigationStackCoordinator)
+        columns = TabColumns(navigationSplitCoordinator: navigationSplitCoordinator)
 
         stateMachine = .init(state: .initial)
         configureStateMachine()
@@ -104,10 +105,10 @@ class FeedTabFlowCoordinator: FlowCoordinatorProtocol {
             // A link or a push always lands on the post right above Latest, so back returns to the tab root; a comment
             // or reply push opens it at its comment, as an Activity entry does.
             clearRoute(animated: false)
-            pushPost(postID: postID, post: nil, focusedCommentID: commentID)
+            openPost(postID: postID, post: nil, focusedCommentID: commentID, from: nil)
         case .feedNotices:
             clearRoute(animated: false)
-            pushNotices()
+            openNotices(from: nil)
         default:
             break
         }
@@ -117,7 +118,7 @@ class FeedTabFlowCoordinator: FlowCoordinatorProtocol {
         if [.authorSheet, .composerSheet, .shareSheet, .reportSheet, .likersSheet].contains(stateMachine.state) {
             navigationSplitCoordinator.setSheetCoordinator(nil, animated: animated)
         }
-        sidebarNavigationStackCoordinator.popToRoot(animated: animated)
+        columns.closeAll(animated: animated)
     }
 
     // MARK: - State machine
@@ -174,11 +175,12 @@ class FeedTabFlowCoordinator: FlowCoordinatorProtocol {
 
     /// A sheet asked for while the state allows none (a double tap, a sheet
     /// already up or closing) is dropped here rather than reaching the error handler.
-    func present(_ event: Event, userInfo: Any? = nil) {
+    func present(_ event: Event, userInfo: Any? = nil, from opener: (any CoordinatorProtocol)?) {
         guard Self.nextState(from: stateMachine.state, on: event) != nil else {
             MXLog.info("Ignoring \(event) in \(stateMachine.state)")
             return
         }
+        sheetOpener = opener
         stateMachine.tryEvent(event, userInfo: userInfo)
     }
 
@@ -201,7 +203,7 @@ class FeedTabFlowCoordinator: FlowCoordinatorProtocol {
         // The agent-platform service is optional on the session: degrade to the
         // placeholder like the Agents tab, so the split layout stays intact.
         guard case let (feedService, engagement)? = feed() else {
-            sidebarNavigationStackCoordinator.setRootCoordinator(PlaceholderScreenCoordinator(hideBrandChrome: flowParameters.userSession.userSettings.app.hideBrandChrome))
+            columns.setList(PlaceholderScreenCoordinator(hideBrandChrome: flowParameters.userSession.userSettings.app.hideBrandChrome))
             return
         }
 
@@ -211,25 +213,25 @@ class FeedTabFlowCoordinator: FlowCoordinatorProtocol {
                                                                   mediaProvider: flowParameters.userSession.mediaProvider,
                                                                   userIndicatorController: flowParameters.userIndicatorController))
         coordinator.actionsPublisher
-            .sink { [weak self] action in
+            .sink { [weak self, weak coordinator] action in
                 guard let self else { return }
                 switch action {
                 case .openPost(let post):
-                    pushPost(postID: post.id, post: post)
+                    openPost(postID: post.id, post: post, from: coordinator)
                 case .openAuthor(let author):
-                    present(.presentAuthor, userInfo: author)
+                    present(.presentAuthor, userInfo: author, from: coordinator)
                 case .compose:
-                    present(.presentComposer)
+                    present(.presentComposer, from: coordinator)
                 case .openOwnPosts:
-                    present(.presentAuthor, userInfo: ownAuthor)
+                    present(.presentAuthor, userInfo: ownAuthor, from: coordinator)
                 case .share(let post):
-                    present(.presentShare, userInfo: post)
+                    present(.presentShare, userInfo: post, from: coordinator)
                 case .report(let target):
-                    present(.presentReport, userInfo: target)
+                    present(.presentReport, userInfo: target, from: coordinator)
                 case .openActivity:
-                    pushActivity()
+                    openActivity(from: coordinator)
                 case .openLikers(let postID):
-                    present(.presentLikers, userInfo: postID)
+                    present(.presentLikers, userInfo: postID, from: coordinator)
                 case .published(let post):
                     showPublished(post)
                 }
@@ -237,13 +239,13 @@ class FeedTabFlowCoordinator: FlowCoordinatorProtocol {
             .store(in: &cancellables)
 
         // The badges are read when the sync stream is first ready, and on `feed.activity` / `feed.notice`.
-        sidebarNavigationStackCoordinator.setRootCoordinator(coordinator)
+        columns.setList(coordinator) { [weak coordinator] in coordinator?.setOpenPost(id: $0) }
     }
 
     /// A second ask for the post on top (a double tap, or the post opened again from its author's sheet) is dropped.
-    private func pushPost(postID: String, post: FeedPost?, focusedCommentID: String? = nil) {
+    private func openPost(postID: String, post: FeedPost?, focusedCommentID: String? = nil, from opener: (any CoordinatorProtocol)?) {
         guard case let (feedService, engagement)? = feed(),
-              (sidebarNavigationStackCoordinator.stackCoordinators.last as? FeedPostScreenCoordinator)?.postID != postID else { return }
+              !columns.isInFront(from: opener, where: { ($0 as? FeedPostScreenCoordinator)?.postID == postID }) else { return }
 
         let coordinator = FeedPostScreenCoordinator(parameters: .init(postID: postID,
                                                                       post: post,
@@ -254,26 +256,26 @@ class FeedTabFlowCoordinator: FlowCoordinatorProtocol {
                                                                       mediaProvider: flowParameters.userSession.mediaProvider,
                                                                       userIndicatorController: flowParameters.userIndicatorController))
         coordinator.actionsPublisher
-            .sink { [weak self] action in
+            .sink { [weak self, weak coordinator] action in
                 guard let self else { return }
                 switch action {
                 case .openAuthor(let author):
-                    present(.presentAuthor, userInfo: author)
+                    present(.presentAuthor, userInfo: author, from: coordinator)
                 case .deleted:
-                    sidebarNavigationStackCoordinator.pop()
+                    columns.close(coordinator)
                 case .share(let post):
-                    present(.presentShare, userInfo: post)
+                    present(.presentShare, userInfo: post, from: coordinator)
                 case .report(let target):
-                    present(.presentReport, userInfo: target)
+                    present(.presentReport, userInfo: target, from: coordinator)
                 case .openNotices:
-                    pushNotices()
+                    openNotices(from: coordinator)
                 case .openLikers(let postID):
-                    present(.presentLikers, userInfo: postID)
+                    present(.presentLikers, userInfo: postID, from: coordinator)
                 }
             }
             .store(in: &cancellables)
 
-        sidebarNavigationStackCoordinator.push(coordinator)
+        columns.open(coordinator, from: opener, itemID: postID)
     }
 
     private func presentAuthorSheet(_ author: FeedAuthor) {
@@ -305,7 +307,7 @@ class FeedTabFlowCoordinator: FlowCoordinatorProtocol {
                     actionsSubject.send(.openRoom(roomID: roomID))
                 case .openPost(let post):
                     navigationSplitCoordinator.setSheetCoordinator(nil)
-                    pushPost(postID: post.id, post: post)
+                    openPost(postID: post.id, post: post, from: sheetOpener)
                 case .report(let target):
                     presentReport(target, over: stackCoordinator)
                 case .dismiss:
@@ -318,27 +320,27 @@ class FeedTabFlowCoordinator: FlowCoordinatorProtocol {
 
     // MARK: - Activity and who liked (lane I5)
 
-    /// Activity pushes over Latest; a second ask while it is on top is dropped.
-    private func pushActivity() {
+    /// A second ask for Activity while it is on top is dropped.
+    private func openActivity(from opener: (any CoordinatorProtocol)?) {
         guard case let (feedService, engagement)? = feed(),
-              !(sidebarNavigationStackCoordinator.stackCoordinators.last is FeedActivityScreenCoordinator) else { return }
+              !columns.isInFront(from: opener, where: { $0 is FeedActivityScreenCoordinator }) else { return }
 
         let coordinator = FeedActivityScreenCoordinator(parameters: .init(feedService: feedService,
                                                                           store: engagement.store,
                                                                           mediaProvider: flowParameters.userSession.mediaProvider,
                                                                           userIndicatorController: flowParameters.userIndicatorController))
         coordinator.actionsPublisher
-            .sink { [weak self] action in
+            .sink { [weak self, weak coordinator] action in
                 switch action {
                 case .openPost(let postID, let commentID):
-                    self?.pushPost(postID: postID, post: nil, focusedCommentID: commentID)
+                    self?.openPost(postID: postID, post: nil, focusedCommentID: commentID, from: coordinator)
                 case .openNotices:
-                    self?.pushNotices()
+                    self?.openNotices(from: coordinator)
                 }
             }
             .store(in: &cancellables)
 
-        sidebarNavigationStackCoordinator.push(coordinator)
+        columns.open(coordinator, from: opener)
     }
 
     /// Who liked a post; a person opens in the same sheet, with their own actions.
@@ -376,24 +378,24 @@ class FeedTabFlowCoordinator: FlowCoordinatorProtocol {
 
     // MARK: - Notices and reports (lane I3 on B4)
 
-    /// The notices push over Latest; a second ask while they are on top is dropped.
-    private func pushNotices() {
+    /// A second ask for the notices while they are on top is dropped.
+    private func openNotices(from opener: (any CoordinatorProtocol)?) {
         guard case let (feedService, engagement)? = feed(),
-              !(sidebarNavigationStackCoordinator.stackCoordinators.last is FeedNoticesScreenCoordinator) else { return }
+              !columns.isInFront(from: opener, where: { $0 is FeedNoticesScreenCoordinator }) else { return }
 
         let coordinator = FeedNoticesScreenCoordinator(parameters: .init(feedService: feedService,
                                                                          store: engagement.store,
                                                                          userIndicatorController: flowParameters.userIndicatorController))
         coordinator.actionsPublisher
-            .sink { [weak self] action in
+            .sink { [weak self, weak coordinator] action in
                 switch action {
                 case .openPost(let postID):
-                    self?.pushPost(postID: postID, post: nil)
+                    self?.openPost(postID: postID, post: nil, from: coordinator)
                 }
             }
             .store(in: &cancellables)
 
-        sidebarNavigationStackCoordinator.push(coordinator)
+        columns.open(coordinator, from: opener)
     }
 
     private func presentReportSheet(_ target: FeedReportTarget) {
@@ -503,7 +505,8 @@ class FeedTabFlowCoordinator: FlowCoordinatorProtocol {
         guard let feedService = flowParameters.userSession.agentPlatformService?.feed else { return }
 
         let stackCoordinator = NavigationStackCoordinator()
-        let source = FeedShareForwardingSource(postID: post.id, feedService: feedService)
+        let source = FeedShareForwardingSource(postID: post.id, feedService: feedService,
+                                               ownServerName: SpiralServiceAccount.serverName(of: flowParameters.userSession.clientProxy.userID) ?? "")
         let coordinator = MessageForwardingScreenCoordinator(parameters: .init(forwardingPayload: source,
                                                                                userSession: flowParameters.userSession,
                                                                                roomSummaryProvider: flowParameters.userSession.clientProxy.alternateRoomSummaryProvider,
@@ -547,17 +550,17 @@ class FeedTabFlowCoordinator: FlowCoordinatorProtocol {
 
     /// A visible post is in Latest, which reads it in; one held for review is
     /// not, so its author lands on it, with the notice and Delete. So does one
-    /// the filter marked sensitive, to read why (decision 278).
+    /// the filter marked sensitive, to read why (decision 278). It comes by itself, so over what is read meanwhile.
     private func showPublished(_ post: FeedPost) {
         switch post.state {
         case .visible where post.content.isSensitive:
-            pushPost(postID: post.id, post: post)
+            openPost(postID: post.id, post: post, from: nil)
         case .visible:
             flowParameters.userIndicatorController.submitIndicator(UserIndicator(type: .toast,
                                                                                  title: UntranslatedL10n.screenFeedComposerPosted,
                                                                                  icon: \.checkCircle))
         case .held, .removed, .hiddenAuthor, .other:
-            pushPost(postID: post.id, post: post)
+            openPost(postID: post.id, post: post, from: nil)
         }
     }
 }

@@ -13,15 +13,16 @@ struct MediaUploadPreviewScreenCoordinatorParameters {
     let mediaURLs: [URL]
     let caption: NSAttributedString?
     let title: String?
-    let imageDrawingEnabled: Bool
     let mediaUploadingPreprocessor: MediaUploadingPreprocessor
-    let timelineController: TimelineControllerProtocol
+    /// The senders the media goes through one after the other, e.g. one per room.
+    let mediaSenders: [MediaSenderProtocol]
     let clientProxy: ClientProxyProtocol
     let userIndicatorController: UserIndicatorControllerProtocol
 }
 
 enum MediaUploadPreviewScreenCoordinatorAction {
-    case dismiss
+    /// The screen is done, with how many rooms got at least one of the files, or `nil` when nothing was sent.
+    case dismiss(sentRoomCount: Int?)
 }
 
 final class MediaUploadPreviewScreenCoordinator: CoordinatorProtocol {
@@ -37,9 +38,8 @@ final class MediaUploadPreviewScreenCoordinator: CoordinatorProtocol {
         viewModel = MediaUploadPreviewScreenViewModel(mediaURLs: parameters.mediaURLs,
                                                       caption: parameters.caption,
                                                       title: parameters.title,
-                                                      imageDrawingEnabled: parameters.imageDrawingEnabled,
                                                       mediaUploadingPreprocessor: parameters.mediaUploadingPreprocessor,
-                                                      timelineController: parameters.timelineController,
+                                                      mediaSenders: parameters.mediaSenders,
                                                       clientProxy: parameters.clientProxy,
                                                       userIndicatorController: parameters.userIndicatorController)
     }
@@ -50,8 +50,8 @@ final class MediaUploadPreviewScreenCoordinator: CoordinatorProtocol {
                 guard let self else { return }
                 
                 switch action {
-                case .dismiss:
-                    actionsSubject.send(.dismiss)
+                case .dismiss(let sentRoomCount):
+                    actionsSubject.send(.dismiss(sentRoomCount: sentRoomCount))
                 }
             }
             .store(in: &cancellables)
@@ -59,6 +59,16 @@ final class MediaUploadPreviewScreenCoordinator: CoordinatorProtocol {
     
     func stop() {
         viewModel.stopProcessing()
+    }
+    
+    /// AGENT-PLATFORM (1.0.5): the media is going out.
+    var isSending: Bool {
+        viewModel.isSending
+    }
+    
+    /// AGENT-PLATFORM (1.0.5): what the screen would do, for the root flow coordinator's tests.
+    func sendForTesting(_ viewAction: MediaUploadPreviewScreenViewAction) {
+        viewModel.context.send(viewAction: viewAction)
     }
     
     func toPresentable() -> AnyView {

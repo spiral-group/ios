@@ -146,7 +146,7 @@ struct TimelineControllerReadMarkerTests {
                                             timelineProxy: TimelineProxyMock(.init(timelineItemProvider: provider)),
                                             initialFocussedEventID: nil,
                                             timelineItemFactory: RoomTimelineItemFactory(userID: Self.ownUserID,
-                                                                                         attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder()),
+                                                                                         attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder(), permalinkBuilder: .mock),
                                                                                          stateEventStringBuilder: RoomStateEventStringBuilder(userID: Self.ownUserID)),
                                             mediaProvider: MediaProviderMock(.init()),
                                             userSettings: .mock())

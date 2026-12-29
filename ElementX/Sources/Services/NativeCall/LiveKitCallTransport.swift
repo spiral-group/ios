@@ -2,9 +2,11 @@
 // Copyright 2026 the Spiral authors. AGPL-3.0-or-later.
 //
 
+import AVFoundation
 import Combine
 import Foundation
 import LiveKit
+import enum MatrixRustSDK.SpiralCallLink
 import SwiftUI
 
 // AGENT-PLATFORM (Brief 0063): the only file that touches LiveKit for calls.
@@ -14,13 +16,10 @@ import SwiftUI
 @MainActor
 final class LiveKitCallTransport: NSObject, NativeCallTransportProtocol {
     private let room: Room
-    private let keyProvider: BaseKeyProvider?
-    /// The ring slot our senders encrypt with. `Room.connect` builds a fresh
-    /// `E2EEManager` every time, so the slot is re-applied after each connect
-    /// rather than trusted to survive one.
-    private var senderKeyIndex: Int32 = 0
-    /// Brief 0066 — the quiet original under a translation this device hears.
-    private lazy var ducking = NativeCallOriginalDuckingController(media: LiveKitDuckableMedia(room: room))
+    /// Holds every key and the ring slot our senders encrypt with, and outlives a reconnect; nil in an unencrypted call.
+    let keyProvider: BaseKeyProvider?
+    /// Brief 0066 — how loud each remote audio track plays, the quiet original under a translation among them.
+    private lazy var trackGains = NativeCallTrackGainController(media: LiveKitRemoteAudio(room: room))
 
     private let eventsSubject = PassthroughSubject<NativeCallTransportEvent, Never>()
     var events: AnyPublisher<NativeCallTransportEvent, Never> {
@@ -41,13 +40,22 @@ final class LiveKitCallTransport: NSObject, NativeCallTransportProtocol {
     private nonisolated func send(_ resolveEvent: @escaping @MainActor @Sendable (LiveKitCallTransport) -> NativeCallTransportEvent?) {
         delivery.enqueue { [weak self] in
             guard let self, let event = resolveEvent(self) else { return }
-            ducking.mediaDidChange()
+            trackGains.mediaDidChange()
             eventsSubject.send(event)
         }
     }
 
     var localIdentity: String? {
         room.localParticipant.identity?.stringValue
+    }
+
+    var link: SpiralCallLink {
+        switch room.connectionState {
+        case .connected: .up
+        case .reconnecting: .reconnecting
+        // Torn down, or a new connection: Rust reads either as a reconnect once the call was up.
+        case .connecting, .disconnecting, .disconnected: .connecting
+        }
     }
 
     var isLocalSpeaking: Bool {
@@ -69,11 +77,14 @@ final class LiveKitCallTransport: NSObject, NativeCallTransportProtocol {
     }
 
     var isMicrophoneEnabled: Bool {
-        room.localParticipant.isMicrophoneEnabled()
+        microphone.isEnabled
     }
 
+    // AGENT-PLATFORM (1.0.5): a muted microphone comes back after a full reconnect.
+    private lazy var microphone = makeMicrophoneKeeper()
+
     var isCameraEnabled: Bool {
-        room.localParticipant.isCameraEnabled()
+        cameraStarter.isEnabled
     }
 
     /// The capturer behind our own camera publication, if it is running.
@@ -81,6 +92,32 @@ final class LiveKitCallTransport: NSObject, NativeCallTransportProtocol {
         room.localParticipant.firstCameraPublication?.track
             .flatMap { ($0 as? LocalVideoTrack)?.capturer as? CameraCapturer }
     }
+
+    // AGENT-PLATFORM (1.0.5): the camera keeps sending in the call's window outside the app.
+    /// Every capture start of our camera: a new camera is built here so multitasking access is set before it runs.
+    private lazy var cameraStarter = makeCameraStarter()
+    private var cancellables = Set<AnyCancellable>()
+
+    var canCameraRunOutsideApp: Bool {
+        if let cameraCapturer {
+            return cameraCapturer.isMultitaskingAccessEnabled
+        }
+        return Self.isMultitaskingCameraAccessSupported
+    }
+
+    var isCameraCapturing: Bool {
+        // It is being started again, or waits for the connection: nothing to judge yet.
+        if cameraStarter.isReturning { return true }
+        guard let session = cameraCapturer?.captureSession else { return false }
+        return session.isRunning && !session.isInterrupted
+    }
+
+    /// The capture session of the camera built last, from before it is published: an interruption that lands while
+    /// the publish is on the wire is still ours (the session applies it once the camera is on).
+    private weak var cameraCaptureSession: AVCaptureSession?
+
+    /// The same for every capture session of this app: iOS 18 allows it to an app with the `voip` background mode.
+    private static let isMultitaskingCameraAccessSupported = AVCaptureSession().isMultitaskingCameraAccessSupported
 
     var remoteParticipants: [NativeCallTransportParticipant] {
         room.remoteParticipants.values.compactMap { participant in
@@ -100,6 +137,8 @@ final class LiveKitCallTransport: NSObject, NativeCallTransportProtocol {
 
     /// Peers that announced a hold and have not announced a resume.
     private var heldIdentities: Set<String> = []
+    /// AGENT-PLATFORM (1.0.5): who is told whether a floating window's picture draws, by its view.
+    private var pictureInPictureDrawing: [ObjectIdentifier: (Bool) -> Void] = [:]
     /// Our own announced state, re-sent to late joiners.
     private var isAnnouncedHeld = false
     nonisolated static let holdTopic = "spiral.hold"
@@ -178,29 +217,44 @@ final class LiveKitCallTransport: NSObject, NativeCallTransportProtocol {
             keyProvider = nil
         }
 
+        room = Room(roomOptions: Self.roomOptions(encryption: keyProvider.map { E2EEOptions(keyProvider: $0) }))
+
+        super.init()
+
+        room.add(delegate: self)
+        observeCameraInterruptions()
+    }
+
+    /// What the room is made with; read by tests.
+    static func roomOptions(encryption: E2EEOptions?) -> RoomOptions {
         // `dynacast` is ON while `adaptiveStream` stays OFF — they answer
         // different questions. Dynacast lets the SFU pause simulcast LAYERS
         // no subscriber currently wants, sparing the sender's uplink and
         // battery exactly on the networks the quality complaint came from;
         // it never adds a subscription, so the authorization gate (manual
         // subscriptions from the derived plan) is untouched.
-        let roomOptions = RoomOptions(defaultCameraCaptureOptions: Self.cameraCaptureOptions,
-                                      defaultVideoPublishOptions: Self.videoPublishOptions,
-                                      defaultAudioPublishOptions: AudioPublishOptions(name: "microphone"),
-                                      adaptiveStream: false,
-                                      dynacast: true,
-                                      e2eeOptions: keyProvider.map { E2EEOptions(keyProvider: $0) })
-        room = Room(roomOptions: roomOptions)
-
-        super.init()
-
-        room.add(delegate: self)
+        //
+        // AGENT-PLATFORM (1.0.5): left on, LiveKit turns the camera off whenever the app goes to the background, the floating window up
+        // or not. When it goes off there is the session's to say (`NativeCallVisibility`).
+        //
+        // Two peer connections, as before LiveKit 2.21.0 made one the default: `connectFailure` reads the v0 path's
+        // answers, and nothing here has been tried on the other one.
+        RoomOptions(defaultCameraCaptureOptions: cameraCaptureOptions,
+                    defaultVideoPublishOptions: videoPublishOptions,
+                    defaultAudioPublishOptions: AudioPublishOptions(name: "microphone"),
+                    adaptiveStream: false,
+                    dynacast: true,
+                    suspendLocalVideoTracksInBackground: false,
+                    e2eeOptions: encryption,
+                    singlePeerConnection: false)
     }
 
     func connect(url: String, token: String) async throws {
         // A fresh connection knows nothing about who is held; the honest
         // fallback until a peer announces again is their muted glyph.
         heldIdentities.removeAll()
+        microphone.connectionWillStart()
+        cameraStarter.connectionWillStart()
         do {
             // Subscriptions are membership/key gated by the session; automatic
             // subscription would play media from unauthorized identities.
@@ -210,12 +264,12 @@ final class LiveKitCallTransport: NSObject, NativeCallTransportProtocol {
         } catch {
             throw Self.connectFailure(for: error)
         }
-        // The manager this connect created starts every sender on index 0;
-        // a key rotated before (or during) a reconnect lives elsewhere.
-        room.e2eeManager?.setSenderKeyIndex(senderKeyIndex)
     }
 
     func disconnect() async {
+        // A camera still being built for this connection must not publish into the next one.
+        cameraStarter.tearDown()
+        microphone.connectionEnded()
         await room.disconnect()
     }
 
@@ -223,11 +277,11 @@ final class LiveKitCallTransport: NSObject, NativeCallTransportProtocol {
     /// failed signalling connect the SDK asks LiveKit's validate endpoint,
     /// and only its HTTP 404 becomes `.serviceNotFound`; 401/403 and other
     /// 4xx are `.validation`, 429/5xx `.network` (client-sdk-swift
-    /// `Support/Network/HTTP.swift:56-57`, rethrown by
-    /// `Core/SignalClient.swift:205`). We connect on the v0 path
+    /// 2.21.0 `Support/Network/HTTP.swift:66-67`, rethrown by
+    /// `Core/SignalClient.swift:266-267`). We connect on the v0 path
     /// (`singlePeerConnection` is off), so the v1 fallback in
-    /// `Room+Engine.swift:266` never consumes it. `.roomDeleted` is the
-    /// server's own leave reason (`Errors.swift:255`) for a room closing
+    /// `Room+Engine.swift:296` never consumes it. `.roomDeleted` is the
+    /// server's own leave reason (`Errors.swift:300`) for a room closing
     /// under a join.
     nonisolated static func connectFailure(for error: Error) -> NativeCallTransportError {
         let detail = String(describing: error)
@@ -240,32 +294,207 @@ final class LiveKitCallTransport: NSObject, NativeCallTransportProtocol {
 
     func setMicrophone(enabled: Bool) async throws {
         do {
-            try await room.localParticipant.setMicrophone(enabled: enabled)
+            try await microphone.setEnabled(enabled)
         } catch {
             throw NativeCallTransportError.microphoneUnavailable(String(describing: error))
         }
     }
 
-    /// Publishing the camera is a MUTE/UNMUTE of the same publication once
-    /// it exists, so toggling never renegotiates and never disturbs audio.
-    func setCamera(enabled: Bool) async throws {
+    func startMutedMicrophone() async throws {
         do {
-            try await room.localParticipant.setCamera(enabled: enabled,
-                                                      captureOptions: Self.currentCameraCaptureOptions,
-                                                      publishOptions: Self.videoPublishOptions)
+            try await microphone.startMuted()
         } catch {
-            throw NativeCallTransportError.cameraUnavailable(String(describing: error))
+            throw NativeCallTransportError.microphoneUnavailable(String(describing: error))
         }
     }
 
+    func restoreMicrophone() async throws {
+        do {
+            try await microphone.restore()
+        } catch {
+            throw NativeCallTransportError.microphoneUnavailable(String(describing: error))
+        }
+    }
+
+    /// After a reconnect the track LiveKit had is published again, not a new one: `mute` turned its WebRTC track off, and a publish leaves
+    /// that alone, so its sender is silent from the moment it exists. The rest of the way is an unmuted track's own:
+    /// the server is told it is encrypted, and the frame cryptor is attached with the key slot in use.
+    private func makeMicrophoneKeeper() -> NativeCallMicrophoneKeeper<LocalAudioTrack> {
+        let room = room
+        let publications = { @MainActor in room.localParticipant.localAudioTracks.filter { $0.source == .microphone } }
+        return NativeCallMicrophoneKeeper(engine: .init(isConnected: { room.connectionState == .connected },
+                                                        isPublicationMuted: {
+                                                            let publications = publications()
+                                                            return publications.isEmpty ? nil : publications.allSatisfy(\.isMuted)
+                                                        },
+                                                        setPublished: { enabled in
+                                                            guard !enabled else {
+                                                                try await publications().first?.unmute()
+                                                                return
+                                                            }
+                                                            // LiveKit's own mute reaches only the first.
+                                                            for publication in publications() {
+                                                                try await publication.mute()
+                                                            }
+                                                        },
+                                                        makeTrack: {
+                                                            // The room sets neither, so these are the defaults `setMicrophone`
+                                                            // takes: `AudioCaptureOptions()` and no statistics.
+                                                            await LocalAudioTrack.createTrack()
+                                                        },
+                                                        isMuted: { $0.isMuted },
+                                                        setMuted: { track, isMuted in
+                                                            try await isMuted ? track.mute() : track.unmute()
+                                                        },
+                                                        isBeingPublished: { $0.trackState == .started },
+                                                        publish: { track in
+                                                            _ = try await room.localParticipant.publish(audioTrack: track,
+                                                                                                        options: track.publishOptions as? AudioPublishOptions)
+                                                            MXLog.info("Published the microphone")
+                                                        },
+                                                        publishMuted: { track in
+                                                            try await NativeCallAudio.startingInputMuted {
+                                                                try await room.localParticipant.publish(audioTrack: track,
+                                                                                                        options: track.publishOptions as? AudioPublishOptions)
+                                                            }
+                                                            MXLog.info("Published a muted microphone")
+                                                        }),
+                                          onReturnTimeout: { [weak self] in self?.send(.microphoneLost) })
+    }
+
+    /// Publishing the camera is a MUTE/UNMUTE of the same publication once
+    /// it exists, so toggling never renegotiates and never disturbs audio.
+    /// AGENT-PLATFORM (1.0.5): a new camera is built by `cameraStarter`, not by LiveKit's `setCamera`.
+    func setCamera(enabled: Bool) async throws {
+        do {
+            try await cameraStarter.setEnabled(enabled)
+        } catch {
+            throw NativeCallTransportError.cameraUnavailable(String(describing: error))
+        }
+        if enabled {
+            logCameraCapture("started")
+        }
+    }
+
+    func stopCameraStart() {
+        cameraStarter.stopStart()
+    }
+
     func switchCamera() async throws {
-        guard let cameraCapturer else {
+        // While LiveKit puts the camera back there is no publication: refused, as a second start of its capture would be.
+        guard let track = room.localParticipant.firstCameraPublication?.track as? LocalVideoTrack,
+              let cameraCapturer = track.capturer as? CameraCapturer else {
             throw NativeCallTransportError.cameraUnavailable("the camera is not capturing")
         }
         do {
             _ = try await cameraCapturer.switchCameraPosition()
         } catch {
+            await cameraStarter.captureWasRestarted(track)
             throw NativeCallTransportError.cameraUnavailable(String(describing: error))
+        }
+        // The switch stops and starts the capture past the track: turned off in between, it would run on.
+        await cameraStarter.captureWasRestarted(track)
+        // The switch restarts the same capture session.
+        logCameraCapture("switched")
+    }
+
+    // MARK: - The camera outside the app (AGENT-PLATFORM (1.0.5))
+
+    private func makeCameraStarter() -> NativeCallCameraStarter<LocalVideoTrack> {
+        let room = room
+        let publications = { @MainActor in room.localParticipant.localVideoTracks.filter { $0.source == .camera } }
+        return NativeCallCameraStarter(engine: .init(isConnected: { room.connectionState == .connected },
+                                                     hasPublication: { !publications().isEmpty },
+                                                     isPublicationOn: { publications().contains { !$0.isMuted } },
+                                                     setPublished: { enabled in
+                                                         guard !enabled else {
+                                                             try await room.localParticipant.setCamera(enabled: true,
+                                                                                                       captureOptions: Self.currentCameraCaptureOptions,
+                                                                                                       publishOptions: Self.videoPublishOptions)
+                                                             return
+                                                         }
+                                                         // LiveKit's own off reaches only the first.
+                                                         for publication in publications() {
+                                                             try await publication.mute()
+                                                             if let track = publication.track as? LocalVideoTrack { await Self.stopCapture(of: track) }
+                                                         }
+                                                     },
+                                                     publishedTracks: { publications().compactMap { $0.track as? LocalVideoTrack } },
+                                                     makeTrack: { [weak self] in
+                                                         // The room's default leaves statistics off; so does this.
+                                                         let track = await LocalVideoTrack.createCameraTrack(options: Self.currentCameraCaptureOptions)
+                                                         if let self { track.capturer.add(delegate: self) }
+                                                         return track
+                                                     },
+                                                     allowCaptureOutsideApp: { [weak self] track in
+                                                         guard let capturer = track.capturer as? CameraCapturer else { return }
+                                                         self?.cameraCaptureSession = capturer.captureSession
+                                                         Self.allowCaptureOutsideApp(capturer)
+                                                     },
+                                                     publish: { track in
+                                                         _ = try await room.localParticipant.publish(videoTrack: track, options: Self.videoPublishOptions)
+                                                     },
+                                                     unpublish: { track in
+                                                         guard let publication = room.localParticipant.localVideoTracks.first(where: { $0.track === track }) else { return }
+                                                         try await room.localParticipant.unpublish(publication: publication)
+                                                     },
+                                                     isMuted: { $0.isMuted },
+                                                     mute: { try? await $0.mute() },
+                                                     unmute: { try? await $0.unmute() },
+                                                     // The capturer counts a start from its first moment, the track once it runs.
+                                                     isBeingPublished: { $0.trackState == .started || $0.capturer.captureState == .started },
+                                                     stop: { await Self.stopCapture(of: $0) }),
+                                       onReturnTimeout: { [weak self] in self?.send(.participantsUpdated) })
+    }
+
+    /// Stops the track and what is left of its capture. The capturer counts its starts, and a switch of the lens starts
+    /// it past the track, so one stop can leave the camera running.
+    private static func stopCapture(of track: LocalVideoTrack) async {
+        try? await track.stop()
+        for _ in 0..<3 where track.capturer.captureState != .stopped {
+            _ = try? await track.capturer.stopCapture()
+        }
+    }
+
+    /// Multitasking camera access must be set before the capture session first runs (`AVCaptureSession.h`), and
+    /// only where it is supported. The session is the capturer's for life, so mute, unmute and a switch keep it.
+    private static func allowCaptureOutsideApp(_ capturer: CameraCapturer) {
+        let isSupported = capturer.isMultitaskingAccessSupported
+        if isSupported {
+            capturer.isMultitaskingAccessEnabled = true
+        }
+        MXLog.info("New camera capture: outside the app supported \(isSupported), enabled \(capturer.isMultitaskingAccessEnabled)")
+    }
+
+    /// The flag read back from the capture session after a start: the proof that the camera may run outside the app.
+    private func logCameraCapture(_ event: String) {
+        guard let cameraCapturer else { return }
+        MXLog.info("Camera capture \(event): outside the app enabled \(cameraCapturer.isMultitaskingAccessEnabled), running \(cameraCapturer.captureSession.isRunning)")
+    }
+
+    /// iOS stops our camera's capture outside the app when it can't run there (a lock, access refused, another app
+    /// taking the camera) and says why; the session pauses the camera rather than leave the peer a frozen frame.
+    private func observeCameraInterruptions() {
+        let center = NotificationCenter.default
+        center.publisher(for: AVCaptureSession.wasInterruptedNotification)
+            .merge(with: center.publisher(for: AVCaptureSession.interruptionEndedNotification))
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] notification in
+                self?.cameraCaptureChanged(notification)
+            }
+            .store(in: &cancellables)
+    }
+
+    private func cameraCaptureChanged(_ notification: Notification) {
+        guard let session = notification.object as? AVCaptureSession,
+              session === cameraCapturer?.captureSession || session === cameraCaptureSession else { return }
+        if notification.name == AVCaptureSession.wasInterruptedNotification {
+            let reason = (notification.userInfo?[AVCaptureSessionInterruptionReasonKey] as? Int).map(String.init) ?? "unknown"
+            MXLog.warning("Camera capture interrupted, reason \(reason)")
+            send(.cameraInterruptionChanged(isInterrupted: true))
+        } else {
+            MXLog.info("Camera capture interruption ended")
+            send(.cameraInterruptionChanged(isInterrupted: false))
         }
     }
 
@@ -278,8 +507,8 @@ final class LiveKitCallTransport: NSObject, NativeCallTransportProtocol {
     }
 
     func setSenderKeyIndex(_ index: Int32) {
-        senderKeyIndex = index
-        room.e2eeManager?.setSenderKeyIndex(index)
+        // Installing a key doesn't move the senders (LiveKit 2.19.0); this does, the live ones and any published later.
+        keyProvider?.setCurrentKeyIndex(index)
     }
 
     var remoteTracks: [NativeCallTransportTrack] {
@@ -362,9 +591,8 @@ final class LiveKitCallTransport: NSObject, NativeCallTransportProtocol {
                     // did it — a swallowed failed unsubscribe kept playing
                     // media the policy had revoked.
                     allApplied = false
-                    // 1.0.4 low defect #32: whose (an MXID and a device) only at verbose.
-                    MXLog.error("Failed updating a media subscription: \(error)")
-                    MXLog.verbose("Failed updating media subscription for \(identity)")
+                    // Never whose: an identity is an MXID and a device.
+                    MXLog.error("Failed updating the subscription to track \(publication.sid): \(error)")
                     continue
                 }
 
@@ -387,7 +615,6 @@ final class LiveKitCallTransport: NSObject, NativeCallTransportProtocol {
                         // the high layer for every sender.
                         allApplied = false
                         MXLog.info("Video quality preference not applied yet: \(error)")
-                        MXLog.verbose("Video quality preference not applied yet for \(identity)")
                     }
                 }
             }
@@ -395,8 +622,8 @@ final class LiveKitCallTransport: NSObject, NativeCallTransportProtocol {
         return allApplied
     }
 
-    func setOriginalDucking(_ ducking: NativeCallOriginalDucking) {
-        self.ducking.setOrder(ducking)
+    func setTrackGains(_ gains: [String: Float]) {
+        trackGains.setGains(gains)
     }
 
     private func transportTrack(identity: String,
@@ -423,7 +650,21 @@ final class LiveKitCallTransport: NSObject, NativeCallTransportProtocol {
                      trackID: publication.sid.stringValue,
                      source: source,
                      isMuted: publication.isMuted,
-                     isStreamPaused: publication.streamState == .paused)
+                     isStreamPaused: publication.streamState == .paused,
+                     isEncrypted: publication.encryptionType != .none)
+    }
+}
+
+// MARK: - VideoCapturerDelegate (AGENT-PLATFORM (1.0.5))
+
+extension LiveKitCallTransport: VideoCapturerDelegate {
+    /// LiveKit starts our camera's capture past us when it puts the camera back after a full reconnect.
+    nonisolated func capturer(_ capturer: VideoCapturer, didUpdate state: VideoCapturer.CapturerState) {
+        guard state == .started else { return }
+        send { transport in
+            transport.cameraStarter.captureDidStart { $0.capturer === capturer }
+            return nil
+        }
     }
 }
 
@@ -448,7 +689,7 @@ extension LiveKitCallTransport: NativeCallVideoRendering {
         videoTrack(for: source) != nil
     }
 
-    func pictureInPictureVideoView(for source: NativeCallVideoSource) -> UIView? {
+    func pictureInPictureVideoView(for source: NativeCallVideoSource, onDrawingChange: @escaping (Bool) -> Void) -> UIView? {
         guard let track = videoTrack(for: source) else { return nil }
 
         let videoView = VideoView()
@@ -457,11 +698,14 @@ extension LiveKitCallTransport: NativeCallVideoRendering {
         videoView.renderMode = .sampleBuffer
         videoView.layoutMode = source.source == .screenShareVideo ? .fit : .fill
         videoView.mirrorMode = .auto
+        videoView.add(delegate: self)
+        pictureInPictureDrawing[ObjectIdentifier(videoView)] = onDrawingChange
         videoView.track = track
         return videoView
     }
 
     func tearDownPictureInPictureVideoView(_ view: UIView) {
+        pictureInPictureDrawing[ObjectIdentifier(view)] = nil
         // Reassigning the track is the SDK's only deregistration path —
         // `VideoView` has no deinit and the underlying RTC track would keep
         // a dead adapter in its fan-out list otherwise.
@@ -483,6 +727,19 @@ extension LiveKitCallTransport: NativeCallVideoRendering {
             publication.sid.stringValue == source.trackID
         }
         return publication?.track as? VideoTrack
+    }
+}
+
+// AGENT-PLATFORM (1.0.5)
+extension LiveKitCallTransport: VideoViewDelegate {
+    /// The window's picture draws, or has stopped. A shared screen doesn't fill the window: from its first frame on nothing of the
+    /// card under it shows at its sides.
+    nonisolated func videoView(_ videoView: VideoView, didUpdate isRendering: Bool) {
+        MXLog.info("The floating window's picture \(isRendering ? "draws" : "has stopped")")
+        Task { @MainActor in
+            if isRendering { videoView.backgroundColor = videoView.layoutMode == .fit ? .black : nil }
+            pictureInPictureDrawing[ObjectIdentifier(videoView)]?(isRendering)
+        }
     }
 }
 
@@ -551,6 +808,35 @@ extension LiveKitCallTransport: RoomDelegate {
         }
     }
 
+    // AGENT-PLATFORM (1.0.5): a full reconnect takes our tracks down, and LiveKit puts back only the unmuted ones.
+    nonisolated func room(_ room: Room, participant: LocalParticipant, didUnpublishTrack publication: LocalTrackPublication) {
+        let track = publication.track
+        send { transport in
+            let isConnected = transport.room.connectionState == .connected
+            if let track = track as? LocalAudioTrack, publication.source == .microphone {
+                let wasMuted = transport.microphone.wasUnpublished(track, isConnected: isConnected)
+                return wasMuted && isConnected ? .microphoneLost : .participantsUpdated
+            }
+            if let track = track as? LocalVideoTrack, publication.source == .camera {
+                transport.cameraStarter.wasUnpublished(track, isConnected: isConnected)
+            }
+            return .participantsUpdated
+        }
+    }
+
+    nonisolated func room(_ room: Room, participant: LocalParticipant, didPublishTrack publication: LocalTrackPublication) {
+        let track = publication.track
+        send { transport in
+            if let track = track as? LocalAudioTrack, publication.source == .microphone {
+                transport.microphone.wasPublished(track)
+            }
+            if let track = track as? LocalVideoTrack, publication.source == .camera {
+                transport.cameraStarter.wasPublished(track)
+            }
+            return .participantsUpdated
+        }
+    }
+
     nonisolated func room(_ room: Room, participantDidConnect participant: RemoteParticipant) {
         send { transport in
             // A late joiner never saw our hold announcement.
@@ -612,17 +898,18 @@ extension LiveKitCallTransport: RoomDelegate {
     }
 
     nonisolated func room(_ room: Room, participant: RemoteParticipant, didSubscribeTrack publication: RemoteTrackPublication) {
-        send { transport in
-            transport.ducking.mediaDidChange()
-            return .didSubscribeToTrack(identity: participant.identity?.stringValue ?? "unknown")
+        // The plan never asks for an unencrypted track in an encrypted call, but the server can send one unasked, and
+        // LiveKit gives it no decryptor: silenced here, at once. The server's word is final for a publication, and
+        // frames it only calls encrypted are dropped by the decryptor. The next look's gain for it is 0 too.
+        if keyProvider != nil, publication.encryptionType == .none, let audio = publication.track as? RemoteAudioTrack {
+            audio.volume = 0
+            MXLog.error("Silenced an unencrypted track \(publication.sid) in an encrypted call")
         }
+        send(.didSubscribeToTrack)
     }
 
     nonisolated func room(_ room: Room, participant: RemoteParticipant, didUnsubscribeTrack publication: RemoteTrackPublication) {
-        send { transport in
-            transport.ducking.mediaDidChange(unsubscribedSID: publication.sid.stringValue)
-            return .participantsUpdated
-        }
+        send(.participantsUpdated)
     }
 
     nonisolated func room(_ room: Room, participant: RemoteParticipant, didUnpublishTrack publication: RemoteTrackPublication) {
@@ -636,9 +923,8 @@ extension LiveKitCallTransport: RoomDelegate {
         // A failed subscription is a track we believe we are hearing and
         // are not — a lane that never landed must not keep ducking the
         // original (fail audible: the derivation re-reads the snapshot).
-        // 1.0.4 low defect #32: whose track (an MXID and a device) only at verbose.
+        // Never whose track: an identity is an MXID and a device.
         MXLog.error("Failed subscribing to track \(trackSid): \(error)")
-        MXLog.verbose("Failed subscribing to track \(trackSid) from \(participant.identity?.stringValue ?? "unknown")")
         send(.participantsUpdated)
     }
 
@@ -670,6 +956,347 @@ extension LiveKitCallTransport: RoomDelegate {
             })?.identity?.stringValue else { return nil }
             return .encryptionHealthChanged(identity: identity, isHealthy: isHealthy)
         }
+    }
+}
+
+// MARK: - Our camera's capture starts (AGENT-PLATFORM (1.0.5))
+
+/// Every capture start of our camera. A publication that exists is muted and unmuted in place (no renegotiation, the
+/// same capture session); a new camera is built here, so multitasking camera access is set before its capture first
+/// runs, which LiveKit's `setCamera` (build, start and publish in one call) gives no moment for. Changes run one at a
+/// time in order, as LiveKit's own publish runner ran them: an enable behind a build waits for it, then unmutes. The
+/// person's off and the call's end win over a build in flight: it doesn't publish; or its picture is off at once, on the
+/// track itself, and what lands is taken down. Neither the off nor the changes behind it wait for that publish.
+///
+/// A full reconnect takes the camera down and LiveKit puts it back by itself, past this queue
+/// (`LocalParticipant.republishAllTracks`), unless it was off. Until it is back there is no publication, and LiveKit's own
+/// off does nothing: an off then goes to the track itself, at once, and so does an on after it. While its publish may
+/// still land no other camera is made: the others could be shown the wrong one of two. An off stops the track, which
+/// then no longer tells that its publish is under way, so that is remembered.
+///
+/// After a hard drop nobody puts it back but the session's rejoin: it reads as it was last asked, so the rejoin and a hold
+/// know, and an on before the new connection is only remembered.
+@MainActor
+final class NativeCallCameraStarter<Track: Equatable> {
+    struct Engine {
+        var isConnected: @MainActor () -> Bool
+        /// A camera publication exists, muted or not.
+        var hasPublication: @MainActor () -> Bool
+        /// It exists and isn't muted.
+        var isPublicationOn: @MainActor () -> Bool
+        /// Mutes or unmutes the publication that exists.
+        var setPublished: @MainActor (Bool) async throws -> Void
+        /// The tracks of every camera publication there is.
+        var publishedTracks: @MainActor () -> [Track]
+        var makeTrack: @MainActor () async -> Track
+        /// Allows the capture outside the app where it can be, before the track's capture first runs.
+        var allowCaptureOutsideApp: @MainActor (Track) -> Void
+        /// Starts the track's capture and publishes it.
+        var publish: @MainActor (Track) async throws -> Void
+        /// Takes a published track's publication down.
+        var unpublish: @MainActor (Track) async throws -> Void
+        var isMuted: @MainActor (Track) -> Bool
+        /// Turns a track's picture off at once, published or not, then stops its capture.
+        var mute: @MainActor (Track) async -> Void
+        /// Starts a track's capture and turns its picture on, published or not.
+        var unmute: @MainActor (Track) async -> Void
+        /// A publish of the track, whose capture nobody stopped, has begun and has neither landed nor failed.
+        var isBeingPublished: @MainActor (Track) -> Bool
+        /// Stops a track's capture.
+        var stop: @MainActor (Track) async -> Void
+    }
+
+    private let engine: Engine
+    /// How long before a look at what became of a camera LiveKit is putting back. Under the bound the session gives an on.
+    private let returnTimeout: Duration
+    /// The camera LiveKit didn't put back has been seen to.
+    private let onReturnTimeout: @MainActor () -> Void
+    /// Moves on every off and teardown: a build started before it doesn't publish.
+    private var stopCount = 0
+    private var lastChange: Task<Void, Never>?
+    /// The last thing asked of the camera.
+    private var isWanted = false
+    /// Our own new camera while its publish is under way.
+    private var building: Track?
+    /// The ons that wait for it.
+    private var buildWaiters: [CheckedContinuation<Void, Error>] = []
+    /// The camera LiveKit is putting back after a full reconnect.
+    private var returning: Track?
+    /// When LiveKit's publish of it was first seen to have begun.
+    private var returnBegan: ContinuousClock.Instant?
+    /// We stopped it on its way: `isBeingPublished` says nothing any more.
+    private var wasReturnStopped = false
+    /// The longest a publish that began takes to land or fail: LiveKit gives the first frame 10 s and the server's answer 10 s.
+    private let publishLimit: Duration
+    /// A lost connection took the camera down, on or off, and the next one hasn't it yet.
+    private var isDropped = false
+    /// Taken down by us: its unpublish is no reconnect.
+    private var discarded: Track?
+    @CancellableTask private var returnTimeoutTask: Task<Void, Never>?
+    private var returnWaiters: [CheckedContinuation<Void, Never>] = []
+
+    init(engine: Engine,
+         returnTimeout: Duration = .seconds(8),
+         publishLimit: Duration = .seconds(25),
+         onReturnTimeout: @escaping @MainActor () -> Void) {
+        self.engine = engine
+        self.returnTimeout = returnTimeout
+        self.publishLimit = publishLimit
+        self.onReturnTimeout = onReturnTimeout
+    }
+
+    /// On, or on its way back: a hold, a pause and the control must not take the gap for a camera that is off.
+    var isEnabled: Bool {
+        engine.hasPublication() ? engine.isPublicationOn() : isReturning
+    }
+
+    var isReturning: Bool {
+        (returning != nil || isDropped) && isWanted && !engine.hasPublication()
+    }
+
+    func setEnabled(_ enabled: Bool) async throws {
+        isWanted = enabled
+        if !enabled {
+            // Not behind the queue: neither publish waits for it.
+            for step in giveWay() {
+                await step.value
+            }
+        }
+        let stopCountAtRequest = stopCount
+        let previous = lastChange
+        let change = Task { @MainActor in
+            await previous?.value
+            try await self.apply(enabled, stopCountAtRequest: stopCountAtRequest)
+        }
+        lastChange = Task { _ = try? await change.value }
+        try await change.value
+    }
+
+    /// The person turned the camera off, and that change waits its turn: whatever camera there is goes dark now, one that is
+    /// being started or put back, and one that is published.
+    func stopStart() {
+        isWanted = false
+        giveWay()
+        for track in engine.publishedTracks() {
+            Task { await turnOff(track) }
+        }
+    }
+
+    /// The call is ending: a build in flight doesn't publish.
+    func tearDown() {
+        stopStart()
+        isDropped = false
+        stopWaitingForReturn()
+    }
+
+    /// Every on asked for until now gives way, and a camera on its way out goes dark at once.
+    @discardableResult
+    private func giveWay() -> [Task<Void, Never>] {
+        stopCount += 1
+        wakeReturnWaiters()
+        wakeBuildWaiters(with: .success(()))
+        var steps: [Task<Void, Never>] = []
+        if let building { steps.append(Task { await turnOff(building) }) }
+        if let returning { steps.append(Task { await turnOffReturning(returning) }) }
+        return steps
+    }
+
+    /// A new connection starts: LiveKit puts nothing back into it, and the rejoin builds a camera of its own.
+    func connectionWillStart() {
+        guard let track = returning else { return }
+        isDropped = true
+        stopWaitingForReturn()
+        Task { await turnOff(track) }
+    }
+
+    /// LiveKit took our camera's publication down; while connected that is a full reconnect, and it puts one that was on
+    /// back.
+    func wasUnpublished(_ track: Track, isConnected: Bool) {
+        guard track != discarded, !engine.hasPublication() else { return }
+        guard isConnected else {
+            // One that was off too: turned on before the new connection, as by a hold's resume, it is the rejoin's to build.
+            isDropped = true
+            return
+        }
+        guard !engine.isMuted(track) else { return }
+        returning = track
+        returnBegan = engine.isBeingPublished(track) ? .now : nil
+        wasReturnStopped = false
+        waitForReturn()
+        // Turned off between LiveKit's unpublish and this word of it.
+        if !isWanted { Task { await turnOffReturning(track) } }
+    }
+
+    /// A capture has started: LiveKit's publish of the camera it puts back has begun. One that was turned off before that
+    /// is stopped at once rather than when it lands.
+    func captureDidStart(_ isOf: (Track) -> Bool) {
+        guard let returning, isOf(returning) else { return }
+        returnBegan = returnBegan ?? .now
+        if !isWanted {
+            Task { await turnOffReturning(returning) }
+        } else if engine.isMuted(returning) {
+            // An on waits to hear whether LiveKit left it out.
+            wakeReturnWaiters()
+        }
+    }
+
+    func wasPublished(_ track: Track) {
+        if returning == track { stopWaitingForReturn() }
+        // Turned off on its way back: LiveKit may have started the capture after that, with the picture off.
+        if !isWanted { Task { await turnOff(track) } }
+    }
+
+    /// A switch of the lens stopped and started the track's capture: turned off, or taken down for good, meanwhile, it
+    /// must not run on.
+    func captureWasRestarted(_ track: Track) async {
+        guard !isWanted || (!engine.hasPublication() && returning == nil) else { return }
+        await engine.stop(track)
+    }
+
+    private func turnOff(_ track: Track) async {
+        await engine.mute(track)
+        await engine.stop(track)
+    }
+
+    private func turnOffReturning(_ track: Track) async {
+        if returning == track {
+            if returnBegan == nil, engine.isBeingPublished(track) { returnBegan = .now }
+            wasReturnStopped = true
+        }
+        await turnOff(track)
+    }
+
+    /// LiveKit's publish of the camera it puts back has begun, and may still land.
+    private func mayStillLand(_ track: Track) -> Bool {
+        guard wasReturnStopped, let returnBegan else { return engine.isBeingPublished(track) }
+        return ContinuousClock.now - returnBegan < publishLimit
+    }
+
+    private func waitForReturn() {
+        returnTimeoutTask = Task { [weak self, returnTimeout] in
+            try? await Task.sleep(for: returnTimeout)
+            guard !Task.isCancelled else { return }
+            // On a task of its own: what it publishes must not be cancelled with the wait.
+            Task { await self?.lookAtTheReturn() }
+        }
+    }
+
+    /// It still isn't back. LiveKit is slow with it, and it stays LiveKit's; or it failed, or hasn't come to it yet, and
+    /// the same track is published here. One that is off is let go: LiveKit leaves a muted one out.
+    private func lookAtTheReturn() async {
+        guard let track = returning, !engine.hasPublication() else { return }
+        if mayStillLand(track) {
+            waitForReturn()
+            return
+        }
+        if isWanted, !engine.isMuted(track) {
+            do {
+                try await engine.publish(track)
+            } catch {
+                MXLog.warning("Couldn't put the camera back after a reconnect; it is off: \(error)")
+                await turnOff(track)
+            }
+        } else {
+            await turnOff(track)
+        }
+        if returning == track { stopWaitingForReturn() }
+        onReturnTimeout()
+    }
+
+    private func stopWaitingForReturn() {
+        returning = nil
+        returnTimeoutTask = nil
+        wakeReturnWaiters()
+    }
+
+    private func wakeReturnWaiters() {
+        let waiters = returnWaiters
+        returnWaiters = []
+        waiters.forEach { $0.resume() }
+    }
+
+    private func wakeBuildWaiters(with result: Result<Void, Error>) {
+        let waiters = buildWaiters
+        buildWaiters = []
+        waiters.forEach { $0.resume(with: result) }
+    }
+
+    /// Publishes a new camera, on a task of its own: an off lets go of whoever waits for it, not of the publish.
+    private func build(_ track: Track) {
+        building = track
+        Task {
+            var failure: Error?
+            do {
+                try await engine.publish(track)
+            } catch {
+                failure = error
+            }
+            // A publish can fail after its capture started.
+            if failure != nil || !isWanted {
+                await discard(track, wasPublished: true)
+            }
+            building = nil
+            wakeBuildWaiters(with: failure.map { .failure($0) } ?? .success(()))
+        }
+    }
+
+    private func apply(_ enabled: Bool, stopCountAtRequest: Int) async throws {
+        guard enabled else {
+            if engine.hasPublication() {
+                try await engine.setPublished(false)
+            }
+            return
+        }
+        while let returning, !engine.hasPublication(), stopCountAtRequest == stopCount {
+            // On its way as it is.
+            guard engine.isMuted(returning) else { return }
+            if mayStillLand(returning) {
+                await engine.unmute(returning)
+                return
+            }
+            // Off before LiveKit came to it, so LiveKit leaves it out, and a new one is built once that is sure.
+            await withCheckedContinuation { returnWaiters.append($0) }
+        }
+        if let building, stopCountAtRequest == stopCount {
+            // On again while the camera that was turned off is still being published, and not yet being taken down.
+            if engine.isMuted(building), building != discarded { await engine.unmute(building) }
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                guard self.building != nil else { return continuation.resume() }
+                buildWaiters.append(continuation)
+            }
+        }
+        // Turned off, or the call ended, since this enable was asked for.
+        guard stopCountAtRequest == stopCount else { return }
+        // Between two connections: the rejoin turns it on.
+        if isDropped, !engine.isConnected() { return }
+        // Built below, or it failed and is off.
+        defer { isDropped = false }
+        if engine.hasPublication() {
+            try await engine.setPublished(true)
+            return
+        }
+        let track = await engine.makeTrack()
+        guard stopCountAtRequest == stopCount else {
+            await discard(track, wasPublished: false)
+            return
+        }
+        engine.allowCaptureOutsideApp(track)
+        build(track)
+        try await withCheckedThrowingContinuation { buildWaiters.append($0) }
+    }
+
+    /// A track that must not send: its publication taken down if it has one, and its capture stopped whatever
+    /// that did, so a failed unpublish can't leave a camera running that nothing reaches.
+    private func discard(_ track: Track, wasPublished: Bool) async {
+        discarded = track
+        if wasPublished {
+            do {
+                try await engine.unpublish(track)
+            } catch {
+                MXLog.warning("Couldn't unpublish a camera that must not send; stopping its capture: \(error)")
+            }
+        }
+        await engine.stop(track)
     }
 }
 

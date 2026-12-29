@@ -21,6 +21,8 @@ struct RoomDetailsEditScreenViewState: BindableState {
     let isSpace: Bool
     let initialAvatarURL: URL?
     let initialName: String
+    /// AGENT-PLATFORM (1.0.5): the name the room is shown by; an emptied chat has no ``initialName``.
+    var displayName: String?
     let initialTopic: String
     var canEditAvatar = false
     var canEditName = false
@@ -36,7 +38,7 @@ struct RoomDetailsEditScreenViewState: BindableState {
     
     /// The string shown for the room's name when it can't be edited.
     var nameRowTitle: String {
-        bindings.name.isEmpty ? L10n.commonName : bindings.name
+        bindings.name.isEmpty ? displayName ?? L10n.commonName : bindings.name // AGENT-PLATFORM (1.0.5)
     }
     
     /// The string shown for the room's topic when it can't be edited.
@@ -53,7 +55,8 @@ struct RoomDetailsEditScreenViewState: BindableState {
     }
     
     var canSave: Bool {
-        !bindings.name.isEmpty && (avatarDidChange || nameDidChange || topicDidChange)
+        // AGENT-PLATFORM (1.0.5): an emptied chat still has a topic and a picture to save.
+        (!bindings.name.isEmpty || !nameDidChange) && (avatarDidChange || nameDidChange || topicDidChange)
     }
     
     var showDeleteImageAction: Bool {

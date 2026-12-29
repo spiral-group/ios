@@ -34,6 +34,9 @@ struct SessionVerificationScreenCoordinatorParameters {
     let sessionVerificationControllerProxy: SessionVerificationControllerProxyProtocol
     let flow: SessionVerificationScreenFlow
     let userSession: UserSessionProtocol
+    /// AGENT-PLATFORM (1.0.5): opens «Devices & sessions» over this screen. Only a verification of somebody else is stopped by
+    /// one's own unconfirmed device, so only its flow gives it.
+    var showDevices: () -> Void = { }
 }
 
 final class SessionVerificationScreenCoordinator: CoordinatorProtocol {
@@ -46,7 +49,10 @@ final class SessionVerificationScreenCoordinator: CoordinatorProtocol {
         actionsSubject.eraseToAnyPublisher()
     }
     
+    private let showDevices: () -> Void // AGENT-PLATFORM (1.0.5)
+    
     init(parameters: SessionVerificationScreenCoordinatorParameters) {
+        showDevices = parameters.showDevices // AGENT-PLATFORM (1.0.5)
         viewModel = SessionVerificationScreenViewModel(sessionVerificationControllerProxy: parameters.sessionVerificationControllerProxy,
                                                        flow: parameters.flow,
                                                        userSession: parameters.userSession)
@@ -62,6 +68,8 @@ final class SessionVerificationScreenCoordinator: CoordinatorProtocol {
                 switch action {
                 case .finished:
                     actionsSubject.send(.done)
+                case .showDevices: // AGENT-PLATFORM (1.0.5)
+                    showDevices()
                 }
             }
             .store(in: &cancellables)

@@ -25,12 +25,16 @@ nonisolated enum Target: String {
         }
     }
     
+    // AGENT-PLATFORM (1.0.5): new prefixes each time the SDK stops logging something private (chats' names, then other
+    // people's IDs), so a log written before is never mailed; `Tracing.deleteRetiredLogFiles` deletes the old ones at
+    // each start. The SDK's writer trims only files that begin with its own prefix, so no new prefix begins with an old
+    // one (`Tracing.retiredLogFilePrefixes`) and none is the beginning of another.
     var logFilePrefix: String {
         switch self {
-        case .mainApp:
-            "console"
-        default:
-            rawValue
+        case .mainApp: "spiral-app"
+        case .nse: "spiral-nse"
+        case .shareExtension: "spiral-share"
+        case .tests: "spiral-tests"
         }
     }
     

@@ -73,6 +73,17 @@ final class PresenceLane {
         }
     }
 
+    /// The account's sync says what the account is left in (`presence` when that isn't known), with no PUT, after what
+    /// is queued: a background refresh makes every account's sync say offline.
+    func restoreSyncPresence(orElse presence: ClientProxyPresence) {
+        let previous = tail
+        tail = Task { [weak self] in
+            await previous?.value
+            guard let self, !isClosed else { return }
+            _ = await clientProxy.configurePresence(queuedPresence ?? presence, sendImmediately: false)
+        }
+    }
+
     /// The account signs out: a waiting away is dropped, and nothing is queued again.
     func close() {
         isClosed = true

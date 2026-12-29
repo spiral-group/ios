@@ -84,6 +84,23 @@ struct NavigationRootCoordinatorTests {
         assertCoordinatorsEqual(overlayCoordinator, navigationRootCoordinator.overlayCoordinator)
     }
     
+    @Test("The fullscreen cover sits above the root until it's removed")
+    func fullScreenCover() {
+        let rootCoordinator = SomeTestCoordinator()
+        navigationRootCoordinator.setRootCoordinator(rootCoordinator)
+        
+        let fullScreenCoverCoordinator = SomeTestCoordinator()
+        navigationRootCoordinator.setFullScreenCoverCoordinator(fullScreenCoverCoordinator)
+        
+        assertCoordinatorsEqual(rootCoordinator, navigationRootCoordinator.rootCoordinator)
+        assertCoordinatorsEqual(fullScreenCoverCoordinator, navigationRootCoordinator.fullScreenCoverCoordinator)
+        
+        navigationRootCoordinator.setFullScreenCoverCoordinator(nil)
+        
+        assertCoordinatorsEqual(rootCoordinator, navigationRootCoordinator.rootCoordinator)
+        #expect(navigationRootCoordinator.fullScreenCoverCoordinator == nil)
+    }
+    
     // MARK: - Dismissal Callbacks
     
     @Test("Replacing the root runs its dismissal callback")
@@ -188,6 +205,105 @@ struct NavigationRootCoordinatorTests {
         assertCoordinatorsEqual(secondRoot, navigationRootCoordinator.rootCoordinator)
     }
     
+    /// AGENT-PLATFORM (1.0.5, operator 2026-12-13)
+    @Test("A launch screen still up at the wait mark says «Loading» once, and the real screen still takes the focus")
+    func slowLaunchSaysLoadingOnce() async throws {
+        let clock = ManualClock()
+        let voiceOver = HeardAnnouncements()
+        let rootCoordinator = NavigationRootCoordinator(launchClock: clock, announce: { voiceOver.lines.append($0) })
+        let launchScreen = SplashScreenCoordinator()
+        rootCoordinator.setLaunchCoordinator(launchScreen)
+        
+        #expect(await clock.waitForScheduledSleep() == NavigationRootCoordinator.slowLaunchDelay)
+        clock.advance(by: NavigationRootCoordinator.slowLaunchDelay - .milliseconds(1))
+        #expect(voiceOver.lines.isEmpty, "it spoke before the wait mark")
+        clock.advance(by: .milliseconds(1))
+        try await waitFor { !voiceOver.lines.isEmpty }
+        #expect(voiceOver.lines == [L10n.commonLoading])
+        #expect(!clock.hasPendingSleep, "a second «Loading» is waiting")
+        
+        rootCoordinator.setRootCoordinator(SomeTestCoordinator())
+        try await waitFor { rootCoordinator.launchCoordinator == nil }
+        clock.advance(by: .seconds(60))
+        await Task.yield()
+        #expect(voiceOver.lines == [L10n.commonLoading], "it spoke again")
+    }
+    
+    /// AGENT-PLATFORM (1.0.5, operator 2026-12-13)
+    @Test("A start that hands off before the wait mark says nothing")
+    func fastLaunchSaysNothing() async throws {
+        let clock = ManualClock()
+        let voiceOver = HeardAnnouncements()
+        let rootCoordinator = NavigationRootCoordinator(launchClock: clock, announce: { voiceOver.lines.append($0) })
+        rootCoordinator.setLaunchCoordinator(SplashScreenCoordinator())
+        await clock.waitForScheduledSleep()
+        
+        rootCoordinator.setRootCoordinator(SomeTestCoordinator())
+        try await waitFor { rootCoordinator.launchCoordinator == nil }
+        try await waitFor { !clock.hasPendingSleep }
+        clock.advance(by: NavigationRootCoordinator.slowLaunchDelay)
+        await Task.yield()
+        #expect(voiceOver.lines.isEmpty)
+    }
+    
+    /// AGENT-PLATFORM (1.0.5): the hand-off waits for frames first; «Loading» must not land in that gap.
+    @Test("A first root set just before the wait mark silences «Loading», though its hand-off hasn't started")
+    func rootJustBeforeTheWaitMarkSaysNothing() async throws {
+        let clock = ManualClock()
+        let voiceOver = HeardAnnouncements()
+        let rootCoordinator = NavigationRootCoordinator(launchClock: clock, announce: { voiceOver.lines.append($0) })
+        let launchScreen = SplashScreenCoordinator()
+        rootCoordinator.setLaunchCoordinator(launchScreen)
+        await clock.waitForScheduledSleep()
+        clock.advance(by: NavigationRootCoordinator.slowLaunchDelay - .milliseconds(1))
+        
+        rootCoordinator.setRootCoordinator(SomeTestCoordinator())
+        #expect(!launchScreen.isHandingOff, "the test needs the hand-off still waiting for frames")
+        clock.advance(by: .milliseconds(1))
+        for _ in 0..<10 {
+            await Task.yield()
+        }
+        #expect(voiceOver.lines.isEmpty, "«Loading» talked over the screen that was coming")
+        
+        try await waitFor { rootCoordinator.launchCoordinator == nil }
+        #expect(voiceOver.lines.isEmpty)
+    }
+    
+    @Test("Removing the fullscreen cover runs its dismissal callback")
+    func fullScreenCoverDismissalCallback() async {
+        let fullScreenCoverCoordinator = SomeTestCoordinator()
+        
+        await confirmation("Wait for callback") { confirm in
+            navigationRootCoordinator.setFullScreenCoverCoordinator(fullScreenCoverCoordinator) {
+                confirm()
+            }
+            
+            navigationRootCoordinator.setFullScreenCoverCoordinator(nil)
+        }
+    }
+    
+    // MARK: - Stopping
+    
+    @Test("Stopping tears down the root and everything presented over it")
+    func stop() {
+        let rootCoordinator = StopTrackingCoordinator()
+        let sheetCoordinator = StopTrackingCoordinator()
+        let fullScreenCoverCoordinator = StopTrackingCoordinator()
+        let overlayCoordinator = StopTrackingCoordinator()
+        
+        navigationRootCoordinator.setRootCoordinator(rootCoordinator)
+        navigationRootCoordinator.setSheetCoordinator(sheetCoordinator)
+        navigationRootCoordinator.setFullScreenCoverCoordinator(fullScreenCoverCoordinator)
+        navigationRootCoordinator.setOverlayCoordinator(overlayCoordinator)
+        
+        navigationRootCoordinator.stop()
+        
+        #expect(rootCoordinator.didStop)
+        #expect(sheetCoordinator.didStop)
+        #expect(fullScreenCoverCoordinator.didStop)
+        #expect(overlayCoordinator.didStop)
+    }
+    
     // MARK: - Private
     
     private func waitFor(attempts: Int = 200, _ condition: () -> Bool) async throws {
@@ -206,8 +322,40 @@ struct NavigationRootCoordinatorTests {
         
         #expect(lhs.id == rhs.id)
     }
+    
+    // AGENT-PLATFORM (1.0.5): with no display (an app launched in the background) the frames never tick.
+    @Test("A wait for on-time frames ends at its limit when no frame ticks")
+    func onTimeFramesEndAtTheirLimit() async throws {
+        let ended = EndFlag()
+        Task {
+            await OnTimeFrames.wait(atMost: .milliseconds(50), countsFrames: false)
+            ended.value = true
+        }
+        for _ in 0..<300 where !ended.value {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(ended.value)
+    }
+}
+
+/// AGENT-PLATFORM (1.0.5): whether a wait ended.
+private final class EndFlag {
+    var value = false
+}
+
+/// What VoiceOver would have announced.
+private final class HeardAnnouncements {
+    var lines: [String] = []
 }
 
 private class SomeTestCoordinator: CoordinatorProtocol {
     let id = UUID()
+}
+
+private class StopTrackingCoordinator: CoordinatorProtocol {
+    private(set) var didStop = false
+    
+    func stop() {
+        didStop = true
+    }
 }

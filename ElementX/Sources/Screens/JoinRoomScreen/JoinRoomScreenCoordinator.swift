@@ -80,4 +80,11 @@ final class JoinRoomScreenCoordinator: CoordinatorProtocol {
     func toPresentable() -> AnyView {
         AnyView(JoinRoomScreen(context: viewModel.context))
     }
+    
+    #if DEBUG
+    /// AGENT-PLATFORM (1.0.5, D11): what the person does on the screen, for the room flow's tests.
+    var contextForTesting: JoinRoomScreenViewModelType.Context {
+        viewModel.context
+    }
+    #endif
 }

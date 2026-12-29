@@ -1,57 +1,36 @@
 //
 // Copyright 2026 the Spiral authors. AGPL-3.0-or-later.
 //
-// AGENT-PLATFORM (1.0.3): the accounts on our own server that are services,
-// not people. People search shows only people (operator, 2026-11-19:
-// «сервісних користувачів не шукаєм в пошуку тільки людей»).
+// AGENT-PLATFORM (1.0.3; 1.0.5, SDK spiral.5): who an account is, by its
+// Matrix ID: Rust's `spiral_account_kind` (`spiral-platform`), one rule for
+// both apps (2026-12-20, shared rules are decided once in Rust). People
+// search shows only people (operator, 2026-11-19: «сервісних користувачів не
+// шукаєм в пошуку тільки людей»); presence and feed sharing leave out the
+// bridges' puppets and bots.
 //
 
 import Foundation
+import MatrixRustSDK
 
 nonisolated enum SpiralServiceAccount {
-    /// Whether `userID` is a service account of `ownServerName`, the server
-    /// this session lives on. Another server's ID is never classified: the
-    /// namespaces below are our own registrations, and a foreign
-    /// `@telegrambot` may be a person there.
-    ///
-    /// Where each family comes from (to add a new one, extend its source):
-    /// - Agents and the platform's appservice sender (`agent-*`, `assistant-*`,
-    ///   which covers `agent-platform-bot`): `SpiralAppPostSession.isAgent`,
-    ///   from `matrix-agent-platform/deploy/config/synapse-registration.yaml.tmpl`.
-    /// - The bridges' bots and puppets (`telegrambot`, `whatsappbot`,
-    ///   `instagrambot`, `instagram-login-bot`, `telegram_*`, `whatsapp_*`,
-    ///   `instagram_*`): `SpiralBridgeUsers.isBridgeUser`, from the
-    ///   `mautrix-*-registration.yaml.tmpl` and
-    ///   `instagram-login-bot-registration.yaml.tmpl` files there. A new
-    ///   bridge goes into `SpiralBridgeUsers`, which presence and feed
-    ///   sharing read too.
-    /// - Any localpart starting with `_`, the service convention; today
-    ///   `_lk_jwt_service`, the sender of `lk-jwt-registration.yaml.tmpl`.
-    /// - `reservedLocalparts`: real accounts that are services, the backend's
-    ///   `RESERVED_SERVICE_LOCALPARTS`.
-    ///
-    /// The bridges' own appservice senders have random localparts
-    /// (`${mautrix_sender_localpart}` and the like) and can't be listed here.
-    ///
-    /// Compared lowercased throughout: server names are case-insensitive and
-    /// a typed `@Agent-X:SPIRAL.MD` must not slip past as a person.
+    /// Whether `userID` is not a person on `ownServerName`, the server this
+    /// session lives on: an assistant, an agent, a bridge's puppet or bot, or
+    /// a service. Another server's ID is a person: the namespaces are our own
+    /// registrations, and a foreign `@telegrambot` may be a person there.
     static func isService(_ userID: String, ownServerName: String) -> Bool {
-        let userID = userID.lowercased()
-        guard userID.hasPrefix("@"),
-              let colon = userID.firstIndex(of: ":"),
-              userID[userID.index(after: colon)...] == ownServerName.lowercased() else {
-            return false
-        }
-        let localpart = userID[userID.index(after: userID.startIndex)..<colon]
-        return localpart.hasPrefix("_")
-            || reservedLocalparts.contains(String(localpart))
-            || SpiralAppPostSession.isAgent(userID)
-            || SpiralBridgeUsers.isBridgeUser(userID)
+        spiralAccountKind(userId: userID, ownServerName: ownServerName) != .person
     }
 
-    /// Whole localparts only (`spiral` keeps `spiralfan`). Mirrors the
-    /// backend's `RESERVED_SERVICE_LOCALPARTS` (`personal_agent_reconcile.rs`,
-    /// operator 2026-11-14), `spiral` on every stack: Spiral's official feed
-    /// account `@spiral`.
-    private static let reservedLocalparts: Set = ["spiral"]
+    /// Whether `userID` is a puppet or bot of one of our bridges (Telegram,
+    /// WhatsApp, Instagram), on `ownServerName`.
+    static func isBridge(_ userID: String, ownServerName: String) -> Bool {
+        spiralAccountKind(userId: userID, ownServerName: ownServerName) == .bridge
+    }
+
+    /// The server name of a Matrix ID, `nil` when it has none.
+    static func serverName(of userID: String) -> String? {
+        guard let colon = userID.firstIndex(of: ":") else { return nil }
+        let serverName = userID[userID.index(after: colon)...]
+        return serverName.isEmpty ? nil : String(serverName)
+    }
 }

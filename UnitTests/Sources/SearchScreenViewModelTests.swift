@@ -48,6 +48,7 @@ struct SearchScreenViewModelTests {
             startSearchBackfillSubject.send(strategy == .foreground)
         }
         let staticRoomSummaryProvider = RoomSummaryProviderMock()
+        staticRoomSummaryProvider.hasReadRooms = true // AGENT-PLATFORM (1.0.5)
         staticRoomSummaryProvider.roomListPublisher = staticRoomListSubject.asCurrentValuePublisher()
         clientProxy.staticRoomSummaryProvider = staticRoomSummaryProvider
         clientProxy.roomSummaryForIdentifierClosure = { [staticRoomListSubject] identifier in
@@ -122,12 +123,24 @@ struct SearchScreenViewModelTests {
             switch action {
             case .presentRoom(let roomID, _):
                 roomID == "2"
-            case .cancel:
+            case .cancel, .searchClosed: // AGENT-PLATFORM (1.0.5)
                 false
             }
         }
         
         context.send(viewAction: .selectRoom(roomID: "2"))
+        
+        try await deferred.fulfill()
+    }
+    
+    /// AGENT-PLATFORM (1.0.5): the field's finished dismissal reaches the coordinator, which holds a result's room for it.
+    @Test
+    func searchClosedIsForwarded() async throws {
+        let deferred = deferFulfillment(viewModel.actionsPublisher) { action in
+            if case .searchClosed = action { true } else { false }
+        }
+        
+        context.send(viewAction: .searchClosed)
         
         try await deferred.fulfill()
     }

@@ -13,6 +13,7 @@ enum SettingsFlowCoordinatorAction {
     // AGENT-PLATFORM (Brief 0073): someone who joined by invitation was
     // tapped — the session flow opens their profile on the Chats tab.
     case openUserProfile(userID: String)
+    case fromProfile(PushedProfileAction) // AGENT-PLATFORM (1.0.5): from a profile opened on the list of who was invited.
     // AGENT-PLATFORM (1.0.4, multi-account iOS-5): upstream's senders, from Settings' account list.
     case addAccount
     case switchAccount(userID: String)
@@ -73,6 +74,8 @@ class SettingsFlowCoordinator: FlowCoordinatorProtocol {
             startEncryptionSettingsFlow()
         case .aiConsentSettings: // AGENT-PLATFORM (decisions 150, 187): the toggle is the first row of Privacy.
             presentModerationAndSafetySettings()
+        case .phoneNumberSettings: // AGENT-PLATFORM (1.0.5, Brief 0088)
+            presentPhoneNumber()
         default:
             break
         }
@@ -102,12 +105,14 @@ class SettingsFlowCoordinator: FlowCoordinatorProtocol {
                     actionsSubject.send(.addAccount)
                 case .switchAccount(let userID): // AGENT-PLATFORM (1.0.4, multi-account iOS-5)
                     actionsSubject.send(.switchAccount(userID: userID))
-                case let .userStatusEmojiPicker(continuation):
-                    presentEmojiPicker(emojiPickerContinuation: continuation)
+                case let .userStatusExpressionPicker(continuation):
+                    presentExpressionPicker(expressionPickerContinuation: continuation)
                 case .invitePeople: // AGENT-PLATFORM (Brief 0073).
                     presentInvitePeopleScreen()
                 case .security: // AGENT-PLATFORM (decision 187).
                     presentSecuritySettings()
+                case .phoneNumber: // AGENT-PLATFORM (1.0.5, Brief 0088).
+                    presentPhoneNumber()
                 case .privacy: // AGENT-PLATFORM (decision 187): upstream's Moderation and safety plus AI consent.
                     presentModerationAndSafetySettings()
                 case .notifications:
@@ -174,11 +179,11 @@ class SettingsFlowCoordinator: FlowCoordinatorProtocol {
         coordinator.start()
     }
     
-    private func presentEmojiPicker(emojiPickerContinuation: EmojiPickerScreenContinuation) {
-        let coordinator = EmojiPickerScreenCoordinator(parameters: .init(mode: .userStatus,
-                                                                         selectedEmojis: [],
-                                                                         emojiProvider: flowParameters.emojiProvider,
-                                                                         continuation: emojiPickerContinuation))
+    private func presentExpressionPicker(expressionPickerContinuation: ExpressionPickerScreenContinuation) {
+        let coordinator = ExpressionPickerScreenCoordinator(parameters: .init(mode: .userStatus,
+                                                                              selectedEmojis: [],
+                                                                              emojiProvider: flowParameters.emojiProvider,
+                                                                              continuation: expressionPickerContinuation))
         coordinator.actions
             .sink { [weak self] action in
                 switch action {
@@ -269,17 +274,16 @@ class SettingsFlowCoordinator: FlowCoordinatorProtocol {
     }
     
     // AGENT-PLATFORM (Brief 0073 / ADR-0008).
+    private var invitePeopleFlow: InvitePeopleFlow?
     private func presentInvitePeopleScreen() {
-        let coordinator = InvitePeopleScreenCoordinator(parameters: .init(userSession: flowParameters.userSession,
-                                                                          userIndicatorController: flowParameters.userIndicatorController))
-        coordinator.actionsPublisher.sink { [weak self] action in
+        let flow = InvitePeopleFlow(navigationStackCoordinator: navigationStackCoordinator, flowParameters: flowParameters) { [weak self] action in
             switch action {
-            case .openUser(let userID):
-                self?.actionsSubject.send(.openUserProfile(userID: userID))
+            case .openUser(let userID): self?.actionsSubject.send(.openUserProfile(userID: userID))
+            case .fromProfile(let action): self?.actionsSubject.send(.fromProfile(action))
             }
         }
-        .store(in: &cancellables)
-        navigationStackCoordinator.push(coordinator)
+        invitePeopleFlow = flow
+        flow.start()
     }
     
     // AGENT-PLATFORM (Brief 0075): a new account phrase from this device.
@@ -483,6 +487,51 @@ class SettingsFlowCoordinator: FlowCoordinatorProtocol {
         }
     }
     
+    // AGENT-PLATFORM (1.0.5, Brief 0088, ADR-0100): the account's phone number and the page that confirms one.
+    /// Held weakly: the navigation stack owns it.
+    private weak var phoneNumberCoordinator: PhoneNumberScreenCoordinator?
+    private var phoneNumberCancellable: AnyCancellable?
+    /// Replaced by the tests.
+    lazy var makePhoneLinkPresenter: (PhoneLinkServiceProtocol) -> PhoneLinkPresenter = { [flowParameters] in
+        PhoneLinkPresenter(links: $0, presentationAnchor: flowParameters.windowManager.mainWindow)
+    }
+    
+    private var isPhonePageOpen = false
+    
+    private func presentPhoneNumber() {
+        guard let contacts = flowParameters.userSession.contacts else { return }
+        let coordinator = PhoneNumberScreenCoordinator(parameters: .init(number: contacts.number, links: contacts.links))
+        phoneNumberCancellable = coordinator.actionsPublisher
+            .sink { [weak self, weak coordinator] action in
+                switch action {
+                case .confirmNumber:
+                    self?.openPhonePage(links: contacts.links)
+                case .close:
+                    guard let self, let coordinator, navigationStackCoordinator.stackCoordinators.last === coordinator else { return }
+                    navigationStackCoordinator.pop()
+                }
+            }
+        phoneNumberCoordinator = coordinator
+        navigationStackCoordinator.push(coordinator)
+    }
+    
+    /// One of this flow's tasks, as a sign-in flow is: when another account comes on screen, the page goes with the flow it
+    /// was opened from. What it came back with is taken to its account whatever happens here.
+    func openPhonePage(links: PhoneLinkServiceProtocol) {
+        guard !isPhonePageOpen else { return }
+        isPhonePageOpen = true
+        let presenter = makePhoneLinkPresenter(links)
+        runSignInFlow(account: signInFlowAccount) { [weak self, phoneLinkReturned = flowParameters.phoneLinkReturned] in
+            let outcome = await presenter.start()
+            if case .returned(let phoneReturn) = outcome {
+                phoneLinkReturned(phoneReturn)
+            }
+            self?.isPhonePageOpen = false
+            self?.phoneNumberCoordinator?.pageClosed(outcome)
+            return nil // The page with the number says how it went.
+        }
+    }
+    
     // AGENT-PLATFORM (Brief 0078): the account export and one call's export.
     private func presentYourDataScreen() {
         guard let service = flowParameters.userSession.agentPlatformService else { return }
@@ -598,6 +647,11 @@ class SettingsFlowCoordinator: FlowCoordinatorProtocol {
                                                                                                                    userID = flowParameters.userSession.clientProxy.userID] in
                                                                                                     signOut(userID)
                                                                                                 })
+                                                                      },
+                                                                      // AGENT-PLATFORM (1.0.5, Q9 review)
+                                                                      setRemovalExpected: { [setRemovalExpected = flowParameters.setRemovalExpected,
+                                                                                             userID = flowParameters.userSession.clientProxy.userID] expected in
+                                                                          setRemovalExpected(expected, userID)
                                                                       })
         let coordinator = DeactivateAccountScreenCoordinator(parameters: parameters)
         
@@ -616,6 +670,22 @@ class SettingsFlowCoordinator: FlowCoordinatorProtocol {
     }
     
     // MARK: OAuth Account Management
+    
+    /// AGENT-PLATFORM (1.0.5): «Devices & sessions», the page of the Security hub's row, for a screen outside Settings that sends
+    /// the person there. It opens over whatever is on screen.
+    func showDevices() {
+        let account = signInFlowAccount
+        Task { [weak self, flowParameters] in
+            let url = await flowParameters.userSession.clientProxy.accountURL(action: .profile)
+            guard !account.isGone else { return } // Another account is on screen: this one's page isn't for it.
+            guard let url else {
+                MXLog.error("No address for «Devices & sessions»")
+                flowParameters.userIndicatorController.submitIndicator(UserIndicator(title: L10n.commonSomethingWentWrong))
+                return
+            }
+            self?.presentAccountManagementURL(url)
+        }
+    }
     
     private var accountSettingsPresenter: OAuthAccountSettingsPresenter?
     private func presentAccountManagementURL(_ url: URL, continuation: OAuthAccountSettingsPresenter.Continuation? = nil) {

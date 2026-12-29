@@ -18,6 +18,8 @@ struct TimelineRowContext: Equatable {
     var draftOffer = SpiralDraftOffer.send
     /// The room a draft in this thread publishes to, when it isn't this one.
     var publishRoomName: String?
+    /// The room of this thread's live post, once known: an update lands there, so a draft previews with its people.
+    var draftLivePostRoomID: String?
     
     var isSelecting = false
     var selectedCount = 0
@@ -32,8 +34,12 @@ struct TimelineRowContext: Equatable {
     var isCallSummaryExpanded = false
     /// AGENT-PLATFORM (1.0.3 A3): what the assistant's welcome offers under its hello.
     var spiralWelcomeExtras = SpiralWelcomeExtras.none
+    /// AGENT-PLATFORM (decision 150): whether the reader allows third-party AI, for the notice that asks them to.
+    var spiralReaderAI = SpiralReaderAI.notAllowed
     /// AGENT-PLATFORM (1.0.4, lane AU): an agent's translation Tool skipped this message.
     var isNotTranslated = false
+    /// AGENT-PLATFORM (1.0.5): the person's vote or end in this poll that it doesn't count yet.
+    var spiralPendingPoll: SpiralPendingPoll?
 }
 
 extension TimelineRowContext {
@@ -73,6 +79,7 @@ struct TimelineRowContextInputs: Equatable {
     let areThreadsEnabled: Bool
     let draftOffer: SpiralDraftOffer
     let publishRoomName: String?
+    let draftLivePostRoomID: String?
     let messageSelection: TimelineMessageSelectionState
     let pinnedEventIDs: Set<String>
     let readOwnItemIDs: Set<TimelineItemIdentifier.UniqueID>
@@ -81,7 +88,9 @@ struct TimelineRowContextInputs: Equatable {
     let stoppedLiveLocationIDs: Set<TimelineItemIdentifier>
     let expandedCallSummaries: Set<TimelineItemIdentifier>
     let spiralWelcomeExtras: SpiralWelcomeExtras // AGENT-PLATFORM (1.0.3 A3)
+    let spiralReaderAI: SpiralReaderAI // AGENT-PLATFORM (decision 150)
     let notTranslatedEventIDs: Set<String> // AGENT-PLATFORM (1.0.4, lane AU)
+    let spiralPendingPolls: SpiralPendingPolls // AGENT-PLATFORM (1.0.5)
     
     init(_ viewState: TimelineViewState) {
         timelineKind = viewState.timelineKind
@@ -89,6 +98,7 @@ struct TimelineRowContextInputs: Equatable {
         areThreadsEnabled = viewState.areThreadsEnabled
         draftOffer = viewState.spiralDraftOffer
         publishRoomName = viewState.spiralPublishRoom?.name
+        draftLivePostRoomID = viewState.spiralDraftLivePost.livePost?.roomID
         messageSelection = viewState.messageSelection
         pinnedEventIDs = viewState.pinnedEventIDs
         readOwnItemIDs = viewState.timelineState.readOwnItemIDs
@@ -97,7 +107,9 @@ struct TimelineRowContextInputs: Equatable {
         stoppedLiveLocationIDs = viewState.stoppedLiveLocationIDs
         expandedCallSummaries = viewState.bindings.expandedCallSummaries
         spiralWelcomeExtras = viewState.spiralWelcomeExtras
+        spiralReaderAI = viewState.spiralReaderAI
         notTranslatedEventIDs = viewState.timelineState.notTranslatedEventIDs
+        spiralPendingPolls = viewState.spiralPendingPolls
     }
     
     func rowContext(for itemID: TimelineItemIdentifier) -> TimelineRowContext {
@@ -106,6 +118,7 @@ struct TimelineRowContextInputs: Equatable {
                            areThreadsEnabled: areThreadsEnabled,
                            draftOffer: draftOffer,
                            publishRoomName: publishRoomName,
+                           draftLivePostRoomID: draftLivePostRoomID,
                            isSelecting: messageSelection.isActive,
                            selectedCount: messageSelection.count,
                            isSelected: messageSelection.contains(itemID.eventID),
@@ -115,6 +128,8 @@ struct TimelineRowContextInputs: Equatable {
                            isLiveLocationStopped: stoppedLiveLocationIDs.contains(itemID),
                            isCallSummaryExpanded: expandedCallSummaries.contains(itemID),
                            spiralWelcomeExtras: spiralWelcomeExtras,
-                           isNotTranslated: itemID.eventID.map(notTranslatedEventIDs.contains) == true)
+                           spiralReaderAI: spiralReaderAI,
+                           isNotTranslated: itemID.eventID.map(notTranslatedEventIDs.contains) == true,
+                           spiralPendingPoll: itemID.eventID.flatMap { spiralPendingPolls[$0] })
     }
 }

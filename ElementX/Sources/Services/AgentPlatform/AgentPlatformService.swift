@@ -260,24 +260,16 @@ final class AgentPlatformService: AgentPlatformServiceProtocol {
     }
 
     private nonisolated static func mapNotifications(_ body: Components.Schemas.NotificationsResponse) -> NotificationsSnapshot {
-        let approvals = body.needsAction.approvals.map {
-            NeedsActionItem.approval(ApprovalSummary(id: $0.id,
-                                                     agentID: $0.agentId,
-                                                     draftBody: $0.draftBody,
-                                                     targetRoomID: $0.targetRoomId,
-                                                     createdAt: $0.createdAt,
-                                                     counterpartMXID: mapContext($0.contextSnapshot,
-                                                                                 draftBody: $0.draftBody,
-                                                                                 targetRoomID: $0.targetRoomId).counterpartMXID))
+        let needsAction = body.needsAction.approvals.map {
+            ApprovalSummary(id: $0.id,
+                            agentID: $0.agentId,
+                            draftBody: $0.draftBody,
+                            targetRoomID: $0.targetRoomId,
+                            createdAt: $0.createdAt,
+                            counterpartMXID: mapContext($0.contextSnapshot,
+                                                        draftBody: $0.draftBody,
+                                                        targetRoomID: $0.targetRoomId).counterpartMXID)
         }
-        let verifications = body.needsAction.verifications.compactMap(Self.mapVerificationSummary).map {
-            NeedsActionItem.verification($0)
-        }
-        // Interleave the two families newest-first — the wire keeps
-        // them separate (each family already has a wire type), the
-        // pinned section renders one chronological list.
-        let needsAction = (approvals + verifications)
-            .sorted { $0.createdAt > $1.createdAt }
         return NotificationsSnapshot(needsAction: needsAction,
                                      activity: body.activity.map(Self.mapActivityEntry),
                                      nextActivityCursor: body.nextActivityCursor,
@@ -366,128 +358,6 @@ final class AgentPlatformService: AgentPlatformServiceProtocol {
                 return .failure(.validation(detail: "unprocessable"))
             case .unsupportedMediaType:
                 return .failure(.validation(detail: "unsupported media type"))
-            case .internalServerError:
-                return .failure(.serverError(status: 500))
-            case .undocumented(statusCode: let code, _):
-                return .failure(Self.mapUndocumented(code))
-            }
-        }
-    }
-
-    // MARK: - Verifications (S156)
-
-    func listVerificationsForAgent(agentID: String) async -> Result<[VerificationSummary], AgentPlatformError> {
-        await withUnauthorizedRetry { [client] in
-            let response = try await client.underlying.listForAgent(.init(path: .init(agentId: agentID)))
-            switch response {
-            case .ok(let ok):
-                let body = try ok.body.json
-                let items = body.items.compactMap(Self.mapVerificationSummary)
-                return .success(items)
-            case .unauthorized:
-                return .failure(.unauthorized)
-            case .forbidden:
-                return .failure(.forbidden)
-            case .notFound:
-                return .failure(.notFound)
-            case .badRequest:
-                return .failure(.validation(detail: "bad request"))
-            case .internalServerError:
-                return .failure(.serverError(status: 500))
-            case .undocumented(statusCode: let code, _):
-                return .failure(Self.mapUndocumented(code))
-            }
-        }
-    }
-
-    func fetchVerification(id: String) async -> Result<VerificationDetail, AgentPlatformError> {
-        await withUnauthorizedRetry { [client] in
-            let response = try await client.underlying.fetchDetail(.init(path: .init(id: id)))
-            switch response {
-            case .ok(let ok):
-                let body = try ok.body.json
-                return .success(Self.mapVerificationDetail(body))
-            case .unauthorized:
-                return .failure(.unauthorized)
-            case .forbidden:
-                return .failure(.forbidden)
-            case .notFound:
-                return .failure(.notFound)
-            case .badRequest:
-                return .failure(.validation(detail: "bad request"))
-            case .internalServerError:
-                return .failure(.serverError(status: 500))
-            case .undocumented(statusCode: let code, _):
-                return .failure(Self.mapUndocumented(code))
-            }
-        }
-    }
-
-    func confirmVerification(id: String) async -> Result<VerificationDetail, AgentPlatformError> {
-        await withUnauthorizedRetry { [client] in
-            // The UI gates this call behind a strict-SAS checkbox,
-            // so by the time we POST, the owner has acknowledged.
-            // The backend rejects `comparison_acknowledged != true`
-            // with 422 — we never send anything but `true`.
-            let requestBody = Components.Schemas.ConfirmRequest(comparisonAcknowledged: true)
-            let response = try await client.underlying.confirmHandler(.init(path: .init(id: id),
-                                                                            body: .json(requestBody)))
-            switch response {
-            case .ok(let ok):
-                let body = try ok.body.json
-                return .success(Self.mapVerificationDetail(body))
-            case .unauthorized:
-                return .failure(.unauthorized)
-            case .forbidden:
-                return .failure(.forbidden)
-            case .notFound:
-                return .failure(.notFound)
-            case .conflict(let conflict):
-                // 409 = the matrix-sdk-crypto OlmMachine no longer
-                // tracks this VerificationRequest (orchestrator
-                // restart, remote cancelled, deadline elapsed).
-                // The DB row gets marked cancelled silently on the
-                // server; the UI surfaces a "request expired"
-                // message so the owner can move on.
-                let detail = (try? conflict.body.applicationProblemJson.detail) ?? "verification request no longer active"
-                return .failure(.conflict(detail: detail))
-            case .unprocessableContent(let unprocessable):
-                // 422 = wrong state (not pending_owner — UI
-                // shouldn't have shown the Confirm button) or SAS
-                // not yet ready (race: emojis arrived after the
-                // user opened the screen but cleared before tap).
-                let detail = (try? unprocessable.body.applicationProblemJson.detail) ?? "verification not actionable"
-                return .failure(.validation(detail: detail))
-            case .badRequest:
-                return .failure(.validation(detail: "bad request"))
-            case .unsupportedMediaType:
-                return .failure(.validation(detail: "unsupported media type"))
-            case .internalServerError:
-                return .failure(.serverError(status: 500))
-            case .undocumented(statusCode: let code, _):
-                return .failure(Self.mapUndocumented(code))
-            }
-        }
-    }
-
-    func rejectVerification(id: String) async -> Result<VerificationDetail, AgentPlatformError> {
-        await withUnauthorizedRetry { [client] in
-            let response = try await client.underlying.rejectHandler(.init(path: .init(id: id)))
-            switch response {
-            case .ok(let ok):
-                let body = try ok.body.json
-                return .success(Self.mapVerificationDetail(body))
-            case .unauthorized:
-                return .failure(.unauthorized)
-            case .forbidden:
-                return .failure(.forbidden)
-            case .notFound:
-                return .failure(.notFound)
-            case .unprocessableContent(let unprocessable):
-                let detail = (try? unprocessable.body.applicationProblemJson.detail) ?? "verification not actionable"
-                return .failure(.validation(detail: detail))
-            case .badRequest:
-                return .failure(.validation(detail: "bad request"))
             case .internalServerError:
                 return .failure(.serverError(status: 500))
             case .undocumented(statusCode: let code, _):
@@ -770,12 +640,20 @@ final class AgentPlatformService: AgentPlatformServiceProtocol {
     }
     
     func fetchMyInviteJoined() async -> Result<[InviteJoinedEntry], AgentPlatformError> {
+        await fetchInviteJoinedPage(after: nil).map(\.joined)
+    }
+    
+    func fetchInviteJoinedPage(after cursor: String?) async -> Result<InviteJoinedPage, AgentPlatformError> {
         await withUnauthorizedRetry { [client] in
-            let response = try await client.underlying.listJoined()
+            let response = try await client.underlying.listJoined(query: .init(cursor: cursor))
             switch response {
             case .ok(let ok):
                 let body = try ok.body.json
-                return .success(body.joined.map { InviteJoinedEntry(userID: $0.userId, joinedAt: $0.joinedAt) })
+                let joined = body.joined.map { InviteJoinedEntry(userID: $0.userId, joinedAt: $0.joinedAt) }
+                // The release before sends no total: its list is all there is.
+                return .success(InviteJoinedPage(joined: joined, total: body.total.map(Int.init) ?? joined.count, nextCursor: body.nextCursor))
+            case .badRequest(let bad):
+                return .failure(.validation(detail: (try? bad.body.applicationProblemJson.detail) ?? "cursor"))
             case .unauthorized:
                 return .failure(.unauthorized)
             case .internalServerError:
@@ -794,7 +672,9 @@ final class AgentPlatformService: AgentPlatformServiceProtocol {
         return .success(MyInvite(link: link,
                                  maxUses: Int(wire.maxUses),
                                  used: Int(wire.used),
-                                 expiresAt: wire.expiresAt))
+                                 expiresAt: wire.expiresAt,
+                                 // The release before sends none: ten seats.
+                                 isUnlimited: wire.unlimited ?? false))
     }
     
     /// Map wire `UserProfileResponse` → display DTO.
@@ -965,66 +845,6 @@ final class AgentPlatformService: AgentPlatformServiceProtocol {
                            versionNumber: Int(body.configVersionNumber))
     }
 
-    // MARK: - Verifications mapping
-
-    /// Map wire `VerificationApprovalResponse` → display
-    /// `VerificationSummary`. Returns nil if the row is in a
-    /// terminal state that the list never renders (defensive —
-    /// backend's `list_pending_for_agent` already filters to
-    /// non-terminal, but a forward-compat row from a newer
-    /// backend version could leak through and we'd rather skip
-    /// silently than crash).
-    private nonisolated static func mapVerificationSummary(_ wire: Components.Schemas.VerificationApprovalResponse) -> VerificationSummary? {
-        let state = parseVerificationState(wire.state)
-        switch state {
-        case .confirmed, .cancelled:
-            return nil
-        default:
-            return VerificationSummary(id: wire.id,
-                                       requesterUserID: wire.requesterUserId,
-                                       requesterDeviceID: wire.requesterDeviceId,
-                                       state: state,
-                                       createdAt: wire.createdAt,
-                                       deadlineAt: wire.deadlineAt)
-        }
-    }
-
-    /// Map wire `VerificationApprovalResponse` → full
-    /// `VerificationDetail`. Never returns nil — even terminal
-    /// states (`confirmed`, `cancelled`) are legitimate on detail
-    /// open (e.g. the owner taps a row, then the remote side
-    /// finalises before the GET completes).
-    private nonisolated static func mapVerificationDetail(_ wire: Components.Schemas.VerificationApprovalResponse) -> VerificationDetail {
-        let emojis = wire.emojis?.map { VerificationEmoji(symbol: $0.glyph, description: $0.description) }
-        return VerificationDetail(id: wire.id,
-                                  agentID: wire.agentId,
-                                  ownerUserID: wire.ownerUserId,
-                                  requesterUserID: wire.requesterUserId,
-                                  requesterDeviceID: wire.requesterDeviceId,
-                                  state: parseVerificationState(wire.state),
-                                  emojis: emojis,
-                                  cancelCode: wire.cancelCode,
-                                  createdAt: wire.createdAt,
-                                  deadlineAt: wire.deadlineAt,
-                                  decidedAt: wire.decidedAt,
-                                  decidedBy: wire.decidedBy)
-    }
-
-    /// Wire-string → typed `AgentVerificationState`. Unknown
-    /// strings bubble up as `.unknown(rawValue:)` so the UI
-    /// degrades to "no actions available" instead of crashing
-    /// on a future backend variant.
-    private nonisolated static func parseVerificationState(_ raw: String) -> AgentVerificationState {
-        switch raw {
-        case "pending_dh_exchange": return .pendingDhExchange
-        case "pending_owner": return .pendingOwner
-        case "awaiting_remote_done": return .awaitingRemoteDone
-        case "confirmed": return .confirmed
-        case "cancelled": return .cancelled
-        default: return .unknown(rawValue: raw)
-        }
-    }
-
     /// Discriminated by `kind`: a kind the spec lacks fails the whole decide response.
     private nonisolated static func mapDelivery(_ delivery: Components.Schemas.DeliveryResponse) -> ApprovalDeliveryOutcome {
         switch delivery {
@@ -1112,7 +932,7 @@ final class AgentPlatformService: AgentPlatformServiceProtocol {
         }
         let input = Operations.PostTool.Input(path: .init(id: agentID, roomId: roomID), body: .json(request))
         let answer = await retryingUntilTheRoomHasAKind("Tool arm", isUnread: Self.isRoomKindUnread) {
-            await toolWriteWithUnauthorizedRetry { [client] in
+            await answerWithUnauthorizedRetry("Tool write") { [client] in
                 try await Self.toolWriteAnswer(client.underlying.postTool(input))
             }
         }
@@ -1125,20 +945,20 @@ final class AgentPlatformService: AgentPlatformServiceProtocol {
         await Self.toolWriteResult(disableToolAnswer(agentID: agentID, roomID: roomID, toolID: toolID), kind: nil)
     }
 
-    /// `withUnauthorizedRetry` for a tool write, whose answer Rust reads: one more send after a `401`, none after
+    /// `withUnauthorizedRetry` for a request whose answer Rust reads, named `label` in the log: one more send after a `401`, none after
     /// another answer. An answer the generated client couldn't read goes to Rust as it came; no answer at all is
     /// status `0`.
-    private func toolWriteWithUnauthorizedRetry(_ operation: () async throws -> ToolWriteAnswer) async -> Result<ToolWriteAnswer, ToolWriteAnswer> {
-        func send() async -> Result<ToolWriteAnswer, ToolWriteAnswer> {
-            let answer: ToolWriteAnswer
+    nonisolated func answerWithUnauthorizedRetry(_ label: String, _ operation: () async throws -> PlatformAnswer) async -> Result<PlatformAnswer, PlatformAnswer> {
+        func send() async -> Result<PlatformAnswer, PlatformAnswer> {
+            let answer: PlatformAnswer
             do {
                 answer = try await operation()
             } catch {
                 guard let unread = await Self.toolWriteAnswer(unreadIn: error) else {
-                    MXLog.error("Tool write: no answer: \(error)")
-                    return .failure(ToolWriteAnswer(status: 0, body: ""))
+                    MXLog.error("\(label): no answer: \(error)")
+                    return .failure(PlatformAnswer(status: 0, body: ""))
                 }
-                MXLog.warning("Tool write: HTTP \(unread.status) the client couldn't read: \(error)")
+                MXLog.warning("\(label): HTTP \(unread.status) the client couldn't read: \(error)")
                 answer = unread
             }
             return answer.isSuccess ? .success(answer) : .failure(answer)
@@ -1210,7 +1030,7 @@ final class AgentPlatformService: AgentPlatformServiceProtocol {
         if case .serverError(status: 503) = error { true } else { false }
     }
 
-    private nonisolated static func isRoomKindUnread(_ answer: ToolWriteAnswer) -> Bool {
+    private nonisolated static func isRoomKindUnread(_ answer: PlatformAnswer) -> Bool {
         answer.status == 503
     }
 
@@ -1264,19 +1084,21 @@ final class AgentPlatformService: AgentPlatformServiceProtocol {
 
 // MARK: - The tools' wire (out of the class body, which is at its length limit)
 
-/// A tool write's answer as it came: the HTTP status (`0` when none came) and the body Rust reads.
-nonisolated struct ToolWriteAnswer: Error {
+/// An answer Rust reads, as it came: the HTTP status (`0` when none came), the body Rust reads and the `Retry-After` where the
+/// caller takes it.
+nonisolated struct PlatformAnswer: Error {
     let status: UInt16
     let body: String
+    var retryAfterSeconds: UInt32?
 
     var isSuccess: Bool {
         status == 200 || status == 202
     }
 }
 
-extension Result where Success == ToolWriteAnswer, Failure == ToolWriteAnswer {
+extension Result where Success == PlatformAnswer, Failure == PlatformAnswer {
     /// The answer as it came, whether the write went through or not.
-    nonisolated var answer: ToolWriteAnswer {
+    nonisolated var answer: PlatformAnswer {
         switch self {
         case .success(let answer), .failure(let answer): answer
         }
@@ -1289,14 +1111,14 @@ extension AgentPlatformService {
         try String(bytes: JSONEncoder().encode(value), encoding: .utf8) ?? ""
     }
 
-    func disableToolAnswer(agentID: String, roomID: String, toolID: String) async -> ToolWriteAnswer {
-        await toolWriteWithUnauthorizedRetry { [client] in
+    func disableToolAnswer(agentID: String, roomID: String, toolID: String) async -> PlatformAnswer {
+        await answerWithUnauthorizedRetry("Tool write") { [client] in
             try await Self.toolWriteAnswer(client.underlying.deleteTool(.init(path: .init(id: agentID, roomId: roomID, toolId: toolID))))
         }.answer
     }
 
     /// What Rust reads of an answer, after the app's retries (A3, A4).
-    nonisolated static func toolWriteResult(_ answer: ToolWriteAnswer, kind: SpiralToolKind?) -> Result<Void, SpiralToolWriteError> {
+    nonisolated static func toolWriteResult(_ answer: PlatformAnswer, kind: SpiralToolKind?) -> Result<Void, SpiralToolWriteError> {
         switch spiralToolWriteResult(status: answer.status, body: answer.body, kind: kind) {
         // A 202 awaiting the owner's consent is a success here: the owner's approval card settles it, and the list's
         // re-read shows the real state.
@@ -1310,21 +1132,21 @@ extension AgentPlatformService {
 
     /// The arm's answer. Only a success's body and a refusal's problem are read by Rust; the other answers are their
     /// status.
-    nonisolated static func toolWriteAnswer(_ output: Operations.PostTool.Output) throws -> ToolWriteAnswer {
+    nonisolated static func toolWriteAnswer(_ output: Operations.PostTool.Output) throws -> PlatformAnswer {
         switch output {
-        case .ok(let ok): try ToolWriteAnswer(status: 200, body: wireJSON(ok.body.json))
-        case .accepted(let accepted): try ToolWriteAnswer(status: 202, body: wireJSON(accepted.body.json))
-        case .conflict(let conflict): ToolWriteAnswer(status: 409, body: (try? wireJSON(conflict.body.applicationProblemJson)) ?? "")
-        case .unprocessableContent(let rejection): ToolWriteAnswer(status: 422, body: (try? wireJSON(rejection.body.applicationProblemJson)) ?? "")
-        case .badRequest: ToolWriteAnswer(status: 400, body: "")
-        case .unauthorized: ToolWriteAnswer(status: 401, body: "")
-        case .forbidden: ToolWriteAnswer(status: 403, body: "")
-        case .notFound: ToolWriteAnswer(status: 404, body: "")
-        case .unsupportedMediaType: ToolWriteAnswer(status: 415, body: "")
-        case .internalServerError: ToolWriteAnswer(status: 500, body: "")
+        case .ok(let ok): try PlatformAnswer(status: 200, body: wireJSON(ok.body.json))
+        case .accepted(let accepted): try PlatformAnswer(status: 202, body: wireJSON(accepted.body.json))
+        case .conflict(let conflict): PlatformAnswer(status: 409, body: (try? wireJSON(conflict.body.applicationProblemJson)) ?? "")
+        case .unprocessableContent(let rejection): PlatformAnswer(status: 422, body: (try? wireJSON(rejection.body.applicationProblemJson)) ?? "")
+        case .badRequest: PlatformAnswer(status: 400, body: "")
+        case .unauthorized: PlatformAnswer(status: 401, body: "")
+        case .forbidden: PlatformAnswer(status: 403, body: "")
+        case .notFound: PlatformAnswer(status: 404, body: "")
+        case .unsupportedMediaType: PlatformAnswer(status: 415, body: "")
+        case .internalServerError: PlatformAnswer(status: 500, body: "")
         // The room's kind isn't known yet (the agent joins a moment after the invite): nothing armed, worth a retry.
-        case .serviceUnavailable: ToolWriteAnswer(status: 503, body: "")
-        case .undocumented(let status, _): ToolWriteAnswer(status: UInt16(clamping: status), body: "")
+        case .serviceUnavailable: PlatformAnswer(status: 503, body: "")
+        case .undocumented(let status, _): PlatformAnswer(status: UInt16(clamping: status), body: "")
         }
     }
 
@@ -1337,23 +1159,23 @@ extension AgentPlatformService {
     /// The HTTP answer the generated client failed to read, such as a `200` whose body isn't the backend's: status and
     /// body as they came (`RereadableBodyMiddleware` keeps the body readable after the decoder). Nil when no answer
     /// came.
-    nonisolated static func toolWriteAnswer(unreadIn error: any Error) async -> ToolWriteAnswer? {
+    nonisolated static func toolWriteAnswer(unreadIn error: any Error) async -> PlatformAnswer? {
         guard let error = error as? OpenAPIRuntime.ClientError, let response = error.response else { return nil }
-        return await ToolWriteAnswer(status: UInt16(clamping: response.status.code), body: text(of: error.responseBody))
+        return await PlatformAnswer(status: UInt16(clamping: response.status.code), body: text(of: error.responseBody))
     }
 
     /// The turn-off's answer. One the contract doesn't name (a proxy's 502) keeps its body.
-    nonisolated static func toolWriteAnswer(_ output: Operations.DeleteTool.Output) async throws -> ToolWriteAnswer {
+    nonisolated static func toolWriteAnswer(_ output: Operations.DeleteTool.Output) async throws -> PlatformAnswer {
         switch output {
-        case .ok(let ok): try ToolWriteAnswer(status: 200, body: wireJSON(ok.body.json))
-        case .badRequest: ToolWriteAnswer(status: 400, body: "")
-        case .unauthorized: ToolWriteAnswer(status: 401, body: "")
-        case .forbidden: ToolWriteAnswer(status: 403, body: "")
-        case .notFound: ToolWriteAnswer(status: 404, body: "")
-        case .unprocessableContent: ToolWriteAnswer(status: 422, body: "")
-        case .internalServerError: ToolWriteAnswer(status: 500, body: "")
+        case .ok(let ok): try PlatformAnswer(status: 200, body: wireJSON(ok.body.json))
+        case .badRequest: PlatformAnswer(status: 400, body: "")
+        case .unauthorized: PlatformAnswer(status: 401, body: "")
+        case .forbidden: PlatformAnswer(status: 403, body: "")
+        case .notFound: PlatformAnswer(status: 404, body: "")
+        case .unprocessableContent: PlatformAnswer(status: 422, body: "")
+        case .internalServerError: PlatformAnswer(status: 500, body: "")
         case .undocumented(let status, let payload):
-            await ToolWriteAnswer(status: UInt16(clamping: status), body: text(of: payload.body))
+            await PlatformAnswer(status: UInt16(clamping: status), body: text(of: payload.body))
         }
     }
 }

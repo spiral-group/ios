@@ -263,8 +263,9 @@ class AuthenticationService: AuthenticationServiceProtocol {
                                                                       appHooks: appHooks)
         // AGENT-PLATFORM (Brief 0083 L1b): no /.well-known/element/element.json fetch (Element Pro).
         targetContext.updateAuthentication(homeserver: client.homeserver())
+        let updatedClient = await appHooks.clientFactoryHook.updateAuthenticationClient(client)
         
-        return await appHooks.clientFactoryHook.updateAuthenticationClient(client)
+        return appHooks.authenticationServiceHook.updateClient(updatedClient)
     }
     
     private func rotateSessionDirectory() {

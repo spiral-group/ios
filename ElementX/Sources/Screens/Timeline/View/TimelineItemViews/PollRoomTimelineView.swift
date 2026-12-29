@@ -12,6 +12,7 @@ struct PollRoomTimelineView: View {
     let timelineItem: PollRoomTimelineItem
     @Environment(\.timelineContext) private var context
     @Environment(\.timelineRowContext.timelineKind) private var timelineKind // AGENT-PLATFORM (Brief 0083, question 359)
+    @Environment(\.timelineRowContext.spiralPendingPoll) private var pendingPoll // AGENT-PLATFORM (1.0.5)
     
     private var state: PollViewState {
         if timelineKind == .pinned {
@@ -25,7 +26,8 @@ struct PollRoomTimelineView: View {
         TimelineStyler(timelineItem: timelineItem) {
             PollView(poll: poll,
                      state: state,
-                     sender: timelineItem.sender) { action in
+                     sender: timelineItem.sender,
+                     isEnding: pendingPoll?.isEnding == true) { action in // AGENT-PLATFORM (1.0.5)
                 switch action {
                 case .sendResponse(let answerIDs):
                     guard let eventID else { return }
@@ -43,8 +45,9 @@ struct PollRoomTimelineView: View {
     
     // MARK: - Private
     
+    // AGENT-PLATFORM (1.0.5): the person's vote not counted yet shows, and the next tap builds on it.
     private var poll: Poll {
-        timelineItem.poll
+        timelineItem.poll.applying(pendingPoll)
     }
     
     private var eventID: String? {

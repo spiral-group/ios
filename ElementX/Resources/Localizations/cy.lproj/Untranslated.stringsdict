@@ -645,7 +645,7 @@
 			<string>Newidiwyd yr offer %1$d gwaith</string>
 		</dict>
 	</dict>
-	<key>screen_agent_detail_verification_banner</key>
+	<key>screen_calls_delete_several_title</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
 		<string>%#@COUNT@</string>
@@ -656,17 +656,41 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>d</string>
 			<key>zero</key>
-			<string>Mae angen eich sylw ar %1$d cais dilysu</string>
+			<string>Dileu'r %1$d galwad hyn?</string>
 			<key>one</key>
-			<string>Mae angen eich sylw ar %1$d cais dilysu</string>
+			<string>Dileu'r alwad hon?</string>
 			<key>two</key>
-			<string>Mae angen eich sylw ar %1$d cais dilysu</string>
+			<string>Dileu'r ddwy alwad hyn?</string>
 			<key>few</key>
-			<string>Mae angen eich sylw ar %1$d cais dilysu</string>
+			<string>Dileu'r %1$d galwad hyn?</string>
 			<key>many</key>
-			<string>Mae angen eich sylw ar %1$d cais dilysu</string>
+			<string>Dileu'r %1$d galwad hyn?</string>
 			<key>other</key>
-			<string>Mae angen eich sylw ar %1$d cais dilysu</string>
+			<string>Dileu'r %1$d galwad hyn?</string>
+		</dict>
+	</dict>
+	<key>screen_invite_people_invited_total</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@COUNT@</string>
+		<key>COUNT</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>zero</key>
+			<string>Wedi gwahodd %1$d o bobl</string>
+			<key>one</key>
+			<string>Wedi gwahodd %1$d person</string>
+			<key>two</key>
+			<string>Wedi gwahodd %1$d berson</string>
+			<key>few</key>
+			<string>Wedi gwahodd %1$d pherson</string>
+			<key>many</key>
+			<string>Wedi gwahodd %1$d o bobl</string>
+			<key>other</key>
+			<string>Wedi gwahodd %1$d o bobl</string>
 		</dict>
 	</dict>
 </dict>

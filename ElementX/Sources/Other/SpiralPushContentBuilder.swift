@@ -33,7 +33,7 @@ nonisolated enum SpiralPushContentBuilder {
     struct Subject {
         let kind: String
         let id: String
-        /// Absent for verifications and for approvals the platform escalated without a tag.
+        /// Absent for approvals the platform escalated without a tag.
         let reason: String?
         /// A `feed_comment`'s or `feed_reply`'s post (Brief 0082); absent for every other kind.
         var post: String?
@@ -82,7 +82,13 @@ nonisolated enum SpiralPushContentBuilder {
         case unknownAccount
         /// The account it is for has notifications off.
         case notificationsOff
+        /// AGENT-PLATFORM (1.0.5): about something the app no longer has (`retiredKinds`).
+        case retiredKind
     }
+
+    /// AGENT-PLATFORM (1.0.5, operator 2026-12-22): kinds of what was taken out of the app, which a platform from
+    /// before that still sends. Not newer than this build, so «update the app» would be untrue: nothing is shown.
+    private static let retiredKinds: Set = ["verification"]
 
     /// AGENT-PLATFORM (1.0.4): what the NSE does with a Spiral push.
     enum Delivery: Equatable {
@@ -102,6 +108,9 @@ nonisolated enum SpiralPushContentBuilder {
                          storedSessionCount: Int?,
                          appSettings: AppSettings,
                          accountForSecret: (String) throws -> String?) -> Delivery {
+        if let kind = extractSubject(from: userInfo)?.kind, retiredKinds.contains(kind) {
+            return .discard(.retiredKind)
+        }
         guard !signedInUserIDs.isEmpty else {
             return .discard(storedSessionCount == 0 ? .nobodySignedIn : .unreadableSessions)
         }
@@ -180,10 +189,6 @@ nonisolated enum SpiralPushContentBuilder {
             // A block request is tap-to-review only (operator question 88).
             content.categoryIdentifier = escalation == .blockSender ? NotificationConstants.Category.blockRequest : NotificationConstants.Category.approval
             content.userInfo[NotificationConstants.UserInfoKey.agentApprovalIdentifier] = subjectID
-        case "verification":
-            content.body = UntranslatedL10n.notificationVerificationBody
-            content.categoryIdentifier = NotificationConstants.Category.verification
-            content.userInfo[NotificationConstants.UserInfoKey.agentVerificationIdentifier] = subjectID
         // AGENT-PLATFORM: feed (Brief 0082, decision 266): ids only on the wire; the text is the device's.
         case "feed_notice":
             content.body = UntranslatedL10n.notificationFeedNoticeBody

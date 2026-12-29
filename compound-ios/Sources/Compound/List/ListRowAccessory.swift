@@ -65,6 +65,7 @@ public struct ListRowAccessory: View {
             CompoundIcon(\.chevronRight)
                 .foregroundColor(.compound.iconTertiaryAlpha)
                 .flipsForRightToLeftLayoutDirection(true)
+                .accessibilityHidden(true) // AGENT-PLATFORM (1.0.5): every row with it was read «…, chevronRight»
         case .selected:
             CompoundIcon(\.check)
                 .foregroundColor(isEnabled ? .compound.iconAccentPrimary : .compound.iconDisabled)

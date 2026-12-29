@@ -4,6 +4,7 @@
 // AGENT-PLATFORM (Brief 0066, ADR-0007 § 5.13): artifact bytes, fetched and
 // verified before anything is allowed to run them.
 // AGENT-PLATFORM (2026-12-03): a fetch is shared by digest and source.
+// AGENT-PLATFORM (1.0.5): the bytes are opened by Rust (`spiralPostOpen`).
 // AGENT-PLATFORM (1.0.4): the download is Rust's (`spiralPostArtifactFetch`): bounded
 // before anything is decrypted, and never through the SDK media cache, which a
 // hostile post could poison. This store's in-memory cache by digest is the only one.
@@ -32,11 +33,14 @@ enum SpiralAppArtifactStoreError: Error, Equatable {
     /// the digest, or they match it and are not a container this build reads.
     ///
     /// One case rather than two because the caller does the same thing for
-    /// both, and `SpiralAppArtifact.verified` already logs which it was. Kept
+    /// both, and `SpiralAppArtifact.open` already logs which it was. Kept
     /// apart from `unavailable` because these mean opposite things: one invites
     /// a retry, the other says this post will never run, however often it is
     /// asked.
     case refused
+    // AGENT-PLATFORM (1.0.5, D10): the card said «couldn't start» and offered a Retry that could never work.
+    /// The server no longer has the file. Refused as `refused` is, and said apart: no retry brings it back.
+    case notFound
 }
 
 /// Fetches artifacts and verifies them against the digest the post claims.
@@ -135,13 +139,16 @@ actor SpiralAppArtifactStore {
             throw SpiralAppArtifactStoreError(error)
         }
 
-        // `verified` checks the digest before it parses anything, so unverified
-        // bytes never reach the container reader.
-        guard let artifact = SpiralAppArtifact.verified(packed: packed, claimedDigest: digest) else {
+        // AGENT-PLATFORM (1.0.5): Rust's open (`spiralPostOpen`), as Android's store: the size, then the digest, only
+        // then the container, so unverified bytes never reach a reader.
+        switch SpiralAppArtifact.open(packed: packed, claimedDigest: digest) {
+        case .success(let artifact):
+            return artifact
+        case .failure(.TooLarge(let byteCount)):
+            throw SpiralAppArtifactStoreError.tooLarge(Int(clamping: byteCount))
+        case .failure:
             throw SpiralAppArtifactStoreError.refused
         }
-
-        return artifact
     }
 }
 
@@ -151,7 +158,8 @@ private extension SpiralAppArtifactStoreError {
     init(_ error: SpiralArtifactFetchError) {
         switch error {
         case .TooLarge(let atLeast): self = .tooLarge(Int(clamping: atLeast))
-        case .NotFound, .Undecryptable: self = .refused
+        case .NotFound: self = .notFound
+        case .Undecryptable: self = .refused
         case .Unavailable: self = .unavailable
         }
     }

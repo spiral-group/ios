@@ -1187,7 +1187,7 @@ struct SpiralAppPostSessionTests {
         let session = SpiralAppPostSession(postEventID: Self.postEventID, roomProxy: room, feed: SpiralAppActionFeed(roomProxy: room))
         let starting = Task { await session.start() }
 
-        let reply = Task { await session.answer(method: SpiralAppCapability.stateSharedRead.rawValue, args: Data(), activation: SpiralAppActivation()) }
+        let reply = Task { await session.answer(method: "state.shared.read", args: Data(), activation: SpiralAppActivation()) }
         try await Task.sleep(for: .milliseconds(100))
         #expect(session.snapshot.readiness == .loading)
 
@@ -1205,7 +1205,7 @@ struct SpiralAppPostSessionTests {
         room.loadSpiralAppRelationsForReturnValue = .failure(.sdkError(SpiralTestError.noSubscription))
         let session = await Self.session(room)
 
-        let answer = await session.answer(method: SpiralAppCapability.stateSharedRead.rawValue, args: Data(), activation: SpiralAppActivation())
+        let answer = await session.answer(method: "state.shared.read", args: Data(), activation: SpiralAppActivation())
 
         #expect(answer.contains("unavailable"), "a failed read reached the app as a state: \(answer)")
     }

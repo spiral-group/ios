@@ -358,7 +358,6 @@ struct AgentSettingsScreen_Previews: PreviewProvider, TestablePreview, SpiralGat
         service.fetchAgentEditSchemaAgentIDClosure = { _ in await answer(limits, with: schema) }
         service.fetchAgentReadModelAgentIDClosure = { _ in await answer(agent, with: readModel) }
         service.fetchAgentRoomsAgentIDReturnValue = .success([])
-        service.listVerificationsForAgentAgentIDReturnValue = .success([])
 
         return AgentSettingsScreenViewModel(agent: card,
                                             section: section,

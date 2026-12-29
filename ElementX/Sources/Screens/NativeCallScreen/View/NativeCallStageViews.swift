@@ -5,6 +5,7 @@
 // the person's backdrop, the stage avatar, the meta line, REC, the way back and a group's faces.
 
 import Compound
+import MatrixRustSDK
 import SpiralTokens
 import SwiftUI
 
@@ -54,6 +55,12 @@ struct NativeCallBackdrop: View {
     var thumbnailDiameter = SpiralAvatarSize.xLarge
     var mediaProvider: MediaProviderProtocol?
     let tone: Tone
+    /// How far the photo is blurred, as a part of its size. The floating window is small enough for shapes to show through the
+    /// call screen's blur, so it asks for more.
+    var blur: CGFloat = 1 / 20
+    /// No part of the blurred photo is brighter than this: a brighter one is darkened as a whole, a dark one stays as it is. The
+    /// floating window asks for it, where the Aura lies on the photo itself.
+    var brightest: CGFloat = 1
 
     @Environment(\.colorScheme) private var colorScheme
     @State private var loadedPhoto: UIImage?
@@ -119,10 +126,10 @@ struct NativeCallBackdrop: View {
     /// The blurred photo when it needs no waiting: blurred before, or its thumbnail already in memory.
     private var availablePhoto: UIImage? {
         if let photoData {
-            return NativeCallBackdropBlur.blurred(key: "\(photoData.hashValue)") { UIImage(data: photoData) }
+            return NativeCallBackdropBlur.blurred(key: "\(photoData.hashValue)", by: blur, brightest: brightest) { UIImage(data: photoData) }
         }
         guard let photoURL else { return nil }
-        return NativeCallBackdropBlur.blurred(key: photoURL.absoluteString) { mediaProvider?.imageFromSource(photoSource, size: thumbnailSize) }
+        return NativeCallBackdropBlur.blurred(key: photoURL.absoluteString, by: blur, brightest: brightest) { mediaProvider?.imageFromSource(photoSource, size: thumbnailSize) }
     }
 
     private func loadPhoto() async {
@@ -130,7 +137,7 @@ struct NativeCallBackdrop: View {
         guard availablePhoto == nil, let photoURL, let photoSource, let mediaProvider else { return }
         // The field stays the monogram's colours if the photo can't be fetched.
         guard let thumbnail = try? await mediaProvider.loadImageRetryingOnReconnection(photoSource, size: thumbnailSize).value else { return }
-        loadedPhoto = NativeCallBackdropBlur.blurred(key: photoURL.absoluteString) { thumbnail }
+        loadedPhoto = NativeCallBackdropBlur.blurred(key: photoURL.absoluteString, by: blur, brightest: brightest) { thumbnail }
     }
 }
 
@@ -140,20 +147,50 @@ private enum NativeCallBackdropBlur {
     private static let cache = NSCache<NSString, UIImage>()
     private static let context = CIContext()
 
-    static func blurred(key: String, thumbnail: () -> UIImage?) -> UIImage? {
+    static func blurred(key: String, by part: CGFloat, brightest: CGFloat, thumbnail: () -> UIImage?) -> UIImage? {
+        let key = "\(part) \(brightest) \(key)"
         if let cached = cache.object(forKey: key as NSString) {
             return cached
         }
         guard let thumbnail = thumbnail(), let input = CIImage(image: thumbnail) else { return nil }
 
-        // A twentieth of the picture, about what a 48 pt blur is to a full-screen one.
-        let sigma = max(input.extent.width, input.extent.height) / 20
+        // By default a twentieth of the picture, about what a 48 pt blur is to a full-screen one.
+        let sigma = max(input.extent.width, input.extent.height) * part
         let output = input.clampedToExtent().applyingGaussianBlur(sigma: sigma).cropped(to: input.extent)
         guard let image = context.createCGImage(output, from: input.extent) else { return nil }
 
-        let blurred = UIImage(cgImage: image, scale: thumbnail.scale, orientation: thumbnail.imageOrientation)
+        let blurred = UIImage(cgImage: brightest < 1 ? darkened(image, to: brightest) : image, scale: thumbnail.scale, orientation: thumbnail.imageOrientation)
         cache.setObject(blurred, forKey: key as NSString)
         return blurred
+    }
+
+    private static func darkened(_ image: CGImage, to brightest: CGFloat) -> CGImage {
+        let brightness = brightness(of: image)
+        guard brightness > brightest, let context = drawing(image, width: image.width, height: image.height) else { return image }
+        context.setFillColor(gray: 0, alpha: 1 - brightest / brightness)
+        context.fill(CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        return context.makeImage() ?? image
+    }
+
+    /// The brightest of its sixteen by sixteen parts, from 0 to 1: blurred, a photo has no finer ones.
+    private static func brightness(of image: CGImage) -> CGFloat {
+        let side = 16
+        guard let context = drawing(image, width: side, height: side), let data = context.data else { return 0 }
+        let pixels = data.bindMemory(to: UInt8.self, capacity: context.bytesPerRow * side)
+        let parts = (0..<side * side).map { part in
+            let pixel = pixels + part / side * context.bytesPerRow + part % side * 4
+            return 0.2126 * CGFloat(pixel[0]) + 0.7152 * CGFloat(pixel[1]) + 0.0722 * CGFloat(pixel[2])
+        }
+        return (parts.max() ?? 0) / 255
+    }
+
+    private static func drawing(_ image: CGImage, width: Int, height: Int) -> CGContext? {
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        context.interpolationQuality = .high
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return context
     }
 }
 
@@ -196,6 +233,8 @@ extension NativeCallScreenViewState {
 /// its ring reaches further and it carries no agent badge: the whole page says who it is.
 struct NativeCallStageAvatar: View {
     @ObservedObject var context: NativeCallScreenViewModel.Context
+    /// Its size beside the words, in a low window.
+    var sideBySideSize: CGFloat?
     @Environment(\.colorScheme) private var colorScheme
 
     /// The field's colour where the avatar sits (about 40 % down), scrim included: the badge's cut-out ring.
@@ -212,12 +251,15 @@ struct NativeCallStageAvatar: View {
             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 
+    private var size: CGFloat {
+        sideBySideSize ?? (context.viewState.isAssistantPage ? Self.assistantSize : SpiralAvatarSize.xLarge)
+    }
+
     @ViewBuilder
     private var stage: some View {
         if let peer = context.viewState.stagePeer {
             let isAssistant = context.viewState.isAssistantPage
-            let size = isAssistant ? Self.assistantSize : SpiralAvatarSize.xLarge
-            NativeCallSpeakingRing(userID: peer.userID, diameter: size, magnitude: isAssistant ? 1.6 : 1) {
+            NativeCallSpeakingRing(userID: peer.userID, magnitude: isAssistant ? 1.6 : 1) {
                 NativeCallLetterAvatar(userID: peer.userID,
                                        profile: context.viewState.memberProfiles[peer.userID],
                                        fallbackName: context.viewState.roomName,
@@ -234,24 +276,27 @@ struct NativeCallStageAvatar: View {
             // No live peer yet (dialing) or none any more (the call ended): the room's identity, a DM's single hero.
             // The assistant's page shows its size from the ring, so nothing jumps when the assistant joins.
             RoomAvatarImage(avatar: context.viewState.roomAvatar,
-                            avatarSize: .custom(context.viewState.isAssistantPage ? Self.assistantSize : SpiralAvatarSize.xLarge),
+                            avatarSize: .custom(size),
                             mediaProvider: context.mediaProvider)
                 .accessibilityHidden(true)
         }
     }
 }
 
-/// The Aura ring behind a speaker's avatar of `diameter`, bending with their voice and resting as a faint circle.
+/// The Aura ring behind a speaker's avatar, bending with their voice and resting as a faint circle. An avatar grows with
+/// the text, so the ring takes its size as drawn: from the size asked for, it rested under a grown avatar.
 struct NativeCallSpeakingRing<Content: View>: View {
     let userID: String
-    let diameter: CGFloat
     var magnitude: CGFloat = 1
     @ViewBuilder let content: Content
 
     var body: some View {
         content
             .background {
-                NativeCallAuraRing(userID: userID, diameter: diameter, magnitude: magnitude)
+                GeometryReader { avatar in
+                    NativeCallAuraRing(userID: userID, diameter: avatar.size.width, magnitude: magnitude)
+                        .position(x: avatar.size.width / 2, y: avatar.size.height / 2)
+                }
             }
     }
 }
@@ -404,7 +449,7 @@ struct NativeCallPeopleSpotlight: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .caption) private var minimumFaceTile: CGFloat = 76
 
-    /// The Aura's reach round a strip face, which the strip makes room for.
+    /// The room above and below a strip face; a louder Aura goes past it, unclipped as far as a ring reaches.
     private static let faceAuraRoom: CGFloat = 12
 
     var body: some View {
@@ -428,9 +473,11 @@ struct NativeCallPeopleSpotlight: View {
             if !strip.isEmpty {
                 NativeCallTileStrip(items: strip,
                                     minimumTileLength: minimumFaceTile,
-                                    spacing: CompoundDesignTokens.space2X,
-                                    crossInset: Self.faceAuraRoom) { participant, width in
+                                    spacing: NativeCallStripFace.spacing,
+                                    crossInset: Self.faceAuraRoom,
+                                    crossReach: NativeCallAuraRing.reach) { participant, width in
                     NativeCallStripFace(context: context, participant: participant, width: width)
+                        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 }
                 .padding(.horizontal, CompoundDesignTokens.space6X)
             }
@@ -441,21 +488,25 @@ struct NativeCallPeopleSpotlight: View {
 
 /// One face of the Spotlight's strip: the face in its Aura, the name and the muted mark on a glass label, and under it
 /// the person's state in one short line (connecting, on hold, translated…).
-private struct NativeCallStripFace: View {
+struct NativeCallStripFace: View {
     @ObservedObject var context: NativeCallScreenViewModel.Context
     let participant: NativeCallParticipant
     let width: CGFloat
     @Environment(\.colorScheme) private var colorScheme
+    /// What the text size makes of 100 pt: scaled metrics land on whole pixels, so a scaled 1 is far off.
+    @ScaledMetric private var grownHundred: CGFloat = 100
+
+    /// Between two faces' tiles.
+    static let spacing = CompoundDesignTokens.space2X
 
     var body: some View {
-        // The face leaves room for its Aura inside the tile, the strip above and below it.
-        let size = min(64, width - 24)
+        let size = Self.faceSize(width: width, textScale: grownHundred / 100)
         let name = participant.isLocal
             ? L10n.commonYou
             : context.viewState.memberProfiles[participant.userID]?.displayName ?? NativeCallFallbackName.make(mxid: participant.userID)
 
         VStack(spacing: CompoundDesignTokens.space2X) {
-            NativeCallSpeakingRing(userID: participant.userID, diameter: size) {
+            NativeCallSpeakingRing(userID: participant.userID) {
                 NativeCallLetterAvatar(userID: participant.userID,
                                        profile: context.viewState.memberProfiles[participant.userID],
                                        fallbackName: name,
@@ -468,7 +519,7 @@ private struct NativeCallStripFace: View {
 
             VStack(spacing: CompoundDesignTokens.space0_5X) {
                 HStack(spacing: CompoundDesignTokens.space1X) {
-                    if !participant.isAudioEnabled, !participant.isOnHold {
+                    if participant.isMuted {
                         Image(systemName: "mic.slash.fill")
                             .font(.compound.bodyXS)
                             .accessibilityLabel(UntranslatedL10n.a11yNativeCallParticipantMuted)
@@ -491,10 +542,16 @@ private struct NativeCallStripFace: View {
             }
             .frame(maxWidth: width)
         }
-        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .frame(width: width)
         .accessibilityElement(children: .combine)
         .accessibilityValue(participant.isSpeaking ? UntranslatedL10n.a11yNativeCallParticipantSpeaking : "")
+    }
+
+    /// The face's size before the text grows it. It leaves its Aura room at the sides: grown, with a ring that reaches a
+    /// quarter of it further (`NativeCallAuraRing.reach`), it keeps to its tile and half the gap beside it.
+    static func faceSize(width: CGFloat, textScale: CGFloat) -> CGFloat {
+        let roomForGrown = (width + spacing) / 1.5
+        return min(64, width - 24, roomForGrown / textScale)
     }
 }
 
@@ -508,7 +565,7 @@ private struct NativeCallPersonFace: View {
         let profile = context.viewState.memberProfiles[participant.userID]
         // The space keeps the speaking rings off the name.
         VStack(spacing: CompoundDesignTokens.space6X) {
-            NativeCallSpeakingRing(userID: participant.userID, diameter: size) {
+            NativeCallSpeakingRing(userID: participant.userID) {
                 NativeCallLetterAvatar(userID: participant.userID,
                                        profile: profile,
                                        fallbackName: NativeCallFallbackName.make(mxid: participant.userID),
@@ -522,7 +579,7 @@ private struct NativeCallPersonFace: View {
 
             VStack(spacing: CompoundDesignTokens.space0_5X) {
                 HStack(spacing: CompoundDesignTokens.space1X) {
-                    if !participant.isAudioEnabled, !participant.isOnHold {
+                    if participant.isMuted {
                         Image(systemName: "mic.slash.fill")
                             .font(.compound.bodyXS)
                             .accessibilityLabel(UntranslatedL10n.a11yNativeCallParticipantMuted)
@@ -532,7 +589,6 @@ private struct NativeCallPersonFace: View {
                     Text(participant.isLocal ? L10n.commonYou : profile?.displayName ?? NativeCallFallbackName.make(mxid: participant.userID))
                         .font(.compound.bodySMSemibold)
                         .lineLimit(1)
-
                 }
 
                 if let stateText {
@@ -570,7 +626,7 @@ struct NativeCallTranslationBadge: View {
 
     var body: some View {
         // The glyph for translation and the code, which read left to right in every layout direction.
-        Text(verbatim: "文 \(NativeCallAgentPillContent.code(badge.language))")
+        Text(verbatim: "文 \(spiralLanguageChipCode(language: badge.language))")
             .font(font)
             .lineLimit(1)
             .fixedSize()

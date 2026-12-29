@@ -28,7 +28,9 @@ final class PresenceObservation {
           service: PresenceObserverServiceProtocol?,
           agentsStore: AgentsStore? = nil,
           onChange: @escaping (UserPresence?) -> Void) {
-        guard let userID, userID != ownUserID, SpiralPresencePolicy.hasPresence(userID), let service else {
+        guard let userID, userID != ownUserID,
+              SpiralPresencePolicy.hasPresence(userID, ownServerName: SpiralServiceAccount.serverName(of: ownUserID) ?? ""), // AGENT-PLATFORM (1.0.5)
+              let service else {
             return nil
         }
         self.userID = userID

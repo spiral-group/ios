@@ -30,6 +30,11 @@ struct NativeCallAuraRing: View {
     /// Room the ring takes outside a 120 pt avatar on each side.
     static let reach: CGFloat = 30
 
+    /// The same outside an avatar of `diameter`: a small face gets a proportionate ring.
+    static func reach(diameter: CGFloat) -> CGFloat {
+        reach * min(1, diameter / 120)
+    }
+
     var body: some View {
         Group {
             if levels == nil {
@@ -58,9 +63,8 @@ struct NativeCallAuraRing: View {
         .accessibilityHidden(true)
     }
 
-    /// The reach scales with the avatar, so a group's small faces get a proportionate ring.
     private var reachHere: CGFloat {
-        Self.reach * magnitude * min(1, diameter / 120)
+        Self.reach(diameter: diameter) * magnitude
     }
 
     private var frameInterval: Double {
@@ -68,24 +72,48 @@ struct NativeCallAuraRing: View {
     }
 
     private func draw(_ frame: NativeCallVoiceMotion.Frame, in context: inout GraphicsContext, size: CGSize, isLowPower: Bool) {
-        let center = CGPoint(x: size.width / 2, y: size.height / 2)
+        context.translateBy(x: size.width / 2, y: size.height / 2)
+        for stroke in Self.strokes(frame, diameter: diameter, tint: tint, magnitude: magnitude, restingVisibility: restingVisibility,
+                                   isStill: reduceMotion, isLowPower: isLowPower) {
+            if stroke.fillOpacity > 0 {
+                context.fill(stroke.path, with: .color(stroke.color.opacity(stroke.fillOpacity)))
+            }
+            context.stroke(stroke.path, with: .color(stroke.color.opacity(stroke.opacity)), lineWidth: stroke.lineWidth)
+        }
+    }
+
+    /// One line of the ring, about the face's centre.
+    struct Stroke {
+        let path: Path
+        let color: Color
+        /// How much of the colour fills the line's inside.
+        let fillOpacity: Double
+        let opacity: Double
+        let lineWidth: CGFloat
+    }
+
+    /// The ring's shape for one frame of a voice, from the bottom up: the one formula, here and in the floating window
+    /// (`NativeCallWindowAura`). `isStill`: no shape, no travel, the ring only brightens while the voice is on.
+    static func strokes(_ frame: NativeCallVoiceMotion.Frame,
+                        diameter: CGFloat,
+                        tint: Color = .compound.iconAccentPrimary,
+                        magnitude: CGFloat = 1,
+                        restingVisibility: Double = 1,
+                        isStill: Bool,
+                        isLowPower: Bool) -> [Stroke] {
         let radius = diameter / 2
-        let scale = reachHere / Self.reach
+        let scale = reach(diameter: diameter) * magnitude / reach
         let energy = frame.energy
 
-        if reduceMotion {
-            // No shape, no travel: the ring only brightens while the voice is on.
-            var circle = Path()
-            circle.addEllipse(in: CGRect(x: center.x - radius - 6 * scale, y: center.y - radius - 6 * scale,
-                                         width: 2 * (radius + 6 * scale), height: 2 * (radius + 6 * scale)))
-            context.stroke(circle, with: .color(tint.opacity(0.25 * restingVisibility + 0.6 * energy)), lineWidth: 2.5)
-            return
+        if isStill {
+            let circle = Path(ellipseIn: CGRect(x: -radius - 6 * scale, y: -radius - 6 * scale,
+                                                width: 2 * (radius + 6 * scale), height: 2 * (radius + 6 * scale)))
+            return [Stroke(path: circle, color: tint, fillOpacity: 0, opacity: 0.25 * restingVisibility + 0.6 * energy, lineWidth: 2.5)]
         }
 
-        let layers = isLowPower ? 1 : 2
         // A small avatar's ring is finer, as the lab's pill halo was.
         let line = max(0.75, min(1, scale))
-        for layer in (0..<layers).reversed() {
+        return (0..<(isLowPower ? 1 : 2)).reversed().map { layer in
             let seed = Double(layer) * 2.1
             let flutter = isLowPower ? 0 : NativeCallVoiceFlutter.value(at: frame.time, seed: seed)
             let bend = energy * (8 + 4 * flutter) * scale
@@ -98,16 +126,13 @@ struct NativeCallAuraRing: View {
                     + 0.3 * sin(5 * angle - frame.travel * 0.9 + seed * 0.5)
                     + 0.15 * sin(2 * angle + frame.travel * 0.5)
                 let distance = base + bend * shape
-                let point = CGPoint(x: center.x + distance * cos(angle), y: center.y + distance * sin(angle))
+                let point = CGPoint(x: distance * cos(angle), y: distance * sin(angle))
                 step == 0 ? path.move(to: point) : path.addLine(to: point)
             }
             path.closeSubpath()
-            if layer == 0 {
-                context.fill(path, with: .color(tint.opacity(0.14 * energy)))
-                context.stroke(path, with: .color(tint.opacity(0.3 * restingVisibility + 0.6 * energy)), lineWidth: (2 + energy) * line)
-            } else {
-                context.stroke(path, with: .color(tint.opacity(0.35 * energy)), lineWidth: 4 * line)
-            }
+            return layer == 0
+                ? Stroke(path: path, color: tint, fillOpacity: 0.14 * energy, opacity: 0.3 * restingVisibility + 0.6 * energy, lineWidth: (2 + energy) * line)
+                : Stroke(path: path, color: tint, fillOpacity: 0, opacity: 0.35 * energy, lineWidth: 4 * line)
         }
     }
 }

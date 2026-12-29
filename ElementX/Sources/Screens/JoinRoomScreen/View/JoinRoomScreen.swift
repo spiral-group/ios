@@ -249,8 +249,7 @@ struct JoinRoomScreen: View {
             .foregroundStyle(.compound.textPrimary)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding()
-            .background(.compound.bgSubtleSecondary)
-            .cornerRadius(14, corners: .allCorners)
+            .background(.compound.bgSubtleSecondary, in: .rect(cornerRadius: 14, style: .circular))
     }
     
     func bottomErrorMessage(title: String, subtitle: String?) -> some View {
@@ -273,8 +272,7 @@ struct JoinRoomScreen: View {
         .labelStyle(.custom(spacing: 12, alignment: .top))
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding()
-        .background(.compound.bgSubtleSecondary)
-        .cornerRadius(14, corners: .allCorners)
+        .background(.compound.bgSubtleSecondary, in: .rect(cornerRadius: 14, style: .circular))
     }
     
     @ViewBuilder

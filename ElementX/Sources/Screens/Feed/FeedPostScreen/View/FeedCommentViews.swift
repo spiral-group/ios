@@ -385,6 +385,7 @@ struct FeedCommentComposer: View {
         .padding(.horizontal, CompoundDesignTokens.space3X)
         .padding(.top, CompoundDesignTokens.space2X)
         .padding(.bottom, CompoundDesignTokens.space3X)
+        .readableFrame()
         .spiralComposerBar(scrollsUnder: true) // With Liquid Glass the comments run under the field, as a room's timeline does.
     }
 

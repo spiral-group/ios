@@ -15,6 +15,7 @@ enum StartChatFlowCoordinatorAction {
     case showRoomDirectory
     // AGENT-PLATFORM (Brief 0073): someone who joined by invitation was tapped.
     case showUserProfile(userID: String)
+    case fromProfile(PushedProfileAction) // AGENT-PLATFORM (1.0.5): from a profile opened on the list of who was invited.
     
     enum Result {
         case room(id: String)
@@ -211,17 +212,16 @@ class StartChatFlowCoordinator: FlowCoordinatorProtocol {
     }
     
     // AGENT-PLATFORM (Brief 0073 / ADR-0008).
+    private var invitePeopleFlow: InvitePeopleFlow?
     private func presentInvitePeopleScreen() {
-        let coordinator = InvitePeopleScreenCoordinator(parameters: .init(userSession: flowParameters.userSession,
-                                                                          userIndicatorController: flowParameters.userIndicatorController))
-        coordinator.actionsPublisher.sink { [weak self] action in
+        let flow = InvitePeopleFlow(navigationStackCoordinator: navigationStackCoordinator, flowParameters: flowParameters) { [weak self] action in
             switch action {
-            case .openUser(let userID):
-                self?.actionsSubject.send(.showUserProfile(userID: userID))
+            case .openUser(let userID): self?.actionsSubject.send(.showUserProfile(userID: userID))
+            case .fromProfile(let action): self?.actionsSubject.send(.fromProfile(action))
             }
         }
-        .store(in: &cancellables)
-        navigationStackCoordinator.push(coordinator)
+        invitePeopleFlow = flow
+        flow.start()
     }
     
     private func presentCreateRoomScreen(isSpace: Bool,

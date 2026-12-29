@@ -260,7 +260,7 @@ struct CallMotionLabScreen: View {
 
     /// The call's own ring (the Aura), fed the lab's voice: where the loudness calibration is judged.
     private var avatarWithRing: some View {
-        NativeCallSpeakingRing(userID: look.agentID, diameter: SpiralAvatarSize.xLarge) {
+        NativeCallSpeakingRing(userID: look.agentID) {
             NativeCallLetterAvatar(userID: look.agentID,
                                    profile: .init(displayName: look.displayName, avatarURL: look.avatarURL),
                                    fallbackName: "Assistant",

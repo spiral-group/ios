@@ -48,6 +48,7 @@ enum ClientProxyError: Error {
     case failedResolvingRoomAlias
     case roomNotInLocalStore
     case invalidInvite
+    case urlPreviewUnavailable
 }
 
 enum SlidingSyncConstants {
@@ -131,6 +132,10 @@ protocol ClientProxyProtocol: AnyObject {
     
     var userProfilePublisher: CurrentValuePublisher<UserProfile, Never> { get }
     
+    /// AGENT-PLATFORM (1.0.5, Q11): the published profile was read, not the placeholder before the read, so a missing
+    /// display name is the account's own and not one still unknown. Set before the read profile is published.
+    var hasLoadedUserProfile: Bool { get }
+    
     /// We delay fetching this until after the first sync. Nil until then
     var ignoredUsersPublisher: CurrentValuePublisher<[String]?, Never> { get }
     
@@ -153,6 +158,9 @@ protocol ClientProxyProtocol: AnyObject {
     /// But can still be filtered by queries, since this may be shared across multiple views, remember to reset
     /// The filtering state when you are done with it. Only lists joined rooms.
     var alternateRoomSummaryProvider: RoomSummaryProviderProtocol { get }
+    
+    /// Lists the rooms matching the global search query. Only lists joined rooms.
+    var globalSearchSummaryProvider: RoomSummaryProviderProtocol { get }
     
     /// Used for listing rooms, can't be filtered nor its state observed
     var staticRoomSummaryProvider: StaticRoomSummaryProviderProtocol { get }
@@ -227,9 +235,15 @@ protocol ClientProxyProtocol: AnyObject {
     
     func roomForIdentifier(_ identifier: String) async -> RoomProxyType?
     
+    /// Whether the user has joined the given room, read from the store without waiting for the room list to load.
+    func hasJoinedRoom(_ roomID: String) -> Bool
+    
     func roomPreviewForIdentifier(_ identifier: String, via: [String]) async -> Result<RoomPreviewProxyProtocol, ClientProxyError>
     
     func roomSummaryForIdentifier(_ identifier: String) -> RoomSummary?
+    
+    /// Provides the image packs (custom emoticons and stickers) that can be used in the given room.
+    func imagePackProvider(roomID: String) -> ImagePackProviderProtocol?
     
     func roomSummaryForAlias(_ alias: String) -> RoomSummary?
     
@@ -261,6 +275,10 @@ protocol ClientProxyProtocol: AnyObject {
     
     func deactivateAccount(password: String, eraseData: Bool) async -> Result<Void, ClientProxyError>
     
+    /// AGENT-PLATFORM (1.0.5): whether the server answers this session, asked before a sign-out takes anything apart. A
+    /// refusal is an answer, a refused token too; `false` only when nothing came back.
+    func canReachServer() async -> Bool
+    
     func logout() async
     
     func setPusher(with configuration: PusherConfiguration) async throws
@@ -277,9 +295,9 @@ protocol ClientProxyProtocol: AnyObject {
     
     func isAliasAvailable(_ alias: String) async -> Result<Bool, ClientProxyError>
     
-    @discardableResult func clearCaches() async -> Result<Void, ClientProxyError>
+    func urlPreview(for url: URL) async -> Result<URLPreview, ClientProxyError>
     
-    @discardableResult func optimizeStores() async -> Result<Void, ClientProxyError>
+    @discardableResult func clearCaches() async -> Result<Void, ClientProxyError>
     
     @discardableResult func markAllRoomsAsRead() async -> Result<Void, ClientProxyError>
     
@@ -295,6 +313,14 @@ protocol ClientProxyProtocol: AnyObject {
     // AGENT-PLATFORM (1.0.4 R1): the session's platform sync (`spiral-platform`). One per session; the proxy keeps
     // a weak reference so `logout()` and `deactivateAccount` stop it before their request. `nil`: not a URL.
     func makeSpiralPlatformSync(baseURL: URL, language: String?, effects: SpiralPlatformEffects) -> SpiralPlatformSyncProtocol?
+    
+    // AGENT-PLATFORM (1.0.5, Brief 0088): whether somebody found by phone number still has a profile. Not `profile(for:)`,
+    // which keeps no code of a refusal.
+    func spiralContactProfile(for userID: String) async -> SpiralContactProfileAnswer
+    
+    // AGENT-PLATFORM (1.0.5, the Calls tab): Rust's history of the account's calls. For `CallHistoryService` alone, which holds
+    // it for the session: Rust ends it with its last holder. `nil` once the account is being signed out.
+    func spiralCallHistory() -> SpiralCallHistoryProtocol?
     
     // AGENT-PLATFORM (1.0.4 R1): `logout()` has begun; nothing starts the session's platform sync again.
     var isSigningOut: Bool { get }
@@ -334,6 +360,10 @@ protocol ClientProxyProtocol: AnyObject {
     
     func setTimelineMediaVisibility(_ value: TimelineMediaVisibility) async -> Result<Void, ClientProxyError>
     func setHideInviteAvatars(_ value: Bool) async -> Result<Void, ClientProxyError>
+    
+    // MARK: - Retention
+    
+    func fetchRetentionConfiguration() async -> Result<Void, ClientProxyError>
     
     // MARK: - Presence
     
@@ -382,5 +412,32 @@ extension ClientProxyProtocol {
             .map { $0 || $1 }
             .removeDuplicates()
             .eraseToAnyPublisher()
+    }
+}
+
+/// The OpenGraph preview of a URL, generated by the homeserver.
+nonisolated struct URLPreview: Decodable {
+    let siteName: String?
+    let title: String?
+    let description: String?
+    /// An `mxc://` URL for the preview image.
+    let imageURL: URL?
+    
+    enum CodingKeys: String, CodingKey {
+        case siteName = "og:site_name"
+        case title = "og:title"
+        case description = "og:description"
+        case imageURL = "og:image"
+    }
+}
+
+nonisolated extension URLPreview {
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        siteName = try container.decodeIfPresent(String.self, forKey: .siteName)
+        title = try container.decodeIfPresent(String.self, forKey: .title)
+        description = try container.decodeIfPresent(String.self, forKey: .description)
+        // An invalid image shouldn't discard the rest of the preview.
+        imageURL = try? container.decodeIfPresent(URL.self, forKey: .imageURL)
     }
 }

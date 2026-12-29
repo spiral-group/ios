@@ -308,6 +308,19 @@ final nonisolated class KeychainController: KeychainControllerProtocol {
         }
     }
     
+    // AGENT-PLATFORM (1.0.5)
+    func storedSpiralPushSecret(ofSignedInUserID userID: String) -> String? {
+        spiralPushSecretLock.withLock { _ in
+            do {
+                guard try restorationTokenKeychain.contains(userID) else { return nil }
+                return try readSpiralPushSecret(userID)
+            } catch {
+                MXLog.error("Failed reading the Spiral push secret: \(error)")
+                return nil
+            }
+        }
+    }
+    
     func removeSpiralPushSecret(forUserID userID: String) {
         do {
             try spiralPushSecretKeychain.remove(userID)

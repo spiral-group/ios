@@ -1,4 +1,5 @@
 "NSCameraUsageDescription" = "Para fazer chamadas de vídeo, e para tirar fotos ou gravar vídeos e enviá-los como mensagem, o Spiral precisa de acesso à câmera.";
+"NSContactsUsageDescription" = "O Spiral mostra quem dos seus contatos está aqui. Ele envia só hashes dos números, nunca os nomes nem os próprios números.";
 "NSFaceIDUsageDescription" = "O Face ID é usado para acessar o seu app.";
 "NSMicrophoneUsageDescription" = "Para fazer chamadas, e para gravar e enviar mensagens de áudio, o Spiral precisa de acesso ao microfone.";
 "NSPhotoLibraryUsageDescription" = "Permite salvar fotos e vídeos para sua galeria.";

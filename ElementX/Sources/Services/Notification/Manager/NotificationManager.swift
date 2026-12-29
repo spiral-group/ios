@@ -35,6 +35,15 @@ final class NotificationManager: NSObject, NotificationManagerProtocol {
     private var pausedSpiralPushRetry: Task<Void, Never>?
     private let spiralPushRetryPause: () async -> Void
     private let isApplicationActive: () -> Bool
+    /// AGENT-PLATFORM (1.0.5): reads the Spiral push secret of an account signed in on the phone, without making one,
+    /// for a taker not restored yet (`KeychainController.storedSpiralPushSecret(ofSignedInUserID:)`).
+    private let storedSpiralPushSecret: (String) -> String?
+    /// AGENT-PLATFORM (1.0.5): each registry's known taker's refreshes that failed or sent nothing in a row, in this
+    /// launch. At `maxSpiralPushKeeperFailures` the phone forgets that taker and the round takes the key. Kept in
+    /// memory only, so a relaunch gives a failing taker three more tries (an accepted trade-off: each try ends its pass
+    /// without taking anybody's row, and is retried at the next activation).
+    private var spiralPushKeeperFailures: [String: Int] = [:]
+    private let maxSpiralPushKeeperFailures = 3
     
     /// AGENT-PLATFORM (1.0.4): whether a failed Spiral registration is waiting to be retried; for tests.
     var isSpiralPushRetryPending: Bool {
@@ -58,16 +67,20 @@ final class NotificationManager: NSObject, NotificationManagerProtocol {
          didBecomeActive: AnyPublisher<Void, Never> = NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)
              .map { _ in }
              .eraseToAnyPublisher(),
-         isApplicationActive: @escaping () -> Bool = { UIApplication.shared.applicationState == .active }) {
+         isApplicationActive: @escaping () -> Bool = { UIApplication.shared.applicationState == .active },
+         storedSpiralPushSecret: @escaping (String) -> String? = { _ in nil }) { // AGENT-PLATFORM (1.0.5)
         self.notificationCenter = notificationCenter
         self.appSettings = appSettings
         self.spiralPushRetryPause = spiralPushRetryPause
         self.isApplicationActive = isApplicationActive
+        self.storedSpiralPushSecret = storedSpiralPushSecret
         super.init()
         
         didBecomeActive
             .sink { [weak self] in
-                guard let self, needsSpiralPushRetry else { return }
+                guard let self else { return }
+                registerIfAllowedInTheSystemSettings()
+                guard needsSpiralPushRetry else { return }
                 MXLog.info("Registering the accounts with Spiral again after a failed registration.")
                 registerSpiralPushDevices()
             }
@@ -117,16 +130,6 @@ final class NotificationManager: NSObject, NotificationManagerProtocol {
                                                       intentIdentifiers: [],
                                                       options: [])
 
-        // AGENT-PLATFORM: Brief 0041 C6 — the verification family was the
-        // only marker category NOT registered (tap-only by design — strict
-        // SAS forbids inline decisions, DECISIONS S157.a — but the category
-        // must still be known to the system so its default-tap routing and
-        // future thread grouping behave like its two siblings).
-        let verificationCategory = UNNotificationCategory(identifier: NotificationConstants.Category.verification,
-                                                          actions: [],
-                                                          intentIdentifiers: [],
-                                                          options: [])
-
         // AGENT-PLATFORM: operator question 88 — a request to block someone
         // is tap-to-review only: the card says whom it blocks before the
         // owner decides, so the lock screen offers no Approve or Reject.
@@ -143,8 +146,7 @@ final class NotificationManager: NSObject, NotificationManagerProtocol {
                                                             intentIdentifiers: [],
                                                             options: [])
 
-        notificationCenter.setNotificationCategories([messageCategory, inviteCategory, approvalCategory, verificationCategory, blockRequestCategory,
-                                                      approvalNoticeCategory])
+        notificationCenter.setNotificationCategories([messageCategory, inviteCategory, approvalCategory, blockRequestCategory, approvalNoticeCategory])
         notificationCenter.delegate = self
         
         NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)
@@ -165,6 +167,12 @@ final class NotificationManager: NSObject, NotificationManagerProtocol {
             await service.register(deviceToken: deviceToken)
         }
         registerSpiralPushDevices() // AGENT-PLATFORM (1.0.4)
+    }
+    
+    // AGENT-PLATFORM (1.0.5)
+    func updateRegistrations() async {
+        guard let deviceToken else { return } // A token that comes later registers, or takes off, by itself.
+        await register(with: deviceToken)
     }
     
     func registrationFailed(with error: Error) {
@@ -212,6 +220,10 @@ final class NotificationManager: NSObject, NotificationManagerProtocol {
     
     func remove(userID: String) {
         serviceCancellables[userID] = nil
+        // AGENT-PLATFORM (1.0.5): the phone keeps no taker that isn't one of its accounts, also one whose restore
+        // failed before it was added.
+        appSettings.spiralPushTakers = appSettings.spiralPushTakers.filter { $0.value.userID != userID }
+        spiralPushKeeperFailures = spiralPushKeeperFailures.filter { appSettings.spiralPushTakers[$0.key] != nil }
         guard services.removeValue(forKey: userID) != nil else { return }
         
         if services.isEmpty {
@@ -253,11 +265,12 @@ final class NotificationManager: NSObject, NotificationManagerProtocol {
     
     /// AGENT-PLATFORM (1.0.4 multi-account, option B of 2026-11-29; backend `docs/API.md` § "Push devices: `append`"):
     /// the accounts share the APNs key in the Spiral push registry. Each round registers every account whose
-    /// notifications are on, one after another, in the order of their user ids, so the same account goes first at
-    /// every launch. The first registers without `append`, taking the key from everyone else (strangers and accounts
-    /// signed out offline included); the others append beside it, with the taker's secret (decision of 2026-12-01).
-    /// Runs at each token, and whenever the accounts on the key change: an account added, one removed, one's
-    /// notifications turned on. It is the only path that registers with Spiral.
+    /// notifications are on, one after another. The key's taker (the account whose registration last went through
+    /// without `append`) holds the secret every `append` to the key carries as `taker_client_secret` (decision of
+    /// 2026-12-01). Since 1.0.5 a round keeps the key: its known taker refreshes it with `append`, and only a 409 takes
+    /// it, so a round cut short leaves every account's row where it was. Runs at each token, and whenever the accounts
+    /// on the key change: an account added, one removed, one's notifications turned on. It is the only path that
+    /// registers with Spiral.
     private func registerSpiralPushDevices() {
         guard deviceToken != nil, !isSpiralPushRoundQueued else { return }
         isSpiralPushRoundQueued = true
@@ -268,50 +281,175 @@ final class NotificationManager: NSObject, NotificationManagerProtocol {
         }
     }
     
-    /// Each platform (`spiralPushRegistryURL`) has its own registry, so each has its own taker: the first of its
-    /// accounts whose registration went through. One that failed, was refused or sent nothing leaves the key to the
-    /// next; the retry puts the order back. Every `append` after the take carries the taker's `client_secret` as
-    /// `taker_client_secret`, so a stranger who learned the key can't append to it.
-    ///
-    /// A 409 to an `append` (another owner holds its secret, the key has its ten owners, or its taker is no longer the
-    /// one whose secret it carries) redoes the round once, which takes the key back first; then it stops whatever the
-    /// answer. A failure worth retrying (`.failed`, `.secretUnreadable`) in the last attempt, or a 409 that ends it
-    /// (the accounts after it are left without a row), is retried at the app's next activation, and once after
-    /// `spiralPushRetryPause` while the app is active; never in a loop. A permanent refusal waits for the next launch.
+    /// Each platform (`spiralPushRegistryURL`) has its own registry, so its accounts are registered on their own, one
+    /// registry after another. A failure worth retrying (`.failed`, `.secretUnreadable`) in a registry's last pass, or a
+    /// 409 that ends it (the accounts after it are left without a row), is retried at the app's next activation, and
+    /// once after `spiralPushRetryPause` while the app is active; never in a loop. A permanent refusal waits for the
+    /// next launch.
     private func runSpiralPushRound() async {
         isSpiralPushRoundQueued = false
         isSpiralPushRoundRunning = true
         defer { isSpiralPushRoundRunning = false }
-        var hasTransientFailure = false
-        var endsRefused = false
-        for attempt in 1...2 {
-            let services = services.values.filter(\.isEnabled).sorted { $0.userID < $1.userID }
-            var outcome = SpiralPushRegistrationOutcome.skipped
-            // Each registry's taker in this attempt, by its `client_secret`.
-            var takerClientSecrets = [URL: String]()
-            // The last attempt decides: a failure the redo got past isn't retried.
-            hasTransientFailure = false
-            for service in services {
-                let registry = service.spiralPushRegistryURL
-                let takerClientSecret = takerClientSecrets[registry]
-                outcome = await service.registerSpiralPushDevice(takerClientSecret: takerClientSecret)
-                switch outcome {
-                case .registered(let clientSecret):
-                    if takerClientSecret == nil {
-                        takerClientSecrets[registry] = clientSecret
-                    }
-                case .failed, .secretUnreadable: hasTransientFailure = true
-                case .conflict, .refused, .skipped: break
-                }
-                if outcome == .conflict { break }
+        let pushkey = deviceToken?.base64EncodedString()
+        let services = services.values.filter(\.isEnabled).sorted { $0.userID < $1.userID }
+        var registries = [URL]()
+        for service in services where !registries.contains(service.spiralPushRegistryURL) {
+            registries.append(service.spiralPushRegistryURL)
+        }
+        var needsRetry = false
+        for registry in registries {
+            let registryServices = services.filter { $0.spiralPushRegistryURL == registry }
+            if await !registerSpiralPushDevices(of: registryServices, on: registry, pushkey: pushkey) {
+                needsRetry = true
             }
-            endsRefused = outcome == .conflict
-            guard endsRefused else { break }
-            MXLog.error(attempt == 1 ? "A Spiral push registration was refused, registering the accounts again." : "A Spiral push registration was refused again, stopping.")
         }
         // The last account signed out meanwhile: nothing is left to retry (`remove(userID:)` reset it).
-        guard !services.isEmpty else { return }
-        scheduleSpiralPushRetry(afterFailure: hasTransientFailure || endsRefused)
+        guard !self.services.isEmpty else { return }
+        scheduleSpiralPushRetry(afterFailure: needsRetry)
+    }
+    
+    /// One registry's accounts, in the order of their user ids after the known taker. The first pass keeps the key
+    /// when the phone knows its taker; a 409 (another owner holds a secret, the key has its ten owners, or its taker
+    /// is no longer the one whose secret it carries) redoes the registry once, taking the key first: that take makes
+    /// it the taker again, clearing strangers' and signed-out accounts' rows. Then it stops whatever the answer.
+    /// Returns whether every account registered as well as it could, so nothing needs retrying.
+    private func registerSpiralPushDevices(of services: [NotificationServiceProtocol], on registry: URL, pushkey: String?) async -> Bool {
+        let start = spiralPushPassStart(of: services, on: registry, pushkey: pushkey)
+        for attempt in 1...2 {
+            switch await runSpiralPushPass(services, from: attempt == 1 ? start : .take, on: registry, pushkey: pushkey) {
+            case .done(let hasTransientFailure):
+                // The last pass decides: a failure the redo got past isn't retried.
+                return !hasTransientFailure
+            case .conflict:
+                MXLog.error(attempt == 1 ? "A Spiral push registration was refused, taking the key and registering the accounts again." : "A Spiral push registration was refused again, stopping.")
+            }
+        }
+        return false
+    }
+    
+    /// How a registry's first pass starts.
+    private enum SpiralPushPassStart {
+        /// Nobody known holds the key: the first account whose registration goes through takes it.
+        case take
+        /// The known taker refreshes the key first, the others append beside it.
+        case keptBy(NotificationServiceProtocol)
+        /// The known taker is signed in but not restored yet (accounts are restored one at a time): the others append
+        /// with its secret, read from the keychain, and its own round follows when it is added.
+        case besideTakerNotRestored(takerClientSecret: String)
+        
+        var isBesideTakerNotRestored: Bool {
+            if case .besideTakerNotRestored = self { true } else { false }
+        }
+    }
+    
+    /// The take is kept for a taker that signed out (`remove(userID:)` forgets it), turned its notifications off (its
+    /// row came off with them), or whose refreshes kept failing; a 409 to the pass forgets it too.
+    ///
+    /// The record names the key of the round that wrote it. A token that changes while a round runs can leave it
+    /// naming the other key: the next round then meets one 409 and takes the key, as for any stale record.
+    private func spiralPushPassStart(of services: [NotificationServiceProtocol], on registry: URL, pushkey: String?) -> SpiralPushPassStart {
+        guard let pushkey, let taker = appSettings.spiralPushTakers[registry.absoluteString], taker.pushkey == pushkey else {
+            return .take
+        }
+        if let keeper = services.first(where: { $0.userID == taker.userID }) {
+            return .keptBy(keeper)
+        }
+        // On the phone, but with its notifications off.
+        guard self.services[taker.userID] == nil else { return .take }
+        // Not restored yet: only while it is still signed in on the phone (its restoration token is there).
+        guard let takerClientSecret = storedSpiralPushSecret(taker.userID) else { return .take }
+        MXLog.info("The Spiral push key's taker isn't restored yet, appending beside it.")
+        return .besideTakerNotRestored(takerClientSecret: takerClientSecret)
+    }
+    
+    private enum SpiralPushPassResult {
+        case done(hasTransientFailure: Bool)
+        /// A registration was refused with a 409; the accounts after it weren't registered.
+        case conflict
+    }
+    
+    /// Registers `services` once. With a keeper, the known taker, it goes first and refreshes the key with `append`,
+    /// and the others append beside it with its secret: nobody's row comes off. Beside a taker not restored yet, they
+    /// all append with its secret. Otherwise, or when the keeper was refused for good or its secret can't be read, the
+    /// first account whose registration goes through takes the key, and the ones after it append. A keeper whose
+    /// refresh failed or sent nothing (the network, a 5xx, its token not there yet) ends the pass, to be retried: its
+    /// row is still on the key, so no other account takes the key from it and from the others meanwhile. After
+    /// `maxSpiralPushKeeperFailures` such passes in a row it is forgotten, and the next account takes the key.
+    private func runSpiralPushPass(_ services: [NotificationServiceProtocol],
+                                   from start: SpiralPushPassStart,
+                                   on registry: URL,
+                                   pushkey: String?) async -> SpiralPushPassResult {
+        var ordered = services
+        var keeper: NotificationServiceProtocol?
+        var takerClientSecret: String?
+        switch start {
+        case .take:
+            break
+        case .keptBy(let knownTaker):
+            keeper = knownTaker
+            ordered.removeAll { $0.userID == knownTaker.userID }
+            ordered.insert(knownTaker, at: 0)
+        case .besideTakerNotRestored(let secret):
+            takerClientSecret = secret
+        }
+        var hasTransientFailure = false
+        for (index, service) in ordered.enumerated() {
+            let isKeeping = index == 0 && keeper != nil
+            let outcome: SpiralPushRegistrationOutcome
+            if let takerClientSecret {
+                outcome = await service.registerSpiralPushDevice(takerClientSecret: takerClientSecret)
+            } else if isKeeping {
+                outcome = await service.registerSpiralPushDeviceAsTaker()
+            } else {
+                outcome = await service.registerSpiralPushDevice(takerClientSecret: nil)
+            }
+            switch outcome {
+            case .registered(let clientSecret):
+                if takerClientSecret == nil {
+                    takerClientSecret = clientSecret
+                    // Not for an account signed out meanwhile (`remove(userID:)`).
+                    if let pushkey, self.services[service.userID] != nil {
+                        rememberSpiralPushTaker(SpiralPushTaker(userID: service.userID, pushkey: pushkey), on: registry)
+                    }
+                }
+            case .conflict:
+                if keeper != nil || start.isBesideTakerNotRestored {
+                    MXLog.info("The phone's taker of the Spiral push key no longer holds it.")
+                    forgetSpiralPushTaker(on: registry)
+                }
+                return .conflict
+            case .failed where isKeeping, .skipped where isKeeping:
+                hasTransientFailure = true
+                let failures = spiralPushKeeperFailures[registry.absoluteString, default: 0] + 1
+                guard failures >= maxSpiralPushKeeperFailures else {
+                    spiralPushKeeperFailures[registry.absoluteString] = failures
+                    return .done(hasTransientFailure: true)
+                }
+                // An accepted trade-off: the take removes the failing taker's row too, until the retry at the next
+                // activation appends it beside the new taker.
+                MXLog.error("The Spiral push key's taker failed \(failures) times in a row, the next account takes the key.")
+                forgetSpiralPushTaker(on: registry)
+            case .secretUnreadable where isKeeping:
+                // It can't prove it holds the key: the next account takes it, as when no taker is known.
+                hasTransientFailure = true
+                forgetSpiralPushTaker(on: registry)
+            case .failed, .secretUnreadable:
+                hasTransientFailure = true
+            case .refused, .skipped:
+                break
+            }
+        }
+        return .done(hasTransientFailure: hasTransientFailure)
+    }
+    
+    private func rememberSpiralPushTaker(_ taker: SpiralPushTaker, on registry: URL) {
+        appSettings.spiralPushTakers[registry.absoluteString] = taker
+        spiralPushKeeperFailures[registry.absoluteString] = nil
+    }
+    
+    private func forgetSpiralPushTaker(on registry: URL) {
+        appSettings.spiralPushTakers[registry.absoluteString] = nil
+        spiralPushKeeperFailures[registry.absoluteString] = nil
     }
     
     /// The paused retry is spent only when its round starts: a wake in the background, or one while another round is
@@ -365,6 +503,13 @@ final class NotificationManager: NSObject, NotificationManagerProtocol {
             guard await notificationCenter.authorizationStatus() == .authorized else { return }
             delegate?.registerForRemoteNotifications()
         }
+    }
+    
+    /// AGENT-PLATFORM (1.0.5): registers when the person comes back having allowed notifications in the system's settings,
+    /// which tells the app nothing: the switch said on, and no push came until the next launch.
+    private func registerIfAllowedInTheSystemSettings() {
+        guard deviceToken == nil, !services.isEmpty else { return }
+        registerForRemoteNotificationsIfAuthorized()
     }
     
     // AGENT-PLATFORM: not private — the app re-applies it on becoming active (`AppCoordinator`).

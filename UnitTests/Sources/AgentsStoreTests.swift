@@ -14,6 +14,7 @@ import Foundation
 import Testing
 
 @MainActor
+@Suite(.streamedStores)
 struct AgentsStoreTests {
     private let service = AgentPlatformServiceMock()
     private let store: AgentsStore
@@ -26,7 +27,6 @@ struct AgentsStoreTests {
         service.fetchAgentSpaceOrgIDReturnValue = .success(Self.space(agents: [Self.card()]))
         service.fetchAgentReadModelAgentIDReturnValue = .success(Self.readModel(displayName: "Anna"))
         service.fetchAgentRoomsAgentIDReturnValue = .success([])
-        service.listVerificationsForAgentAgentIDReturnValue = .success([])
         service.listAgentActivityAgentIDFilterCursorLimitReturnValue = .success(.init(items: [], nextCursor: nil))
         service.fetchAgentUsageAgentIDReturnValue = .success(Self.usage)
         service.listBlockedContactsAgentIDCursorLimitReturnValue = .success(.init(blocks: [], nextCursor: nil))
@@ -56,7 +56,6 @@ struct AgentsStoreTests {
         (.agentBlocks(agentID: agentID), [.blocks(agentID: agentID)]),
         (.agentOutreach(agentID: agentID), [.outreach(agentID: agentID, status: nil)]),
         (.approvalChanged(approvalID: "approval-1"), [.needsAction]),
-        (.verificationChanged(verificationID: "verification-1", agentID: agentID), [.needsAction, .agent(agentID: agentID)]),
         (.notificationVisitor(messageID: "message-1"), [.needsAction]),
         (.notificationSeen, [.needsAction]),
         (.profilePublic(agentID: agentID), [.publicProfile(userID: "@alice:spiral.md")])
@@ -74,6 +73,29 @@ struct AgentsStoreTests {
         let after = readCounts()
         let reread = Set(Self.everyResource.filter { after[$0] != before[$0] })
         #expect(reread == Set(named))
+    }
+
+    /// 1.0.5: a platform from before the assistants' verification went still sends its change, a kind Rust
+    /// only logs (SDK spiral.12). It reads nothing and breaks nothing: what is shown stays, and the next change is followed.
+    @Test
+    func aChangeOfAKindThatIsGoneIsHarmless() async throws {
+        service.fetchNotificationsActivityCursorLimitReturnValue = .success(Self.snapshot(needsAction: [Self.approval]))
+        for resource in Self.everyResource {
+            store.show(resource, by: screen)
+        }
+        await store.settle()
+        let (before, reads) = (Self.everyResource.map { store.value($0) }, readCounts())
+
+        try await store.apply([.unlisted(kind: "verification.changed", fields: ["verification": "verification-1", "agent": Self.agentID])])
+        await store.settle()
+
+        #expect(readCounts() == reads && Self.everyResource.allSatisfy { !store.isStale($0) })
+        #expect(Self.everyResource.map { store.value($0) } == before)
+
+        service.fetchNotificationsActivityCursorLimitReturnValue = .success(Self.snapshot(needsAction: []))
+        try await store.apply([.approvalChanged(approvalID: "approval-1")])
+        await store.settle()
+        #expect(store.needsAction?.isEmpty == true, "the next change is followed")
     }
 
     /// A change of something nobody shows reads nothing; it is read when it shows.
@@ -157,23 +179,6 @@ struct AgentsStoreTests {
     }
 
     // MARK: - Retries (review H1)
-
-    /// A shown resource whose read fails is read again after a wait (the crate's 2, 5 and 15 s, then it is left for
-    /// the next `ready` or the foreground; the crate's tests pin the waits, which the FFI doesn't let a test shorten).
-    @Test
-    func aFailedReadIsRetriedAFewTimesThenWaits() async throws {
-        let store = try await AgentsStore.streamed(service: service)
-        service.fetchNotificationsActivityCursorLimitReturnValue = .failure(.serverError(status: 503))
-        store.show(.needsAction, by: screen)
-        await store.settle()
-        #expect(service.fetchNotificationsActivityCursorLimitCallsCount == 1)
-        try await syncEventually("the first retry", seconds: 4) { service.fetchNotificationsActivityCursorLimitCallsCount == 2 }
-
-        service.fetchNotificationsActivityCursorLimitReturnValue = .success(Self.snapshot(needsAction: [Self.approval]))
-        try await store.resumeStream()
-        await store.settle()
-        #expect(store.needsAction?.count == 1)
-    }
 
     /// Nobody shows it any more: no retry.
     @Test
@@ -422,6 +427,7 @@ struct AgentsStoreTests {
             }
         }
         let store = try await AgentsStore.streamed(service: service)
+        store.retryWait = { _ in try? await Task.sleep(for: .milliseconds(20)) }
         let owner = NSObject()
         store.show(.spaces, by: owner)
         await Self.settle(store)
@@ -520,6 +526,7 @@ struct AgentsStoreTests {
             return .success(Self.directory)
         }
         let store = AgentsStore.standalone(service: service)
+        store.retryWait = { _ in try? await Task.sleep(for: .milliseconds(20)) }
         store.show(.spaces, by: screen)
         for _ in 0..<700 where reads < 2 {
             try await Task.sleep(for: .milliseconds(5))
@@ -549,6 +556,7 @@ struct AgentsStoreTests {
             return .success(Self.directory)
         }
         let store = AgentsStore.standalone(service: service)
+        store.retryWait = { _ in try? await Task.sleep(for: .milliseconds(20)) }
         store.show(.spaces, by: screen)
         for _ in 0..<700 where reads < 2 {
             try await Task.sleep(for: .milliseconds(5))
@@ -578,6 +586,7 @@ struct AgentsStoreTests {
             return .success(RoomToolsView(roomID: Self.roomID, agents: []))
         }
         let store = AgentsStore.standalone(service: service)
+        store.retryWait = { _ in try? await Task.sleep(for: .milliseconds(20)) }
         store.show(resource, by: screen)
         for _ in 0..<700 where reads < 2 {
             try await Task.sleep(for: .milliseconds(5))
@@ -888,8 +897,8 @@ struct AgentsStoreTests {
 
     // MARK: - The person's own edit (S5)
 
-    /// A save's answer shows at once on the Agents tab's card and on the agent's screens; the agent's rooms and
-    /// verifications stay as read, and both are read again.
+    /// A save's answer shows at once on the Agents tab's card and on the agent's screens; the agent's rooms
+    /// stay as read, and both are read again.
     @Test
     func anOwnEditShowsOnTheCardAndTheAgentAtOnce() async {
         let room = AgentRoomEntry(roomID: Self.roomID, displayName: "Team", kind: "group", activeTools: [])
@@ -910,7 +919,6 @@ struct AgentsStoreTests {
         let detail = store.value(.agent(agentID: Self.agentID))?.agent
         #expect(detail?.readModel == edited)
         #expect(detail?.rooms == [room])
-        #expect(detail?.pendingVerifications == [])
 
         await store.settle()
         let after = readCounts()
@@ -959,7 +967,7 @@ struct AgentsStoreTests {
 
     /// Message on the banner had the platform invite the person back into their owner DM (`POST /agents/{id}/owner-dm/invite`),
     /// which makes `owner_dm_reachable` `true` at once on the server: every screen holding the agent reads it reachable at
-    /// once, before the stream's `agent.updated` re-read says so. Its rooms and verifications stay as read.
+    /// once, before the stream's `agent.updated` re-read says so. Its rooms stay as read.
     @Test
     func anOwnerDMInviteShowsTheAgentReachableAtOnce() async {
         let room = AgentRoomEntry(roomID: Self.roomID, displayName: "Team", kind: "group", activeTools: [])
@@ -975,7 +983,6 @@ struct AgentsStoreTests {
         #expect(detail?.readModel.ownerDMReachable == true, "reachable at once, without waiting for a read")
         #expect(detail?.readModel.displayName == "Anna", "nothing else of the agent changes")
         #expect(detail?.rooms == [room])
-        #expect(detail?.pendingVerifications == [])
     }
 
     /// A read that left before the invite answers what the server said then, that the DM can't reach the person: its
@@ -1213,8 +1220,8 @@ struct AgentsStoreTests {
                                                          usedPercent: 12, limitReached: false, categories: []),
                                           days: [])
 
-    private static let approval = NeedsActionItem.approval(.init(id: "approval-1", agentID: agentID, draftBody: "Sure.",
-                                                                 targetRoomID: roomID, createdAt: Date(timeIntervalSince1970: 0)))
+    private static let approval = ApprovalSummary(id: "approval-1", agentID: agentID, draftBody: "Sure.",
+                                                  targetRoomID: roomID, createdAt: Date(timeIntervalSince1970: 0))
 
     private static let catalog = ToolsCatalogView(textTranslationLanguages: [], voiceTranslationLanguages: [],
                                                   availableToolKinds: ["summarize"])
@@ -1242,7 +1249,7 @@ struct AgentsStoreTests {
                        ownerDMReachable: ownerDMReachable, ownerDMRoomID: ownerDMRoomID)
     }
 
-    private static func snapshot(needsAction: [NeedsActionItem]) -> NotificationsSnapshot {
+    private static func snapshot(needsAction: [ApprovalSummary]) -> NotificationsSnapshot {
         NotificationsSnapshot(needsAction: needsAction, activity: [], nextActivityCursor: nil, lastSeenAt: nil, unseenCount: 0)
     }
 
@@ -1282,9 +1289,9 @@ private final class Holder { }
 
 /// What waits on the server, as a test changes it.
 private final class Waiting {
-    var items: [NeedsActionItem]
+    var items: [ApprovalSummary]
 
-    init(items: [NeedsActionItem]) {
+    init(items: [ApprovalSummary]) {
         self.items = items
     }
 }
@@ -1317,19 +1324,47 @@ extension AgentsStoreTests {
         #expect(AgentPlatformError.serverError(status: 503).spiralCode == "failed")
     }
 
+    /// A shown resource whose read fails is read again after a wait (the crate's 2, 5 and 15 s, then it is left for
+    /// the next `ready` or the foreground; the crate's tests pin them all, this one that the store waits the first).
+    @Test
+    func aFailedReadIsRetriedAFewTimesThenWaits() async throws {
+        let store = try await AgentsStore.streamed(service: service)
+        let retry = Gate()
+        var waits: [Duration] = []
+        store.retryWait = { duration in
+            waits.append(duration)
+            guard waits.count == 1 else { return await withCheckedContinuation { _ in } } // No later one comes here.
+            await retry.wait()
+        }
+        service.fetchNotificationsActivityCursorLimitReturnValue = .failure(.serverError(status: 503))
+        store.show(.needsAction, by: screen)
+        await store.settle()
+        #expect(service.fetchNotificationsActivityCursorLimitCallsCount == 1)
+        #expect(waits == [.seconds(2)])
+        retry.open()
+        try await syncEventually("the first retry", seconds: 4) { service.fetchNotificationsActivityCursorLimitCallsCount == 2 }
+
+        service.fetchNotificationsActivityCursorLimitReturnValue = .success(Self.snapshot(needsAction: [Self.approval]))
+        try await store.resumeStream()
+        await store.settle()
+        #expect(store.needsAction?.count == 1)
+    }
+
     /// A shown resource answered 403 isn't read again on the core's timer: the same read would get the same answer
     /// (an owner's visitor DM asked for its room tools every 2, 5 and 15 s while it showed). The failure stays shown.
     @Test
     func aForbiddenReadIsNotRetriedOnATimer() async throws {
         let store = try await AgentsStore.streamed(service: service)
+        var waits: [Duration] = []
+        store.retryWait = { waits.append($0) }
         service.fetchNotificationsActivityCursorLimitReturnValue = .failure(.forbidden)
         store.show(.needsAction, by: screen)
         await store.settle()
         #expect(service.fetchNotificationsActivityCursorLimitCallsCount == 1)
 
-        try await Task.sleep(for: .milliseconds(2600))
-
-        #expect(service.fetchNotificationsActivityCursorLimitCallsCount == 1, "a 403 isn't retried after 2 s")
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(waits.isEmpty, "a 403 waits for no retry")
+        #expect(service.fetchNotificationsActivityCursorLimitCallsCount == 1)
         guard case .failed(.forbidden) = store.readState(.needsAction, \.needsAction) else {
             Issue.record("A refused read must say it failed")
             return

@@ -51,11 +51,11 @@ struct MultiAccountRouteTests {
         userSessionManager.userIDs = [Self.alice, Self.bob]
         userSessionManager.sessionForClosure = { sessions.byUserID[$0] }
         // As the manager does: the selected account becomes the active one, then the selection is announced.
-        userSessionManager.selectAccountUserIDClosure = { [userSessionManagerCallbacks] userID in
+        userSessionManager.selectAccountUserIDAnimatedClosure = { [userSessionManagerCallbacks] userID, _ in
             guard let selected = sessions.byUserID[userID] else { return }
             userSessionManager.activeSession = selected
             userSessionManager.userIDs = [userID] + userSessionManager.userIDs.filter { $0 != userID }
-            userSessionManagerCallbacks.send(.didSelectAccount(userID: userID))
+            userSessionManagerCallbacks.send(.didSelectAccount(userID: userID, animated: false))
         }
         self.userSessionManager = userSessionManager
 
@@ -83,7 +83,7 @@ struct MultiAccountRouteTests {
         showAlice()
         rootFlowCoordinator.handleAppRoute(.room(roomID: roomID, via: []), userID: Self.bob, awaitsRoom: false, animated: false)
 
-        #expect(userSessionManager.selectAccountUserIDReceivedInvocations == [Self.bob])
+        #expect(userSessionManager.selectAccountUserIDAnimatedReceivedInvocations.map(\.userID) == [Self.bob])
         // Bob's flow is the one shown now.
         #expect(rootFlowCoordinator.shownUserID == Self.bob)
 
@@ -107,7 +107,7 @@ struct MultiAccountRouteTests {
         // Back to Alice, then to Bob again: Bob's new flow starts on its room list, the tapped room isn't replayed.
         rootFlowCoordinator.handleUserSessionFlowAction(.switchAccount(userID: Self.alice))
         rootFlowCoordinator.handleUserSessionFlowAction(.switchAccount(userID: Self.bob))
-        #expect(userSessionManager.selectAccountUserIDReceivedInvocations == [Self.bob, Self.alice, Self.bob])
+        #expect(userSessionManager.selectAccountUserIDAnimatedReceivedInvocations.map(\.userID) == [Self.bob, Self.alice, Self.bob])
 
         let secondBobSplit = try #require(chatsSplitCoordinator)
         #expect(secondBobSplit !== bobSplit)
@@ -121,7 +121,7 @@ struct MultiAccountRouteTests {
         showAlice()
         rootFlowCoordinator.handleAppRoute(.approvalDetail(approvalID: "appr-bob"), userID: Self.bob, awaitsRoom: false, animated: false)
 
-        #expect(userSessionManager.selectAccountUserIDReceivedInvocations == [Self.bob])
+        #expect(userSessionManager.selectAccountUserIDAnimatedReceivedInvocations.map(\.userID) == [Self.bob])
         #expect(rootFlowCoordinator.shownUserID == Self.bob)
         let tabCoordinator = try #require(navigationRootCoordinator.rootCoordinator as? NavigationTabCoordinator<UserSessionFlowCoordinator.HomeTab>)
         #expect(tabCoordinator.selectedTab == .agents)
@@ -139,7 +139,7 @@ struct MultiAccountRouteTests {
 
         rootFlowCoordinator.handleAppRoute(.approvalDetail(approvalID: "appr-carol"), userID: Self.carol, awaitsRoom: false, animated: false)
 
-        #expect(!userSessionManager.selectAccountUserIDCalled)
+        #expect(!userSessionManager.selectAccountUserIDAnimatedCalled)
         #expect(navigationRootCoordinator.rootCoordinator === shownRoot, "Alice's flow stays as it was")
         let tabCoordinator = try #require(navigationRootCoordinator.rootCoordinator as? NavigationTabCoordinator<UserSessionFlowCoordinator.HomeTab>)
         #expect(tabCoordinator.selectedTab != .agents)
@@ -155,7 +155,7 @@ struct MultiAccountRouteTests {
         
         rootFlowCoordinator.handleAppRoute(.approvalDetail(approvalID: "appr-dave"), userID: Self.dave, awaitsRoom: false, animated: false)
         
-        #expect(!userSessionManager.selectAccountUserIDCalled, "no account without a live session is selected")
+        #expect(!userSessionManager.selectAccountUserIDAnimatedCalled, "no account without a live session is selected")
         let aliceTabs = try #require(navigationRootCoordinator.rootCoordinator as? NavigationTabCoordinator<UserSessionFlowCoordinator.HomeTab>)
         #expect(aliceTabs.selectedTab != .agents, "never opened in the account shown")
         
@@ -163,7 +163,7 @@ struct MultiAccountRouteTests {
         liveSessions.byUserID[Self.dave] = UserSessionMock(.init(clientProxy: daveClientProxy))
         userSessionManagerCallbacks.send(.didRestoreSession(userID: Self.dave))
         
-        #expect(userSessionManager.selectAccountUserIDReceivedInvocations == [Self.dave])
+        #expect(userSessionManager.selectAccountUserIDAnimatedReceivedInvocations.map(\.userID) == [Self.dave])
         #expect(rootFlowCoordinator.shownUserID == Self.dave)
         let daveTabs = try #require(navigationRootCoordinator.rootCoordinator as? NavigationTabCoordinator<UserSessionFlowCoordinator.HomeTab>)
         #expect(daveTabs !== aliceTabs)
@@ -183,7 +183,7 @@ struct MultiAccountRouteTests {
         try await settle { toastTitles.contains(Self.stillLoadingToast) }
         restore(Self.dave)
         
-        #expect(!userSessionManager.selectAccountUserIDCalled)
+        #expect(!userSessionManager.selectAccountUserIDAnimatedCalled)
         #expect(navigationRootCoordinator.rootCoordinator === shownRoot, "Alice's flow stays as it was")
         #expect(selectedTab != .agents)
         #expect(rootFlowCoordinator.pendingAppRoute == nil)
@@ -203,7 +203,7 @@ struct MultiAccountRouteTests {
         try await settle { toastTitles.contains(Self.notOpenedToast) }
         
         #expect(!toastTitles.contains(Self.stillLoadingToast))
-        #expect(!userSessionManager.selectAccountUserIDCalled)
+        #expect(!userSessionManager.selectAccountUserIDAnimatedCalled)
     }
     
     @Test("A route whose account's restore failed during its wait is dropped then, and its wait ending says nothing")
@@ -221,7 +221,7 @@ struct MultiAccountRouteTests {
         
         #expect(!toastTitles.contains(Self.notOpenedToast))
         #expect(!toastTitles.contains(Self.stillLoadingToast))
-        #expect(!userSessionManager.selectAccountUserIDCalled)
+        #expect(!userSessionManager.selectAccountUserIDAnimatedCalled)
         #expect(rootFlowCoordinator.pendingAppRoute == nil)
     }
     
@@ -237,7 +237,7 @@ struct MultiAccountRouteTests {
         try await settle { restoreWaits.waitingCount == 1 }
         restore(Self.dave)
         
-        #expect(userSessionManager.selectAccountUserIDReceivedInvocations == [Self.dave])
+        #expect(userSessionManager.selectAccountUserIDAnimatedReceivedInvocations.map(\.userID) == [Self.dave])
         #expect(selectedTab == .agents, "the second route opened")
         #expect(!toastTitles.contains(Self.stillLoadingToast))
         restoreWaits.releaseAll()
@@ -253,7 +253,7 @@ struct MultiAccountRouteTests {
         let aliceTabs = navigationRootCoordinator.rootCoordinator
         restore(Self.dave)
         
-        #expect(!userSessionManager.selectAccountUserIDCalled)
+        #expect(!userSessionManager.selectAccountUserIDAnimatedCalled)
         #expect(navigationRootCoordinator.rootCoordinator === aliceTabs)
         restoreWaits.releaseAll()
     }
@@ -273,7 +273,7 @@ struct MultiAccountRouteTests {
         }
         restore(Self.dave)
         
-        #expect(!userSessionManager.selectAccountUserIDReceivedInvocations.contains(Self.dave))
+        #expect(!userSessionManager.selectAccountUserIDAnimatedReceivedInvocations.map(\.userID).contains(Self.dave))
         #expect(selectedTab != .agents)
         restoreWaits.releaseAll()
     }
@@ -293,7 +293,7 @@ struct MultiAccountRouteTests {
         }
         restore(Self.dave)
         
-        #expect(!userSessionManager.selectAccountUserIDCalled)
+        #expect(!userSessionManager.selectAccountUserIDAnimatedCalled)
         #expect(selectedTab != .agents)
         restoreWaits.releaseAll()
     }
@@ -307,10 +307,10 @@ struct MultiAccountRouteTests {
         // Alice's caches are being cleared: no flow is shown when Dave restores.
         rootFlowCoordinator.handleUserSessionFlowAction(.clearCache)
         restore(Self.dave)
-        #expect(!userSessionManager.selectAccountUserIDCalled, "not while no flow is up")
+        #expect(!userSessionManager.selectAccountUserIDAnimatedCalled, "not while no flow is up")
         userSessionManagerCallbacks.send(.didRestoreSession(userID: Self.alice))
         
-        #expect(userSessionManager.selectAccountUserIDReceivedInvocations == [Self.dave])
+        #expect(userSessionManager.selectAccountUserIDAnimatedReceivedInvocations.map(\.userID) == [Self.dave])
         #expect(selectedTab == .agents)
         #expect(rootFlowCoordinator.pendingAppRoute == nil)
         restoreWaits.releaseAll()
@@ -343,7 +343,7 @@ struct MultiAccountRouteTests {
         rootFlowCoordinator.handleAuthenticationFlowAction(.cancelAddingAccount)
         restore(Self.dave)
         
-        #expect(!userSessionManager.selectAccountUserIDCalled)
+        #expect(!userSessionManager.selectAccountUserIDAnimatedCalled)
         #expect(selectedTab != .agents)
         #expect(rootFlowCoordinator.pendingAppRoute == nil)
         restoreWaits.releaseAll()
@@ -358,7 +358,7 @@ struct MultiAccountRouteTests {
         
         userSessionManagerCallbacks.send(.didRestoreSession(userID: Self.alice))
         
-        #expect(userSessionManager.selectAccountUserIDReceivedInvocations == [Self.bob])
+        #expect(userSessionManager.selectAccountUserIDAnimatedReceivedInvocations.map(\.userID) == [Self.bob])
         #expect(rootFlowCoordinator.shownUserID == Self.bob)
         #expect(selectedTab == .agents)
         #expect(rootFlowCoordinator.pendingAppRoute == nil)
@@ -374,7 +374,7 @@ struct MultiAccountRouteTests {
         
         rootFlowCoordinator.handleAppRoute(.approvalDetail(approvalID: "appr-bob"), userID: Self.bob, awaitsRoom: false, animated: false)
         
-        #expect(!userSessionManager.selectAccountUserIDCalled, "a switch would end the call")
+        #expect(!userSessionManager.selectAccountUserIDAnimatedCalled, "a switch would end the call")
         #expect(navigationRootCoordinator.rootCoordinator === shownRoot)
         #expect(rootFlowCoordinator.pendingAppRoute == nil)
         #expect(toastTitles.contains("End the call to switch accounts."))
@@ -407,7 +407,7 @@ struct MultiAccountRouteTests {
         
         rootFlowCoordinator.handleAppRoute(.approvalDetail(approvalID: "appr"), userID: isSigningOut ? Self.bob : Self.carol, awaitsRoom: false, animated: false)
         
-        #expect(!userSessionManager.selectAccountUserIDCalled)
+        #expect(!userSessionManager.selectAccountUserIDAnimatedCalled)
         #expect(!toastTitles.contains("End the call to switch accounts."), "a call stops no switch that wouldn't happen")
     }
     
@@ -421,7 +421,7 @@ struct MultiAccountRouteTests {
         #expect(!toastTitles.contains("End the call to switch accounts."), "not yet: Dave isn't live, so nothing would switch")
         restore(Self.dave)
         
-        #expect(!userSessionManager.selectAccountUserIDCalled, "a switch would end the call")
+        #expect(!userSessionManager.selectAccountUserIDAnimatedCalled, "a switch would end the call")
         #expect(toastTitles.filter { $0 == "End the call to switch accounts." }.count == 1)
         #expect(selectedTab != .agents)
         #expect(rootFlowCoordinator.pendingAppRoute == nil)
@@ -439,7 +439,7 @@ struct MultiAccountRouteTests {
         
         rootFlowCoordinator.handleAppRoute(.approvalDetail(approvalID: "appr-bob"), userID: Self.bob, awaitsRoom: false, animated: false)
         
-        #expect(userSessionManager.selectAccountUserIDReceivedInvocations == [Self.bob])
+        #expect(userSessionManager.selectAccountUserIDAnimatedReceivedInvocations.map(\.userID) == [Self.bob])
         #expect(selectedTab == .agents)
     }
     
@@ -450,7 +450,7 @@ struct MultiAccountRouteTests {
         
         rootFlowCoordinator.handleAppRoute(.approvalDetail(approvalID: "appr-bob"), userID: Self.bob, awaitsRoom: false, animated: false)
         
-        #expect(!userSessionManager.selectAccountUserIDCalled)
+        #expect(!userSessionManager.selectAccountUserIDAnimatedCalled)
         #expect(selectedTab != .agents)
         #expect(rootFlowCoordinator.pendingAppRoute == nil)
     }

@@ -15,6 +15,7 @@ import Foundation
 import Testing
 
 @MainActor
+@Suite(.streamedStores)
 struct NotificationsHubScreenViewModelTests {
     // MARK: - appeared
 
@@ -46,45 +47,34 @@ struct NotificationsHubScreenViewModelTests {
     func needsActionSection_comesFromTheStore() async throws {
         let (viewModel, _, _) = try await Self.makeViewModel(activity: [],
                                                    nextCursor: nil,
-                                                   needsAction: [.approval(Self.approvalSummary),
-                                                                 .verification(Self.verificationSummary)])
+                                                   needsAction: [Self.approvalSummary])
         try await Self.rendered(viewModel)
 
         let items = viewModel.context.viewState.needsAction
-        #expect(items.map(\.kind) == [.approval, .verification])
-        #expect(items[0].subjectID == "approval-1")
+        #expect(items.map(\.id) == ["approval-1"])
         #expect(items[0].preview == "draft body")
         // Coverage walk F9: never the room id; the owner isn't in a visitor's chat.
         #expect(items[0].detail == UntranslatedL10n.commonAConversation)
-        #expect(items[1].subjectID == "verification-1")
-        #expect(items[1].preview == "@alice:spiral.md")
     }
 
     @Test
-    func selectNeedsAction_routesByFamily() async throws {
+    func selectNeedsAction_opensTheApproval() async throws {
         let (viewModel, _, _) = try await Self.makeViewModel(activity: [],
                                                    nextCursor: nil,
-                                                   needsAction: [.approval(Self.approvalSummary),
-                                                                 .verification(Self.verificationSummary)])
+                                                   needsAction: [Self.approvalSummary])
         try await Self.rendered(viewModel)
-        #expect(viewModel.context.viewState.needsAction.count == 2)
 
         var actions: [NotificationsHubScreenViewModelAction] = []
         let cancellable = viewModel.actionsPublisher.sink { actions.append($0) }
         defer { cancellable.cancel() }
 
-        viewModel.context.send(viewAction: .selectNeedsAction(id: "approval-approval-1"))
-        viewModel.context.send(viewAction: .selectNeedsAction(id: "verification-verification-1"))
+        viewModel.context.send(viewAction: .selectNeedsAction(id: "approval-1"))
 
-        #expect(actions.count == 2)
+        #expect(actions.count == 1)
         guard case .selectApproval(let approvalID) = actions[0] else {
             Issue.record("expected selectApproval"); return
         }
         #expect(approvalID == "approval-1")
-        guard case .selectVerification(let verificationID) = actions[1] else {
-            Issue.record("expected selectVerification"); return
-        }
-        #expect(verificationID == "verification-1")
     }
 
     // MARK: - The stream
@@ -93,7 +83,7 @@ struct NotificationsHubScreenViewModelTests {
     @Test
     func aCardDecidedElsewhereGoes() async throws {
         let (viewModel, store, platformService) = try await Self.makeViewModel(activity: [], nextCursor: nil,
-                                                                     needsAction: [.approval(Self.approvalSummary)], streamed: true)
+                                                                     needsAction: [Self.approvalSummary], streamed: true)
         try await Self.rendered(viewModel)
         #expect(viewModel.context.viewState.needsAction.count == 1)
 
@@ -129,7 +119,7 @@ struct NotificationsHubScreenViewModelTests {
                 return .failure(.serverError(status: 500))
             }
             await gate.wait()
-            return .success(.init(needsAction: [.approval(Self.approvalSummary)], activity: [Self.executedEntry], nextActivityCursor: nil,
+            return .success(.init(needsAction: [Self.approvalSummary], activity: [Self.executedEntry], nextActivityCursor: nil,
                                   lastSeenAt: nil, unseenCount: 0))
         }
 
@@ -224,7 +214,7 @@ struct NotificationsHubScreenViewModelTests {
     func roomsAreNamedNeverShownByID() async throws {
         let (viewModel, _, _) = try await Self.makeViewModel(activity: [Self.executedEntry, Self.deniedEntry],
                                                    nextCursor: nil,
-                                                   needsAction: [.approval(Self.approvalSummary)],
+                                                   needsAction: [Self.approvalSummary],
                                                    roomNames: ["!room:spiral.md": "Book club"])
         
         let deferred = deferFulfillment(viewModel.context.observe(\.viewState.activityState)) {
@@ -252,7 +242,7 @@ struct NotificationsHubScreenViewModelTests {
                                        createdAt: Date(timeIntervalSinceNow: -180), counterpartMXID: "@dave:spiral.md")
         let (viewModel, _, _) = try await Self.makeViewModel(activity: [],
                                                    nextCursor: nil,
-                                                   needsAction: [.approval(bob), .approval(carol), .approval(nameless), .approval(Self.approvalSummary)],
+                                                   needsAction: [bob, carol, nameless, Self.approvalSummary],
                                                    profileNames: ["@bob:spiral.md": "Bob", "@carol:spiral.md": "Carol"])
         
         let named = deferFulfillment(viewModel.context.observe(\.viewState.needsAction)) { items in
@@ -388,7 +378,7 @@ struct NotificationsHubScreenViewModelTests {
 
     static func makeViewModel(activity: [AgentActivityEntry],
                               nextCursor: String?,
-                              needsAction: [NeedsActionItem] = [],
+                              needsAction: [ApprovalSummary] = [],
                               roomNames: [String: String] = [:],
                               profileNames: [String: String] = [:],
                               visitorMessages: [VisitorMessage] = [],
@@ -437,13 +427,6 @@ struct NotificationsHubScreenViewModelTests {
                                                  draftBody: "draft body",
                                                  targetRoomID: "!visitor:spiral.md",
                                                  createdAt: Date(timeIntervalSinceNow: -60))
-
-    static let verificationSummary = VerificationSummary(id: "verification-1",
-                                                         requesterUserID: "@alice:spiral.md",
-                                                         requesterDeviceID: "IPHONE15",
-                                                         state: .pendingOwner,
-                                                         createdAt: Date(timeIntervalSinceNow: -180),
-                                                         deadlineAt: Date(timeIntervalSinceNow: 600))
 
     static let executedEntry = AgentActivityEntry(id: "row-executed",
                                                   agentID: "agent-1",

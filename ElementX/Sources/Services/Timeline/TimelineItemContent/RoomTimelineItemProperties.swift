@@ -30,4 +30,6 @@ nonisolated struct RoomTimelineItemProperties: Hashable {
     var encryptionAuthenticity: EncryptionAuthenticity?
     /// Information about the forwarder of the keys used to decrypt this message.
     var encryptionForwarder: TimelineItemKeyForwarder?
+    /// AGENT-PLATFORM (1.0.5): an assistant's answer says under its text that a machine wrote it (`SpiralAINotice`).
+    var hasAINotice = false
 }

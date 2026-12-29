@@ -9,6 +9,7 @@ fileGroups:
 - app.yml
 
 options:
+  projectFileFormat: xcproj
   groupSortPosition: bottom
   createIntermediateGroups: true
   deploymentTarget:
@@ -64,8 +65,8 @@ settings:
     ENABLE_BITCODE: false
     APP_NAME: Spiral
     KEYCHAIN_ACCESS_GROUP_IDENTIFIER: "$(DEVELOPMENT_TEAM).$(BASE_BUNDLE_IDENTIFIER)"
-    # AGENT-PLATFORM: Spiral marketing version (upstream calendar version was 26.11.3).
-    MARKETING_VERSION: 1.0.4
+    # AGENT-PLATFORM: Spiral marketing version (upstream calendar version was 26.12.3).
+    MARKETING_VERSION: 1.0.5
     CURRENT_PROJECT_VERSION: 1
     SUPPORTS_MACCATALYST: false
     ARCHS: arm64
@@ -97,9 +98,27 @@ packages:
     # fork; the SOURCE OF TRUTH for which SDK commit is the tag's
     # PROVENANCE.json. For cross-repo work, swap in the sibling path (a
     # locally built framework beside its Package.swift is used first).
-    # AGENT-PLATFORM (1.0.4, operator 2026-11-29): the sibling checkout on
-    # `release/26.11.17-spiral.32` with its locally built MatrixSDKFFI.xcframework
-    # (SDK 5cf93de3d: SAS verification no longer hangs when both sides start it at once, nor fails on a late
+    # AGENT-PLATFORM (1.0.5): a local version of the components, whole in a folder of its own
+    # (`release --local-only`), so each branch builds with the one it names (26.12.17-spiral.19, SDK d359c260a in the
+    # public repository, the full cut for the release: 01be538a1's code; 26.12.17-spiral.18 was SDK a8e60ab69)
+    # (SDK 1e63384cd: Element's components 26.12.17 under Spiral's fork, for the Element X 26.12.3 sync;
+    # the FFI sets no read timeout unless the app gives one; spiral.40 was
+    # SDK 78ed7b2da: a call's decline, a poll's vote and its end sent directly, outside the room's send queue
+    # (`Room.spiral_decline_call`, `Timeline.spiral_send_poll_response`, `Timeline.spiral_end_poll`,
+    # `SpiralDirectSendError`), and whether a ring's call ended (`Room.spiral_ring_state`); spiral.39 was
+    # SDK 89fc52fb4: my own ring rings until it ends, `spiral_call_of_content` takes the ring's timestamp and
+    # whether its send failed, `SpiralCall.rings_until_ts_millis`; spiral.38 was
+    # SDK e589a00bf: how a call ended, said once in Rust (`SpiralCall`, `spiral_call_of_content`,
+    # `Room.spiral_latest_call()`); spiral.37 is Android's only; spiral.36 was
+    # SDK 1ff44635c: a call membership counts four hours at most from the earlier of its creation and the
+    # server's time, the configured membership expiry capped at four hours, and the ring limit gone
+    # (`spiral_ring_check`, `spiral_ring_settled`, `SpiralRingAnswer`); spiral.35 was
+    # SDK 3f00890e1: the ring limit `Client.spiral_ring_check` / `Room.spiral_ring_settled` (1.0.5), whether a
+    # post opens by how it came and the room's encryption (`spiral_post_opening`, `came_in_clear`); spiral.34 was
+    # SDK 5800b18dd: the store's age rule `spiral_age_check` (1.0.5), a post's content refused with its reason
+    # (`SpiralPostContentRefusal`) and asked about before the upload (`spiral_post_content_check`,
+    # `Room.spiral_post_edit_check`), post actions in the clear left out of an encrypted room; spiral.32 was
+    # SDK 5cf93de3d: SAS verification no longer hangs when both sides start it at once, nor fails on a late
     # error sending the losing start; spiral.30 was
     # SDK c5a8bf86b: a request's members ordered and bounded in Rust (the requester first, then by MXID, at
     # most 100, within the encrypted budget) and `spiral_post_change_wording_max_bytes()`, 64, the bound on
@@ -139,10 +158,13 @@ packages:
     # module; spiral.10 was lane BP's, SDK b8e6cddcd, spiral-platform's #19/#21 and the iOS store
     # rules; spiral.9 lane BB's, SDK fa0a194e9, the DM rule trusts only known members;
     # spiral.8 lane AZ's, SDK 29ec39712; spiral.7 lane AU's, SDK e2ff14672),
-    # as Android reads its local dist (AD67). The 1.0.4 review build takes the published release:
+    # as Android reads its local dist (AD67). `main` keeps the path; the 1.0.5 review build takes the published release:
     url: https://github.com/spiral-group/matrix-rust-components-swift
-    exactVersion: 26.11.17-spiral.32
-    # path: ../matrix-rust-components-swift
+    exactVersion: 26.12.17-spiral.19
+    # A version built from source instead (BUILDING.md), with the frameworkSHA256 its PROVENANCE.json records
+    # (Tools/Scripts/check-pinned-sdk.sh); XcodeGen passes that key by:
+    # path: ../matrix-rust-components-swift/build/dist/26.12.17-spiral.19/matrix-rust-components-swift
+    # frameworkSHA256: 0f2ce58d962f761d022169fac8bebcb85a6106618365548df868c647ce20b688
   Compound:
     path: compound-ios
   # AGENT-PLATFORM (Brief 0083 phase 3, decision 293): Spiral's own design-system
@@ -169,7 +191,7 @@ packages:
     path: Components/BuildExtensions
   AnalyticsEvents:
     url: https://github.com/matrix-org/matrix-analytics-events
-    exactVersion: 0.38.0
+    exactVersion: 0.39.0
     # path: ../matrix-analytics-events
   # AGENT-PLATFORM (Brief 0067): upstream's `EmbeddedElementCall` package is
   # deliberately absent — calls are native MatrixRTC only (ADR-0079). Do not
@@ -184,24 +206,20 @@ packages:
   # was evaluated and rejected). It touches no call code and captures no
   # media. See ADR-0007 § "Reconciliation with ADR-0079".
   SpiralAppShell:
-    # 1.2.0: runtime 1.3 (the kit's Picker) and the spiral.5 token colours in posts.
+    # 1.2.0: runtime 1.3, unchanged since 1.0.4. `main` reads the sibling checkout.
     url: https://github.com/spiral-group/spiral-app-shell
     exactVersion: 1.2.0
     # path: ../spiral-app-shell/ios
-  # AGENT-PLATFORM (Brief 0063): native MatrixRTC media stack. Sibling fork
-  # of livekit/client-sdk-swift on the exact 2.16.0 tag (the first release
-  # exposing `BaseKeyProvider.setKey(keyData:)`, required to install the raw
-  # binary media keys MatrixRTC distributes) plus ONE addition, branch
-  # `spiral/2.16.0`: `E2EEManager.setSenderKeyIndex(_:)`. Upstream never moves
-  # a local sender off key-ring index 0, so a gapless key rotation (new key
-  # under a new index, old key left decryptable until the switch) had no way
-  # to tell the sender which slot to tag frames with — device day run 4
-  # (2026-09-12) heard the ~1 s of silence that costs. Published as
-  # spiral-group/client-sdk-swift (decision 203).
+  # AGENT-PLATFORM (Brief 0063): native MatrixRTC media stack, upstream's own
+  # release. Spiral's fork (2.16.0 plus `E2EEManager.setSenderKeyIndex`) ended
+  # in 1.0.5: since 2.19.0 the senders follow the key provider's current index
+  # (`BaseKeyProvider.setCurrentKeyIndex`), so a key rotation has no gap. Not
+  # below 2.20.0, the first whose WebRTC has both fixes for clear frames in an
+  # encrypted track: one with the server's trailer (webrtc-sdk/webrtc#297) and
+  # one too short to decrypt (#324).
   LiveKit:
-    url: https://github.com/spiral-group/client-sdk-swift
-    exactVersion: 2.16.0-spiral.1
-    # path: ../client-sdk-swift
+    url: https://github.com/livekit/client-sdk-swift
+    exactVersion: 2.21.0
   Emojibase:
     url: https://github.com/matrix-org/emojibase-bindings
     revision: 60bc01f2e3b31445dc723f5af1a777b63d18e6c2 # pinned due to https://github.com/matrix-org/emojibase-bindings/issues/59
@@ -229,10 +247,10 @@ packages:
     exactVersion: 1.1.0 # 1.1.1 pulls swift-issue-reporting, which clashes with xctest-dynamic-overlay
   Collections:
     url: https://github.com/apple/swift-collections
-    exactVersion: 1.7.5
+    exactVersion: 1.7.7
   DeviceKit:
     url: https://github.com/devicekit/DeviceKit
-    exactVersion: 5.9.0
+    exactVersion: 5.10.0
   DSWaveformImage:
     url: https://github.com/dmrschmidt/DSWaveformImage
     exactVersion: 14.5.0
@@ -247,7 +265,7 @@ packages:
     exactVersion: 4.2.2
   Kingfisher:
     url: https://github.com/onevcat/Kingfisher
-    exactVersion: 8.14.0
+    exactVersion: 8.17.1
   KZFileWatchers:
     url: https://github.com/krzysztofzablocki/KZFileWatchers
     exactVersion: 1.2.0
@@ -262,7 +280,13 @@ packages:
     exactVersion: 3.1.1
   MapLibre:
     url: https://github.com/maplibre/maplibre-gl-native-distribution
-    exactVersion: 6.31.0
+    exactVersion: 7.1.0
+  # AGENT-PLATFORM (1.0.5, Brief 0088): the phone book's numbers to E.164, as Android's libphonenumber does
+  # (operator, 2026-12-21). MIT; its metadata is Google's, so an update is also the newest numbering plans. The
+  # library's first home, marmelroy/PhoneNumberKit, is frozen at 4.3.0 and names this one in its README.
+  PhoneNumberKit:
+    url: https://github.com/PhoneNumberKit/PhoneNumberKit
+    exactVersion: 5.1.1
   # AGENT-PLATFORM (Brief 0078): PostHog and Sentry removed — Spiral collects no
   # analytics or crash data (docs/project/DECISIONS.md, App Review pass).
   SnapshotTesting:
@@ -273,7 +297,7 @@ packages:
     exactVersion: 3.5.5
   SwiftSoup:
     url: https://github.com/scinfu/SwiftSoup.git
-    exactVersion: 2.14.3
+    exactVersion: 2.14.8
   SwiftState:
     url: https://github.com/ReactKit/SwiftState
     exactVersion: 6.0.1

@@ -269,6 +269,89 @@ struct NativeCallVoiceMotionTests {
         #expect(after - before <= 2.0 / 15.0 + 1e-9, "a ten-second gap moves the pattern one short step")
     }
 
+    // MARK: - The clock
+
+    /// The first word after a pause: the drawing slept for seconds, and that time must not count as one frame. The rise
+    /// is the one a voice always has.
+    @Test
+    func theFirstWordAfterAPauseRisesSmoothly() async {
+        let motion = NativeCallVoiceMotion()
+        _ = motion.frame(at: 100, amplitude: 0)
+        await motion.pollWhileAtRest { 0.06 }
+
+        let energies = [105, 105 + 1.0 / 60, 105 + 2.0 / 60].map { motion.frame(at: $0, amplitude: 0.06).energy }
+        #expect(energies[0] == 0, "the picture it slept on, not 0.918 in one frame")
+        #expect(abs(energies[1] - 0.212658) < 1e-3)
+        #expect(abs(energies[2] - 0.508178) < 1e-3)
+    }
+
+    /// A short sleep too: the poll wakes the drawing a tenth of a second after it last drew.
+    @Test
+    func aShortSleepDoesNotCountEither() async {
+        let motion = NativeCallVoiceMotion()
+        _ = motion.frame(at: 100, amplitude: 0)
+        await motion.pollWhileAtRest { 0.06 }
+        #expect(motion.frame(at: 100.1, amplitude: 0.06).energy == 0)
+    }
+
+    /// Something else redraws a sleeping drawing just as the voice comes: the frame that finds the voice wakes it, and
+    /// the display's clock starts then.
+    @Test
+    func aRedrawThatFindsTheVoiceWakesTheDrawingSmoothly() async {
+        let motion = NativeCallVoiceMotion()
+        _ = motion.frame(at: 100, amplitude: 0)
+        #expect(motion.frame(at: 130, amplitude: 0.06).energy == 0)
+        await yieldToMainActor()
+        #expect(!motion.isAtRest)
+        #expect(motion.frame(at: 130.2, amplitude: 0.06).energy == 0)
+        #expect(abs(motion.frame(at: 130.2 + 1.0 / 60, amplitude: 0.06).energy - 0.212658) < 1e-3)
+    }
+
+    /// Back from the background or on screen again, awake as it was left: the picture goes on from where it stopped,
+    /// into a voice and out of one.
+    @Test
+    func aDrawingThatComesBackGoesOnFromWhereItStopped() {
+        let rising = NativeCallVoiceMotion()
+        _ = rising.frame(at: 100, amplitude: 0)
+        #expect(rising.frame(at: 130, amplitude: 0.06).energy == 0)
+        #expect(abs(rising.frame(at: 130 + 1.0 / 60, amplitude: 0.06).energy - 0.212658) < 1e-3)
+
+        let falling = NativeCallVoiceMotion()
+        for step in 0...60 {
+            _ = falling.frame(at: Double(step) / 60, amplitude: 0.06)
+        }
+        let left = falling.frame(at: 1, amplitude: 0.06).energy
+        #expect(left > 0.9)
+        #expect(falling.frame(at: 31, amplitude: 0).energy == left)
+        #expect(falling.frame(at: 31 + 1.0 / 60, amplitude: 0).energy > left * 0.9)
+    }
+
+    /// A hitch is not a stop: the drawing catches up with the voice, as before.
+    @Test
+    func aHitchStillCatchesUp() {
+        let motion = NativeCallVoiceMotion()
+        _ = motion.frame(at: 100, amplitude: 0)
+        #expect(motion.frame(at: 100.4, amplitude: 0.06).energy > 0.9)
+    }
+
+    // MARK: - The tile's edge
+
+    /// The edge comes and goes with the energy instead of popping at 0.41, and from 0.2 on, below any word, it has
+    /// the strength the operator picked. The curve is Android's too.
+    @Test
+    func theEdgeFadesAtTheLowEndAndKeepsItsStrengthInSpeech() {
+        #expect(NativeCallTileAuraEdge.strength(energy: 0) == 0)
+        #expect(NativeCallTileAuraEdge.strength(energy: 0.01) < 0.01)
+
+        let steps = (0...100).map { NativeCallTileAuraEdge.strength(energy: Double($0) / 100) }
+        #expect(zip(steps, steps.dropFirst()).allSatisfy { $0 < $1 }, "it only grows with the voice")
+        #expect(zip(steps, steps.dropFirst()).allSatisfy { $1 - $0 < 0.05 }, "and nowhere by a leap")
+
+        for energy in stride(from: 0.2, through: 1, by: 0.05) {
+            #expect(abs(NativeCallTileAuraEdge.strength(energy: energy) - (0.4 + 0.55 * energy)) < 1e-9)
+        }
+    }
+
     // MARK: - Helpers
 
     /// Feeds SFU reports, one every 400 ms, as amplitudes, and reads the mapped level each time.

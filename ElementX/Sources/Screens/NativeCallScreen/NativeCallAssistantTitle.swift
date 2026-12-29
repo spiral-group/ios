@@ -7,6 +7,7 @@
 // role quietly under it.
 
 import Foundation
+import MatrixRustSDK
 
 nonisolated struct NativeCallAssistantTitle: Equatable {
     let name: String
@@ -35,7 +36,7 @@ extension NativeCallAgentStatusCopy {
     /// error, a recording. Speaking, listening, waiting and the like are the ring's (operator, 2026-11-08), so nothing
     /// is said for them. The interpreter's language is the avatar's badge (L12, `NativeCallAvatarBadge`): only the
     /// neighbour's is chosen, so a "my · neighbour" pair here would mislead.
-    static func assistantPageLine(_ event: NativeCallAgentEvent) -> String? {
+    static func assistantPageLine(_ event: SpiralAgentEvent) -> String? {
         switch event {
         case .failure:
             return UntranslatedL10n.screenNativeCallAgentBlockNotDelivered
@@ -68,7 +69,7 @@ struct NativeCallAvatarBadge: Equatable {
     init?(_ agent: NativeCallAgentPresentation.Agent, myLanguage: String) {
         guard agent.shown.isTranslating, !agent.shown.isStandby else { return nil }
         let languages = agent.shown.languages
-        guard let language = languages.first(where: { !NativeCallLanguageCode.isSameSpokenLanguage($0, myLanguage) }) ?? languages.last else {
+        guard let language = languages.first(where: { !spiralLanguageIsSameSpoken(a: $0, b: myLanguage) }) ?? languages.last else {
             return nil
         }
         self.language = language

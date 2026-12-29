@@ -23,10 +23,10 @@ struct NativeCallAgentSurfaceReadsTests {
     /// Any read of the two inputs, or of a per-agent `live` fact that has
     /// a `shown` verdict, from a surface. Preview fixtures WRITE them
     /// through `viewModel.state.` and are exempt.
-    private static let forbidden = #"(?<!viewModel\.state)\.(agentCenter|agentClaims)\b|\.live\.(isAiring|isRecording|isSummaryArmed|isConversationActive|isLeaving|languages|style)\b"#
+    private static let forbidden = #"(?<!viewModel\.state)\.(agentCenter|callAgents)\b|\.live\.(isAiring|isRecording|isSummaryArmed|isConversationActive|isLeaving|languages|style)\b"#
 
     @Test
-    func noCallSurfaceReadsTheRestSnapshotOrTheRawClaims() throws {
+    func noCallSurfaceReadsTheRestSnapshotOrTheLiveRegister() throws {
         let files = try FileManager.default.subpathsOfDirectory(atPath: Self.sourceRoot.path)
             .filter { $0.hasSuffix(".swift") && $0.hasPrefix("View/") }
         #expect(files.count > 5, "scanned: \(files)")
@@ -51,7 +51,7 @@ struct NativeCallAgentSurfaceReadsTests {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
             guard !trimmed.hasPrefix("///"), !trimmed.hasPrefix("//") else { return false }
             return trimmed.range(of: Self.forbidden, options: .regularExpression) != nil
-                || trimmed.range(of: #"\b(agentCenter|agentClaims)\s*\."#, options: .regularExpression) != nil
+                || trimmed.range(of: #"\b(agentCenter|callAgents)\s*\."#, options: .regularExpression) != nil
         }
         #expect(readers.isEmpty, "Only `agents` may consume the inputs:\n\(readers.map { "\($0.offset + 1): \($0.element)" }.joined(separator: "\n"))")
     }

@@ -32,13 +32,14 @@ struct AuthenticationStartScreenViewState: BindableState {
     var mode: Mode
     
     let serverNameOrBaseURL: String?
-    let showCreateAccountButton: Bool
+    var showCreateAccountButton: Bool // AGENT-PLATFORM (1.0.5): not in a closed app.
     let showQRCodeLoginButton: Bool
     let hideBrandChrome: Bool
     
     // AGENT-PLATFORM (Brief 0073 / ADR-0008): the invitation the person
     // arrived with, if any — drives the "invited by" banner.
     var pendingInvite: PendingInvite?
+    var deadInvitation: DeadInvitation? // AGENT-PLATFORM (1.0.5): one that can't be used, said in the banner's place.
     
     /// The presentation anchor used for OAuth authentication.
     var window: UIWindow?
@@ -51,6 +52,11 @@ struct AuthenticationStartScreenViewState: BindableState {
     /// hidden on the blue, so the screen draws the button itself.
     var showsBackButton: Bool {
         mode == .addAccount
+    }
+    
+    /// AGENT-PLATFORM (Brief 0073; 1.0.5): whoever came by an invitation has no account, whether it can be used or not.
+    var leadsWithCreateAccount: Bool {
+        (pendingInvite != nil || deadInvitation != nil) && showCreateAccountButton
     }
     
     var loginButtonTitle: String {
@@ -77,6 +83,8 @@ enum AuthenticationStartScreenAlertType {
     case genericError
     /// AGENT-PLATFORM (1.0.4, multi-account iOS-5): Add account came back to an account already signed in.
     case accountAlreadySignedIn
+    /// AGENT-PLATFORM (1.0.5): an account can't be created before the store answers.
+    case notChecked
 }
 
 enum AuthenticationStartScreenViewAction {

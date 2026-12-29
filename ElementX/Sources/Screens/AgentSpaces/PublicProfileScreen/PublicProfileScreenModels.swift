@@ -26,7 +26,7 @@ enum PublicProfileScreenViewModelAction {
 // MARK: - View ↔ ViewModel state
 
 /// Modal state for the profile lookup. Mirrors the shape of
-/// the verification + activity screens (loading → loaded |
+/// the activity screen (loading → loaded |
 /// failed) but adds an explicit "self" terminal so the screen
 /// can short-circuit when an owner navigates to their own
 /// profile (the dashboard already shows that surface — there's

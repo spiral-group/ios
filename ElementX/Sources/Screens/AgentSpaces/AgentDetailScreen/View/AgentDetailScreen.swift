@@ -28,8 +28,6 @@ struct AgentDetailScreen: View {
             
             ownerDMUnreachableBannerSection
             
-            verificationBannerSection
-            
             activitySection
             
             // AGENT-PLATFORM (Brief 0083, question 359): the page's shape comes from the card. The read fills the
@@ -154,23 +152,6 @@ struct AgentDetailScreen: View {
         }
         .padding(CompoundDesignTokens.space4X)
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-    
-    // MARK: Verification banner
-    
-    @ViewBuilder
-    private var verificationBannerSection: some View {
-        if !context.viewState.pendingVerifications.isEmpty {
-            // As RoomDetailsScreen shows knock requests: a plain row with a counter.
-            Section {
-                ListRow(label: .default(title: UntranslatedL10n.screenAgentDetailVerificationBanner(context.viewState.pendingVerifications.count),
-                                        icon: \.verified),
-                        details: .counter(context.viewState.pendingVerifications.count),
-                        kind: .navigationLink {
-                            context.send(viewAction: .openVerification)
-                        })
-            }
-        }
     }
     
     /// The chats' slot: placeholders as the card counts them, the rows, or why there are none to show.
@@ -395,7 +376,6 @@ struct AgentDetailScreen_Previews: PreviewProvider, TestablePreview, SpiralGated
                                   roomCount: 3, activeToolCount: 3, isPaused: isPaused)
         
         let service = AgentPlatformServiceMock()
-        service.listVerificationsForAgentAgentIDReturnValue = .success([])
         service.fetchAgentReadModelAgentIDReturnValue = .success(.init(agentID: card.agentID,
                                                                        matrixUserID: card.matrixUserID,
                                                                        displayName: card.displayName,
@@ -438,8 +418,8 @@ struct AgentDetailScreen_Previews: PreviewProvider, TestablePreview, SpiralGated
         let clientProxy = ClientProxyMock(.init())
         clientProxy.directRoomForUserIDReturnValue = .success("!owner-dm:spiral.md")
         
-        let needsAction: [NeedsActionItem] = isRoleAgent ? [] : [.approval(.init(id: "a1", agentID: card.agentID, draftBody: "Sure, Friday at 11 works.",
-                                                                                     targetRoomID: "!dm:spiral.md", createdAt: .now))]
+        let needsAction: [ApprovalSummary] = isRoleAgent ? [] : [.init(id: "a1", agentID: card.agentID, draftBody: "Sure, Friday at 11 works.",
+                                                                               targetRoomID: "!dm:spiral.md", createdAt: .now)]
         service.fetchNotificationsActivityCursorLimitReturnValue = .success(.init(needsAction: needsAction, activity: [], nextActivityCursor: nil,
                                                                                   lastSeenAt: nil, unseenCount: 0))
         

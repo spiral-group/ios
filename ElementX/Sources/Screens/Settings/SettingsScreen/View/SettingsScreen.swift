@@ -60,6 +60,32 @@ struct SettingsScreen: View {
         // AGENT-PLATFORM (Brief 0083, decision 349): a tab's root, so there is nothing to close, and full width on iPad.
         .contentMargins(.horizontal, sideMargin, for: .scrollContent)
         .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = $0 }
+        // AGENT-PLATFORM (1.0.5, operator 2026-12-18): «Report a problem» with no rageshake server, see `SpiralLogReport`.
+        .sheet(item: $context.logReport,
+               onDismiss: { context.send(viewAction: .logReportClosed) },
+               content: logReportSheet)
+    }
+    
+    // AGENT-PLATFORM (1.0.5): Mail to support with the log archive, or the share sheet with it.
+    @ViewBuilder
+    private func logReportSheet(_ report: SpiralLogReport) -> some View {
+        switch report.delivery {
+        case .mail(let recipient, let attachment):
+            SpiralLogMailView(recipient: recipient,
+                              subject: SpiralLogReport.mailSubject,
+                              body: SpiralLogReport.mailBody,
+                              archiveURL: report.archiveURL,
+                              attachment: attachment) {
+                context.logReport = nil
+            }
+            .ignoresSafeArea()
+        case .share:
+            AppActivityView(activityItems: [report.archiveURL],
+                            onCancel: { context.logReport = nil },
+                            onComplete: { _ in context.logReport = nil })
+                .ignoresSafeArea(edges: .bottom)
+                .presentationDetents([.medium, .large])
+        }
     }
     
     // AGENT-PLATFORM (1.0.3, operator 2026-11-19): the owner's own spiral.md link, as a profile's Share shares it.
@@ -207,6 +233,16 @@ struct SettingsScreen: View {
                     })
                     .accessibilityIdentifier(A11yIdentifiers.settingsScreen.security)
             
+            // AGENT-PLATFORM (1.0.5, Brief 0088): only where the server has phone numbers.
+            if context.viewState.showPhoneNumber {
+                ListRow(label: .default(title: UntranslatedL10n.screenPhoneNumberTitle,
+                                        icon: \.mobile),
+                        kind: .navigationLink {
+                            context.send(viewAction: .phoneNumber)
+                        })
+                        .accessibilityIdentifier(A11yIdentifiers.settingsScreen.phoneNumber)
+            }
+            
             ListRow(label: .default(title: UntranslatedL10n.screenSettingsPrivacyTitle,
                                     icon: \.visibilityOn),
                     kind: .navigationLink {
@@ -250,14 +286,13 @@ struct SettingsScreen: View {
                     })
                     .accessibilityIdentifier(A11yIdentifiers.settingsScreen.about)
             
-            if context.viewState.isBugReportServiceEnabled {
-                ListRow(label: .default(title: L10n.commonReportAProblem,
-                                        icon: \.chatProblem),
-                        kind: .navigationLink {
-                            context.send(viewAction: .reportBug)
-                        })
-                        .accessibilityIdentifier(A11yIdentifiers.settingsScreen.reportBug)
-            }
+            // AGENT-PLATFORM (1.0.5): always shown; by email when there is no rageshake server.
+            ListRow(label: .default(title: L10n.commonReportAProblem,
+                                    icon: \.chatProblem),
+                    kind: .navigationLink {
+                        context.send(viewAction: .reportBug)
+                    })
+                    .accessibilityIdentifier(A11yIdentifiers.settingsScreen.reportBug)
             
             if context.viewState.showAnalyticsSettings {
                 ListRow(label: .default(title: L10n.commonAnalytics,
@@ -361,6 +396,7 @@ struct SettingsScreen_Previews: PreviewProvider, TestablePreview, SpiralGatedPre
     // Add account alone, as a person with one account sees it (concept A, operator 2026-11-30).
     static let twoAccountsViewModel = makeViewModel(otherAccounts: [studioAccount])
     static let threeAccountsViewModel = makeViewModel(otherAccounts: [studioAccount, bobAccount])
+    static let phoneNumberViewModel = makeViewModel(phoneNumber: .missing(isReconfirmNeeded: false)) // AGENT-PLATFORM (1.0.5)
     
     static var previews: some View {
         // AGENT-PLATFORM (1.0.4 user status): every preview waits for the status row, which the support check adds
@@ -394,11 +430,19 @@ struct SettingsScreen_Previews: PreviewProvider, TestablePreview, SpiralGatedPre
             SettingsScreen(context: threeAccountsViewModel.context)
         }
         .previewDisplayName("Three accounts")
+        
+        // AGENT-PLATFORM (1.0.5, Brief 0088)
+        ElementNavigationStack {
+            SettingsScreen(context: phoneNumberViewModel.context)
+        }
+        .snapshotPreferences(expect: phoneNumberViewModel.context.observe(\.viewState.showUserStatusInput))
+        .previewDisplayName("Phone number")
     }
     
     /// AGENT-PLATFORM (1.0.4, multi-account iOS-5): `otherAccounts` are listed beside the shown one.
     static func makeViewModel(recoveryState: SecureBackupRecoveryState = .enabled, avatarURL: URL? = nil,
-                              otherAccounts: [UserSessionDetails] = []) -> SettingsScreenViewModel {
+                              otherAccounts: [UserSessionDetails] = [],
+                              phoneNumber: OwnPhoneNumberState? = nil) -> SettingsScreenViewModel { // AGENT-PLATFORM (1.0.5)
         // AGENT-PLATFORM: no bug report row, as before upstream read it from the account's settings.
         let userSettings = UserSettings.mock()
         userSettings.account.bugReportRageshakeConfiguration.applyRemoteValue(.disabled)
@@ -411,6 +455,7 @@ struct SettingsScreen_Previews: PreviewProvider, TestablePreview, SpiralGatedPre
                                                 userSettings: userSettings))
         // AGENT-PLATFORM (decision 187): a Spiral account, which shows Your data and Delete account.
         userSession.agentPlatformService = AgentPlatformServiceMock()
+        userSession.contacts = phoneNumber.map(SpiralContacts.mock) // AGENT-PLATFORM (1.0.5, Brief 0088)
         userSession.sessionSecurityStatePublisher = CurrentValueSubject(.init(verificationState: .verified, recoveryState: recoveryState)).asCurrentValuePublisher()
         return SettingsScreenViewModel(userSession: userSession,
                                        availableSessionsPublisher: .init([.init(userSession: userSession)] + otherAccounts),

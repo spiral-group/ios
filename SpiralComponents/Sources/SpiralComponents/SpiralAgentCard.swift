@@ -38,6 +38,7 @@ public struct SpiralAgentCard<Avatar: View, Accessory: View, Actions: View>: Vie
     private let role: String?
     private let status: SpiralAgentStatus?
     private let details: String?
+    private let separator: String
     private let avatar: Avatar
     private let accessory: Accessory
     private let actions: Actions
@@ -46,14 +47,18 @@ public struct SpiralAgentCard<Avatar: View, Accessory: View, Actions: View>: Vie
     ///   - name: the agent's name.
     ///   - subtitle: its address, under the name in a profile (a row leaves it out).
     ///   - role: what it is: "your personal assistant", or a role agent's role.
-    ///   - status: online or paused; nothing when neither.
+    ///   - status: online or paused; nil when neither. A card that never shows one takes the inits without it.
     ///   - details: one more line of facts, after the status ("4 chats · 2 tools").
+    ///   - separator: between the status and the facts: the app's language's list separator, as the facts are joined
+    ///     (« · », or «، » in Arabic-script languages, where a «·» beside a digit reads as a zero). No default, so a
+    ///     card with a status can't fall back to « · ».
     public init(layout: Layout = .row,
                 name: String,
                 subtitle: String? = nil,
                 role: String? = nil,
-                status: SpiralAgentStatus? = nil,
+                status: SpiralAgentStatus?,
                 details: String? = nil,
+                separator: String,
                 @ViewBuilder avatar: () -> Avatar,
                 @ViewBuilder accessory: () -> Accessory,
                 @ViewBuilder actions: () -> Actions) {
@@ -63,6 +68,7 @@ public struct SpiralAgentCard<Avatar: View, Accessory: View, Actions: View>: Vie
         self.role = role
         self.status = status
         self.details = details
+        self.separator = separator
         self.avatar = avatar()
         self.accessory = accessory()
         self.actions = actions()
@@ -188,7 +194,7 @@ public struct SpiralAgentCard<Avatar: View, Accessory: View, Actions: View>: Vie
     }
 
     private var statusText: AttributedString {
-        SpiralAgentStatusLine.text(statusTitle: status?.title, details: details)
+        SpiralAgentStatusLine.text(statusTitle: status?.title, details: details, separator: separator)
     }
 
     private static func keepingSeparators(_ text: String) -> String {
@@ -200,11 +206,11 @@ public struct SpiralAgentCard<Avatar: View, Accessory: View, Actions: View>: Vie
 enum SpiralAgentStatusLine {
     /// The status first, then the facts, where an agent's address (the details of a public profile's card) is an
     /// identifier run: it never hyphenates, after a status too («● Online · @x:server»).
-    static func text(statusTitle: String?, details: String?) -> AttributedString {
+    static func text(statusTitle: String?, details: String?, separator: String) -> AttributedString {
         var text = AttributedString(statusTitle?.keepingSeparators ?? "")
         if let details {
             if !text.characters.isEmpty {
-                text += AttributedString(" · ".keepingSeparators)
+                text += AttributedString(separator.keepingSeparators)
             }
             text += details.looksLikeMatrixIdentifier
                 ? AttributedString(identifier: details)
@@ -263,12 +269,25 @@ public extension SpiralAgentCard where Actions == EmptyView {
          name: String,
          subtitle: String? = nil,
          role: String? = nil,
-         status: SpiralAgentStatus? = nil,
+         status: SpiralAgentStatus?,
          details: String? = nil,
+         separator: String,
          @ViewBuilder avatar: () -> Avatar,
          @ViewBuilder accessory: () -> Accessory) {
         self.init(layout: layout, name: name, subtitle: subtitle, role: role, status: status, details: details,
-                  avatar: avatar, accessory: accessory) { EmptyView() }
+                  separator: separator, avatar: avatar, accessory: accessory) { EmptyView() }
+    }
+
+    /// A card with no status: its facts stand alone, so nothing joins them to one.
+    init(layout: Layout = .row,
+         name: String,
+         subtitle: String? = nil,
+         role: String? = nil,
+         details: String? = nil,
+         @ViewBuilder avatar: () -> Avatar,
+         @ViewBuilder accessory: () -> Accessory) {
+        self.init(layout: layout, name: name, subtitle: subtitle, role: role, status: nil, details: details,
+                  separator: "", avatar: avatar, accessory: accessory) { EmptyView() }
     }
 }
 
@@ -277,12 +296,25 @@ public extension SpiralAgentCard where Accessory == EmptyView {
          name: String,
          subtitle: String? = nil,
          role: String? = nil,
-         status: SpiralAgentStatus? = nil,
+         status: SpiralAgentStatus?,
          details: String? = nil,
+         separator: String,
          @ViewBuilder avatar: () -> Avatar,
          @ViewBuilder actions: () -> Actions) {
         self.init(layout: layout, name: name, subtitle: subtitle, role: role, status: status, details: details,
-                  avatar: avatar, accessory: { EmptyView() }, actions: actions)
+                  separator: separator, avatar: avatar, accessory: { EmptyView() }, actions: actions)
+    }
+
+    /// A card with no status: its facts stand alone, so nothing joins them to one.
+    init(layout: Layout = .row,
+         name: String,
+         subtitle: String? = nil,
+         role: String? = nil,
+         details: String? = nil,
+         @ViewBuilder avatar: () -> Avatar,
+         @ViewBuilder actions: () -> Actions) {
+        self.init(layout: layout, name: name, subtitle: subtitle, role: role, status: nil, details: details,
+                  separator: "", avatar: avatar, accessory: { EmptyView() }, actions: actions)
     }
 }
 

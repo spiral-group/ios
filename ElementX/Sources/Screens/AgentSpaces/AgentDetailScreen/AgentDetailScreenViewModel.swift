@@ -80,10 +80,6 @@ class AgentDetailScreenViewModel: AgentDetailScreenViewModelType, AgentDetailScr
         case .addToChat:
             guard !state.isAddingToChat else { return }
             actionsSubject.send(.addToChat(agentRoomIDs: state.agentRoomIDs))
-        case .openVerification:
-            if let first = state.pendingVerifications.first {
-                actionsSubject.send(.showVerification(id: first.id))
-            }
         case .openActivity:
             actionsSubject.send(.showActivity)
         case .openUsage:
@@ -118,10 +114,14 @@ class AgentDetailScreenViewModel: AgentDetailScreenViewModelType, AgentDetailScr
     }
     
     /// The chat the owner picked gets the agent: the owner invites it, then
-    /// the agent accepts (ADR-0017, never a force-join). An invite that fails
-    /// because the agent is already invited is fine — the accept is what says
-    /// whether it worked. An accept that fails takes back the invite this
-    /// attempt sent, so the chat isn't left with an invite nobody accepts.
+    /// the agent accepts (ADR-0017, never a force-join). As Android's
+    /// `AddAgentToChat` (1.0.5): the platform's join asks for no invite, so
+    /// only an invite that went out, or one that the room says is standing,
+    /// goes on to the accept; a failed grant request (§ 5.88) stops it either
+    /// way. An accept that fails takes back only the invite this attempt
+    /// sent, and only while the room still says the agent is invited: a join
+    /// that timed out here may have landed. Members are read from the room's
+    /// store as last synced, never from the member list.
     func addToChat(roomID: String) async {
         guard !state.isAddingToChat else { return }
         state.isAddingToChat = true
@@ -141,19 +141,30 @@ class AgentDetailScreenViewModel: AgentDetailScreenViewModelType, AgentDetailScr
         }
         
         let agentUserID = state.card.matrixUserID
-        if case .success(let member) = await roomProxy.getMember(userID: agentUserID), member.membership == .join {
+        let membership = await storedMember(agentUserID, in: roomProxy)?.membership
+        if membership == .join {
             MXLog.info("Add to chat: \(agentUserID) is already in \(roomID)")
             state.bindings.alertInfo = AlertInfo(id: .alreadyInChat,
                                                  title: UntranslatedL10n.screenAgentDetailAlreadyInChat)
             return
         }
         
+        // An invite that was there before this attempt isn't this attempt's to take back.
         let didInvite: Bool
         switch await roomProxy.invite(userID: agentUserID) {
         case .success:
-            didInvite = true
-        case .failure:
-            MXLog.info("Add to chat: the invite of \(agentUserID) to \(roomID) failed; trying the accept")
+            didInvite = membership != .invite
+        case .failure(.spiralAgentGrantFailed):
+            MXLog.error("Add to chat: the grant for \(agentUserID) in \(roomID) failed")
+            showAddToChatFailure()
+            return
+        case .failure(let error):
+            guard await storedMember(agentUserID, in: roomProxy)?.membership == .invite else {
+                MXLog.error("Add to chat: the invite of \(agentUserID) to \(roomID) failed: \(error)")
+                showAddToChatFailure()
+                return
+            }
+            MXLog.info("Add to chat: the invite of \(agentUserID) to \(roomID) failed; one is standing, trying the accept")
             didInvite = false
         }
         
@@ -166,11 +177,16 @@ class AgentDetailScreenViewModel: AgentDetailScreenViewModelType, AgentDetailScr
             actionsSubject.send(.addedToChat)
         case .failure:
             MXLog.error("Add to chat: agent \(state.card.agentID) didn't join \(roomID)")
-            if didInvite {
+            if didInvite, await storedMember(agentUserID, in: roomProxy)?.membership == .invite {
                 await withdrawInvite(of: agentUserID, from: roomProxy)
             }
             showAddToChatFailure()
         }
+    }
+    
+    /// From the room's store as last synced; nil when the room couldn't say.
+    private func storedMember(_ userID: String, in roomProxy: JoinedRoomProxyProtocol) async -> RoomMemberProxyProtocol? {
+        try? await roomProxy.getUpdatedMember(userID: userID).get()
     }
     
     /// Best effort: kicking an invited user revokes the invite.
@@ -266,10 +282,6 @@ class AgentDetailScreenViewModel: AgentDetailScreenViewModelType, AgentDetailScr
             if state.deviceRoomNames != deviceRoomNames {
                 state.deviceRoomNames = deviceRoomNames
             }
-            // Contextual verification banner (artboard 0037-D): never read, it stays hidden.
-            if state.pendingVerifications != detail.pendingVerifications ?? [] {
-                state.pendingVerifications = detail.pendingVerifications ?? []
-            }
         }
         if state.detailState != detailState {
             state.detailState = detailState
@@ -282,9 +294,7 @@ class AgentDetailScreenViewModel: AgentDetailScreenViewModelType, AgentDetailScr
     /// What waits and who is blocked. What waits is `nil` until read, never a made-up `0`.
     private func renderCounts(agentID: String) {
         let pendingApprovalsCount = store.needsAction.map { items in
-            items.count { item in
-                if case .approval(let approval) = item { approval.agentID == agentID } else { false }
-            }
+            items.count { $0.agentID == agentID }
         }
         if state.pendingApprovalsCount != pendingApprovalsCount {
             state.pendingApprovalsCount = pendingApprovalsCount

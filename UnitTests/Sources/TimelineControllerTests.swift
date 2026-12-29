@@ -6,6 +6,7 @@
 //
 
 import Combine
+import Foundation
 import MatrixRustSDK
 @testable import Spiral
 import Testing
@@ -80,7 +81,37 @@ struct TimelineControllerTests {
         #expect((controller.timelineItems.first is PaginationIndicatorRoomTimelineItem) == isShown)
     }
     
+    @Test("Sending media clears the composer only once at least one file went",
+          arguments: [(failingFileCount: 1, clearsComposer: true), (2, false)])
+    func mediaSend(failingFileCount: Int, clearsComposer: Bool) async throws {
+        let timeline = makeTimeline(eventIDs: ["$event"])
+        timeline.sendFileUrlFileInfoCaptionRequestHandleClosure = { [weak timeline] _, _, _, _ in
+            let callCount = timeline?.sendFileUrlFileInfoCaptionRequestHandleCallsCount ?? 0
+            return callCount <= failingFileCount ? .failure(.sdkError(ClientProxyMockError.generic)) : .success(())
+        }
+        let controller = makeController(liveTimeline: timeline)
+        try await waitForTimelineItems(controller)
+        
+        var clearedComposer = false
+        let cancellable = controller.callbacks.sink { callback in
+            if case .messageSentOrEdited = callback {
+                clearedComposer = true
+            }
+        }
+        
+        let result = await controller.sendMedia([file(), file()], caption: nil, galleryEnabled: false)
+        cancellable.cancel()
+        
+        #expect(timeline.sendFileUrlFileInfoCaptionRequestHandleCallsCount == 2)
+        #expect(clearedComposer == clearsComposer)
+        #expect((try? result.get()) == (clearsComposer ? 1 : nil), "Only a send where no file went fails.")
+    }
+    
     // MARK: - Helpers
+    
+    private func file() -> MediaInfo {
+        .file(fileURL: URL(filePath: "/tmp/file.pdf"), fileInfo: FileInfo(mimetype: "application/pdf", size: 1, thumbnailInfo: nil, thumbnailSource: nil))
+    }
     
     private func makeTimeline(kind: TimelineKind = .live,
                               eventIDs: [String],
@@ -112,7 +143,8 @@ struct TimelineControllerTests {
                                   timelineProxy: liveTimeline,
                                   initialFocussedEventID: initialFocussedEventID,
                                   timelineItemFactory: RoomTimelineItemFactory(userID: "@alice:matrix.org",
-                                                                               attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder()),
+                                                                               attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder(),
+                                                                                                                                permalinkBuilder: .mock),
                                                                                stateEventStringBuilder: RoomStateEventStringBuilder(userID: "@alice:matrix.org")),
                                   mediaProvider: MediaProviderMock(.init()),
                                   userSettings: .mock())

@@ -15,6 +15,49 @@ import Testing
 
 @MainActor
 struct SpiralDraftLivePostReadTests {
+    // MARK: - A draft sent in the clear (1.0.5, posts in clear)
+
+    /// Refused in the action too, Send and «Publish as new» alike: a draft that came in the clear into an encrypted
+    /// room, or into one whose encryption isn't known yet, would go out as the reader's own post.
+    @Test(arguments: [EncryptionState.encrypted, .unknown])
+    func aDraftSentInTheClearIsNotPublished(encryption: EncryptionState) async throws {
+        let thread = try DraftThread(cameInClear: true, roomEncryption: encryption)
+        thread.room.spiralPostLivePostThreadRootDraftEventIDReturnValue = .success(nil)
+
+        await thread.viewModel.publishInteractiveDraft(itemID: thread.item.id)
+        await thread.viewModel.publishInteractiveDraft(itemID: thread.item.id, asNew: true)
+
+        #expect(thread.postsSent == 0)
+        #expect(thread.room.spiralPostLivePostThreadRootDraftEventIDCallsCount == 0, "nothing is even asked")
+    }
+
+    /// In a room that isn't encrypted a draft in the clear is what every message there is, and goes.
+    @Test
+    func aDraftSentInTheClearInAnUnencryptedRoomIsPublished() async throws {
+        let thread = try DraftThread(cameInClear: true, roomEncryption: .notEncrypted)
+        thread.room.spiralPostLivePostThreadRootDraftEventIDReturnValue = .success(nil)
+
+        await thread.viewModel.publishInteractiveDraft(itemID: thread.item.id)
+
+        #expect(thread.postsSent == 1)
+    }
+
+    /// The room's encryption, «not known yet» kept, reaches the timeline's state, and the answer follows it.
+    @Test
+    func theRoomsEncryptionTurnsTheAnswer() async throws {
+        let thread = try DraftThread(roomEncryption: .unknown)
+        let viewModel = thread.viewModel
+        #expect(viewModel.context.viewState.postOpening(cameInClear: true) == .roomNotKnown)
+
+        let turned = deferFulfillment(viewModel.context.$viewState) { $0.roomEncryption == .encrypted }
+        thread.roomInfo.send(RoomInfoProxyMock(.init(id: "!dm:spiral.md", name: "Aria", isEncrypted: true)))
+        try await turned.fulfill()
+
+        #expect(viewModel.context.viewState.roomEncryption == .encrypted)
+        #expect(viewModel.context.viewState.postOpening(cameInClear: true) == .sentInClear)
+        #expect(viewModel.context.viewState.postOpening(cameInClear: false) == .opens)
+    }
+
     // MARK: - The tap's outcomes
 
     @Test
@@ -272,12 +315,18 @@ struct SpiralDraftLivePostReadTests {
                       (.NotAPost, UntranslatedL10n.screenRoomInteractivePostUpdateNotPossible),
                       (.NotEditable, UntranslatedL10n.screenRoomInteractivePostUpdateNotPossible),
                       (.InvalidEventId, UntranslatedL10n.screenRoomInteractivePostUpdateNotPossible),
-                      (.ReadFailed, L10n.commonSomethingWentWrongMessage)])
-    func aRefusedEditSaysItsLineAndSendsNothing(refusal: SpiralPostEditRefusal, line: String) async throws {
+                      (.ReadFailed, L10n.commonSomethingWentWrongMessage)], [true, false])
+    func aRefusedEditSaysItsLineAndSendsNothing(_ refused: (refusal: SpiralPostEditRefusal, line: String), isBeforeUpload: Bool) async throws {
+        let (refusal, line) = refused
         let thread = try DraftThread()
         thread.room.spiralPostLivePostThreadRootDraftEventIDReturnValue = .success(Self.groupMarker)
         await thread.viewModel.publishInteractiveDraft(itemID: thread.item.id)
-        thread.group.spiralPostEditContentPostFileJSONEventIDReturnValue = .failure(refusal)
+        // Rust refuses before the upload; one that only the file's own length makes too large, after it.
+        if isBeforeUpload {
+            thread.group.spiralPostEditCheckPostEventIDReturnValue = .failure(refusal)
+        } else {
+            thread.group.spiralPostEditContentPostFileJSONEventIDReturnValue = .failure(refusal)
+        }
         var outcomes: [SpiralDraftPublishOutcome] = []
         let cancellable = thread.viewModel.actions.sink { action in
             if case .interactivePostPublished(_, let outcome) = action {
@@ -288,11 +337,104 @@ struct SpiralDraftLivePostReadTests {
         await thread.viewModel.publishInteractiveDraft(itemID: thread.item.id)
 
         #expect(refusal.updateMessage == line)
+        #expect(thread.clientProxy.uploadEncryptedMediaCallsCount == (isBeforeUpload ? 0 : 1))
         #expect(thread.toasts == [line])
         #expect(thread.group.sendSpiralRawEventReturningEventIDTypeContentTransactionIDCallsCount == 0)
         #expect(thread.room.sendSpiralRawEventReturningEventIDTypeContentTransactionIDCallsCount == 0, "no «updated» note in the thread")
         #expect(outcomes.isEmpty)
         cancellable.cancel()
+    }
+
+    /// AGENT-PLATFORM (1.0.5, posts parity with Android): a post that can't be updated, a deleted one too, reads the thread
+    /// again, as reopening it would. Rust's read then names no post, so the cards stop offering «Update the post».
+    @Test(arguments: [SpiralPostEditRefusal.NotEditable, .Redacted, .NotFound, .NotAuthor, .NotAPost, .InvalidEventId], [true, false])
+    func aPostThatCantBeUpdatedReadsTheThreadAgain(refusal: SpiralPostEditRefusal, isBeforeUpload: Bool) async throws {
+        let thread = try DraftThread()
+        // The read when the card looked names the post; Rust's read after the refusal names none.
+        let reads = Reads()
+        let marker = Self.groupMarker
+        thread.room.spiralPostLivePostThreadRootDraftEventIDClosure = { _, _ in
+            await reads.next() == 1 ? .success(marker) : .success(nil)
+        }
+        await thread.viewModel.publishInteractiveDraft(itemID: thread.item.id)
+        #expect(thread.offer == .update)
+        thread.refuse(refusal, isBeforeUpload: isBeforeUpload)
+
+        await thread.viewModel.publishInteractiveDraft(itemID: thread.item.id)
+
+        #expect(thread.toasts == [refusal.updateMessage], "the refusal is still told")
+        #expect(thread.room.spiralPostLivePostThreadRootDraftEventIDCallsCount == 2)
+        #expect(thread.state.spiralDraftLivePost == .unread)
+        #expect(thread.offer == .send, "no stale «Update the post»")
+        #expect(thread.postsSent == 0, "a read again publishes nothing")
+        #expect(thread.edits(in: thread.group) == 0)
+    }
+
+    /// A post that couldn't be read now, or new content that doesn't fit, says nothing of the post itself: nothing is read,
+    /// and the cards keep offering the update.
+    @Test(arguments: [SpiralPostEditRefusal.TooLarge, .ReadFailed], [true, false])
+    func anotherRefusalReadsNothingAgain(refusal: SpiralPostEditRefusal, isBeforeUpload: Bool) async throws {
+        let thread = try DraftThread()
+        thread.room.spiralPostLivePostThreadRootDraftEventIDReturnValue = .success(Self.groupMarker)
+        await thread.viewModel.publishInteractiveDraft(itemID: thread.item.id)
+        thread.refuse(refusal, isBeforeUpload: isBeforeUpload)
+
+        await thread.viewModel.publishInteractiveDraft(itemID: thread.item.id)
+
+        #expect(thread.toasts == [refusal.updateMessage])
+        #expect(thread.room.spiralPostLivePostThreadRootDraftEventIDCallsCount == 1)
+        #expect(thread.offer == .update)
+    }
+
+    /// While the read runs the card keeps the post it offered: «Publish as new» stays, off, and the post's room stays,
+    /// so a running preview isn't restarted. An answer naming the same post changes nothing.
+    @Test
+    func aReadAgainKeepsTheCardUntilItsAnswer() async throws {
+        let thread = try DraftThread()
+        let reads = Reads()
+        let hold = Hold()
+        let marker = Self.groupMarker
+        thread.room.spiralPostLivePostThreadRootDraftEventIDClosure = { _, _ in
+            if await reads.next() > 1 { await hold.wait() }
+            return .success(marker)
+        }
+        await thread.viewModel.publishInteractiveDraft(itemID: thread.item.id)
+        thread.refuse(.NotEditable, isBeforeUpload: true)
+        let rooms = RoomsSeen()
+        let cancellable = thread.viewModel.context.$viewState.sink { rooms.ids.append(TimelineRowContextInputs($0).draftLivePostRoomID) }
+
+        let tap = Task { await thread.viewModel.publishInteractiveDraft(itemID: thread.item.id) }
+        try await waitUntil { hold.isWaiting }
+        #expect(thread.offer == .rechecking, "progress in the primary button")
+        #expect(thread.offer.offersPublishAsNew, "«Publish as new» stays, so the card keeps its height")
+        #expect(thread.row.draftOffer == .rechecking)
+        #expect(thread.indicators.retractIndicatorWithIdReceivedInvocations.contains("spiral-draft-publish"),
+                "«Publishing…» is down before the read")
+        hold.release()
+        await tap.value
+
+        #expect(thread.room.spiralPostLivePostThreadRootDraftEventIDCallsCount == 2)
+        #expect(thread.offer == .update)
+        #expect(!rooms.ids.isEmpty)
+        #expect(rooms.ids.allSatisfy { $0 == DraftThread.groupRoomID }, "the preview's room never moved: \(rooms.ids)")
+        cancellable.cancel()
+    }
+
+    /// The screen is left as the refusal comes back: nothing is read again.
+    @Test
+    func aScreenLeftAtTheRefusalReadsNothingAgain() async throws {
+        let thread = try DraftThread()
+        thread.room.spiralPostLivePostThreadRootDraftEventIDReturnValue = .success(Self.groupMarker)
+        await thread.viewModel.publishInteractiveDraft(itemID: thread.item.id)
+        thread.group.spiralPostEditCheckPostEventIDClosure = { [viewModel = thread.viewModel] _, _ in
+            await MainActor.run { viewModel.stop() }
+            return .failure(.NotEditable)
+        }
+
+        await thread.viewModel.publishInteractiveDraft(itemID: thread.item.id)
+
+        #expect(thread.toasts == [UntranslatedL10n.screenRoomInteractivePostUpdateNotPossible])
+        #expect(thread.room.spiralPostLivePostThreadRootDraftEventIDCallsCount == 1)
     }
 
     // MARK: - A new post's content (1.0.4, post budget)
@@ -308,7 +450,7 @@ struct SpiralDraftLivePostReadTests {
         let sent = try #require(thread.room.sendSpiralRawEventReturningEventIDTypeContentTransactionIDReceivedInvocations.first)
         let post = InteractivePostContent(body: "Табло", appId: "gen-abc", runtime: "1", title: "Табло", aspect: "1:1",
                                           stateChannel: "matrix", sha256: thread.item.draft.sha256, url: nil, fileJson: nil)
-        #expect(sent.content == spiralPostContentJson(post: post, fileJson: DraftThread.fileJSON))
+        #expect(try sent.content == spiralPostContentJson(post: post, fileJson: DraftThread.fileJSON))
         let object = try #require(try JSONSerialization.jsonObject(with: Data(sent.content.utf8)) as? [String: Any])
         let file = try #require(object["file"] as? [String: Any])
         let uploaded = try #require(try JSONSerialization.jsonObject(with: Data(DraftThread.fileJSON.utf8)) as? [String: Any])
@@ -331,7 +473,7 @@ struct SpiralDraftLivePostReadTests {
 
         await thread.viewModel.publishInteractiveDraft(itemID: thread.item.id)
 
-        #expect(thread.clientProxy.uploadEncryptedMediaCallsCount == 1, "the content needs the upload's file")
+        #expect(thread.clientProxy.uploadEncryptedMediaCallsCount == 0, "refused before the upload")
         #expect(thread.toasts == [UntranslatedL10n.screenRoomInteractivePostPublishTooLarge])
         #expect(thread.room.sendSpiralRawEventReturningEventIDTypeContentTransactionIDCallsCount == 0, "no post and no note")
         #expect(outcomes.isEmpty)
@@ -653,6 +795,23 @@ struct SpiralDraftLivePostReadTests {
         #expect(empty.postsSent == 0)
     }
 
+    /// «Publish as new» moves the thread's live post to this room while the card offers «Update the post» before and
+    /// after: the row still hears that its preview belongs to another room now.
+    @Test
+    func theRowHearsThatTheLivePostMovedToAnotherRoom() async throws {
+        let thread = try DraftThread()
+        thread.room.spiralPostLivePostThreadRootDraftEventIDReturnValue = .success(Self.groupMarker)
+        await thread.viewModel.readSpiralLivePostForFirstCard(itemID: thread.item.id)
+        let before = thread.row
+        #expect(before.draftOffer == .update)
+        #expect(before.draftLivePostRoomID == DraftThread.groupRoomID)
+
+        await thread.viewModel.publishInteractiveDraft(itemID: thread.item.id, asNew: true)
+
+        #expect(thread.row.draftOffer == before.draftOffer)
+        #expect(thread.row.draftLivePostRoomID == thread.room.id)
+    }
+
     @Test
     func aDraftOutsideAThreadSendsWithoutARead() async throws {
         let thread = try DraftThread(timelineKind: .live)
@@ -734,6 +893,23 @@ struct SpiralDraftLivePostReadTests {
     private static let groupMarker = SpiralLivePostMarker(roomId: DraftThread.groupRoomID, eventId: "$post", roomName: "Група")
 }
 
+/// The rooms a draft card's preview read its people from, as the row saw them.
+@MainActor
+private final class RoomsSeen {
+    var ids: [String?] = []
+}
+
+/// The thread's reads, counted as they are asked.
+@MainActor
+private final class Reads {
+    private var count = 0
+
+    func next() -> Int {
+        count += 1
+        return count
+    }
+}
+
 /// A call held until the test lets it go.
 @MainActor
 private final class Hold {
@@ -787,6 +963,8 @@ private struct DraftThread {
     let indicators = UserIndicatorControllerMock()
     let item: InteractiveDraftRoomTimelineItem
     let viewModel: TimelineViewModel
+    /// The DM's room info as the timeline reads it (1.0.5).
+    let roomInfo: CurrentValueSubject<RoomInfoProxyProtocol, Never>
 
     var state: TimelineViewState {
         viewModel.context.viewState
@@ -794,6 +972,11 @@ private struct DraftThread {
 
     var offer: SpiralDraftOffer {
         state.spiralDraftOffer
+    }
+
+    /// What the draft's row reads.
+    var row: TimelineRowContext {
+        TimelineRowContextInputs(state).rowContext(for: item.id)
     }
 
     /// The posts sent raw into a room: the post, not the thread's marker note nor an edit.
@@ -821,6 +1004,15 @@ private struct DraftThread {
             .count
     }
 
+    /// Rust refuses the next update of the live post: before the upload, or once the file's own length is known.
+    func refuse(_ refusal: SpiralPostEditRefusal, isBeforeUpload: Bool) {
+        if isBeforeUpload {
+            group.spiralPostEditCheckPostEventIDReturnValue = .failure(refusal)
+        } else {
+            group.spiralPostEditContentPostFileJSONEventIDReturnValue = .failure(refusal)
+        }
+    }
+
     /// The toasts the screen showed, by title.
     var toasts: [String] {
         indicators.submitIndicatorDelayReceivedInvocations
@@ -830,15 +1022,16 @@ private struct DraftThread {
 
     init(timelineKind: TimelineKind = .thread(rootEventID: DraftThread.rootEventID),
          draftEventID: String? = DraftThread.draftEventID,
-         title: String = "Табло") throws {
+         title: String = "Табло",
+         cameInClear: Bool = false,
+         roomEncryption: EncryptionState? = nil) throws {
         let manifestJSON = #"{"app_id":"gen-abc","runtime":"1","entry":"app.jsx","capabilities":[]}"#
         let source = "export default () => null;"
-        let packed = SpiralAppContainer.pack(manifestJSON: manifestJSON, entry: "app.jsx", source: source)
+        let packed = SpiralAppTestContainer.pack(manifestJSON: manifestJSON, entry: "app.jsx", source: source)
         let content = InteractiveDraftContent(body: title, title: title, aspect: "1:1",
-                                              manifestJson: manifestJSON, source: source,
-                                              sha256: SpiralAppArtifact.digest(of: packed),
+                                              source: .inline(manifestJson: manifestJSON, source: source, sha256: spiralPostDigest(packed: packed)),
                                               version: 2, generatedByAgentId: nil, targetRoomId: nil)
-        item = InteractiveDraftRoomTimelineItem(id: .event(uniqueID: .init("draft"),
+        var draftItem = InteractiveDraftRoomTimelineItem(id: .event(uniqueID: .init("draft"),
                                                            eventOrTransactionID: draftEventID.map { .eventID($0) } ?? .transactionID("txn-draft")),
                                                 body: title,
                                                 timestamp: .mock,
@@ -847,12 +1040,20 @@ private struct DraftThread {
                                                 canBeRepliedTo: false,
                                                 sender: .init(id: "@assistant-aria:spiral.md"),
                                                 draft: SpiralAppDraft(content))
-        try #require(item.draft.artifact != nil, "the draft packs to its own digest")
+        draftItem.cameInClear = cameInClear
+        item = draftItem
+        try #require(SpiralAppDraftPacking(item.draft).artifact != nil, "the draft packs to its own digest")
+        if let roomEncryption, let info = room.infoPublisher.value as? RoomInfoProxyMock {
+            info.encryptionState = roomEncryption
+        }
+        roomInfo = CurrentValueSubject(room.infoPublisher.value)
+        room.infoPublisher = roomInfo.asCurrentValuePublisher()
 
         room.sendSpiralRawEventReturningEventIDTypeContentTransactionIDReturnValue = .success("$new-post")
         group.sendSpiralRawEventReturningEventIDTypeContentTransactionIDReturnValue = .success("$group-post")
         catalogue.sendSpiralRawEventReturningEventIDTypeContentTransactionIDReturnValue = .success("$catalogue-post")
         group.spiralPostEditContentPostFileJSONEventIDReturnValue = .success(Self.editContent)
+        group.spiralPostEditCheckPostEventIDReturnValue = .success(())
 
         clientProxy.uploadEncryptedMediaReturnValue = .success(EncryptedUpload(mxcUri: "mxc://spiral.md/x", fileJson: Self.fileJSON))
         let rooms = [Self.groupRoomID: group, Self.catalogueRoomID: catalogue]
@@ -868,7 +1069,7 @@ private struct DraftThread {
                                       appMediator: AppMediatorMock(.init()),
                                       analyticsService: AnalyticsServiceMock(.init()),
                                       emojiProvider: EmojiProvider(userSettings: .mock()),
-                                      linkMetadataProvider: LinkMetadataProvider(),
+                                      linkMetadataProvider: LinkMetadataProvider(userSession: UserSessionMock(.init())),
                                       timelineControllerFactory: TimelineControllerFactoryMock(.init()))
     }
 }

@@ -16,7 +16,7 @@ struct MediaLoaderTests {
     @Test
     func mediaRequestCoalescing() async throws {
         let mediaLoadingClient = ClientSDKMock()
-        mediaLoadingClient.getMediaContentMediaSourceReturnValue = Data()
+        mediaLoadingClient.getMediaContentMediaSourceProgressWatcherReturnValue = Data()
         let mediaLoader = MediaLoader(client: mediaLoadingClient)
         
         let mediaSource = try MediaSourceProxy(url: .mockMXCFile, mimeType: nil)
@@ -25,13 +25,13 @@ struct MediaLoaderTests {
             _ = try await mediaLoader.loadMediaContentForSource(mediaSource)
         }
         
-        #expect(mediaLoadingClient.getMediaContentMediaSourceCallsCount == 10)
+        #expect(mediaLoadingClient.getMediaContentMediaSourceProgressWatcherCallsCount == 10)
     }
     
     @Test
     func mediaThumbnailRequestCoalescing() async throws {
         let mediaLoadingClient = ClientSDKMock()
-        mediaLoadingClient.getMediaThumbnailMediaSourceWidthHeightReturnValue = Data()
+        mediaLoadingClient.getMediaThumbnailMediaSourceWidthHeightAnimatedReturnValue = Data()
         let mediaLoader = MediaLoader(client: mediaLoadingClient)
         
         let mediaSource = try MediaSourceProxy(url: .mockMXCImage, mimeType: nil)
@@ -40,6 +40,6 @@ struct MediaLoaderTests {
             _ = try await mediaLoader.loadMediaThumbnailForSource(mediaSource, width: 100, height: 100)
         }
         
-        #expect(mediaLoadingClient.getMediaThumbnailMediaSourceWidthHeightCallsCount == 10)
+        #expect(mediaLoadingClient.getMediaThumbnailMediaSourceWidthHeightAnimatedCallsCount == 10)
     }
 }

@@ -123,7 +123,7 @@ struct MatrixSDKAuthBridgeTests {
                                                                                 deviceId: "DEVICE",
                                                                                 homeserverUrl: "https://matrix.spiral.md",
                                                                                 oauthData: nil,
-                                                                                slidingSyncVersion: .native),
+                                                                                slidingSyncVersion: .unstable),
                                                                sessionDirectories: .init(),
                                                                passphrase: RestorationTokenFixtures.passphrase,
                                                                pusherNotificationClientIdentifier: "pusher"))

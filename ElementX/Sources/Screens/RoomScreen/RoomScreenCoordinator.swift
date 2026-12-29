@@ -40,7 +40,7 @@ enum RoomScreenCoordinatorAction {
     case presentPollForm(mode: PollFormMode)
     case presentLocationViewer(StaticLocationData)
     case presentLiveLocationViewer(sender: TimelineItemSender?, initialLiveLocationShare: LiveLocationShare?)
-    case presentEmojiPicker(selectedEmojis: Set<String>, continuation: EmojiPickerScreenContinuation)
+    case presentExpressionPicker(mode: ExpressionPickerScreenMode, selectedEmojis: Set<String>, continuation: ExpressionPickerScreenContinuation)
     case presentRoomMemberDetails(userID: String)
     case presentMessageForwarding(forwardingPayload: MessageForwardingPayload)
     case presentCallScreen(isVoiceCall: Bool)
@@ -62,6 +62,7 @@ final class RoomScreenCoordinator: CoordinatorProtocol {
     private var timelineViewModel: TimelineViewModelProtocol
     private var composerViewModel: ComposerToolbarViewModelProtocol
     private let userSettings: UserSettings
+    let chatShown: ChatOnScreen // AGENT-PLATFORM (1.0.5): its messages drop no banner while it is on the screen.
     
     private var cancellables = Set<AnyCancellable>()
     
@@ -72,6 +73,7 @@ final class RoomScreenCoordinator: CoordinatorProtocol {
     
     init(parameters: RoomScreenCoordinatorParameters) {
         userSettings = parameters.userSession.userSettings
+        chatShown = .init(roomID: parameters.roomProxy.id) // AGENT-PLATFORM (1.0.5)
         
         var selectedPinnedEventID: String?
         if let focussedEvent = parameters.focussedEvent {
@@ -109,7 +111,8 @@ final class RoomScreenCoordinator: CoordinatorProtocol {
                                                          mentionDisplayHelper: ComposerMentionDisplayHelper(timelineContext: timelineViewModel.context),
                                                          userSettings: parameters.userSession.userSettings,
                                                          analyticsService: parameters.analytics,
-                                                         composerDraftService: parameters.composerDraftService)
+                                                         composerDraftService: parameters.composerDraftService,
+                                                         imagePackProvider: parameters.userSession.clientProxy.imagePackProvider(roomID: parameters.roomProxy.id))
         self.composerViewModel = composerViewModel
     }
     
@@ -121,8 +124,8 @@ final class RoomScreenCoordinator: CoordinatorProtocol {
                 guard let self else { return }
                 
                 switch action {
-                case .displayEmojiPicker(let selectedEmojis, let continuation):
-                    actionsSubject.send(.presentEmojiPicker(selectedEmojis: selectedEmojis, continuation: continuation))
+                case .displayExpressionPicker(let mode, let selectedEmojis, let continuation):
+                    actionsSubject.send(.presentExpressionPicker(mode: mode, selectedEmojis: selectedEmojis, continuation: continuation))
                 case .displayReportContent(let itemID, let senderID):
                     actionsSubject.send(.presentReportContent(itemID: itemID, senderID: senderID))
                 case .displayCameraPicker:
@@ -262,6 +265,10 @@ final class RoomScreenCoordinator: CoordinatorProtocol {
     }
     
     /// «Review» tapped on the banner.
+    func startCallForTesting(isVoiceCall: Bool) { // AGENT-PLATFORM (1.0.5): the header's button, and Join.
+        actionsSubject.send(.presentCallScreen(isVoiceCall: isVoiceCall))
+    }
+    
     func reviewSpiralMovesPausedForTesting() {
         roomViewModel.context.send(viewAction: .footerViewAction(.reviewSpiralMovesPaused))
     }

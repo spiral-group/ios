@@ -24,6 +24,7 @@ struct TimelineStartRoomTimelineView: View {
                     .font(.compound.bodySM)
                     .foregroundColor(.compound.textSecondary)
                     .chatBackgroundChip() // AGENT-PLATFORM (Brief 0083, question 357)
+                    .accessibilityElement(children: .combine) // AGENT-PLATFORM (1.0.5): the element is the chip, as the day line's.
                     .padding(.bottom, 24)
                     .padding(.top, context?.viewState.hasPredecessor == true ? 0 : 24)
                     .frame(maxWidth: .infinity)

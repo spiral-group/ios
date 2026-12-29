@@ -2,7 +2,7 @@
 // Copyright 2026 the Spiral authors. AGPL-3.0-or-later.
 //
 // AGENT-PLATFORM (operator, 2026-12-03: «Питати перед увімкненням»): arming a room tool asks to allow AI first. The
-// room tools form and call translation's screen both arm through `ToolArmingConsent` (call translation's own test is in
+// room tools form arms through `ToolArmingConsent` (call translation asks by Rust's rule, in
 // `CallTranslationLanguageAndToolTests`); the backend's `409 /errors/ai-consent-required` (backend 3c195159) asks too.
 //
 
@@ -149,8 +149,8 @@ struct ToolArmingConsentTests {
 
     // MARK: - The sheet's prompter
 
-    /// The sheet that went away answers «Not now»; a late dismissal of an earlier sheet answers nothing; a second ask
-    /// while one waits is no.
+    /// The sheet that went away was never answered; a late dismissal of an earlier sheet answers nothing; a second ask
+    /// while one waits isn't put.
     @Test
     func thePrompterAnswersOnlyForTheSheetUp() async throws {
         let seen = PrompterSeen()
@@ -160,19 +160,19 @@ struct ToolArmingConsentTests {
         try await Self.waitUntil { seen.shown != nil }
         let current = try #require(seen.shown)
 
-        #expect(await prompter.askToAllowAI(toolName: "Simplify") == false, "a second ask while one waits")
+        #expect(await prompter.askToAllowAI(toolName: "Simplify") == .notAsked, "a second ask while one waits")
         prompter.sheetDismissed(id: UUID())
         #expect(seen.shown?.id == current.id, "an earlier sheet's dismissal answers nothing")
 
         prompter.sheetDismissed(id: current.id)
-        #expect(await ask.value == false)
+        #expect(await ask.value == .notAsked, "nobody answered: a route or a call took it down")
         #expect(seen.shown == nil)
     }
 
-    /// The screen went away: the sheet up answers «Not now» and comes down, and an ask after that is no at once, with
-    /// nothing put up — a 409 landing after the screen closed must not leave an ask waiting for good.
-    @Test("A closed prompter answers the sheet up and every later ask with no")
-    func aClosedPrompterAnswersNo() async throws {
+    /// The screen went away: the sheet up comes down unanswered, which is no «Not now», and nothing is put up for an ask
+    /// after that — a 409 landing after the screen closed must not leave an ask waiting for good.
+    @Test("A closed prompter leaves the sheet up and every later ask unanswered")
+    func aClosedPrompterAsksNothing() async throws {
         let seen = PrompterSeen()
         let prompter = ToolAIConsentPrompter(store: AgentsStore.standalone(service: AgentPlatformServiceMock()),
                                              privacyURL: "https://spiral.md/brand/privacy") { seen.shown = $0 }
@@ -180,10 +180,10 @@ struct ToolArmingConsentTests {
         try await Self.waitUntil { seen.shown != nil }
 
         prompter.close()
-        #expect(await ask.value == false)
+        #expect(await ask.value == .notAsked)
         #expect(seen.shown == nil)
 
-        #expect(await prompter.askToAllowAI(toolName: "Simplify") == false)
+        #expect(await prompter.askToAllowAI(toolName: "Simplify") == .notAsked)
         #expect(seen.shown == nil, "nothing is put up once closed")
     }
 
@@ -247,7 +247,7 @@ struct ToolArmingConsentTests {
     @Test
     func anEditAsksAndRetriesTheSameReplacement() async {
         let service = Self.service(armResults: [.failure(.aiConsentRequired), .success(())])
-        let asker = ToolAIConsentAskerStub(answer: true)
+        let asker = ToolAIConsentAskerStub(answer: .allowed)
         let consent = ToolArmingConsent(store: AgentsStore.standalone(service: service), asker: asker)
 
         let result = await consent.arm(service: service, agentID: agentID, roomID: roomID, params: .simplify,
@@ -263,7 +263,7 @@ struct ToolArmingConsentTests {
     @Test
     func anotherRefusalNeverAsks() async {
         let service = Self.service(armResults: [.failure(.server)])
-        let asker = ToolAIConsentAskerStub(answer: true)
+        let asker = ToolAIConsentAskerStub(answer: .allowed)
         let consent = ToolArmingConsent(store: AgentsStore.standalone(service: service), asker: asker)
 
         let result = await consent.arm(service: service, agentID: agentID, roomID: roomID, params: .simplify,
@@ -351,14 +351,14 @@ private final class ArmGate {
 /// Answers every ask with `answer`, and keeps the tool names it was asked for.
 @MainActor
 final class ToolAIConsentAskerStub: ToolAIConsentAsking {
-    let answer: Bool
+    let answer: ToolAIConsentAnswer
     private(set) var asked: [String] = []
 
-    init(answer: Bool) {
+    init(answer: ToolAIConsentAnswer) {
         self.answer = answer
     }
 
-    func askToAllowAI(toolName: String) async -> Bool {
+    func askToAllowAI(toolName: String) async -> ToolAIConsentAnswer {
         asked.append(toolName)
         return answer
     }

@@ -48,6 +48,8 @@ struct MediaUploadPreviewScreen: View {
                 .toolbar { toolbar }
                 .disabled(context.viewState.shouldDisableInteraction)
                 .interactiveDismissDisabled()
+                // AGENT-PLATFORM: needed without the caption warning too: a light theme leaves a white strip behind the white toolbar.
+                .presentationBackground(.background) // Fix a bug introduced by the caption warning.
                 .presentationColorScheme(colorSchemeOverride)
                 .onAppear(perform: focusComposerIfHardwareKeyboardConnected)
                 .alert(item: $context.alertInfo)
@@ -141,6 +143,7 @@ struct MediaUploadPreviewScreen: View {
             Button { context.send(viewAction: .cancel) } label: {
                 Text(L10n.actionCancel)
             }
+            .accessibilityIdentifier(A11yIdentifiers.mediaUploadPreviewScreen.cancel)
         }
         
         if isCurrentMediaImage {
@@ -377,9 +380,8 @@ struct MediaUploadPreviewScreen_Previews: PreviewProvider, TestablePreview {
     static let viewModel = MediaUploadPreviewScreenViewModel(mediaURLs: [snapshotURL],
                                                              caption: nil,
                                                              title: "App Icon.png",
-                                                             imageDrawingEnabled: false,
                                                              mediaUploadingPreprocessor: MediaUploadingPreprocessor(userSettings: .mock()),
-                                                             timelineController: TimelineControllerMock(.init()),
+                                                             mediaSenders: [TimelineControllerMock(.init())],
                                                              clientProxy: ClientProxyMock(.init()),
                                                              userIndicatorController: UserIndicatorControllerMock())
     static var previews: some View {

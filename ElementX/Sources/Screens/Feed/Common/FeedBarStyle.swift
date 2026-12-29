@@ -47,12 +47,24 @@ private struct FeedBarTitleModifier: ViewModifier {
     let pill: FeedBarPill?
 
     @State private var isOverContent = false
+    /// How many of the title's shapes the bar has drawn: one takes another's place, so there may be two for a moment.
+    @State private var titlesInBar = 0
 
     func body(content: Content) -> some View {
         content
+            .overlay(alignment: .top) {
+                if titlesInBar == 0 {
+                    // The bar drops an item with no width: where it has no title, VoiceOver finds the page's heading here.
+                    Color.clear.frame(height: 1)
+                        .allowsHitTesting(false)
+                        .accessibilityElement()
+                        .accessibilityLabel(title)
+                        .accessibilityAddTraits(.isHeader)
+                }
+            }
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { FeedBarTitle(title: title, isOverContent: isOverContent, pill: pill) }
+            .toolbar { FeedBarTitle(title: title, isOverContent: isOverContent, titlesInBar: $titlesInBar, pill: pill) }
             .onScrollGeometryChange(for: Bool.self) { geometry in
                 geometry.contentOffset.y + geometry.contentInsets.top > CompoundDesignTokens.space1X
             } action: { _, isOverContent in
@@ -64,11 +76,12 @@ private struct FeedBarTitleModifier: ViewModifier {
 struct FeedBarTitle: ToolbarContent {
     let title: String
     let isOverContent: Bool
+    var titlesInBar: Binding<Int> = .constant(1)
     var pill: FeedBarPill?
 
     var body: some ToolbarContent {
         ToolbarItem(placement: .principal) {
-            FeedBarCentre(title: title, isOverContent: isOverContent, pill: pill)
+            FeedBarCentre(title: title, isOverContent: isOverContent, titlesInBar: titlesInBar, pill: pill)
         }
         .backportSharedBackgroundVisibility(.hidden)
     }
@@ -78,6 +91,7 @@ struct FeedBarTitle: ToolbarContent {
 private struct FeedBarCentre: View {
     let title: String
     let isOverContent: Bool
+    @Binding var titlesInBar: Int
     let pill: FeedBarPill?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -88,7 +102,7 @@ private struct FeedBarCentre: View {
                 FeedBarPillButton(pill: pill)
                     .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.92)))
             } else {
-                FeedBarTitleLabel(title: title, isOverContent: isOverContent)
+                FeedBarTitleLabel(title: title, isOverContent: isOverContent, titlesInBar: $titlesInBar)
                     .transition(.opacity)
             }
         }
@@ -137,13 +151,13 @@ private struct FeedBarPillButton: View {
 private struct FeedBarTitleLabel: View {
     let title: String
     let isOverContent: Bool
+    @Binding var titlesInBar: Int
 
     var body: some View {
         if #available(iOS 26, *) {
-            label
+            fittingLabel
                 // The glass's own primary, which turns light or dark with what's under it.
                 .foregroundStyle(.primary)
-                .padding(.horizontal, CompoundDesignTokens.space4X)
                 .frame(minHeight: CompoundDesignTokens.space11X)
                 .glassEffect(isOverContent ? .regular : .identity, in: .capsule)
         } else {
@@ -152,11 +166,29 @@ private struct FeedBarTitleLabel: View {
         }
     }
 
+    /// The list's column of an iPhone on its side has some 54 points for the title between the buttons: first the glass comes
+    /// closer to it. A long one is cut while enough of it stays to be read, and goes where a letter or two would («Стрічка»).
+    /// The glass is put on what was chosen: within the choice, a title over content was once left undrawn.
+    private var fittingLabel: some View {
+        ViewThatFits(in: .horizontal) {
+            label
+                .padding(.horizontal, CompoundDesignTokens.space4X)
+            label
+                .padding(.horizontal, CompoundDesignTokens.space2X)
+            label
+                .padding(.horizontal, CompoundDesignTokens.space2X)
+                .frame(minWidth: 0, idealWidth: CompoundDesignTokens.space24X, maxWidth: .infinity)
+            Color.clear.frame(width: 0, height: 0) // No width, so no glass either.
+        }
+    }
+
     private var label: some View {
         Text(title)
             .font(.compound.bodyLGSemibold)
             .lineLimit(1)
             .accessibilityAddTraits(.isHeader)
+            .onAppear { titlesInBar += 1 }
+            .onDisappear { titlesInBar -= 1 }
     }
 }
 
@@ -200,12 +232,12 @@ struct FeedShortTime: View {
     }
 
     /// A unit of a post's age.
-    nonisolated enum Unit: Equatable, Sendable {
+    nonisolated enum Unit: Equatable {
         case second, minute, hour, day, week, month, year
     }
 
     /// A post's age as a count of one unit.
-    nonisolated struct Amount: Equatable, Sendable {
+    nonisolated struct Amount: Equatable {
         let value: Int
         let unit: Unit
     }

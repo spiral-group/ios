@@ -70,6 +70,11 @@ final class FeedScreenCoordinator: CoordinatorProtocol {
             .store(in: &cancellables)
     }
 
+    /// The post open beside the list, for its row to be marked.
+    func setOpenPost(id: String?) {
+        viewModel.setOpenPost(id: id)
+    }
+
     func toPresentable() -> AnyView {
         AnyView(FeedScreen(context: viewModel.context))
     }

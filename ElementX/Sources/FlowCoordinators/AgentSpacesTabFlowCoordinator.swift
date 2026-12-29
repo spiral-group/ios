@@ -106,12 +106,6 @@ class AgentSpacesTabFlowCoordinator: FlowCoordinatorProtocol {
                 stateMachine.tryEvent(.openNotificationsHub)
             }
             pushApprovalDetail(approvalID: approvalID)
-        case .verificationDetail(let verificationID):
-            // Notification tap: the SAS decide screen pushes straight on
-            // the tab root (the banner is the in-flow entry; a push
-            // notification skips the drill-down).
-            clearRoute(animated: false)
-            pushVerificationDetail(verificationID: verificationID)
         case .publicProfile(let targetMXID):
             // Marketplace-seed profile (restored screen): the person's
             // publicly-contactable agents.
@@ -201,7 +195,7 @@ class AgentSpacesTabFlowCoordinator: FlowCoordinatorProtocol {
     }
     
     /// The bell surface (Brief 0041 D4): the notifications hub —
-    /// pinned needs-action union + chronological activity feed. The
+    /// pinned pending approvals + chronological activity feed. The
     /// decide flows stay on the existing detail screens.
     private func presentNotificationsHub() {
         guard let agentsStore = flowParameters.userSession.agentsStore,
@@ -216,8 +210,6 @@ class AgentSpacesTabFlowCoordinator: FlowCoordinatorProtocol {
                 switch action {
                 case .presentApprovalDetail(let id):
                     self?.pushApprovalDetail(approvalID: id)
-                case .presentVerificationDetail(let id):
-                    self?.pushVerificationDetail(verificationID: id)
                 case .openRoom(let roomID):
                     self?.actionsSubject.send(.openRoom(roomID: roomID))
                 case .presentVisitorSettings(let agent):
@@ -268,8 +260,7 @@ class AgentSpacesTabFlowCoordinator: FlowCoordinatorProtocol {
         sidebarNavigationStackCoordinator.push(coordinator)
     }
     
-    /// A decision applied on the detail screen pops it — the same contract
-    /// the verification detail has. The approval push used to leave the
+    /// A decision applied on the detail screen pops it. The approval push used to leave the
     /// screen up after "Approve" (pre-merge review
     /// 2026-09-08, iOS P2: an action nobody subscribed to).
     private func popOnDismiss(_ coordinator: ApprovalDetailScreenCoordinator) {
@@ -281,23 +272,6 @@ class AgentSpacesTabFlowCoordinator: FlowCoordinatorProtocol {
                 }
             }
             .store(in: &cancellables)
-    }
-    
-    private func pushVerificationDetail(verificationID: String) {
-        guard let agentPlatformService = flowParameters.userSession.agentPlatformService else { return }
-        
-        let coordinator = VerificationDetailScreenCoordinator(parameters: .init(verificationID: verificationID,
-                                                                                agentPlatformService: agentPlatformService))
-        coordinator.actionsPublisher
-            .sink { [weak self] (action: VerificationDetailScreenCoordinatorAction) in
-                switch action {
-                case .dismiss:
-                    self?.sidebarNavigationStackCoordinator.pop()
-                }
-            }
-            .store(in: &cancellables)
-        
-        sidebarNavigationStackCoordinator.push(coordinator)
     }
     
     private func pushPublicProfile(targetMXID: String) {

@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import MatrixRustSDK
 
 /// Agents live in their own application-service namespaces — `@assistant-<owner>:…`
 /// (personal) and `@agent-<slug>-<n>:…` (company) — so the ID says, and the
@@ -43,19 +44,10 @@ nonisolated enum SpiralAgentID {
         return localpart.hasPrefix(Kind.agent.localpartPrefix) ? .agent : nil
     }
     
-    /// Whether `userID` is one of THIS server's agents: of `ownUserID`'s server. An agent of another server is a
-    /// stranger. Here so the NSE can ask too (`SpiralAgentRoomGrants.isLocalAgent` is the same rule).
+    /// Whether `userID` is one of THIS server's agents: of `ownUserID`'s server, in any case of letters. An agent of
+    /// another server is a stranger. Rust's rule, one for both apps (1.0.5, SDK spiral.10); here so the NSE can ask too
+    /// (`SpiralAgentRoomGrants.isLocalAgent` is the same rule).
     static func isLocalAgent(_ userID: String, ownUserID: String) -> Bool {
-        guard isAgent(userID), let agentServer = serverName(ofUserID: userID), let ownServer = serverName(ofUserID: ownUserID) else {
-            return false
-        }
-        return agentServer == ownServer
-    }
-    
-    /// The server name of a Matrix user ID: everything after its first `:`.
-    static func serverName(ofUserID userID: String) -> String? {
-        guard userID.hasPrefix("@"), let colon = userID.firstIndex(of: ":") else { return nil }
-        let server = userID[userID.index(after: colon)...]
-        return server.isEmpty ? nil : String(server)
+        spiralIsLocalAgent(userId: userID, ownUserId: ownUserID)
     }
 }

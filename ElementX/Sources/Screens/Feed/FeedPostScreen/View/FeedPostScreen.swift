@@ -44,6 +44,7 @@ struct FeedPostScreen: View {
                                       agreeTitle: UntranslatedL10n.screenFeedRulesAgreeComment)
                    })
             .onChange(of: context.viewState.focusCommentFieldRequest) { isCommentFieldFocused = true }
+            .onChange(of: context.viewState.unsentComment) { context.send(viewAction: .unsentCommentChanged) }
             .onAppear { context.send(viewAction: .appeared) }
             .onDisappear { context.send(viewAction: .disappeared) }
     }
@@ -91,6 +92,7 @@ struct FeedPostScreen: View {
         switch context.viewState.visibleLoadState {
         case .loading:
             FeedPostsPreloader(count: 1)
+                .readableFrame()
                 .frame(maxHeight: .infinity, alignment: .top)
         case .loaded(let item):
             ScrollViewReader { proxy in
@@ -128,6 +130,7 @@ struct FeedPostScreen: View {
                 if context.viewState.isHidden {
                     FeedHiddenNoticeBox { context.send(viewAction: .unhide) }
                         .padding([.horizontal, .top], 16)
+                        .readableFrame()
                 }
                 if let notice = context.viewState.authorNotice {
                     FeedAuthorNoticeBox(text: notice,
@@ -136,6 +139,7 @@ struct FeedPostScreen: View {
                                         openNotices: { context.send(viewAction: .openNotices) },
                                         delete: context.viewState.authorNoticeOffersDelete ? { context.send(viewAction: .delete) } : nil)
                         .padding([.horizontal, .top], 16)
+                        .readableFrame()
                 }
                 FeedPostCard(model: item.card,
                              isRevealed: context.viewState.isRevealed,
@@ -143,9 +147,13 @@ struct FeedPostScreen: View {
                              style: .opened) { action in
                     context.send(viewAction: .card(action))
                 }
+                .readableFrame()
                 if context.viewState.showsComments {
                     Divider()
+                        .ignoresSafeArea(edges: .horizontal)
                     FeedCommentsSection(context: context)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .readableFrame()
                 }
             }
         }

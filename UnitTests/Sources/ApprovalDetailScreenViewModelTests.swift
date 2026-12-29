@@ -15,6 +15,7 @@ import Foundation
 import Testing
 
 @MainActor
+@Suite(.streamedStores)
 struct ApprovalDetailScreenViewModelTests {
     @Test
     func appearedAction_fetchesAndSettlesToLoaded() async throws {
@@ -1723,6 +1724,16 @@ extension ApprovalDetailScreenViewModelTests {
         let viewModel = ApprovalDetailScreenViewModel(approvalID: "appr-1", agentPlatformService: service, clientProxy: ClientProxyMock(.init()),
                                                       agentsStore: store)
         try await load(viewModel)
+        // A value held but not shown: only the lost position marks it stale, so it says when that frame has landed.
+        let usage = AgentsResource.usage(agentID: "agent-1")
+        let usageScreen = NSObject()
+        service.fetchAgentUsageAgentIDReturnValue = .success(AgentUsage(current: .init(period: .week, startsAt: .distantPast, resetsAt: .distantFuture,
+                                                                                       usedPercent: 12, limitReached: false, categories: []),
+                                                                        days: []))
+        store.show(usage, by: usageScreen)
+        await store.settle()
+        store.stopShowing(usage, by: usageScreen)
+        #expect(!store.isStale(usage))
 
         let (gate, release) = AsyncStream<Void>.makeStream()
         service.fetchApprovalIdClosure = { _ in
@@ -1730,15 +1741,17 @@ extension ApprovalDetailScreenViewModelTests {
             return .success(Self.fixture("generic", state: .rejected))
         }
         viewModel.context.send(viewAction: .appeared)
-        try await Task.sleep(for: .milliseconds(20))
+        try await syncEventually("the re-read leaves") { service.fetchApprovalIdCallsCount == 2 }
         viewModel.context.send(viewAction: .appeared)
         try await store.send([.approvalChanged(approvalID: "appr-1")])
         try await store.markEverythingStale(settling: false)
-        try await Task.sleep(for: .milliseconds(20))
+        // The lost position reached the core, and the change sent before it on the stream did too.
+        try await syncEventually("the stream's asks arrive") { store.isStale(usage) && store.isStale(.approval(approvalID: "appr-1")) }
         #expect(service.fetchApprovalIdCallsCount == 2, "One read on its way")
 
         release.finish()
-        try await Task.sleep(for: .milliseconds(50))
+        try await syncEventually("one more read after it") { service.fetchApprovalIdCallsCount >= 3 }
+        await store.settle()
         #expect(service.fetchApprovalIdCallsCount == 3, "And one more after it")
     }
 
@@ -1813,12 +1826,14 @@ extension ApprovalDetailScreenViewModelTests {
         let viewModel = ApprovalDetailScreenViewModel(approvalID: "appr-block", agentPlatformService: service, clientProxy: ClientProxyMock(.init()),
                                                       blockReadTimeout: 60)
         try await load(viewModel)
-        try await Task.sleep(for: .milliseconds(20))
+        try await syncEventually("the first read holds the top") { reads.count == 1 }
         #expect(viewModel.context.viewState.isReadingBlocks)
 
         viewModel.context.send(viewAction: .appeared)
-        try await Task.sleep(for: .milliseconds(50))
-        #expect(reads.count == 2, "A second read, which failed")
+        try await syncEventually("a second read, which fails") { reads.count == 2 }
+        // Re-reads run one after another: a third one leaves only once the second has ended, its failure handled.
+        viewModel.context.send(viewAction: .appeared)
+        try await syncEventually("the second read has ended") { service.fetchApprovalIdCallsCount == 3 }
         #expect(viewModel.context.viewState.isReadingBlocks, "Still held by the first")
 
         let shown = deferFulfillment(viewModel.context.observe(\.viewState.isReadingBlocks)) { !$0 }

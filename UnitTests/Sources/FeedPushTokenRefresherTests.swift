@@ -169,7 +169,7 @@ struct FeedPushTokenRefresherTests {
                 deviceId: "DEVICE",
                 homeserverUrl: "https://matrix.spiral.md",
                 oauthData: nil,
-                slidingSyncVersion: .native)
+                slidingSyncVersion: .unstable)
     }
 }
 

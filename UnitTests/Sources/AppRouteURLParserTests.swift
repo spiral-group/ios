@@ -10,7 +10,6 @@ import Foundation
 @testable import Spiral
 import Testing
 
-@MainActor
 struct AppRouteURLParserTests {
     var appSettings: AppSettings
     var appRouteURLParser: AppRouteURLParser
@@ -20,7 +19,7 @@ struct AppRouteURLParserTests {
         appRouteURLParser = AppRouteURLParser(appSettings: appSettings)
     }
     
-    @Test
+    @Test("An OAuth callback for this app parses as the OAuth callback route")
     func oAuthCallbackRoute() {
         // Given an OAuth callback for this app.
         let callbackURL = appSettings.oAuthRedirectURL.appending(queryItems: [URLQueryItem(name: "state", value: "12345"),
@@ -33,7 +32,7 @@ struct AppRouteURLParserTests {
         #expect(route == .oAuthCallback(url: callbackURL))
     }
     
-    @Test
+    @Test("An OAuth callback for another app variant is ignored")
     func oAuthCallbackAppVariantRoute() {
         // Given an OAuth callback for a different app variant.
         let callbackURL = appSettings.oAuthRedirectURL
@@ -63,7 +62,7 @@ struct AppRouteURLParserTests {
         #expect(route == .userProfile(userID: userID))
     }
     
-    @Test
+    @Test("A matrix.to room ID link parses as the room route")
     func matrixRoomIdentifierURL() throws {
         let id = "!abcdefghijklmnopqrstuvwxyz1234567890:matrix.org"
         let url = try #require(URL(string: "https://matrix.to/#/\(id)"))
@@ -167,5 +166,37 @@ struct AppRouteURLParserTests {
     @Test
     func aCatalogueLinkIsReplayedAfterSignIn() {
         #expect(!AppRoute.catalogTemplate(templateID: "poll", roomID: nil).isAuthenticationRoute)
+    }
+    
+    @Test("A share link carries its room and account, and still parses without an account")
+    func shareRoute() throws {
+        let payload = ShareExtensionPayload.text(roomID: "!room:matrix.org", userID: "@alice:matrix.org", text: "Hello")
+        let json = try #require(String(bytes: JSONEncoder().encode(payload), encoding: .utf8))
+        #expect(try appRouteURLParser.route(from: shareURL(json: json)) == .share(payload))
+        
+        // A link made before the account was added.
+        let oldJSON = #"{"text":{"roomID":"!room:matrix.org","text":"Hello"}}"#
+        #expect(try appRouteURLParser.route(from: shareURL(json: oldJSON)) == .share(.text(roomID: "!room:matrix.org", text: "Hello")))
+    }
+    
+    @Test("A share route's description leaves out what was shared, so it's safe to log")
+    func shareRouteDescription() {
+        let textRoute = AppRoute.share(.text(roomID: "!room:matrix.org", userID: "@alice:matrix.org", text: "A private note"))
+        #expect(!"\(textRoute)".contains("A private note"))
+        #expect("\(textRoute)".contains("!room:matrix.org"))
+        #expect("\(textRoute)".contains("@alice:matrix.org"))
+        
+        let mediaFile = ShareExtensionMediaFile(url: URL(filePath: "/private/holiday.jpg"), suggestedName: "payslip.pdf")
+        let mediaRoute = AppRoute.share(.mediaFiles(roomID: nil, mediaFiles: [mediaFile]))
+        #expect(!"\(mediaRoute)".contains("holiday"))
+        #expect(!"\(mediaRoute)".contains("payslip"))
+    }
+    
+    // MARK: - Helpers
+    
+    /// The link the share extension opens the app with for the given payload JSON.
+    private func shareURL(json: String) throws -> URL {
+        let query = try #require(json.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed))
+        return try #require(URL(string: "\(InfoPlistReader.app.appScheme):/\(ShareExtensionConstants.urlPath)?\(query)"))
     }
 }

@@ -16,7 +16,7 @@ nonisolated struct UpstreamMigrationBaseline: Equatable {
     /// The Element X release this code was merged from (the comment beside
     /// `MARKETING_VERSION` in `project.yml`). Bump it in every upstream sync, or
     /// the sync's new migrations run again on every later update.
-    static let syncedRelease = Version(26, 11, 3)
+    static let syncedRelease = Version(26, 12, 3)
 
     /// Compare upstream's app-wide thresholds with this, never with the app's own version.
     let appliedRelease: Version

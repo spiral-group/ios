@@ -8,7 +8,6 @@
 
 import CallKit
 import MatrixRustSDK
-import Synchronization
 import UserNotifications
 
 nonisolated class NotificationHandler {
@@ -26,18 +25,24 @@ nonisolated class NotificationHandler {
     init(userSession: NSEUserSession,
          contentHandler: @escaping (UNNotificationContent) -> Void,
          notificationContent: UNMutableNotificationContent,
+         isRoomJoinedByOtherAccounts: Bool,
+         otherAccountNames: Set<String>, // AGENT-PLATFORM (1.0.5, Q11)
          tag: String) {
         self.userSession = userSession
         self.contentHandler = contentHandler
         self.notificationContent = notificationContent
         self.tag = tag
         
-        let eventStringBuilder = RoomMessageEventStringBuilder(attributedStringBuilder: AttributedStringBuilder(mentionBuilder: PlainMentionBuilder(), rendersEmoticonsAsImages: false),
+        let eventStringBuilder = RoomMessageEventStringBuilder(attributedStringBuilder: AttributedStringBuilder(mentionBuilder: PlainMentionBuilder(),
+                                                                                                                permalinkBuilder: PermalinkBuilder(userSettings: userSession.userSettings),
+                                                                                                                rendersEmoticonsAsImages: false),
                                                                style: .plain,
                                                                ownUserID: userSession.userID) // AGENT-PLATFORM (1.0.4)
         
         notificationContentBuilder = NotificationContentBuilder(messageEventStringBuilder: eventStringBuilder,
-                                                                userSession: userSession)
+                                                                userSession: userSession,
+                                                                isRoomJoinedByOtherAccounts: isRoomJoinedByOtherAccounts,
+                                                                otherAccountNames: otherAccountNames)
     }
     
     func processEvent(_ eventID: String, roomID: String) async {
@@ -122,11 +127,14 @@ nonisolated class NotificationHandler {
         return false
     }
     
-    /// AGENT-PLATFORM (decision 371): a call's summary is the one custom message people get a push for, as it says what
-    /// the agent said. It reads as its `body`.
-    static func isPushedAsAMessage(_ messageType: MessageType) -> Bool {
+    /// AGENT-PLATFORM: the custom messages people are notified of. A call's summary, as it says what the agent said
+    /// (decision 371; it reads as its `body`), and the notices that say so themselves (`SpiralNotice.Kind.notifies`), only
+    /// from this server's agent: anybody can send the msgtype, and «sign-in phrase changed» must not come from them.
+    static func isPushedAsAMessage(_ messageType: MessageType, senderID: String, ownUserID: String) -> Bool {
         guard case .other(let msgtype, _, let data) = messageType else { return false }
-        return SpiralCallSummary(msgtype: msgtype, data: data) != nil
+        if SpiralCallSummary(msgtype: msgtype, data: data) != nil { return true }
+        guard let notice = SpiralNotice(msgtype: msgtype, data: data), notice.kind.notifies else { return false }
+        return SpiralAgentID.isLocalAgent(senderID, ownUserID: ownUserID)
     }
     
     func handleTimeExpiration() {
@@ -195,7 +203,8 @@ nonisolated class NotificationHandler {
                 case .emote, .image, .audio, .video, .file, .notice, .text, .location, .gallery, .interactivePost, .interactiveDraft:
                     return .shouldDisplay
                 case .other:
-                    return Self.isPushedAsAMessage(messageType) ? .shouldDisplay : .unsupportedShouldDiscard
+                    let isPushed = Self.isPushedAsAMessage(messageType, senderID: event.senderId(), ownUserID: userSession.userID)
+                    return isPushed ? .shouldDisplay : .unsupportedShouldDiscard
                 }
             case .roomRedaction(let redactedEventID, _):
                 guard let redactedEventID else {
@@ -293,38 +302,15 @@ nonisolated class NotificationHandler {
         
         // Check to see if a call is still ongoing
         if let room = userSession.roomForIdentifier(roomID) { // Try to get call details from the room info
-            if !room.hasActiveRoomCall() { // If I don't have an active call wait a bit and make sure
-                // Local `Mutex` holder for the SDK subscription token — keeps it alive across the
-                // await without needing `[weak self]`, which would force this class to be `Sendable`.
-                let observationToken = Mutex<TaskHandle?>(nil)
-                let expiringTask = ExpiringTaskRunner {
-                    await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-                        observationToken.withLock { state in
-                            state = room.subscribeToRoomInfoUpdates(listener: SDKListener { info in
-                                if info.hasRoomCall {
-                                    MXLog.info("Received room info update and the room has an active call now.")
-                                    continuation.resume()
-                                } else {
-                                    MXLog.info("Received a room info update but the room still doesn't have an ongoing call.")
-                                }
-                            })
-                        }
-                    }
-                }
-                
-                try? await expiringTask.run(timeout: Duration.seconds(5)) // Wait 5 seconds or just use whatever is available
-                // Release the SDK subscription explicitly once we no longer need updates.
-                observationToken.withLock { $0 = nil }
-                
-                guard room.hasActiveRoomCall() else {
-                    // The ring is already over: showing "Incoming call" for a
-                    // call nobody can answer is a lie the user acts on. This
-                    // is also the ONLY notification the callee gets when the
-                    // app was dead while the caller gave up — CallKit's
-                    // `.unanswered` writes to Recents, never the lock screen.
-                    MXLog.info("The room no longer has an ongoing call, displaying it as a missed call")
-                    return .shouldDisplayMissedCall
-                }
+            // AGENT-PLATFORM (1.0.5): Rust says whether it is, not the room's flag, which counts an assistant left alone.
+            if await SpiralRingCheck.isOver(in: room, callerID: callerID, ringTimestamp: timestamp, ringEventID: rtcNotifyEventID) {
+                // The ring is already over: showing "Incoming call" for a
+                // call nobody can answer is a lie the user acts on. This
+                // is also the ONLY notification the callee gets when the
+                // app was dead while the caller gave up — CallKit's
+                // `.unanswered` writes to Recents, never the lock screen.
+                MXLog.info("The ring's call is over, displaying it as a missed call")
+                return .shouldDisplayMissedCall
             }
         } else {
             // Audit wave 8 — this branch used to gate the ring on
@@ -375,6 +361,7 @@ nonisolated class NotificationHandler {
                                               callerAvatarData: callerAvatarData,
                                               remainingRingSeconds: remainingRingSeconds,
                                               rtcNotifyEventID: rtcNotifyEventID,
+                                              rtcNotifyTimestamp: timestamp, // AGENT-PLATFORM (1.0.5, ring end)
                                               isVoiceCall: callIntent == RtcCallIntent.audio,
                                               receiverID: userSession.userID)
 

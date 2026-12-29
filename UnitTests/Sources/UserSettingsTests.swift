@@ -116,4 +116,16 @@ struct UserSettingsTests {
         #expect(bobSettings.account.searchBreadcrumbs == [.query("Bob")])
         #expect(appSettings.hasRunNotificationPermissionsOnboarding)
     }
+    
+    /// AGENT-PLATFORM (1.0.5): the «Not now» to AI over call translation is the account's and goes with it.
+    @Test
+    func theNotNowToAIGoesWithTheAccount() {
+        aliceSettings.account.callTranslationNotNowVersion = "v1"
+        bobSettings.account.callTranslationNotNowVersion = "v1"
+        
+        aliceSettings.account.reset()
+        
+        #expect(aliceSettings.account.callTranslationNotNowVersion == nil)
+        #expect(bobSettings.account.callTranslationNotNowVersion == "v1")
+    }
 }

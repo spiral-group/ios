@@ -24,7 +24,7 @@ import Observation
 nonisolated enum AgentsResource: Hashable, CustomStringConvertible {
     /// The spaces and every space's agent cards.
     case spaces
-    /// One agent's read model, rooms and pending verifications.
+    /// One agent's read model and rooms.
     case agent(agentID: String)
     case activity(agentID: String, filter: ActionOutcomeFilter)
     case usage(agentID: String)
@@ -144,8 +144,6 @@ nonisolated enum AgentOwnership: Equatable {
 nonisolated struct AgentsAgentDetail: Equatable {
     let readModel: AgentReadModel
     let rooms: [AgentRoomEntry]
-    /// `nil` until a read of them succeeded: a failed one keeps the last.
-    let pendingVerifications: [VerificationSummary]?
 }
 
 /// A value of the store, by the kind of what was read.
@@ -243,6 +241,8 @@ final class AgentsStore {
     @ObservationIgnored private var errors: [AgentsResource: AgentPlatformError] = [:]
     /// The waits before a retry, by the core's ticket.
     @ObservationIgnored private var retries: [UInt64: Task<Void, Never>] = [:]
+    /// Waits before a retry the core asked for. Internal, for tests.
+    @ObservationIgnored var retryWait: (Duration) async -> Void = { try? await Task.sleep(for: $0) }
     /// Open approval cards, which read their approval themselves.
     @ObservationIgnored private var approvalReaders: [String: [ObjectIdentifier: @MainActor @Sendable () async -> Bool]] = [:]
     @ObservationIgnored private var statusSubscription: TaskHandle?
@@ -501,7 +501,7 @@ final class AgentsStore {
     }
 
     /// What waits for the owner, as last read; `nil` before a read succeeded (never a made-up `0`).
-    var needsAction: [NeedsActionItem]? {
+    var needsAction: [ApprovalSummary]? {
         if case .needsAction(let snapshot)? = values[.needsAction] { snapshot.needsAction } else { nil }
     }
 
@@ -662,7 +662,7 @@ final class AgentsStore {
     // MARK: - Writes
 
     /// The person's own edit of an agent (S5): the server's answer shows at once on every screen holding the agent,
-    /// the Agents tab's row included, before the stream says so. Its rooms and verifications stay as read; the
+    /// the Agents tab's row included, before the stream says so. Its rooms stay as read; the
     /// agent and the spaces are read again (the core's `own_edit`), so what the answer doesn't carry follows, and a
     /// read on its way that left before the edit doesn't put the older copy back.
     func agentEdited(_ readModel: AgentReadModel) {
@@ -671,8 +671,7 @@ final class AgentsStore {
         core.ownEdit(agent: readModel.agentID, hasCard: hasCard, writer: OwnEditWriter { [weak self] edit in
             guard let self else { return }
             if edit.writeAgent, case .agent(let detail)? = values[agentResource] {
-                values[agentResource] = .agent(AgentsAgentDetail(readModel: readModel, rooms: detail.rooms,
-                                                                 pendingVerifications: detail.pendingVerifications))
+                values[agentResource] = .agent(AgentsAgentDetail(readModel: readModel, rooms: detail.rooms))
             }
             if edit.writeCard, case .spaces(let spaces)? = values[.spaces] {
                 let details = spaces.details.mapValues { detail in
@@ -689,7 +688,7 @@ final class AgentsStore {
     /// AGENT-PLATFORM (1.0.4, the owner-left banner): the platform invited the person back into their DM with the
     /// agent, which makes `owner_dm_reachable` `true` at once on the server. Every screen holding the agent reads it
     /// reachable at once, before the stream's `agent.updated` re-read says so, and in `roomID` when the platform named
-    /// the room (a repair may move the owner DM to a new one); its rooms and verifications stay as read. An agent the
+    /// the room (a repair may move the owner DM to a new one); its rooms stay as read. An agent the
     /// store holds no detail of gets none made up (the core's `own_write`).
     func ownerDMInvited(agentID: String, roomID: String? = nil) {
         let agentResource = AgentsResource.agent(agentID: agentID)
@@ -701,7 +700,7 @@ final class AgentsStore {
             if let roomID {
                 readModel.ownerDMRoomID = roomID
             }
-            values[agentResource] = .agent(AgentsAgentDetail(readModel: readModel, rooms: detail.rooms, pendingVerifications: detail.pendingVerifications))
+            values[agentResource] = .agent(AgentsAgentDetail(readModel: readModel, rooms: detail.rooms))
         })
         coreChanged()
     }
@@ -736,8 +735,8 @@ final class AgentsStore {
                 }
                 read(resource, ticket: ticket, limit: limit.map(Int.init))
             case .retry(_, let ticket, let afterMs):
-                retries[ticket] = Task { [weak self] in
-                    try? await Task.sleep(for: .milliseconds(Int(clamping: afterMs)))
+                retries[ticket] = Task { [weak self, retryWait] in
+                    await retryWait(.milliseconds(Int(clamping: afterMs)))
                     guard !Task.isCancelled, let self else { return }
                     retries[ticket] = nil
                     core.retryDue(ticket: ticket)
@@ -913,12 +912,9 @@ final class AgentsStore {
     private func fetchAgent(_ agentID: String) async -> Result<AgentsValue, AgentPlatformError> {
         let readModel = await service.fetchAgentReadModel(agentID: agentID)
         let rooms = await service.fetchAgentRooms(agentID: agentID)
-        let verifications = await service.listVerificationsForAgent(agentID: agentID)
         switch (readModel, rooms) {
         case (.success(let readModel), .success(let rooms)):
-            let shown: [VerificationSummary]? = if case .agent(let detail)? = values[.agent(agentID: agentID)] { detail.pendingVerifications } else { nil }
-            let pending = (try? verifications.get()) ?? shown
-            return .success(.agent(AgentsAgentDetail(readModel: readModel, rooms: rooms, pendingVerifications: pending)))
+            return .success(.agent(AgentsAgentDetail(readModel: readModel, rooms: rooms)))
         case (.failure(let error), _), (_, .failure(let error)):
             return .failure(error)
         }

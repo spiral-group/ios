@@ -87,25 +87,12 @@ nonisolated struct SpiralAppPost: Equatable {
     let digest: String
     let source: SpiralAppSource
 
-    /// The runtime majors this build carries. A post written against another
-    /// is shown as its card with «update the app» and never mounted (§ 7 #25,
-    /// § 5.70): the runtime is served by the app, so the day there is a `2`
-    /// an older app would have booted its `1` into a module that imports
-    /// what `1` does not have, and shown a blank row.
-    ///
-    /// `1.<level>` is the same runtime with names added later — `1.1`
-    /// brought the games (`useSeats`, `useLeaderboard`, `<Leaderboard>`,
-    /// § 5.75). A post says the level its imports need, so a build that
-    /// predates them shows the card rather than failing to link. `1.2` brought
-    /// the motion helpers (`animate`, `spring`, `EASE`, `burst`, `crossings`
-    /// in `@spiral/play`) and `useLayoutEffect` (question 412). `1.3` brought
-    /// the kit's own `Picker`, drawn where a native `<select>` popup opened
-    /// (lane AB, 1.0.4).
-    static let supportedRuntimes: Set = ["1", "1.1", "1.2", "1.3"]
-
-    /// Whether this build can run the post at all.
+    /// Whether this build can run the post at all: Rust's list of the runtimes it plays (`spiralPostRuntimeSupported`,
+    /// a blank one read as `1`). A post written against another is shown as its card with «update the app» and never
+    /// mounted (§ 7 #25, § 5.70). AGENT-PLATFORM (1.0.5): the list is Rust's, as on Android; `1.<level>` is the same
+    /// runtime with names added later (`1.1` the games, `1.2` the motion helpers, `1.3` the kit's `Picker`).
     var isRuntimeSupported: Bool {
-        Self.supportedRuntimes.contains(runtime)
+        spiralPostRuntimeSupported(runtime: runtime)
     }
 
     /// `aspect` as a width/height ratio, or `nil` when it says nothing usable.

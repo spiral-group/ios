@@ -57,7 +57,8 @@ class PinnedEventsTimelineFlowCoordinator: FlowCoordinatorProtocol {
     private func presentPinnedEventsTimeline() async {
         let userID = userSession.clientProxy.userID
         let timelineItemFactory = RoomTimelineItemFactory(userID: userID,
-                                                          attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder()),
+                                                          attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder(),
+                                                                                                           permalinkBuilder: PermalinkBuilder(userSettings: userSession.userSettings)),
                                                           stateEventStringBuilder: RoomStateEventStringBuilder(userID: userID))
         
         guard case let .success(timelineController) = await flowParameters.timelineControllerFactory.buildPinnedEventsTimelineController(roomProxy: roomProxy,
@@ -98,6 +99,12 @@ class PinnedEventsTimelineFlowCoordinator: FlowCoordinatorProtocol {
                     actionsSubject.send(.displayRoomScreenWithFocussedPin(eventID: eventID, threadRootEventID: threadRootEventID))
                 case .spiralMovesPaused(let paused): // AGENT-PLATFORM (1.0.4, SDK spiral.28)
                     actionsSubject.send(.spiralMovesPaused(paused))
+                case .displayResolveSendFailure(let failure, let resolver): // AGENT-PLATFORM (1.0.5): the room's sheet, over the pins
+                    RoomFlowCoordinator.presentResolveSendFailure(failure: failure,
+                                                                  resolver: resolver,
+                                                                  userIndicatorController: flowParameters.userIndicatorController,
+                                                                  on: navigationStackCoordinator) { }
+                        .store(in: &cancellables)
                 }
             }
             .store(in: &cancellables)

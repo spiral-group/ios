@@ -3,6 +3,7 @@
 //
 
 import Foundation
+import MatrixRustSDK
 @testable import Spiral
 import Testing
 
@@ -13,7 +14,6 @@ import Testing
 struct NativeCallAgentStatusCopyTests {
     private let agentMxid = "@assistant-alice:spiral.md"
     private let ownMxid = "@alice:spiral.md"
-    private let now = Date(timeIntervalSince1970: 1_800_000_000)
 
     private func participant(_ mxid: String, role: NativeCallParticipant.Role, isLocal: Bool = false) -> NativeCallParticipant {
         NativeCallParticipant(id: "\(mxid):DEVICE",
@@ -25,37 +25,24 @@ struct NativeCallAgentStatusCopyTests {
                               isLocal: isLocal)
     }
 
-    private func agent(document: SpiralAgentStateReader.AgentClaim? = nil,
-                       speaking: Bool = false,
-                       session: NativeAgentCenterSession? = nil,
-                       pendingWrites: [NativeAgentCenterPendingWrite] = []) -> NativeCallAgentPresentation.Agent {
-        var claims = NativeCallAgentClaims()
-        if let document { claims.documents[agentMxid] = document }
-        if speaking { claims.speaking = [agentMxid] }
-        var rest = NativeAgentCenterSnapshot(isAvailable: true, isLoading: false, sessions: session.map { [$0] } ?? [])
-        rest.pendingOwnerWrites = pendingWrites.isEmpty ? [:] : [agentMxid: pendingWrites]
-        let presentation = NativeCallAgentPresentation.derive(live: .init(participants: [participant(ownMxid, role: .human, isLocal: true),
-                                                                                         participant(agentMxid, role: .agent)],
-                                                                          claims: claims,
-                                                                          ownUserID: ownMxid),
-                                                              rest: rest,
-                                                              now: now)
+    private func agent(document: SpiralAgentState? = nil,
+                       session: NativeAgentCenterFixture.Session? = nil,
+                       recordingTap: Bool? = nil) -> NativeCallAgentPresentation.Agent {
+        let participants = [participant(ownMxid, role: .human, isLocal: true), participant(agentMxid, role: .agent)]
+        let callAgents = NativeCallAgents.make(participants: participants, documents: document.map { [agentMxid: $0] } ?? [:])
+        var rest = NativeCallScreen_Previews.agentCenter(ofSessions: session.map { [$0] } ?? [])
+        if let recordingTap {
+            rest.overrides = [agentMxid: .init(languages: nil, recording: recordingTap, summary: nil, conversation: nil, isLeaving: false)]
+        }
+        let presentation = NativeCallAgentPresentation.derive(live: .init(callAgents: callAgents, ownUserID: ownMxid), rest: rest)
         return presentation.agents[0]
     }
 
-    private func session(recording: Bool = false,
-                         recordingStopped: Bool = false,
-                         recordingDelivery: NativeAgentCenterArtifact.Delivery = .notArmed,
-                         summary: Bool = false,
-                         isEnding: Bool = false) -> NativeAgentCenterSession {
-        NativeAgentCenterSession(sessionID: "session-1",
-                                 agentMxid: agentMxid,
-                                 canControl: true,
-                                 isEnding: isEnding,
-                                 recording: .init(isEnabled: recording, revision: 1, delivery: recordingDelivery, isStopped: recordingStopped),
-                                 summary: .init(isEnabled: summary, revision: 1, delivery: .notArmed, isStopped: false),
-                                 translation: .unknown,
-                                 conversation: .unknown)
+    private func session(recording: Bool = false, summary: Bool = false, isEnding: Bool = false) -> NativeAgentCenterFixture.Session {
+        var session = NativeCallScreen_Previews.session("session-1", of: agentMxid, isRecording: recording)
+        session.summary.isEnabled = summary
+        session.state = isEnding ? "ending" : "active"
+        return session
     }
 
     // MARK: - Head
@@ -93,7 +80,7 @@ struct NativeCallAgentStatusCopyTests {
     /// label is only the fallback ("вас на Russian" in a Russian UI).
     @Test
     func languagesAreNamedByTheLocaleNotTheCatalog() {
-        let catalog: [VoiceControlsCatalogLanguage] = [.init(code: "ru", label: "Russian"), .init(code: "zz", label: "Zed")]
+        let catalog: [SpiralCatalogLanguage] = [.init(code: "ru", displayName: "Russian"), .init(code: "zz", displayName: "Zed")]
         #expect(NativeCallAgentStatusCopy.languageName("ru", catalog: catalog) == Locale.current.localizedString(forLanguageCode: "ru"))
         #expect(NativeCallAgentStatusCopy.languageName("zz", catalog: catalog) == (Locale.current.localizedString(forLanguageCode: "zz") ?? "Zed"))
     }
@@ -105,10 +92,17 @@ struct NativeCallAgentStatusCopyTests {
         #expect(head(agent(session: session(isEnding: true))) == UntranslatedL10n.screenNativeCallAgentBlockIdle)
     }
 
+    /// «Recording» is what the document says, as REC beside it: one's own tap, on or off, waits for the recorder.
+    @Test
+    func theHeadSaysRecordingByTheDocumentNotByOnesOwnTap() {
+        #expect(head(agent(document: .make(), recordingTap: true)) == UntranslatedL10n.screenNativeCallAgentBlockIdle)
+        #expect(head(agent(document: .make(recording: true), recordingTap: false)) == UntranslatedL10n.screenNativeCallAgentCenterRecordingLive)
+    }
+
     /// The speakers its lanes carry, by profile name, MXID rule as the fallback; a lane language at a time.
     @Test
     func theLanesPhraseNamesItsSpeakersPerLanguage() {
-        let catalog: [VoiceControlsCatalogLanguage] = [.init(code: "en", label: "English")]
+        let catalog: [SpiralCatalogLanguage] = [.init(code: "en", displayName: "English")]
         let others = agent(document: .make(languages: ["en"], speakers: ["@marta:spiral.md"]))
         #expect(NativeCallAgentStatusCopy.lanesPhrase(others,
                                                       ownUserID: ownMxid,
@@ -119,5 +113,24 @@ struct NativeCallAgentStatusCopyTests {
         let standby = agent(document: .make(languages: ["en"]))
         #expect(NativeCallAgentStatusCopy.lanesPhrase(standby, ownUserID: ownMxid, profiles: [:], catalog: catalog)
             == NativeCallAgentStatusCopy.languageName("en", catalog: catalog))
+    }
+
+    /// Two languages' lanes join with the language's list separator: beside Persian digits a «·» reads as a zero.
+    @Test
+    func theLanesOfTwoLanguagesJoinByTheLanguagesSeparator() {
+        defer { Bundle.overrideLocalizations = nil }
+        let pocket = agent(document: .make(languages: ["de", "en"], speakers: ["@marta:spiral.md"]))
+        let profiles: [String: NativeCallMemberProfile] = ["@marta:spiral.md": .init(displayName: "Marta 2")]
+        let booths = {
+            ["de", "en"].map { UntranslatedL10n.screenNativeCallAgentCenterBoothMembers("Marta 2", NativeCallAgentStatusCopy.languageName($0)) }
+        }
+
+        Bundle.overrideLocalizations = ["fa"]
+        #expect(NativeCallAgentStatusCopy.lanesPhrase(pocket, ownUserID: ownMxid, profiles: profiles, catalog: [])
+            == booths().joined(separator: "\u{060C} "))
+
+        Bundle.overrideLocalizations = ["en"]
+        #expect(NativeCallAgentStatusCopy.lanesPhrase(pocket, ownUserID: ownMxid, profiles: profiles, catalog: [])
+            == booths().joined(separator: " \u{00B7} "))
     }
 }

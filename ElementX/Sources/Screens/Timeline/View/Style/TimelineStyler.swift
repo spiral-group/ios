@@ -165,7 +165,7 @@ struct TimelineItemStyler_Previews: PreviewProvider, TestablePreview {
                                                content: .init(body: "😮"))
     
     static let endingWithBlockquote: TextRoomTimelineItem = {
-        let builder = AttributedStringBuilder(cacheKey: "preview", mentionBuilder: MentionBuilder())
+        let builder = AttributedStringBuilder(cacheKey: "preview", mentionBuilder: MentionBuilder(), permalinkBuilder: .mock)
         let attributedString = builder.fromHTML("<p>Some text before</p><blockquote>A quoted line at the end</blockquote>")
         return TextRoomTimelineItem(id: .randomEvent,
                                     timestamp: .mock,
@@ -177,7 +177,7 @@ struct TimelineItemStyler_Previews: PreviewProvider, TestablePreview {
     }()
     
     static let endingWithCodeblock: TextRoomTimelineItem = {
-        let builder = AttributedStringBuilder(cacheKey: "preview", mentionBuilder: MentionBuilder())
+        let builder = AttributedStringBuilder(cacheKey: "preview", mentionBuilder: MentionBuilder(), permalinkBuilder: .mock)
         let attributedString = builder.fromHTML("<p>Some text before</p><pre><code>let x = 42</code></pre>")
         return TextRoomTimelineItem(id: .randomEvent,
                                     timestamp: .mock,

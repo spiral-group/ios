@@ -429,7 +429,7 @@
 			<string>Tresnak %1$d aldiz aldatu dira</string>
 		</dict>
 	</dict>
-	<key>screen_agent_detail_verification_banner</key>
+	<key>screen_calls_delete_several_title</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
 		<string>%#@COUNT@</string>
@@ -440,9 +440,25 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>d</string>
 			<key>one</key>
-			<string>%1$d egiaztatze-eskaerak zure beharra du</string>
+			<string>%1$d dei ezabatu?</string>
 			<key>other</key>
-			<string>%1$d egiaztatze-eskaerek zure beharra dute</string>
+			<string>%1$d dei hauek ezabatu?</string>
+		</dict>
+	</dict>
+	<key>screen_invite_people_invited_total</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@COUNT@</string>
+		<key>COUNT</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>Pertsona %1$d gonbidatuta</string>
+			<key>other</key>
+			<string>%1$d pertsona gonbidatuta</string>
 		</dict>
 	</dict>
 </dict>

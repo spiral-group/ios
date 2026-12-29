@@ -13,18 +13,29 @@ typealias IdentityConfirmationScreenViewModelType = StateStoreViewModelV2<Identi
 
 class IdentityConfirmationScreenViewModel: IdentityConfirmationScreenViewModelType, IdentityConfirmationScreenViewModelProtocol {
     private let userSession: UserSessionProtocol
+    private let hasSeveralAccounts: @MainActor () -> Bool // AGENT-PLATFORM (1.0.5)
     
     private let actionsSubject: PassthroughSubject<IdentityConfirmationScreenViewModelAction, Never> = .init()
     var actionsPublisher: AnyPublisher<IdentityConfirmationScreenViewModelAction, Never> {
         actionsSubject.eraseToAnyPublisher()
     }
     
-    init(userSession: UserSessionProtocol, userSettings: UserSettings, canSignOut: Bool = true) { // AGENT-PLATFORM (spiral.28): `canSignOut`
+    init(userSession: UserSessionProtocol, userSettings: UserSettings, canSignOut: Bool = true, // AGENT-PLATFORM (spiral.28): `canSignOut`
+         hasSeveralAccounts: @escaping @MainActor () -> Bool = { false }) { // AGENT-PLATFORM (1.0.5)
         self.userSession = userSession
+        self.hasSeveralAccounts = hasSeveralAccounts
         
         super.init(initialViewState: IdentityConfirmationScreenViewState(isUnverified: userSession.sessionSecurityStatePublisher.value.verificationState == .unverified,
                                                                          learnMoreURL: userSettings.app.deviceVerificationURL,
-                                                                         canSignOut: canSignOut)) // AGENT-PLATFORM (spiral.28)
+                                                                         canSignOut: canSignOut, // AGENT-PLATFORM (spiral.28)
+                                                                         account: userSession.clientProxy.userProfilePublisher.value), // AGENT-PLATFORM (1.0.5, Q9)
+                   mediaProvider: userSession.mediaProvider) // AGENT-PLATFORM (1.0.5, Q9): the account's avatar
+        
+        // AGENT-PLATFORM (1.0.5, Q9): the account's name and avatar as they load.
+        userSession.clientProxy.userProfilePublisher
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] in self?.state.account = $0 }
+            .store(in: &cancellables)
         
         Task { [weak self] in
             for await state in userSession.sessionSecurityStatePublisher.values {
@@ -91,9 +102,11 @@ class IdentityConfirmationScreenViewModel: IdentityConfirmationScreenViewModelTy
     // this flow, as letting the user session flow show it would dismiss the onboarding modal. Once confirmed, the flows
     // above sign out without asking again.
     private func confirmLogout() {
+        let account = userSession.clientProxy.userProfilePublisher.value
         state.bindings.alertInfo = .init(id: .logout,
                                          title: UntranslatedL10n.screenIdentityConfirmationSignOutTitleSpiral,
-                                         message: UntranslatedL10n.screenIdentityConfirmationSignOutContentSpiral,
+                                         message: account.signOutAlertMessage(UntranslatedL10n.screenIdentityConfirmationSignOutContentSpiral,
+                                                                              namesAccount: hasSeveralAccounts()),
                                          primaryButton: .init(title: UntranslatedL10n.screenIdentityConfirmationSignOutSubmitSpiral, role: .destructive) { [weak self] in
                                              self?.actionsSubject.send(.logoutWithoutConfirmation)
                                          })

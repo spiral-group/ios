@@ -46,11 +46,11 @@
       "slots": {}
     },
     {
-      "name": "R6 replaced by another room's ring, then its push again within its time: nothing, the new ring stays",
+      "name": "R6 another room's ring while one rings is a missed call, then its push again within its time: nothing, the first ring stays",
       "given": ["ring r", "ring other"],
-      "events": ["ring rAgain 20000"],
+      "events": ["ring otherAgain 20000"],
       "effects": [],
-      "slots": {"ringing": "other"}
+      "slots": {"ringing": "r"}
     },
     {
       "name": "R7 ended as replaced (an end the core knows; Android's registry feeds R6's instead), then its push again within its time: nothing",
@@ -133,6 +133,13 @@
       "events": ["ring rOtherAccount 20000"],
       "effects": [],
       "slots": {}
+    },
+    {
+      "name": "R19 another room's ring while one rings doesn't replace it: a missed call, the first ring stays",
+      "given": ["ring r"],
+      "events": ["ring other"],
+      "effects": ["missed o"],
+      "slots": {"ringing": "r"}
     }
   ]
 }

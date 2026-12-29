@@ -16,6 +16,7 @@ class SecureBackupController: SecureBackupControllerProtocol {
     
     private let recoveryStateSubject = CurrentValueSubject<SecureBackupRecoveryState, Never>(.unknown)
     private let keyBackupStateSubject = CurrentValueSubject<SecureBackupKeyBackupState, Never>(.unknown)
+    private let isConfirmingRecoveryKeySubject = CurrentValueSubject<Bool, Never>(false) // AGENT-PLATFORM (1.0.5)
     
     // periphery:ignore - retaining purpose
     private var backupStateListenerTaskHandle: TaskHandle?
@@ -34,6 +35,11 @@ class SecureBackupController: SecureBackupControllerProtocol {
     
     var keyBackupState: CurrentValuePublisher<SecureBackupKeyBackupState, Never> {
         keyBackupStateSubject.asCurrentValuePublisher()
+    }
+    
+    /// AGENT-PLATFORM (1.0.5)
+    var isConfirmingRecoveryKey: CurrentValuePublisher<Bool, Never> {
+        isConfirmingRecoveryKeySubject.asCurrentValuePublisher()
     }
     
     init(encryption: Encryption) {
@@ -69,16 +75,7 @@ class SecureBackupController: SecureBackupControllerProtocol {
         recoveryStateListenerTaskHandle = encryption.recoveryStateListener(listener: SDKListener.onMainActor { [weak self] state in
             guard let self else { return }
             
-            switch state {
-            case .unknown:
-                recoveryStateSubject.send(.unknown)
-            case .enabled:
-                recoveryStateSubject.send(.enabled)
-            case .disabled:
-                recoveryStateSubject.send(.disabled)
-            case .incomplete:
-                recoveryStateSubject.send(.incomplete)
-            }
+            recoveryStateSubject.send(.init(state)) // AGENT-PLATFORM (1.0.5): also read at the end of a confirmation
             
             MXLog.info("Recovery state changed to: \(state), setting local state to \(recoveryStateSubject.value)")
         })
@@ -140,24 +137,41 @@ class SecureBackupController: SecureBackupControllerProtocol {
     }
     
     func confirmRecoveryKey(_ key: String) async -> Result<Void, SecureBackupControllerError> {
+        // AGENT-PLATFORM (1.0.5): the state comes before the end, as the listener's word of it is still on its way.
+        isConfirmingRecoveryKeySubject.send(true)
+        defer {
+            recoveryStateSubject.send(.init(encryption.recoveryState()))
+            isConfirmingRecoveryKeySubject.send(false)
+        }
+        
         do {
             MXLog.info("Confirming recovery key")
-            try await encryption.recoverAndFixBackup(recoveryKey: key)
+            // AGENT-PLATFORM (1.0.5): upstream's `recoverAndFixBackup` could delete the server's backup after one lost request.
+            try await encryption.spiralRecoverAndFixBackup(recoveryKey: key)
             return .success(())
+        } catch SpiralRecoveryError.SecretsNotImported(let errorMessage) {
+            // AGENT-PLATFORM (1.0.5): the key is right; whether that was enough says the verification, not this error.
+            let isVerified = encryption.verificationState() == .verified
+            MXLog.error("Recovered without all the secrets, verified: \(isVerified), error: \(errorMessage)")
+            return isVerified ? .success(()) : .failure(.recoveredWithoutVerification)
         } catch {
             MXLog.info("Failed confirming recovery key with error: \(error)")
-            return .failure(.failedConfirmingRecoveryKey)
+            return .failure(.init(recoveryError: error)) // AGENT-PLATFORM (1.0.5)
         }
     }
     
     func checkRecoveryKey(_ key: String) async -> Result<Void, SecureBackupControllerError> {
         do {
             // The SDK has no way to only verify a key, so this recovers (re-imports) the secrets with it, which is harmless as they're already known.
-            try await encryption.recover(recoveryKey: key)
+            try await encryption.spiralRecover(recoveryKey: key) // AGENT-PLATFORM (1.0.5)
+            return .success(())
+        } catch SpiralRecoveryError.SecretsNotImported(let errorMessage) {
+            // AGENT-PLATFORM (1.0.5): the key opened the secrets, which is all that is asked here.
+            MXLog.info("The recovery key is right, but not all the secrets were taken over: \(errorMessage)")
             return .success(())
         } catch {
             MXLog.info("Recovery key check failed with error: \(error)")
-            return .failure(.failedConfirmingRecoveryKey)
+            return .failure(.init(recoveryError: error)) // AGENT-PLATFORM (1.0.5)
         }
     }
     
@@ -250,5 +264,25 @@ class SecureBackupController: SecureBackupControllerProtocol {
                 }
             }
         }
+    }
+}
+
+// AGENT-PLATFORM (1.0.5)
+private extension SecureBackupRecoveryState {
+    init(_ state: RecoveryState) {
+        self = switch state {
+        case .unknown: .unknown
+        case .enabled: .enabled
+        case .disabled: .disabled
+        case .incomplete: .incomplete
+        }
+    }
+}
+
+// AGENT-PLATFORM (1.0.5)
+private extension SecureBackupControllerError {
+    /// Only Rust's refusal is about the key. `SecretsNotImported` isn't a failure of its own: each caller answers it.
+    init(recoveryError: Error) {
+        self = if case SpiralRecoveryError.KeyRefused = recoveryError { .recoveryKeyRefused } else { .recoveryNotDone }
     }
 }

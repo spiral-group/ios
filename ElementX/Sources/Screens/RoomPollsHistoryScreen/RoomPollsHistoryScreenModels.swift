@@ -10,6 +10,8 @@ import Foundation
 
 enum RoomPollsHistoryScreenViewModelAction {
     case editPoll(pollStartID: String, poll: Poll)
+    /// AGENT-PLATFORM (1.0.5): a vote or a poll's end, sent directly, that a verified user's devices or identity refused.
+    case presentResolveSendFailure(failure: TimelineItemSendFailure.VerifiedUser, resolver: VerifiedUserSendFailureResolver)
 }
 
 struct RoomPollsHistoryScreenViewState: BindableState {
@@ -18,6 +20,8 @@ struct RoomPollsHistoryScreenViewState: BindableState {
     var pollTimelineItems: [RoomPollsHistoryPollDetails] = []
     var canBackPaginate = false
     var isBackPaginating = false
+    /// AGENT-PLATFORM (1.0.5): votes and ends sent directly that their polls don't count yet.
+    var spiralPendingPolls = SpiralPendingPolls()
     var bindings: RoomPollsHistoryScreenViewStateBindings
     
     var emptyStateMessage: String {

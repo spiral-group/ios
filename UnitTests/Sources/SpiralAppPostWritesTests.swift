@@ -600,7 +600,7 @@ struct SpiralAppPostWritesTests {
         Self.sends(room, [.failure(refusals[refusal])])
         let session = await Self.session(room, owners: Self.owners(Clock()))
 
-        let reply = await session.answer(method: SpiralAppCapability.stateSharedWrite.rawValue,
+        let reply = await session.answer(method: "state.shared.write",
                                          args: Data(#"{"op":{"incr":{"path":["n"],"by":1}}}"#.utf8),
                                          activation: .touched())
 
@@ -618,7 +618,7 @@ struct SpiralAppPostWritesTests {
         Self.sends(room, [.failure(.sdkError(error))])
         let session = await Self.session(room, owners: Self.owners(Clock()))
 
-        let reply = await session.answer(method: SpiralAppCapability.stateSharedWrite.rawValue,
+        let reply = await session.answer(method: "state.shared.write",
                                          args: Data(#"{"op":{"incr":{"path":["n"],"by":1}}}"#.utf8),
                                          activation: .touched())
 

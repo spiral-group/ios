@@ -35,6 +35,10 @@ nonisolated protocol KeychainControllerProtocol: ClientSessionDelegate {
     
     /// The account's Spiral push secret, made at random the first time it is asked for. Nil when the keychain refuses.
     func spiralPushSecret(forUserID userID: String) -> String?
+    /// AGENT-PLATFORM (1.0.5): the Spiral push secret of an account signed in on this phone (it has a restoration
+    /// token), never making one. Nil when the account has no token or no secret, or the keychain refuses: a secret can
+    /// outlive its account (a crash between the two removals at sign-out, or a removal that failed).
+    func storedSpiralPushSecret(ofSignedInUserID userID: String) -> String?
     /// Forgets the account's secret, at its sign-out or deletion.
     func removeSpiralPushSecret(forUserID userID: String)
     /// Forgets every account's secret, as the store is reset.

@@ -107,7 +107,6 @@ nonisolated extension ContactErasure {
                   outreachTargets: Int(body.outreachTargets),
                   approvals: Int(body.approvals),
                   keyRelayRows: Int(body.keyRelayRows),
-                  verifications: Int(body.verifications),
                   actionLogEntriesScrubbed: Int(body.actionLogEntriesScrubbed),
                   sessionControlsScrubbed: Int(body.sessionControlsScrubbed),
                   inviteRedemptionsScrubbed: Int(body.inviteRedemptionsScrubbed),

@@ -256,6 +256,34 @@ struct PresenceLaneTests {
         #expect(puts.presences == [.online, .online])
     }
 
+    // MARK: - The sync after a background refresh
+
+    @Test("The sync says again what the account is left in, after the sends queued before it")
+    func restoresTheSyncPresence() async {
+        let lane = PresenceLane(clientProxy: clientProxy)
+        lane.sendAway(.offline) // Doesn't share its presence.
+        lane.restoreSyncPresence(orElse: .unavailable)
+        await lane.waitForQueuedSends()
+
+        #expect(puts.presences == [.offline, .offline])
+        #expect(clientProxy.configurePresenceSendImmediatelyReceivedInvocations.map(\.sendImmediately) == [true, false])
+    }
+
+    @Test("The sync of an account whose away was refused still says away; a signed-out account's says nothing")
+    func restoresTheSyncPresenceAfterARefusal() async {
+        puts.rateLimit(call: 0, retryAfterMs: 3000)
+        let lane = PresenceLane(clientProxy: clientProxy)
+        lane.sendAway(.unavailable)
+        lane.restoreSyncPresence(orElse: .unavailable)
+        await lane.waitForQueuedSends()
+        #expect(puts.presences == [.unavailable, .unavailable])
+
+        lane.restoreSyncPresence(orElse: .unavailable)
+        lane.close()
+        await lane.waitForQueuedSends()
+        #expect(puts.presences.count == 2)
+    }
+
     // MARK: - Helpers
 
     /// Lets a send just started reach its wait.

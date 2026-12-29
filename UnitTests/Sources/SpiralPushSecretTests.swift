@@ -42,6 +42,40 @@ struct SpiralPushSecretTests {
         #expect(keychain.spiralPushSecret(forUserID: alice) == first, "made once, not on every ask")
     }
 
+    /// AGENT-PLATFORM (1.0.5): the push round reads the secret of a taker not restored yet without making one, so an
+    /// account with none stays without one.
+    @Test
+    func aStoredSecretIsReadWithoutMakingOne() throws {
+        keychain.setRestorationToken(Self.restorationToken(for: alice), forUsername: alice)
+        defer {
+            keychain.removeRestorationTokenForUsername(alice)
+            forget(alice)
+        }
+
+        #expect(keychain.storedSpiralPushSecret(ofSignedInUserID: alice) == nil)
+        #expect(keychain.storedSpiralPushSecret(ofSignedInUserID: alice) == nil, "reading made a secret")
+
+        let secret = try #require(keychain.spiralPushSecret(forUserID: alice), "Alice has no push secret")
+        #expect(keychain.storedSpiralPushSecret(ofSignedInUserID: alice) == secret)
+
+        keychain.removeSpiralPushSecret(forUserID: alice)
+        #expect(keychain.storedSpiralPushSecret(ofSignedInUserID: alice) == nil)
+    }
+
+    /// AGENT-PLATFORM (1.0.5): a secret can outlive its account (a crash between the two removals at sign-out, or one
+    /// that failed). Without a restoration token the account isn't signed in, so the round doesn't append beside it.
+    @Test
+    func aSecretWithoutARestorationTokenIsNotASignedInAccounts() throws {
+        defer { forget(alice) }
+        let secret = try #require(keychain.spiralPushSecret(forUserID: alice), "Alice has no push secret")
+
+        #expect(keychain.storedSpiralPushSecret(ofSignedInUserID: alice) == nil, "a secret without a session counts as signed in")
+
+        keychain.setRestorationToken(Self.restorationToken(for: alice), forUsername: alice)
+        defer { keychain.removeRestorationTokenForUsername(alice) }
+        #expect(keychain.storedSpiralPushSecret(ofSignedInUserID: alice) == secret)
+    }
+
     /// The extension runs in its own process with its own controller: it reads the secret the app made.
     @Test
     func theSecretIsKeptInTheSharedKeychain() throws {
@@ -273,7 +307,7 @@ struct SpiralPushSecretTests {
                                           deviceId: "deviceID",
                                           homeserverUrl: "https://example.com",
                                           oauthData: nil,
-                                          slidingSyncVersion: .native),
+                                          slidingSyncVersion: .unstable),
                          sessionDirectories: .init(),
                          passphrase: RestorationTokenFixtures.passphrase,
                          pusherNotificationClientIdentifier: nil)

@@ -9,6 +9,7 @@ import Foundation
 import MatrixRustSDK
 @testable import Spiral
 import SpiralAppTestArtifacts
+import Synchronization
 import Testing
 import UIKit
 
@@ -22,13 +23,15 @@ extension SpiralAppHostRegistryTests {
         let room = JoinedRoomProxyMock(.init(id: "!room:spiral.md"))
         let registry: SpiralAppHostRegistry
         let post: SpiralAppPost
+        /// The registry's clock, when the test moves time on itself (`pass`); otherwise they run on a `QuickClock`.
+        let clock: SteppedClock?
         private let counts = Counts()
         /// A real window, because "visible" means "in a window" and nothing
         /// less. Surfaces are added to it to appear and removed to disappear.
         @MainActor let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 800))
         /// What stands for the timeline's table in the tests that move it.
-        @MainActor private lazy var table: UIScrollView = {
-            let table = UIScrollView(frame: window.bounds)
+        @MainActor private lazy var table: HeldScrollView = {
+            let table = HeldScrollView(frame: window.bounds)
             table.contentSize = CGSize(width: 400, height: 10000)
             window.addSubview(table)
             return table
@@ -105,9 +108,24 @@ extension SpiralAppHostRegistryTests {
             return surface
         }
 
+        /// The table keeps moving until `releaseTable`, as a finger on it does.
+        func holdTable() {
+            table.isHeld = true
+        }
+
+        func releaseTable() {
+            table.isHeld = false
+        }
+
         /// Move the table a little every frame, as a finger or a slow drift does
         /// (one point a frame is about 60 pt/s).
+        ///
+        /// The table counts as moving for the whole of it, however late the
+        /// frames come: a loaded Mac can leave more than the scroll watch's
+        /// `stillAfter` between two of them.
         func scrollTable(for duration: Duration) async {
+            table.isHeld = true
+            defer { table.isHeld = false }
             let end = ContinuousClock.now + duration
             while ContinuousClock.now < end {
                 table.contentOffset.y += 1
@@ -116,8 +134,11 @@ extension SpiralAppHostRegistryTests {
         }
 
         /// Move the table fast, as a fling does, back and forth so its rows stay
-        /// where they were (40 points a frame is about 2,500 pt/s).
+        /// where they were (40 points a frame is about 2,500 pt/s). Moving for
+        /// the whole of it, as `scrollTable` is.
         func flingTable(for duration: Duration) async {
+            table.isHeld = true
+            defer { table.isHeld = false }
             let end = ContinuousClock.now + duration
             var step: CGFloat = 40
             while ContinuousClock.now < end {
@@ -270,6 +291,12 @@ extension SpiralAppHostRegistryTests {
             counts.made
         }
 
+        /// Each mount a host was handed, oldest first.
+        @MainActor
+        var mounts: [SpiralAppMount] {
+            counts.mounts
+        }
+
         /// How many times a host was handed to an app: each is a page loaded for a post.
         @MainActor
         var hostsBound: Int {
@@ -285,9 +312,16 @@ extension SpiralAppHostRegistryTests {
             counts.lastHost as? FakeHost
         }
 
+        /// `clock`: the registry's waits run on it, and only `pass` moves it on; without one they and the watch's beat go
+        /// `QuickClock.pace` times as fast as in the app, in the same proportion to each other. `runsTheWatchItself`: the invariant
+        /// watch never beats by itself, only when the test calls `runInvariantWatch`; always so on a stepped clock, where
+        /// a real beat could arm a row whose wait nobody moves on.
         @MainActor
         init(maxLiveHosts: Int = SpiralAppHostRegistry.defaultMaxLiveHosts,
-             unmountDeadline: Duration = .seconds(2)) throws {
+             unmountDeadline: Duration = .seconds(2),
+             clock: SteppedClock? = nil,
+             runsTheWatchItself: Bool = false) throws {
+            self.clock = clock
             let packed = try #require(SpiralAppTestArtifacts.conformance)
             loader.loadMediaContentForSourceClosure = { _ in packed.bytes }
 
@@ -311,16 +345,20 @@ extension SpiralAppHostRegistryTests {
             let counts = counts
             let loader = loader
             registry = SpiralAppHostRegistry(artifacts: .init { source in
-                                                 do {
-                                                     return try await .success(loader.loadMediaContentForSource(.init(source: source,
-                                                                                                                      mimeType: "application/octet-stream")))
-                                                 } catch {
-                                                     return .failure(.Unavailable(msg: "\(error)"))
-                                                 }
-                                             },
-                                             roomProxy: room,
-                                             maxLiveHosts: maxLiveHosts,
-                                             unmountDeadline: unmountDeadline) {
+                do {
+                    return try await .success(loader.loadMediaContentForSource(.init(source: source,
+                                                                                     mimeType: "application/octet-stream")))
+                } catch let error as SpiralArtifactFetchError {
+                    return .failure(error)
+                } catch {
+                    return .failure(.Unavailable(msg: "\(error)"))
+                }
+            },
+            roomProxy: room,
+            maxLiveHosts: maxLiveHosts,
+            unmountDeadline: unmountDeadline,
+            clock: clock ?? QuickClock(),
+            invariantWatchInterval: runsTheWatchItself || clock != nil ? Self.never : 0.5 / QuickClock.pace) {
                 counts.made += 1
                 return FakeHost(counts: counts)
             }
@@ -330,12 +368,12 @@ extension SpiralAppHostRegistryTests {
         /// line, served at its own address, so its digest is its own.
         func editedPost() throws -> SpiralAppPost {
             let packed = try #require(SpiralAppTestArtifacts.conformance)
-            let container = try #require(SpiralAppContainer.unpack(packed.bytes))
-            let capabilities = try String(decoding: JSONSerialization.data(withJSONObject: container.manifest.capabilities), as: UTF8.self)
+            let container = try #require(SpiralAppArtifact.opened(packed: packed.bytes, claimedDigest: packed.digest))
+            let capabilities = try String(decoding: JSONSerialization.data(withJSONObject: container.manifest.capabilities ?? []), as: UTF8.self)
             let manifestJSON = #"{"app_id":"conformance","runtime":"1","entry":"app.jsx","aspect":"4:3","state_channel":"default","capabilities":\#(capabilities),"limits":{"max_state_bytes":16384}}"#
-            let edited = SpiralAppContainer.pack(manifestJSON: manifestJSON,
-                                                 entry: container.manifest.entry,
-                                                 source: String(decoding: container.source, as: UTF8.self) + "\n// edited\n")
+            let edited = SpiralAppTestContainer.pack(manifestJSON: manifestJSON,
+                                                     entry: container.manifest.entry,
+                                                     source: String(decoding: container.source, as: UTF8.self) + "\n// edited\n")
             let original = packed.bytes
             loader.loadMediaContentForSourceClosure = { source in
                 source.url.absoluteString.contains("edited") ? edited : original
@@ -346,7 +384,7 @@ extension SpiralAppHostRegistryTests {
                                                         title: "Conformance",
                                                         aspect: "4:3",
                                                         stateChannel: "default",
-                                                        sha256: SpiralAppArtifact.digest(of: edited),
+                                                        sha256: spiralPostDigest(packed: edited),
                                                         url: "mxc://spiral.md/edited",
                                                         fileJson: nil))
         }
@@ -354,36 +392,111 @@ extension SpiralAppHostRegistryTests {
         /// The conformance app asking for `capabilities` instead of its own,
         /// served at its own address, so its digest is its own.
         func post(asking capabilities: [String]) throws -> SpiralAppPost {
-            let packed = try #require(SpiralAppTestArtifacts.conformance)
-            let container = try #require(SpiralAppContainer.unpack(packed.bytes))
             let asked = try String(decoding: JSONSerialization.data(withJSONObject: capabilities), as: UTF8.self)
-            let manifestJSON = #"{"app_id":"conformance","runtime":"1","entry":"app.jsx","aspect":"4:3","state_channel":"default","capabilities":\#(asked),"limits":{"max_state_bytes":16384}}"#
-            let asking = SpiralAppContainer.pack(manifestJSON: manifestJSON,
-                                                 entry: container.manifest.entry,
-                                                 source: String(decoding: container.source, as: UTF8.self))
+            return try post(manifestJSON: #"{"app_id":"conformance","runtime":"1","entry":"app.jsx","aspect":"4:3","state_channel":"default","capabilities":\#(asked),"limits":{"max_state_bytes":16384}}"#)
+        }
+
+        /// The conformance app's code under `manifestJSON`, served at its own address, so its digest is its own. The
+        /// event says runtime `eventRuntime`.
+        func post(manifestJSON: String, eventRuntime: String = "1") throws -> SpiralAppPost {
+            let packed = try #require(SpiralAppTestArtifacts.conformance)
+            let container = try #require(SpiralAppArtifact.opened(packed: packed.bytes, claimedDigest: packed.digest))
+            let asking = SpiralAppTestContainer.pack(manifestJSON: manifestJSON,
+                                                     entry: container.manifest.entry,
+                                                     source: String(decoding: container.source, as: UTF8.self))
+            try #require(!asking.isEmpty, "Rust packed nothing from \(manifestJSON)")
             let original = packed.bytes
             loader.loadMediaContentForSourceClosure = { source in
                 source.url.absoluteString.contains("asking") ? asking : original
             }
             return SpiralAppPost(InteractivePostContent(body: "Conformance",
                                                         appId: "conformance",
-                                                        runtime: "1",
+                                                        runtime: eventRuntime,
                                                         title: "Conformance",
                                                         aspect: "4:3",
                                                         stateChannel: "default",
-                                                        sha256: SpiralAppArtifact.digest(of: asking),
+                                                        sha256: spiralPostDigest(packed: asking),
                                                         url: "mxc://spiral.md/asking",
                                                         fileJson: nil))
         }
 
-        /// Long enough for the arming to fire and the mount to finish.
         /// Stand in for the system killing the live host's content process.
         func killContentProcess() {
             (counts.lastHost as? FakeHost)?.onContentProcessDied?()
         }
 
-        func settle() async throws {
-            try await Task.sleep(for: .milliseconds(400))
+        /// Long enough for the arming to fire and the mount to finish, and on a
+        /// loaded Mac however long they take.
+        func settle(sourceLocation: SourceLocation = #_sourceLocation) async throws {
+            try await Task.sleep(for: .milliseconds(400) / QuickClock.pace)
+            try await untilQuiet(sourceLocation: sourceLocation)
+        }
+
+        /// A day: in a test's time, the watch's timer never beats.
+        private static let never: TimeInterval = 86400
+
+        /// Until the registry's timers waiting on the clock are `left`, each by the time it has left: a timer's wait
+        /// starts when its task first runs, so the clock may be moved on only once they all wait.
+        func untilWaiting(_ left: [Duration], sourceLocation: SourceLocation = #_sourceLocation) async throws {
+            let clock = try #require(clock, "a world on real time", sourceLocation: sourceLocation)
+            let deadline = ContinuousClock.now + .seconds(30)
+            while clock.waiting != left.sorted() {
+                guard ContinuousClock.now < deadline else {
+                    Issue.record("The registry's timers were \(clock.waiting) after 30 s, not \(left.sorted())", sourceLocation: sourceLocation)
+                    throw CancellationError()
+                }
+                try await Task.sleep(for: .milliseconds(5))
+            }
+        }
+
+        /// Show the posts and start them on the stepped clock: past their settle, then past the picture's delay, until
+        /// each has its first picture.
+        func startWithPictures(_ eventIDs: String..., sourceLocation: SourceLocation = #_sourceLocation) async throws {
+            let clock = try #require(clock, "a world on real time", sourceLocation: sourceLocation)
+            for eventID in eventIDs {
+                show(eventID)
+            }
+            // The first row warms a host; each counts down its settle.
+            try await untilWaiting([SpiralAppHostRegistry.settleBeforeReturn] + eventIDs.map { _ in SpiralAppHostRegistry.settleBeforeMount },
+                                   sourceLocation: sourceLocation)
+            try await pass(SpiralAppHostRegistry.settleBeforeMount, sourceLocation: sourceLocation)
+            try await untilWaiting(eventIDs.map { _ in SpiralAppHostRegistry.pictureAfterReveal }, sourceLocation: sourceLocation)
+            clock.advance(by: SpiralAppHostRegistry.pictureAfterReveal)
+            try await until("each start's picture is taken", sourceLocation: sourceLocation) {
+                eventIDs.allSatisfy { registry.slot(for: $0, post: post).standIn != nil }
+            }
+        }
+
+        /// Move the registry's clock on by `duration`, then wait until what came due has finished.
+        func pass(_ duration: Duration, sourceLocation: SourceLocation = #_sourceLocation) async throws {
+            let clock = try #require(clock, "a world on real time", sourceLocation: sourceLocation)
+            clock.advance(by: duration)
+            try await untilQuiet(sourceLocation: sourceLocation)
+        }
+
+        /// One beat of the invariant watch, then until what it started has finished.
+        func runInvariantWatch(sourceLocation: SourceLocation = #_sourceLocation) async throws {
+            registry.runInvariantWatchForTesting()
+            try await untilQuiet(sourceLocation: sourceLocation)
+        }
+
+        /// Until `condition` holds. The deadline is a hang guard, not a budget.
+        func until(_ what: @autoclosure () -> Comment, sourceLocation: SourceLocation = #_sourceLocation, _ condition: () -> Bool) async throws {
+            try await syncEventually(what(), seconds: 30, sourceLocation: sourceLocation, condition)
+        }
+
+        /// Until the registry has nothing of its own running. Returns at once
+        /// while a test holds one of its gates (`Counts.isHeld`): then something waits for
+        /// the test. The deadline is a hang guard, not a budget.
+        private func untilQuiet(sourceLocation: SourceLocation) async throws {
+            let deadline = ContinuousClock.now + .seconds(30)
+            while !registry.isQuietForTesting, !counts.isHeld {
+                guard ContinuousClock.now < deadline else {
+                    Issue.record("The registry was still busy after 30 s", sourceLocation: sourceLocation)
+                    throw CancellationError()
+                }
+                try await Task.sleep(for: .milliseconds(5))
+            }
         }
 
         /// Until the row shows its app, or a deadline a loaded Mac can't reach
@@ -395,9 +508,18 @@ extension SpiralAppHostRegistryTests {
             }
         }
 
-        /// Long enough for a row to have taken a running app back.
-        func settleOnReturn() async throws {
-            try await Task.sleep(for: .milliseconds(120))
+        /// Long enough for a row to have taken a running app back, or for apps told to stop to have left.
+        func settleOnReturn(sourceLocation: SourceLocation = #_sourceLocation) async throws {
+            try await Task.sleep(for: .milliseconds(40))
+            try await untilQuiet(sourceLocation: sourceLocation)
+        }
+
+        /// Until the invariant watch has beaten `count` times more and what it started has finished: what it does on a
+        /// beat, it has done.
+        func untilBeats(_ count: Int, sourceLocation: SourceLocation = #_sourceLocation) async throws {
+            let ticks = registry.watchdogTicks + count
+            try await until("the watch beats", sourceLocation: sourceLocation) { registry.watchdogTicks >= ticks }
+            try await untilQuiet(sourceLocation: sourceLocation)
         }
 
         /// Hold every host at `waitUntilReady`, so a test can look at the world
@@ -445,6 +567,8 @@ extension SpiralAppHostRegistryTests {
         @MainActor var mountAttempts = 0
         /// The digest of each artifact a mount was attempted with, oldest first.
         @MainActor var mountedDigests: [String] = []
+        /// Each mount a host was handed, oldest first: what the app was told it may use, and its runtime.
+        @MainActor var mounts: [SpiralAppMount] = []
         /// How many times a host was bound to an app's session.
         @MainActor var binds = 0
         /// The most recently built host, so a test can read what it was told.
@@ -466,6 +590,11 @@ extension SpiralAppHostRegistryTests {
         @MainActor var paintFails = false
         /// How many of the next hosts never get a shell.
         @MainActor var shellFailures = 0
+
+        /// Whether a test holds any of the gates above.
+        @MainActor var isHeld: Bool {
+            !startGate || !artifactGate || !paintGate || !layoutGate
+        }
     }
 
     /// A session that answers nothing. Enough to build an instance, which is
@@ -533,6 +662,18 @@ extension SpiralAppHostRegistryTests {
         }
     }
 
+    /// The timeline's table, which a test can hold moving the way a finger on
+    /// it or a deceleration does: `SpiralAppScrollWatch.isMoving` reads
+    /// `isDecelerating` first.
+    @MainActor
+    final class HeldScrollView: UIScrollView {
+        var isHeld = false
+
+        override var isDecelerating: Bool {
+            isHeld || super.isDecelerating
+        }
+    }
+
     /// A host that does everything but touch WebKit.
     @MainActor
     final class FakeHost: SpiralAppHostProtocol {
@@ -574,6 +715,7 @@ extension SpiralAppHostRegistryTests {
         func mount(_ mount: SpiralAppMount) async throws {
             counts.mountAttempts += 1
             counts.mountedDigests.append(mount.artifact.digest.lowercased())
+            counts.mounts.append(mount)
             if !counts.mountFailures.isEmpty {
                 throw counts.mountFailures.removeFirst()
             }
@@ -614,6 +756,108 @@ extension SpiralAppHostRegistryTests {
                 try? await Task.sleep(for: .milliseconds(10))
             }
             return await waitForPaint()
+        }
+    }
+}
+
+/// Real time, passing `pace` times as fast: a test waits for the registry's own waits without waiting them out.
+nonisolated struct QuickClock: Clock {
+    static let pace = 4.0
+
+    private let clock = ContinuousClock()
+    private let start = ContinuousClock.now
+
+    var minimumResolution: Duration {
+        clock.minimumResolution
+    }
+
+    var now: ContinuousClock.Instant {
+        start + (clock.now - start) * Self.pace
+    }
+
+    func sleep(until deadline: ContinuousClock.Instant, tolerance: Duration? = nil) async throws {
+        try await clock.sleep(until: start + (deadline - start) / Self.pace, tolerance: tolerance)
+    }
+}
+
+/// A clock whose sleeps end only when a test moves it on. Unlike `ManualClock` it holds any number of them, and unlike
+/// swift-clocks' `TestClock` it says which are waiting, so a test can wait for a timer to start before moving time on.
+final nonisolated class SteppedClock: Clock {
+    struct Instant: InstantProtocol {
+        let offset: Duration
+
+        func advanced(by duration: Duration) -> Self {
+            Self(offset: offset + duration)
+        }
+
+        func duration(to other: Self) -> Duration {
+            other.offset - offset
+        }
+
+        static func < (lhs: Self, rhs: Self) -> Bool {
+            lhs.offset < rhs.offset
+        }
+    }
+
+    private struct Sleep {
+        let id: UUID
+        let deadline: Instant
+        let continuation: CheckedContinuation<Void, any Error>
+    }
+
+    private struct State {
+        var now = Instant(offset: .zero)
+        var sleeps: [Sleep] = []
+    }
+
+    private let state = Mutex(State())
+
+    let minimumResolution: Duration = .zero
+
+    var now: Instant {
+        state.withLock { $0.now }
+    }
+
+    /// How long each waiting sleep has left, shortest first.
+    var waiting: [Duration] {
+        state.withLock { state in state.sleeps.map { state.now.duration(to: $0.deadline) }.sorted() }
+    }
+
+    func sleep(until deadline: Instant, tolerance: Duration? = nil) async throws {
+        let id = UUID()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                let outcome: Result<Void, any Error>? = state.withLock { state in
+                    guard !Task.isCancelled else { return .failure(CancellationError()) }
+                    guard deadline > state.now else { return .success(()) }
+                    state.sleeps.append(Sleep(id: id, deadline: deadline, continuation: continuation))
+                    return nil
+                }
+                if let outcome {
+                    continuation.resume(with: outcome)
+                }
+            }
+        } onCancel: {
+            let cancelled = state.withLock { state -> Sleep? in
+                guard let index = state.sleeps.firstIndex(where: { $0.id == id }) else { return nil }
+                return state.sleeps.remove(at: index)
+            }
+            cancelled?.continuation.resume(throwing: CancellationError())
+        }
+    }
+
+    /// Moves `now` on, resuming every sleep that has come due. Resuming is all it does: wait on the work a sleep
+    /// unblocks rather than assume it has run.
+    func advance(by duration: Duration) {
+        let due = state.withLock { state -> [Sleep] in
+            state.now = state.now.advanced(by: duration)
+            let now = state.now
+            let due = state.sleeps.filter { $0.deadline <= now }
+            state.sleeps.removeAll { $0.deadline <= now }
+            return due
+        }
+        for sleep in due {
+            sleep.continuation.resume()
         }
     }
 }

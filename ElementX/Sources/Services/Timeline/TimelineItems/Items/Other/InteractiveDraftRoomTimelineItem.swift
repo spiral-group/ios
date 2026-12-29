@@ -29,19 +29,28 @@ nonisolated struct InteractiveDraftRoomTimelineItem: EventBasedTimelineItemProto
     let sender: TimelineItemSender
 
     let draft: SpiralAppDraft
+    /// Whether the event came unencrypted: with the room's encryption, Rust says whether it previews or sends (1.0.5).
+    var cameInClear = false
 
     var properties = RoomTimelineItemProperties()
 }
 
 /// What a draft carries, read from the event.
 nonisolated struct SpiralAppDraft: Equatable {
+    /// Where a draft's code is (1.0.5, large posts: `InteractiveDraftSource`). Rust reads the event and says which.
+    enum Code: Equatable {
+        /// In the event, as agents wrote it before 1.0.5: the manifest exactly as the agent serialised it, packed as
+        /// TEXT so the digest this client computes is the one the agent computed, and the source.
+        case inline(manifestJSON: String, source: String)
+        /// In an encrypted file the agent uploaded: the packed container, its manifest inside, read through Rust's
+        /// bounded download (`SpiralAppDraftFiles`). The `EncryptedFile` as JSON, its key included: never logged.
+        case file(fileJSON: String)
+    }
+
     let title: String
     let aspect: String
-    /// The manifest exactly as the agent serialised it. Packed as TEXT, so
-    /// the digest this client computes is the one the agent computed.
-    let manifestJSON: String
-    let source: String
-    /// The agent's digest of `pack(manifestJSON, source)`.
+    let code: Code
+    /// The agent's digest of the packed container.
     let sha256: String
     let version: UInt32
     let generatedByAgentID: String?
@@ -52,9 +61,14 @@ nonisolated struct SpiralAppDraft: Equatable {
     init(_ content: InteractiveDraftContent) {
         title = content.title
         aspect = content.aspect
-        manifestJSON = content.manifestJson
-        source = content.source
-        sha256 = content.sha256
+        switch content.source {
+        case .inline(let manifestJSON, let source, let sha256):
+            code = .inline(manifestJSON: manifestJSON, source: source)
+            self.sha256 = sha256
+        case .file(let fileJSON, let sha256):
+            code = .file(fileJSON: fileJSON)
+            self.sha256 = sha256
+        }
         version = content.version
         generatedByAgentID = content.generatedByAgentId
         targetRoomID = content.targetRoomId
@@ -68,45 +82,68 @@ nonisolated struct SpiralAppDraft: Equatable {
         }
         return CGFloat(w / h)
     }
+}
 
-    /// The artifact this draft packs to, verified against the agent's
-    /// digest. Nil when the two do not agree — which means this client and
-    /// the agent pack differently, and the post must not be published
-    /// under a digest the receiving clients would then reject.
-    var artifact: SpiralAppArtifact? {
-        guard let manifest = SpiralAppManifest(json: Data(manifestJSON.utf8)) else { return nil }
-        let packed = SpiralAppContainer.pack(manifestJSON: manifestJSON, entry: manifest.entry, source: source)
-        return SpiralAppArtifact.verified(packed: packed, claimedDigest: sha256)
-    }
+/// A draft packed and opened by Rust (`SpiralAppPublisher.open(draft:)`, the publish's own), as Android's draft verdicts.
+/// AGENT-PLATFORM (1.0.5, `fix/1.0.5-post-reader-in-rust`): worked out once per draft by whoever shows it (the row's
+/// `DraftPreview.packing(of:)`): it packs the draft and hashes it twice, up to 2 MiB.
+/// AGENT-PLATFORM (1.0.5, large posts): a draft whose code is a file is worked out once its file is read; until then it
+/// is `isReading`, and a read that failed says so.
+nonisolated struct SpiralAppDraftPacking: Equatable {
+    /// The artifact this draft packs to, verified against the agent's digest. Nil when the two do not agree — which
+    /// means this client and the agent pack differently, and the post must not be published under a digest the
+    /// receiving clients would then reject.
+    let artifact: SpiralAppArtifact?
+    /// Why Send is off, said under the card in place of the version; nil when it can go. A post past what readers
+    /// open says so (Rust's pack refuses it before any digest); anything else Rust refuses, a digest this client
+    /// can't reproduce included, is the bad-digest line.
+    let publishRefusal: String?
+    /// Rust's mount verdict on `artifact` as a preview (`spiralPostMountVerdict`), with the pack; nil when the draft
+    /// doesn't pack.
+    let verdict: SpiralPostMountVerdict?
+    /// The draft's file is on its way: the card waits at its size, Send off and nothing said.
+    var isReading = false
+    /// The draft's file couldn't be read now (the network, the server): the card says so and offers Retry.
+    var isUnavailable = false
 
-    /// Whether every reader would open the post this draft packs to (the
-    /// posts crate's limit, 2 MiB). Counted, not packed: the card asks on
-    /// every redraw. A draft that doesn't parse says yes here; `artifact`
-    /// refuses it.
-    var opensForReaders: Bool {
-        guard let manifest = SpiralAppManifest(json: Data(manifestJSON.utf8)) else { return true }
-        let count = SpiralAppContainer.packedByteCount(manifestJSON: manifestJSON, entry: manifest.entry, source: source)
-        return spiralPostArtifactOpens(byteCount: UInt64(count))
-    }
-
-    /// Why Send is off, said under the card in place of the version; nil
-    /// when it can go. A digest this client can't reproduce comes first; then
-    /// a post past what readers open, refused here rather than after the tap.
-    /// Not cheap: the digest check packs the draft and hashes it, so a caller
-    /// reads it once per draw. Only the size part is counted rather than packed.
-    var publishRefusal: String? {
-        if artifact == nil {
-            return UntranslatedL10n.screenRoomInteractiveDraftBadDigest
+    init(_ draft: SpiralAppDraft, read: SpiralAppDraftFiles.Read? = nil) {
+        if case .file = draft.code {
+            switch read {
+            case nil, .reading:
+                self.init(artifact: nil, publishRefusal: nil, verdict: nil)
+                isReading = true
+                return
+            case .failed(.unavailable):
+                self.init(artifact: nil, publishRefusal: nil, verdict: nil)
+                isUnavailable = true
+                return
+            case .failed(.tooLarge):
+                self.init(artifact: nil, publishRefusal: SpiralAppPublisher.tooLargeToSendMessage, verdict: nil)
+                return
+            case .failed(.notFound):
+                // The server no longer has the file: nothing to open or publish, and no retry brings it back.
+                self.init(artifact: nil, publishRefusal: UntranslatedL10n.screenRoomInteractiveDraftFileGone, verdict: nil)
+                return
+            case .failed(.refused):
+                self.init(artifact: nil, publishRefusal: UntranslatedL10n.screenRoomInteractiveDraftBadDigest, verdict: nil)
+                return
+            case .read:
+                break
+            }
         }
-        if !opensForReaders {
-            return SpiralAppPublisher.tooLargeToSendMessage
+        switch SpiralAppPublisher.open(draft: draft, read: read?.packed) {
+        case .success(let opened):
+            self.init(artifact: opened.artifact, publishRefusal: nil, verdict: opened.artifact.mountVerdict(.preview))
+        case .failure(.tooLarge):
+            self.init(artifact: nil, publishRefusal: SpiralAppPublisher.tooLargeToSendMessage, verdict: nil)
+        case .failure:
+            self.init(artifact: nil, publishRefusal: UntranslatedL10n.screenRoomInteractiveDraftBadDigest, verdict: nil)
         }
-        return nil
     }
 
-    /// The packed bytes, for upload.
-    var packed: Data? {
-        guard let manifest = SpiralAppManifest(json: Data(manifestJSON.utf8)) else { return nil }
-        return SpiralAppContainer.pack(manifestJSON: manifestJSON, entry: manifest.entry, source: source)
+    private init(artifact: SpiralAppArtifact?, publishRefusal: String?, verdict: SpiralPostMountVerdict?) {
+        self.artifact = artifact
+        self.publishRefusal = publishRefusal
+        self.verdict = verdict
     }
 }

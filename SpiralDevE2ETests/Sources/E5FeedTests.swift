@@ -294,7 +294,9 @@ final class E5FeedTests: DevE2ETestCase {
         onScreen.tap()
         try require(app.navigationBars["Share post"].firstMatch, timeout: 20, "the share picker")
         // A picker row is a switch; the card behind the sheet names the peer too.
-        let chat = app.switches.matching(NSPredicate(format: "label BEGINSWITH %@", peer.displayName)).firstMatch
+        // Their assistant's chat begins with the same name, and stands first once somebody has written there.
+        let chat = app.switches.matching(NSPredicate(format: "label BEGINSWITH %@ AND NOT label CONTAINS %@",
+                                                     peer.displayName, "\(peer.displayName) · ")).firstMatch
         try tap(chat, timeout: 60, "the peer's chat in the picker")
         try tap(app.navigationBars.buttons["Send"].firstMatch, "the picker's Send")
 

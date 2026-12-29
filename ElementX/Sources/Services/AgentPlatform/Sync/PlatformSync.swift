@@ -7,13 +7,14 @@
 // feed's and the Agents tab's state machines. This type only creates the
 // session's sync and its two stores, performs what the cores ask for (reads,
 // sends, waits) through the stores, and tells the sync about the app: the
-// foreground, the network coming back. The SDK's contract: `stop()` before a
+// foreground, the network coming back or changing. The SDK's contract: `stop()` before a
 // sign-out's request (`ClientProxy.logout`, `deactivateAccount`, the Spiral
 // account's deletion), then the object goes with the session.
 //
 
 import Combine
 import MatrixRustSDK
+import Network
 import SwiftUI
 
 /// The line at the top of the feed's and the Agents tab's screens while the stream is not live.
@@ -31,6 +32,7 @@ final class PlatformSync {
     private let reachability: AnyPublisher<HomeserverReachability, Never>?
     private let isSessionLive: () -> Bool
     private let appMoves: AnyPublisher<Bool, Never>
+    private let networkInterfaces: AnyPublisher<String?, Never>
 
     /// Where the connection stands, as the SDK last told it.
     private(set) var state: SpiralSyncState = .idle
@@ -52,6 +54,7 @@ final class PlatformSync {
     /// - Parameters:
     ///   - reachability: the homeserver's; its return ends the sync's wait for the network.
     ///   - isApplicationInBackground: read on `start`; later changes come as `appMoves`.
+    ///   - networkInterfaces: the interface the phone sends by, at every update of its path, `nil` while there is no network.
     ///   - appMoves: `true` when the app comes to the foreground, `false` when it goes to the background.
     ///   - isSessionLive: the session is still this device's and no sign-out has begun; asked before the stream is
     ///     given back after a sign-out's request failed. No default: every caller says how it knows (review N1).
@@ -63,6 +66,7 @@ final class PlatformSync {
           isApplicationInBackground: @escaping () -> Bool = { UIApplication.shared.applicationState == .background },
           isSessionLive: @escaping () -> Bool,
           appMoves: AnyPublisher<Bool, Never> = PlatformSync.appMoves,
+          networkInterfaces: AnyPublisher<String?, Never> = PlatformSync.networkInterfaces,
           makeSync: (SpiralPlatformEffects) -> SpiralPlatformSyncProtocol?) {
         let effects = PlatformSyncEffects()
         guard let sync = makeSync(effects) else { return nil }
@@ -71,6 +75,7 @@ final class PlatformSync {
         self.reachability = reachability
         self.isSessionLive = isSessionLive
         self.appMoves = appMoves
+        self.networkInterfaces = networkInterfaces
         feedStore = FeedStore(feedService: feedService, currentUserID: currentUserID, core: sync.feed())
         agentsStore = AgentsStore(service: agentsService, core: sync.agents())
         // Before `start`: no effect comes sooner.
@@ -114,6 +119,18 @@ final class PlatformSync {
             .filter { $0 == .reachable }
             .sink { [weak self] _ in self?.sync.retryNow() }
             .store(in: &cancellables)
+        // Beside the above, which hears nothing of Wi-Fi giving way to mobile data without a gap; this one hears nothing of a
+        // change under a VPN. Once for each change, not for each update of the path, and whatever the app is doing: when a new
+        // connection is worth it is the SDK's to say.
+        networkInterfaces
+            .removeDuplicates()
+            .dropFirst()
+            .filter { $0 != nil }
+            .sink { [weak self] _ in
+                MXLog.info("The phone is on another network")
+                self?.sync.retryNow()
+            }
+            .store(in: &cancellables)
         sync.start(inBackground: isApplicationInBackground())
     }
 
@@ -149,6 +166,23 @@ final class PlatformSync {
         NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification).map { _ in false }
             .merge(with: NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification).map { _ in true })
             .eraseToAnyPublisher()
+    }
+
+    /// The interface the phone sends by, at every update of its network path; `nil` while there is no network.
+    static var networkInterfaces: AnyPublisher<String?, Never> {
+        Deferred {
+            let interfaces = PassthroughSubject<String?, Never>()
+            let tell: @MainActor (String?) -> Void = { interfaces.send($0) }
+            let monitor = NWPathMonitor()
+            monitor.pathUpdateHandler = { path in
+                let interface = path.status == .satisfied ? path.availableInterfaces.first?.name : nil
+                // The monitor's queue is the main one.
+                MainActor.assumeIsolated { tell(interface) }
+            }
+            return interfaces.handleEvents(receiveSubscription: { _ in monitor.start(queue: .main) },
+                                           receiveCancel: { monitor.cancel() })
+        }
+        .eraseToAnyPublisher()
     }
 
     /// Gives the stream back after a sign-out's request failed (the Spiral account's deletion), only while the session

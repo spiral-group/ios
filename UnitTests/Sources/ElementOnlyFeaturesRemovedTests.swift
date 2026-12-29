@@ -25,7 +25,7 @@ struct ElementOnlyFeaturesRemovedTests {
         
         try await service.configure(for: "matrix.org", flow: .login).get()
         
-        #expect(client.getUrlUrlCallsCount == 0)
+        #expect(client.httpClientCallsCount == 0) // Element X 26.12.3: fetches go through the client's HTTP client.
     }
     
     /// Element's account provisioning links were `mobile.element.io` URLs naming a server and a login hint.

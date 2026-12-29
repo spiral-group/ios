@@ -280,6 +280,11 @@ struct FeedPostScreenViewState: BindableState {
         return visibleComments.isEmpty && pendingComments.isEmpty
     }
 
+    /// What was typed and not sent, with the comment it answers.
+    var unsentComment: FeedUnsentComment {
+        FeedUnsentComment(text: bindings.commentText, replyingTo: replyingTo?.comment)
+    }
+
     /// The daily cap, once the standing that names it was read.
     var commentCapNotice: String? {
         guard let standing, standing.hasReachedCommentCap, let cap = standing.commentsPerDay else { return nil }
@@ -327,6 +332,8 @@ enum FeedPostScreenViewAction {
     // Lane I3.
     case loadMoreComments
     case retryComments
+    /// The text of the comment field, or what it answers.
+    case unsentCommentChanged
     case sendComment
     case reply(commentID: String)
     case cancelReply

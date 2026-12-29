@@ -52,7 +52,8 @@ class EditRoomAddressScreenViewModel: EditRoomAddressScreenViewModelType, EditRo
             return matchingAlias.aliasLocalPart
         }
         
-        guard computeFromDisplayName, let displayName = roomProxy.infoPublisher.value.displayName else {
+        // AGENT-PLATFORM (1.0.5): not the app's own words for an emptied chat.
+        guard computeFromDisplayName, let displayName = roomProxy.infoPublisher.value.editableName else {
             return nil
         }
         

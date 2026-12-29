@@ -210,7 +210,7 @@ struct AgentFlowCoordinatorTests {
         let pushed = deferFulfillment(navigationStackCoordinator.observe(\.stackCoordinators.count)) { $0 == 1 }
         try await pushed.fulfill()
         
-        let pushedAgain = deferFailure(navigationStackCoordinator.observe(\.stackCoordinators.count), timeout: .seconds(1)) { $0 != 1 }
+        let pushedAgain = deferFailure(navigationStackCoordinator.observe(\.stackCoordinators.count), timeout: .milliseconds(300)) { $0 != 1 }
         try await pushedAgain.fulfill()
         #expect(navigationStackCoordinator.stackCoordinators.count == 1)
     }
@@ -227,7 +227,7 @@ struct AgentFlowCoordinatorTests {
         flowCoordinator.start(animated: false)
         
         flowCoordinator.openChat(roomID: "1")
-        let notPushed = deferFailure(navigationStackCoordinator.observe(\.stackCoordinators.count), timeout: .seconds(1)) { $0 != 0 }
+        let notPushed = deferFailure(navigationStackCoordinator.observe(\.stackCoordinators.count), timeout: .milliseconds(300)) { $0 != 0 }
         try await notPushed.fulfill()
         
         #expect(asked == ["1"])
@@ -283,7 +283,7 @@ struct AgentFlowCoordinatorTests {
         flowCoordinator.openDM()
         try await pushed.fulfill()
         
-        let pushedAgain = deferFailure(navigationStackCoordinator.observe(\.stackCoordinators.count), timeout: .seconds(1)) { $0 != 1 }
+        let pushedAgain = deferFailure(navigationStackCoordinator.observe(\.stackCoordinators.count), timeout: .milliseconds(300)) { $0 != 1 }
         try await pushedAgain.fulfill()
         #expect(navigationStackCoordinator.stackCoordinators.count == 1)
         #expect(!clientProxy.createRoomCalled)
@@ -301,7 +301,7 @@ struct AgentFlowCoordinatorTests {
                                                   pushedRow: .settings, clientProxy: clientProxy,
                                                   userIndicatorController: userIndicatorController) { _ in false }
         
-        let notPushed = deferFailure(navigationStackCoordinator.observe(\.stackCoordinators.count), timeout: .seconds(1)) { $0 != 0 }
+        let notPushed = deferFailure(navigationStackCoordinator.observe(\.stackCoordinators.count), timeout: .milliseconds(300)) { $0 != 0 }
         flowCoordinator.openDM()
         try await notPushed.fulfill()
         
@@ -1136,7 +1136,7 @@ struct AgentFlowCoordinatorTests {
                                                   callKitService: CallKitServiceMock(.init()),
                                                   timelineControllerFactory: TimelineControllerFactoryMock(.init()),
                                                   emojiProvider: EmojiProvider(userSettings: userSession.userSettings),
-                                                  linkMetadataProvider: LinkMetadataProvider(),
+                                                  linkMetadataProvider: LinkMetadataProvider(userSession: userSession),
                                                   appMediator: AppMediatorMock(.init()),
                                                   analytics: AnalyticsServiceMock(.init()),
                                                   userIndicatorController: userIndicatorController,
@@ -1154,7 +1154,6 @@ struct AgentFlowCoordinatorTests {
     
     private static func makeService() -> AgentPlatformServiceMock {
         let service = AgentPlatformServiceMock()
-        service.listVerificationsForAgentAgentIDReturnValue = .success([])
         // Not a 404, which says the agent is gone and closes its flow.
         service.fetchAgentReadModelAgentIDReturnValue = .failure(.serverError(status: 503))
         service.fetchAgentRoomsAgentIDReturnValue = .success([])

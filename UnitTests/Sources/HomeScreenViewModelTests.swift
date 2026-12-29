@@ -23,6 +23,8 @@ final class HomeScreenViewModelTests {
     var roomSummaryProvider: RoomSummaryProviderMock!
     var notificationService: NotificationServiceMock!
     private let userSettings: UserSettings
+    /// The accounts on the phone, as the session manager publishes them. AGENT-PLATFORM (1.0.5, Q9 group 5)
+    private var availableSessionsSubject: CurrentValueSubject<[UserSessionDetails], Never>!
     
     var cancellables = Set<AnyCancellable>()
     
@@ -294,6 +296,28 @@ final class HomeScreenViewModelTests {
         try await deferred.fulfill()
     }
     
+    // AGENT-PLATFORM (1.0.5)
+    @Test("The out of sync recovery banner waits for a recovery under way, and shows only if it ends without success", arguments: [true, false])
+    func outOfSyncRecoveryBannerDuringConfirmation(succeeds: Bool) async throws {
+        let isConfirming = CurrentValueSubject<Bool, Never>(true)
+        let securityState = CurrentValueSubject<SessionSecurityState, Never>(.init(verificationState: .verified, recoveryState: .incomplete))
+        setupViewModel(securityStatePublisher: securityState.asCurrentValuePublisher(), isConfirmingRecoveryKey: isConfirming)
+        
+        let early = deferFailure(context.$viewState, timeout: .milliseconds(300)) { $0.securityBannerMode != .none }
+        try await early.fulfill()
+        
+        if succeeds {
+            let never = deferFailure(context.$viewState, timeout: .milliseconds(300)) { $0.securityBannerMode != .none }
+            securityState.send(.init(verificationState: .verified, recoveryState: .enabled))
+            isConfirming.send(false)
+            try await never.fulfill()
+        } else {
+            let deferred = deferFulfillment(context.$viewState) { $0.securityBannerMode == .show(.recoveryOutOfSync) }
+            isConfirming.send(false)
+            try await deferred.fulfill()
+        }
+    }
+    
     @Test("The set up recovery banner starts creating the recovery key")
     func setUpRecovery() async throws {
         setupViewModel()
@@ -432,6 +456,88 @@ final class HomeScreenViewModelTests {
         #expect(userSettings.app.hasSeenNewSoundBanner)
     }
     
+    // AGENT-PLATFORM (1.0.5, Q9 group 5): upstream's gesture banner, wired; it teaches the Settings tab's long press.
+    @Test("The multi-account gesture banner shows with several accounts until it's dismissed")
+    func multiAccountGestureBanner() async throws {
+        userSettings.app.hasSeenNewSoundBanner = true
+        userSettings.app.hasSeenMultiAccountGestureBanner = false
+        
+        setupViewModel(otherAccountUserIDs: ["@other:client.com"])
+        let deferred = deferFulfillment(context.$viewState) { $0.shouldShowMultiAccountGestureBanner }
+        try await deferred.fulfill()
+        #expect(context.viewState.showsMultiAccountGestureBanner(offersTabLongPress: true))
+        
+        context.send(viewAction: .dismissMultiAccountGestureBanner)
+        let deferredDismissal = deferFulfillment(context.$viewState) { !$0.shouldShowMultiAccountGestureBanner }
+        try await deferredDismissal.fulfill()
+        #expect(!context.viewState.showsMultiAccountGestureBanner(offersTabLongPress: true))
+        #expect(userSettings.app.hasSeenMultiAccountGestureBanner)
+    }
+    
+    @Test("The multi-account gesture banner never shows with one account")
+    func multiAccountGestureBannerOneAccount() async throws {
+        userSettings.app.hasSeenNewSoundBanner = true
+        userSettings.app.hasSeenMultiAccountGestureBanner = false
+        
+        setupViewModel()
+        let deferred = deferFailure(context.$viewState, timeout: .milliseconds(300)) { $0.shouldShowMultiAccountGestureBanner }
+        try await deferred.fulfill()
+        #expect(!context.viewState.showsMultiAccountGestureBanner(offersTabLongPress: true))
+    }
+    
+    @Test("The multi-account gesture banner goes when the accounts come down to one")
+    func multiAccountGestureBannerDownToOneAccount() async throws {
+        userSettings.app.hasSeenNewSoundBanner = true
+        userSettings.app.hasSeenMultiAccountGestureBanner = false
+        setupViewModel(otherAccountUserIDs: ["@other:client.com"])
+        try await deferFulfillment(context.$viewState) { $0.shouldShowMultiAccountGestureBanner }.fulfill()
+        
+        let deferred = deferFulfillment(context.$viewState) { !$0.shouldShowMultiAccountGestureBanner }
+        availableSessionsSubject.send(Array(availableSessionsSubject.value.prefix(1)))
+        try await deferred.fulfill()
+        #expect(!userSettings.app.hasSeenMultiAccountGestureBanner, "signing out isn't dismissing it")
+    }
+    
+    @Test("The recovery and new-sound banners win over the multi-account gesture banner")
+    func multiAccountGestureBannerYieldsToOtherBanners() async throws {
+        userSettings.app.hasSeenMultiAccountGestureBanner = false
+        userSettings.app.hasSeenNewSoundBanner = false
+        setupViewModel(otherAccountUserIDs: ["@other:client.com"])
+        try await deferFulfillment(context.$viewState) { $0.shouldShowMultiAccountGestureBanner }.fulfill()
+        #expect(!context.viewState.showsMultiAccountGestureBanner(offersTabLongPress: true), "the new-sound banner is up")
+        
+        context.send(viewAction: .dismissNewSoundBanner)
+        #expect(context.viewState.showsMultiAccountGestureBanner(offersTabLongPress: true))
+        
+        let recoveryOff = SessionSecurityState(verificationState: .verified, recoveryState: .disabled)
+        setupViewModel(otherAccountUserIDs: ["@other:client.com"],
+                       securityStatePublisher: CurrentValueSubject(recoveryOff).asCurrentValuePublisher())
+        try await deferFulfillment(context.$viewState) { $0.shouldShowMultiAccountGestureBanner && $0.securityBannerMode.isShown }.fulfill()
+        #expect(!context.viewState.showsMultiAccountGestureBanner(offersTabLongPress: true), "the recovery banner is up")
+    }
+    
+    @Test("The multi-account gesture banner shows only where the layout has the long press it teaches")
+    func multiAccountGestureBannerNeedsTheLongPress() async throws {
+        userSettings.app.hasSeenNewSoundBanner = true
+        userSettings.app.hasSeenMultiAccountGestureBanner = false
+        setupViewModel(otherAccountUserIDs: ["@other:client.com"])
+        try await deferFulfillment(context.$viewState) { $0.shouldShowMultiAccountGestureBanner }.fulfill()
+        
+        #expect(context.viewState.showsMultiAccountGestureBanner(offersTabLongPress: true))
+        #expect(!context.viewState.showsMultiAccountGestureBanner(offersTabLongPress: false))
+    }
+    
+    @Test("The multi-account gesture banner goes once the gesture is used elsewhere")
+    func multiAccountGestureBannerSeenElsewhere() async throws {
+        userSettings.app.hasSeenMultiAccountGestureBanner = false
+        setupViewModel(otherAccountUserIDs: ["@other:client.com"])
+        try await deferFulfillment(context.$viewState) { $0.shouldShowMultiAccountGestureBanner }.fulfill()
+        
+        let deferred = deferFulfillment(context.$viewState) { !$0.shouldShowMultiAccountGestureBanner }
+        userSettings.app.hasSeenMultiAccountGestureBanner = true // As the Settings tab's long press does.
+        try await deferred.fulfill()
+    }
+    
     // AGENT-PLATFORM (1.0.4, multi-account iOS-5, question Q7): upstream's announcement is never shown; the accounts are
     // in Settings, and a long press on the Settings tab opens them. Upstream's tests of when it shows went with it.
     @Test("The multi-account announcement is never presented, even with a verified session and one account")
@@ -520,6 +626,67 @@ final class HomeScreenViewModelTests {
         try await failure.fulfill()
     }
     
+    // AGENT-PLATFORM (1.0.5): Synapse counts a room the person was removed from, which the list leaves out.
+    @Test("A loaded list read empty shows the empty state after the delay, though the server counts a room")
+    func roomListModeCountedButEmpty() async throws {
+        let (roomListSubject, stateSubject) = setupViewModelWithManualProvider(hasReadRooms: true, emptinessDelay: .milliseconds(500))
+        
+        let early = deferFailure(context.$viewState, timeout: .milliseconds(250)) { $0.roomListMode == .empty }
+        roomListSubject.send([])
+        stateSubject.send(.loaded(totalNumberOfRooms: 1))
+        try await early.fulfill()
+        #expect(context.viewState.roomListMode == .skeletons)
+        
+        let empty = deferFulfillment(context.$viewState) { $0.roomListMode == .empty }
+        try await empty.fulfill()
+        
+        // A room that comes later replaces the empty state at once.
+        let rooms = deferFulfillment(context.$viewState, timeout: .milliseconds(200)) { $0.roomListMode == .rooms }
+        roomListSubject.send(.mockRooms)
+        try await rooms.fulfill()
+    }
+    
+    @Test("A list emptied after it showed rooms settles as empty too")
+    func roomListModeEmptiedAfterRooms() async throws {
+        let (roomListSubject, stateSubject) = setupViewModelWithManualProvider(hasReadRooms: true, emptinessDelay: .milliseconds(300))
+        stateSubject.send(.loaded(totalNumberOfRooms: 1))
+        let rooms = deferFulfillment(context.$viewState) { $0.roomListMode == .rooms }
+        roomListSubject.send(Array([RoomSummary].mockRooms.prefix(1)))
+        try await rooms.fulfill()
+        
+        let empty = deferFulfillment(context.$viewState) { $0.roomListMode == .empty }
+        roomListSubject.send([])
+        try await empty.fulfill()
+    }
+    
+    @Test("No empty state before the list's first reading, so a slow first sync keeps its skeletons")
+    func roomListModeCountedButNotRead() async throws {
+        let (roomListSubject, stateSubject) = setupViewModelWithManualProvider(hasReadRooms: false, emptinessDelay: .milliseconds(100))
+        
+        let failure = deferFailure(context.$viewState, timeout: .milliseconds(500)) { $0.roomListMode == .empty }
+        roomListSubject.send([])
+        stateSubject.send(.loaded(totalNumberOfRooms: 1))
+        try await failure.fulfill()
+        #expect(context.viewState.roomListMode == .skeletons)
+    }
+    
+    @Test("No empty state while a filter is on; it settles once the filter is off")
+    func roomListModeCountedButEmptyWhileFiltering() async throws {
+        let (roomListSubject, stateSubject) = setupViewModelWithManualProvider(hasReadRooms: true, emptinessDelay: .milliseconds(200))
+        context.filtersState.activateFilter(.people)
+        
+        let failure = deferFailure(context.$viewState, timeout: .milliseconds(600)) { $0.roomListMode == .empty }
+        roomListSubject.send([])
+        stateSubject.send(.loaded(totalNumberOfRooms: 1))
+        try await failure.fulfill()
+        #expect(context.viewState.roomListMode == .rooms)
+        
+        let empty = deferFulfillment(context.$viewState) { $0.roomListMode == .empty }
+        context.filtersState.deactivateFilter(.people)
+        roomListSubject.send([])
+        try await empty.fulfill()
+    }
+    
     // AGENT-PLATFORM (decision 301): the space filter button follows the spaces flag.
     @Test
     func spaceFiltersAreShownWhenSpacesAreEnabled() async throws {
@@ -539,15 +706,18 @@ final class HomeScreenViewModelTests {
         try await deferredFailure.fulfill()
     }
     
-    private func setupViewModelWithManualProvider(state: RoomSummaryProviderState = .notLoaded) -> (CurrentValueSubject<[RoomSummary], Never>, CurrentValueSubject<RoomSummaryProviderState, Never>) {
+    private func setupViewModelWithManualProvider(state: RoomSummaryProviderState = .notLoaded,
+                                                  hasReadRooms: Bool = false,
+                                                  emptinessDelay: Duration = .seconds(2)) -> (CurrentValueSubject<[RoomSummary], Never>, CurrentValueSubject<RoomSummaryProviderState, Never>) {
         let roomListSubject = CurrentValueSubject<[RoomSummary], Never>([])
         let stateSubject = CurrentValueSubject<RoomSummaryProviderState, Never>(state)
         
         let provider = RoomSummaryProviderMock()
         provider.roomListPublisher = roomListSubject.asCurrentValuePublisher()
         provider.statePublisher = stateSubject.asCurrentValuePublisher()
+        provider.hasReadRooms = hasReadRooms // AGENT-PLATFORM (1.0.5)
         
-        setupViewModel(roomSummaryProvider: provider)
+        setupViewModel(roomSummaryProvider: provider, emptinessDelay: emptinessDelay)
         
         return (roomListSubject, stateSubject)
     }
@@ -555,7 +725,9 @@ final class HomeScreenViewModelTests {
     private func setupViewModel(otherAccountUserIDs: [String] = [], securityStatePublisher: CurrentValuePublisher<SessionSecurityState, Never>? = nil, invites: InviteType? = nil, roomSummaryProvider: RoomSummaryProviderMock? = nil,
                                 spaceServiceConfiguration: SpaceServiceProxyMock.Configuration? = nil,
                                 loadingState: CurrentValueSubject<ClientProxyLoadingState, Never>? = nil,
-                                reachability: CurrentValueSubject<HomeserverReachability, Never>? = nil) {
+                                reachability: CurrentValueSubject<HomeserverReachability, Never>? = nil,
+                                isConfirmingRecoveryKey: CurrentValueSubject<Bool, Never>? = nil, // AGENT-PLATFORM (1.0.5)
+                                emptinessDelay: Duration = .seconds(2)) {
         cancellables.removeAll()
         
         var rooms: [RoomSummary] = .mockRooms
@@ -576,6 +748,9 @@ final class HomeScreenViewModelTests {
         
         clientProxy.joinRoomViaReturnValue = .success(())
         clientProxy.joinRoomAliasReturnValue = .success(())
+        if let isConfirmingRecoveryKey { // AGENT-PLATFORM (1.0.5)
+            clientProxy.secureBackupController = SecureBackupControllerMock(.init(isConfirmingRecoveryKey: isConfirmingRecoveryKey))
+        }
         if let loadingState { // AGENT-PLATFORM (operator 2026-12-12)
             clientProxy.loadingStatePublisher = loadingState.asCurrentValuePublisher()
         }
@@ -607,16 +782,18 @@ final class HomeScreenViewModelTests {
             userSession.sessionSecurityStatePublisher = securityStatePublisher
         }
         
-        let sessionDetails = [UserSessionDetails(userSession: userSession)] + otherAccountUserIDs.map {
+        let availableSessions = [UserSessionDetails(userSession: userSession)] + otherAccountUserIDs.map {
             UserSessionDetails(userProfile: .init(userID: $0), unreadCount: 0, mediaProvider: MediaProviderMock(.init()))
         }
         
+        availableSessionsSubject = CurrentValueSubject(availableSessions)
         viewModel = HomeScreenViewModel(userSession: userSession,
-                                        availableSessionsPublisher: .init(sessionDetails),
+                                        availableSessionsPublisher: availableSessionsSubject.asCurrentValuePublisher(),
                                         selectedRoomPublisher: CurrentValueSubject<String?, Never>(nil).asCurrentValuePublisher(),
                                         analyticsService: AnalyticsServiceMock(.init()),
                                         bugReportService: BugReportServiceMock(.init()),
-                                        userIndicatorController: UserIndicatorControllerMock())
+                                        userIndicatorController: UserIndicatorControllerMock(),
+                                        emptinessDelay: emptinessDelay)
     }
 }
 
@@ -659,7 +836,7 @@ extension HomeScreenViewModelAction: @MainActor @retroactive Equatable {
             true
         case (.presentStartChatScreen, .presentStartChatScreen):
             true
-        case (.logout, .logout):
+        case (.addAccount, .addAccount):
             true
         default:
             false

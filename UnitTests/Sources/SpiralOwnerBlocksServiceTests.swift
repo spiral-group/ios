@@ -78,7 +78,7 @@ struct SpiralOwnerBlocksServiceTests {
         {"status":"purged","contact_mxid":"@bob:spiral.md","deleted_count":1,
          "erased":{"memory_entries":1,"relationships":1,"transcript_lines":0,"outreach_targets":0,"approvals":0,
                    "key_relay_rows":0,"action_log_entries_scrubbed":0,"session_controls_scrubbed":0,
-                   "invite_redemptions_scrubbed":0,"verifications":0,"tool_scopes_rewritten":0,"tools_turned_off":0}}
+                   "invite_redemptions_scrubbed":0,"tool_scopes_rewritten":0,"tools_turned_off":0}}
         """#.utf8))
 
         _ = try await service.eraseAssistantMemory(aboutContact: "@bob:spiral.md").get()
@@ -272,7 +272,8 @@ private nonisolated class OwnerBlocksURLProtocol: URLProtocol {
         defer { stream.close() }
         var data = Data()
         var buffer = [UInt8](repeating: 0, count: 4096)
-        while stream.hasBytesAvailable {
+        // Written while it is read: `hasBytesAvailable` can be false before the first bytes land, so read until the end.
+        while true {
             let read = stream.read(&buffer, maxLength: buffer.count)
             guard read > 0 else { break }
             data.append(buffer, count: read)

@@ -452,6 +452,7 @@ private struct InteractivePostCatalogShelf: View {
                     Text(UntranslatedL10n.screenInteractiveCatalogAllCount(section.items.count))
                     CompoundIcon(\.chevronRight, size: .xSmall, relativeTo: .compound.bodyMD)
                         .flipsForRightToLeftLayoutDirection(true)
+                        .accessibilityHidden(true)
                 }
                 .font(.compound.bodyMD)
                 .foregroundStyle(.compound.textActionAccent)
@@ -658,20 +659,14 @@ enum InteractivePostCatalogPreviewFixture {
                           thread("5", title: "Birthday card for mum", room: "Family", minutes: 10080)]
 
     /// Enough of a post for Send to wake up. Nothing runs it.
-    private static func artifact(_ id: String) -> SpiralAppArtifact? {
+    private static func artifact(_ id: String) -> SpiralAppTemplatePacking? {
         let manifest = #"{"app_id":"tpl-\#(id)","runtime":"1","entry":"app.jsx","aspect":"1:1","state_channel":"matrix","capabilities":[],"limits":{"max_state_bytes":16384}}"#
-        let packed = SpiralAppContainer.pack(manifestJSON: manifest, entry: "app.jsx", source: "")
-        return SpiralAppArtifact.verified(packed: packed, claimedDigest: SpiralAppArtifact.digest(of: packed))
+        return SpiralAppArtifact.packedHere(manifestJSON: manifest, source: "").map { .ready($0.artifact) }
     }
 
-    /// One byte past what readers open (1.0.4): Send is off and says why.
-    private static func tooLargeArtifact(_ id: String) -> SpiralAppArtifact? {
-        let manifest = #"{"app_id":"tpl-\#(id)","runtime":"1","entry":"app.jsx","aspect":"1:1","state_channel":"matrix","capabilities":[],"limits":{"max_state_bytes":16384}}"#
-        let bare = SpiralAppContainer.packedByteCount(manifestJSON: manifest, entry: "app.jsx", source: "")
-        // The source's length is written in decimal: six digits more than the empty one's single «0».
-        let source = String(repeating: " ", count: Int(spiralPostArtifactMaxBytes()) + 1 - bare - 6)
-        let packed = SpiralAppContainer.pack(manifestJSON: manifest, entry: "app.jsx", source: source)
-        return SpiralAppArtifact.verified(packed: packed, claimedDigest: SpiralAppArtifact.digest(of: packed))
+    /// Past what readers open (1.0.4): Send is off and says why. Rust's pack refuses it (AGENT-PLATFORM 1.0.5).
+    private static func tooLargeArtifact(_ id: String) -> SpiralAppTemplatePacking? {
+        .tooLarge
     }
 
     private static func template(_ id: String, _ title: String, _ description: String, ask: String? = nil,

@@ -27,7 +27,7 @@ struct InteractiveDraftRoomTimelineView: View {
     /// Off only where no web view can start: a preview or a snapshot of a draft that packs to its digest.
     var runsPreview = true
 
-    @StateObject private var preview = DraftPreview()
+    @StateObject private var preview: DraftPreview
     /// Bumped when the full-screen viewer closes: the row's box adopts the
     /// container again. The viewer's box took it; the row's never left the
     /// window, so nothing else would ask (6.11 A1).
@@ -37,9 +37,28 @@ struct InteractiveDraftRoomTimelineView: View {
     @State private var previewRoomID: String?
     @State private var isOnScreen = false
 
+    /// `preview`: the row's own, one per row; a snapshot passes one whose starts already ran out.
+    init(timelineItem: InteractiveDraftRoomTimelineItem, runsPreview: Bool = true, preview: @autoclosure @escaping () -> DraftPreview = DraftPreview()) {
+        self.timelineItem = timelineItem
+        self.runsPreview = runsPreview
+        _preview = StateObject(wrappedValue: preview())
+    }
+
     var body: some View {
-        // Worked out once per draw: checking the digest packs the draft and hashes it, up to 2 MB.
-        let refusal = timelineItem.draft.publishRefusal
+        // AGENT-PLATFORM (1.0.5, `fix/1.0.5-post-reader-in-rust`): packed, opened and judged once per draft, not per
+        // draw: the row's preview keeps Rust's answer (up to 2 MiB packed and hashed twice, and the mount verdict) for
+        // the line, Send, the card's face and the preview. At once, on the first draw, so the card never changes its
+        // line, Send or Retry under the reader.
+        // AGENT-PLATFORM (1.0.5, posts in clear): a draft that isn't to be opened neither previews nor goes; sent in the
+        // clear it says so, while the room's encryption isn't known it waits as a loading card.
+        // AGENT-PLATFORM (1.0.5, large posts): a draft whose code is a file waits for it at its size, Send off; one that
+        // couldn't be read now says so with Retry.
+        let opening = self.opening
+        let packing = preview.packing(of: timelineItem.draft)
+        let refusal = opening == .sentInClear ? UntranslatedL10n.screenPostNotOpenedUnencrypted : packing.publishRefusal
+        let mayPublish = refusal == nil && packing.artifact != nil && opening == .opens
+        let face = Self.face(of: timelineItem.draft, opening: opening, previewOffersRetry: preview.offersRetry, verdict: packing.verdict,
+                             isFileUnavailable: packing.isUnavailable)
         return TimelineStyler(timelineItem: timelineItem) {
             // A poll's layout: the content, then ONE primary action across
             // the bubble ("End poll"). The post is drawn by the very view
@@ -50,10 +69,13 @@ struct InteractiveDraftRoomTimelineView: View {
             VStack(spacing: 8) {
                 SpiralAppPostFrame(aspectRatio: timelineItem.draft.displayAspectRatio,
                                    isReady: preview.isReady,
-                                   isLoading: preview.instance != nil && !preview.isReady,
+                                   isLoading: opening == .roomNotKnown || (opening == .opens && packing.isReading)
+                                       || (preview.instance != nil && !preview.isReady),
                                    cardTitle: timelineItem.draft.title,
-                                   cardSubtitle: UntranslatedL10n.screenRoomInteractiveDraftVersion(Int(timelineItem.draft.version)),
-                                   accessibilityLabel: UntranslatedL10n.a11ySpiralAppPost(timelineItem.draft.title),
+                                   cardSubtitle: face.subtitle,
+                                   accessibilityLabel: face.accessibilityLabel,
+                                   onRetry: face.offersRetry ? { retry(isFileUnavailable: packing.isUnavailable) } : nil,
+                                   isRefused: opening == .sentInClear,
                                    isChatCard: true,
                                    onExpandedDismissed: {
                                        preview.setViewport(.row)
@@ -70,7 +92,7 @@ struct InteractiveDraftRoomTimelineView: View {
                     }
                 }
 
-                publishButton(refusal: refusal)
+                publishButton(refusal: refusal, mayPublish: mayPublish)
                     .padding(.horizontal, 8)
                     .padding(.bottom, rowContext.draftOffer.offersPublishAsNew ? 0 : 8)
                 
@@ -85,8 +107,8 @@ struct InteractiveDraftRoomTimelineView: View {
                     }
                     .font(.compound.bodyMDSemibold)
                     .foregroundColor(.compound.textActionPrimary)
-                    .disabled(refusal != nil || rowContext.draftOffer.isChecking)
-                    .opacity(refusal != nil || rowContext.draftOffer.isChecking ? 0.5 : 1)
+                    .disabled(!mayPublish || rowContext.draftOffer.isChecking)
+                    .opacity(!mayPublish || rowContext.draftOffer.isChecking ? 0.5 : 1)
                     .accessibilityValue(refusal ?? "")
                     .padding(.bottom, 8)
                 }
@@ -97,36 +119,112 @@ struct InteractiveDraftRoomTimelineView: View {
         .environment(\.timelineItemAccessory, AnyView(versionLine(refusal: refusal)))
         .onAppear {
             isOnScreen = true
+            readFile()
             startPreview()
             // AGENT-PLATFORM (1.0.4, spiral.21): the thread's first card reads its live post, before any tap.
             context?.send(viewAction: .spiralDraftCardAppeared(itemID: timelineItem.id))
         }
-        // The read's answer may move the publish, and so the preview's people, to the live post's room.
-        .onChange(of: rowContext.draftOffer) { restartPreviewIfItsRoomMoved() }
-        // A preview that failed to come up is tried again — a bounded number
-        // of times, not for ever (§ 5.80).
-        .onChange(of: preview.failures) { _, failures in
-            if failures <= DraftPreview.retries { startPreview() }
-        }
+        // The live post, once read or published from here, may move the preview's people to another room.
+        .onChange(of: rowContext.draftLivePostRoomID) { restartPreviewIfItsRoomMoved() }
         .onDisappear {
             isOnScreen = false
             preview.stop()
+            preview.startAgain = nil // AGENT-PLATFORM (1.0.5): it holds this row
+        }
+        // AGENT-PLATFORM (1.0.5, large posts): the draft changed in place (an edit replaced its code): its new file is
+        // read, or the card would wait on the old one's read for good.
+        .onChange(of: timelineItem.draft) {
+            if isOnScreen {
+                preview.stop()
+                readFile()
+                startPreview()
+            }
+        }
+        // AGENT-PLATFORM (1.0.5, large posts): the draft's file was read: its preview starts.
+        .onChange(of: preview.fileReads) {
+            if isOnScreen { startPreview() }
+        }
+        // AGENT-PLATFORM (1.0.5, posts in clear): the answer turned: a preview starts once it opens (on screen only),
+        // stops once refused.
+        .onChange(of: opening) { _, opening in
+            if opening != .opens {
+                preview.stop()
+            } else if isOnScreen {
+                readFile()
+                startPreview()
+            }
+        }
+    }
+
+    /// What the card says, and whether it offers Retry.
+    struct Face: Equatable {
+        let subtitle: String
+        let accessibilityLabel: String
+        let offersRetry: Bool
+    }
+
+    /// AGENT-PLATFORM (1.0.5): a preview whose own starts ran out says so, as a post's card does, with Retry; it used
+    /// to stay a card with nothing to say and no way on. Only a draft that opens: one that won't (sent in the clear,
+    /// its room not known yet) has its own reason and nothing to retry. `verdict` is Rust's mount verdict on the draft
+    /// (`SpiralAppDraftPacking`, nil when it doesn't pack), read with the first draw, as a post's card reads its runtime
+    /// (`fix/1.0.5-post-reader-in-rust`): a newer runtime asks for an update with no Retry. Retry is offered only when
+    /// it can act, once the preview's starts ran out (a refused draft's run out at its first start), as Android's
+    /// `SpiralDraftFace`.
+    /// AGENT-PLATFORM (1.0.5, large posts): a draft whose file couldn't be read now says so, in a post card's words,
+    /// with Retry (`isFileUnavailable`).
+    static func face(of draft: SpiralAppDraft, opening: SpiralPostOpening, previewOffersRetry: Bool, verdict: SpiralPostMountVerdict?,
+                     isFileUnavailable: Bool = false) -> Face {
+        if opening == .opens, isFileUnavailable {
+            let line = UntranslatedL10n.screenPostTryAgainLater
+            return Face(subtitle: line, accessibilityLabel: UntranslatedL10n.a11ySpiralAppPost("\(draft.title), \(line)"), offersRetry: true)
+        }
+        if opening == .opens, verdict == .needsNewerApp {
+            let line = UntranslatedL10n.spiralAppNeedsUpdate
+            return Face(subtitle: line, accessibilityLabel: UntranslatedL10n.a11ySpiralAppPost("\(draft.title), \(line)"), offersRetry: false)
+        }
+        guard opening == .opens, previewOffersRetry else {
+            return Face(subtitle: UntranslatedL10n.screenRoomInteractiveDraftVersion(Int(draft.version)),
+                        accessibilityLabel: UntranslatedL10n.a11ySpiralAppPost(draft.title),
+                        offersRetry: false)
+        }
+        let line = UntranslatedL10n.screenPostFailedToStart
+        return Face(subtitle: line, accessibilityLabel: UntranslatedL10n.a11ySpiralAppPost("\(draft.title), \(line)"), offersRetry: true)
+    }
+
+    /// Rust's answer for this draft in this room, now (1.0.5).
+    private var opening: SpiralPostOpening {
+        context?.viewState.postOpening(cameInClear: timelineItem.cameInClear) ?? .roomNotKnown
+    }
+
+    /// AGENT-PLATFORM (1.0.5, large posts): a draft whose code is a file reads it, once it is to be opened.
+    private func readFile() {
+        guard opening == .opens else { return }
+        preview.read(timelineItem.draft, from: context?.viewState.spiralDraftFiles)
+    }
+
+    /// Retry: the draft's file read again, or the preview started again.
+    private func retry(isFileUnavailable: Bool) {
+        if isFileUnavailable {
+            preview.read(timelineItem.draft, from: context?.viewState.spiralDraftFiles)
+        } else {
+            preview.retry()
         }
     }
 
     private func startPreview() {
-        guard runsPreview else { return }
-        let draft = timelineItem.draft
-        let resolver = context?.viewState.spiralMembersResolver
+        guard runsPreview, opening == .opens else { return } // AGENT-PLATFORM (1.0.5)
         // The people of the room this draft will actually land in, decided as
         // the publish decides it (Rust's `spiralPostPublishDestination`): the
         // live post's room when it updates one, else the room a new post goes
         // into — a draft's own target only when a local agent sent it.
         let landsIn = previewLandsIn
         previewRoomID = landsIn
-        preview.start(draft, viewerID: context?.viewState.ownUserID ?? "") {
-            await resolver?(landsIn) ?? ["members": []]
-        }
+        // AGENT-PLATFORM (1.0.5): after a failure the preview starts itself again through here, a bounded number of
+        // times (§ 5.80), and once from Retry; let go of on disappearing.
+        preview.startAgain = { startPreview() }
+        preview.start(timelineItem.draft,
+                      viewerID: context?.viewState.ownUserID ?? "",
+                      people: context?.viewState.spiralPreviewPeopleResolver?(landsIn))
     }
 
     private var previewLandsIn: String? {
@@ -155,7 +253,7 @@ struct InteractiveDraftRoomTimelineView: View {
     /// AGENT-PLATFORM (1.0.4, spiral.21): «Send» first reads the thread's live
     /// post from the server, and the capsule says it is checking meanwhile, at
     /// the same size; a failed read turns it into Retry.
-    private func publishButton(refusal: String?) -> some View {
+    private func publishButton(refusal: String?, mayPublish: Bool) -> some View {
         Button {
             if let action = rowContext.draftOffer.primaryViewAction(itemID: timelineItem.id) {
                 context?.send(viewAction: action)
@@ -175,8 +273,8 @@ struct InteractiveDraftRoomTimelineView: View {
                 }
         }
         // Off, not hidden, when the post can't go: the card keeps its shape and the line under it says why.
-        .disabled(refusal != nil || rowContext.draftOffer.isChecking)
-        .opacity(refusal != nil ? 0.5 : 1)
+        .disabled(!mayPublish || rowContext.draftOffer.isChecking)
+        .opacity(mayPublish ? 1 : 0.5) // Checking keeps it bright: the capsule says so.
         .accessibilityLabel(publishAccessibilityLabel)
         // VoiceOver says why the dimmed button won't go, as the line under the bubble does.
         .accessibilityValue(refusal ?? (rowContext.draftOffer == .couldNotCheck ? UntranslatedL10n.screenRoomInteractiveDraftLivePostUnknown : ""))
@@ -257,27 +355,116 @@ final class DraftPreview: ObservableObject {
     @Published private(set) var expandRequests = 0
     /// How many failures a caller should start again after.
     static let retries = 2
+    /// AGENT-PLATFORM (1.0.5): failures since the preview last started; a start that works sets it back to 0, as the
+    /// post registry does. `failures` keeps counting them all (the catalogue's own budget reads it).
+    @Published private(set) var failuresInARow = 0
+    /// A draft row's way to start this preview again, with the people of where it would land now. Set, the preview
+    /// calls it after a failure up to `retries` times in a row, and once from `retry()`.
+    var startAgain: (@MainActor () -> Void)?
+
+    /// AGENT-PLATFORM (1.0.5): the starts ran out and nothing runs: the card says it couldn't start and offers Retry.
+    /// A start under way, after a reappearance or Retry, says nothing of the failures before it.
+    var offersRetry: Bool {
+        failuresInARow > Self.retries && instance == nil && !needsNewerApp
+    }
+    /// AGENT-PLATFORM (1.0.5, `fix/1.0.5-post-reader-in-rust`): Rust's mount verdict on the artifact last started says
+    /// a newer app plays it (Android's `needsNewerApp`): nothing starts it again by itself, and no Retry. Decided anew
+    /// by every start, so the catalogue's and the lab's shared preview runs the next artifact.
+    @Published private(set) var needsNewerApp = false
+    /// AGENT-PLATFORM (1.0.5, large posts): bumped whenever the file of the draft this row shows moves on (read, or
+    /// failed), so the row starts its preview once there is something to run.
+    @Published private(set) var fileReads = 0
+    /// Where the file of `fileDraft` stands; nil before its first read and for a draft whose code is in its event.
+    private var fileRead: SpiralAppDraftFiles.Read?
+    private var fileDraft: SpiralAppDraft?
+    private var reading: Task<Void, Never>?
+    /// The last draft this row packed, at which of its file's reads, and Rust's answer for it (`packing(of:)`).
+    private var packed: (draft: SpiralAppDraft, fileReads: Int, packing: SpiralAppDraftPacking)?
+    /// Rust's pack, open and verdict of a draft; another only in tests, which count the packs.
+    private let pack: (SpiralAppDraft, SpiralAppDraftFiles.Read?) -> SpiralAppDraftPacking
     /// A pool of one, so the preview's host is its own and goes with it.
     private let pool: SpiralAppHostPool
     private var running: Task<Void, Never>?
 
-    init(makeHost: @escaping @MainActor () -> SpiralAppHostProtocol = { SpiralAppWebViewHost() }) {
+    /// `failuresInARow`: starts already failed, for a snapshot of a row whose starts ran out.
+    init(failuresInARow: Int = 0,
+         makeHost: @escaping @MainActor () -> SpiralAppHostProtocol = { SpiralAppWebViewHost() },
+         pack: @escaping (SpiralAppDraft, SpiralAppDraftFiles.Read?) -> SpiralAppDraftPacking = SpiralAppDraftPacking.init) {
+        self.failuresInARow = failuresInARow
+        self.pack = pack
+        failures = failuresInARow
         pool = SpiralAppHostPool(makeHost: makeHost)
     }
 
-    func start(_ draft: SpiralAppDraft, viewerID: String, members: (() async -> [String: Any])? = nil) {
-        guard let artifact = draft.artifact else { return }
-        start(artifact, viewerID: viewerID, title: draft.title, members: members)
+    /// Retry, while `offersRetry`: one more start. If it fails too, Retry is offered again; nothing starts by itself.
+    func retry() {
+        guard offersRetry else { return }
+        startAgain?()
+    }
+
+    func start(_ draft: SpiralAppDraft, viewerID: String, people: SpiralAppPreviewPeople?) {
+        guard let artifact = packing(of: draft).artifact else { return }
+        start(artifact, viewerID: viewerID, title: draft.title, people: people)
+    }
+
+    /// Rust's pack and open of `draft`, worked out once per draft and kept for the card's line, Send and the preview
+    /// (1.0.5, `fix/1.0.5-post-reader-in-rust`): packing it per draw cost up to 2 MiB and two hashes a frame. A draft
+    /// whose code is a file is worked out again each time its read moves on.
+    func packing(of draft: SpiralAppDraft) -> SpiralAppDraftPacking {
+        let read = fileDraft == draft ? fileRead : nil
+        if let packed, packed.draft == draft, packed.fileReads == fileReads { return packed.packing }
+        let packing = pack(draft, read)
+        packed = (draft, fileReads, packing)
+        return packing
+    }
+
+    /// AGENT-PLATFORM (1.0.5, large posts): read the file of a draft whose code is one, unless it is read or on its way.
+    /// A read that failed for now is read again; one refused for good isn't, as the same file gives the same answer.
+    func read(_ draft: SpiralAppDraft, from files: SpiralAppDraftFiles?) {
+        guard case .file(let fileJSON) = draft.code, let files else { return }
+        if fileDraft == draft, let fileRead, fileRead != .failed(.unavailable) { return }
+        fileDraft = draft
+        moveFileRead(to: .reading)
+        reading?.cancel()
+        reading = Task { [weak self] in
+            let result = await files.packed(fileJSON: fileJSON, sha256: draft.sha256)
+            guard !Task.isCancelled, let self, fileDraft == draft else { return }
+            switch result {
+            case .success(let packed): moveFileRead(to: .read(packed))
+            case .failure(let failure): moveFileRead(to: .failed(failure))
+            }
+        }
+    }
+
+    private func moveFileRead(to read: SpiralAppDraftFiles.Read) {
+        fileRead = read
+        fileReads += 1
     }
 
     /// The same preview over any verified artifact — the catalogue's running
     /// post and the layout lab mount through here. `title` names the shell's
     /// page for a screen reader; every caller says which, so none forgets it.
-    func start(_ artifact: SpiralAppArtifact, viewerID: String, title: String?, members: (() async -> [String: Any])? = nil) {
+    func start(_ artifact: SpiralAppArtifact, viewerID: String, title: String?, people: SpiralAppPreviewPeople? = nil) {
         guard instance == nil else { return }
+        // AGENT-PLATFORM (1.0.5, `fix/1.0.5-post-reader-in-rust`): Rust's verdict before a host, as the registry's
+        // `mayMount`. A preview has no event: its manifest stands for one. Refused, its starts run out at once (the
+        // same bytes give the same answer) and Retry asks once more; a newer runtime asks for an update.
+        let verdict = artifact.mountVerdict(.preview)
+        needsNewerApp = verdict == .needsNewerApp
+        switch verdict {
+        case .mount:
+            break
+        case .needsNewerApp:
+            MXLog.info("[SpiralApp] a preview needs a newer app")
+            return
+        case .refused(let reason):
+            MXLog.info("[SpiralApp] a preview is refused: \(reason)")
+            failures += 1
+            failuresInARow = Self.retries + 1
+            return
+        }
 
-        let session = SpiralAppPreviewSession(userID: viewerID,
-                                              loadMembers: members ?? { ["members": []] })
+        let session = SpiralAppPreviewSession(userID: viewerID, people: people)
         let instance = SpiralAppInstance(session: session, pool: pool)
         self.instance = instance
         instance.onExpandRequested = { [weak self] in
@@ -292,11 +479,12 @@ final class DraftPreview: ObservableObject {
         }
 
         running = Task { [weak self] in
-            let started = await instance.start(artifact, instanceID: "draft-preview", title: title) == .started
+            let started = await instance.start(artifact, judged: .preview, instanceID: "draft-preview", title: title) == .started
             // A process that died during the start has already failed this instance.
             guard !Task.isCancelled, self?.instance === instance else { return }
             if started {
                 self?.isReady = true
+                self?.failuresInARow = 0 // AGENT-PLATFORM (1.0.5)
             } else {
                 MXLog.error("[SpiralApp] the draft preview refused to start")
                 self?.fail(instance)
@@ -311,10 +499,15 @@ final class DraftPreview: ObservableObject {
         instance = nil
         isReady = false
         failures += 1
+        failuresInARow += 1
         let pool = pool
         Task {
             await failed.discard()
             pool.drain()
+        }
+        // A preview that failed to come up is tried again — a bounded number of times, not for ever (§ 5.80).
+        if failuresInARow <= Self.retries {
+            startAgain?()
         }
     }
 
@@ -436,6 +629,7 @@ final class DraftPreviewBox: UIView {
 
     @objc private func handleLongPress(_ recogniser: UILongPressGestureRecognizer) {
         guard recogniser.state == .began else { return }
+        cancelTouchesInside() // As on a post (1.0.5).
         UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
         onLongPress?()
     }

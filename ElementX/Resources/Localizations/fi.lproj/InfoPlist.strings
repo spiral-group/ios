@@ -1,4 +1,5 @@
 "NSCameraUsageDescription" = "Videopuheluita varten sekä kuvien tai videoiden ottamiseen ja lähettämiseen viestinä Spiral tarvitsee luvan kameraan.";
+"NSContactsUsageDescription" = "Spiral näyttää, ketkä yhteystiedoistasi ovat täällä. Se lähettää vain numeroiden tiivisteet, ei koskaan nimiä tai itse numeroita.";
 "NSFaceIDUsageDescription" = "Face ID:tä käytetään suojaamaan pääsyä tilillesi.";
 "NSMicrophoneUsageDescription" = "Puheluita varten sekä ääniviestien tallentamiseen ja lähettämiseen Spiralin on päästävä käsiksi mikrofoniin.";
 "NSPhotoLibraryUsageDescription" = "Tämän avulla voit tallentaa kuvia ja videoita valokuvakirjastoosi.";

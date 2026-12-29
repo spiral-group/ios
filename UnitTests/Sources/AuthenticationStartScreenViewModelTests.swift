@@ -143,6 +143,34 @@ final class AuthenticationStartScreenViewModelTests {
         #expect(components.queryItems?.first { $0.name == "spiral_flow" }?.value == "register")
     }
     
+    /// The answer comes while the start screen shows, and signing up goes on without that invitation.
+    @Test
+    func aDeadInvitationIsSaidWhereThePersonIs() async throws {
+        setAllowedAccountProviders([.generic("company.com")])
+        let link = try #require(SpiralInviteLink(token: "Qz8Hf72Kd91"))
+        PendingInviteRefresh.remember(link, appSettings: appSettings)
+        await setupViewModel()
+        #expect(context.viewState.pendingInvite != nil)
+        #expect(context.viewState.deadInvitation == nil)
+        #expect(context.viewState.leadsWithCreateAccount)
+        
+        let said = deferFulfillment(context.observe(\.viewState.deadInvitation)) { $0?.reason == .usedUp }
+        let resolver = InviteLinkResolverMock()
+        resolver.resolveReturnValue = .success(.exhausted)
+        await PendingInviteRefresh.refresh(link, resolver: resolver, appSettings: appSettings)
+        try await said.fulfill()
+        #expect(context.viewState.leadsWithCreateAccount, "the buttons don't change places under the finger")
+        PendingInviteRefresh.remember(link, appSettings: appSettings) // The same link, tapped again.
+        
+        let deferred = deferFulfillment(viewModel.actions) { $0.isLoginDirectlyWithOAuth }
+        context.send(viewAction: .register)
+        guard case .loginDirectlyWithOAuth(let data, _) = try await deferred.fulfill() else {
+            Issue.record("Expected the OAuth action")
+            return
+        }
+        #expect(!data.url.absoluteString.contains("spiral_invite"))
+    }
+    
     @Test
     func authorizationURLIsUntouchedWithoutAnInvite() async throws {
         setAllowedAccountProviders([.generic("company.com")])

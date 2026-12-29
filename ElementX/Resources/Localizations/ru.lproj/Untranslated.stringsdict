@@ -597,7 +597,7 @@
 			<string>Альбом, %1$d элемента</string>
 		</dict>
 	</dict>
-	<key>screen_agent_detail_verification_banner</key>
+	<key>screen_calls_delete_several_title</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
 		<string>%#@COUNT@</string>
@@ -608,13 +608,33 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>d</string>
 			<key>one</key>
-			<string>%1$d запрос на подтверждение ждёт вас</string>
+			<string>Удалить этот %1$d звонок?</string>
 			<key>few</key>
-			<string>%1$d запроса на подтверждение ждут вас</string>
+			<string>Удалить эти %1$d звонка?</string>
 			<key>many</key>
-			<string>%1$d запросов на подтверждение ждут вас</string>
+			<string>Удалить эти %1$d звонков?</string>
 			<key>other</key>
-			<string>%1$d запроса на подтверждение ждут вас</string>
+			<string>Удалить эти %1$d звонка?</string>
+		</dict>
+	</dict>
+	<key>screen_invite_people_invited_total</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@COUNT@</string>
+		<key>COUNT</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>Пригласили %1$d человека</string>
+			<key>few</key>
+			<string>Пригласили %1$d человек</string>
+			<key>many</key>
+			<string>Пригласили %1$d человек</string>
+			<key>other</key>
+			<string>Пригласили %1$d человека</string>
 		</dict>
 	</dict>
 </dict>

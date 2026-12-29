@@ -20,7 +20,7 @@ final class ToolAIConsentPrompter: ToolAIConsentAsking {
     private let store: AgentsStore
     private let privacyURL: URL
     private let present: @MainActor (ToolAIConsentPrompt?) -> Void
-    private var continuation: CheckedContinuation<Bool, Never>?
+    private var continuation: CheckedContinuation<ToolAIConsentAnswer, Never>?
     /// The sheet up now, so a late dismissal of an earlier one answers nothing.
     private var promptID: UUID?
     /// Its screen went away: nothing is asked again.
@@ -36,18 +36,18 @@ final class ToolAIConsentPrompter: ToolAIConsentAsking {
     }
 
     isolated deinit {
-        continuation?.resume(returning: false)
+        continuation?.resume(returning: .notAsked)
     }
 
-    func askToAllowAI(toolName: String) async -> Bool {
+    func askToAllowAI(toolName: String) async -> ToolAIConsentAnswer {
         // One sheet at a time: an arm already waiting on the person keeps it.
-        guard continuation == nil, !isClosed else { return false }
+        guard continuation == nil, !isClosed else { return .notAsked }
         let viewModel = AIConsentPromptScreenViewModel(store: store, privacyURL: privacyURL, toolName: toolName)
         return await withCheckedContinuation { continuation in
             self.continuation = continuation
             cancellable = viewModel.actionsPublisher.sink { [weak self] action in
                 switch action {
-                case .done(let isAllowed): self?.finish(isAllowed: isAllowed)
+                case .done(let isAllowed): self?.finish(isAllowed ? .allowed : .notNow)
                 }
             }
             let prompt = ToolAIConsentPrompt(viewModel: viewModel)
@@ -56,26 +56,27 @@ final class ToolAIConsentPrompter: ToolAIConsentAsking {
         }
     }
 
-    /// The screen that asks went away: the sheet up answers «Not now», and every later ask is no, with nothing put up.
+    /// The screen that asks went away: the question of the sheet up goes unanswered, and nothing is put up for a later ask.
     /// A 409 that lands after its screen closed would otherwise wait for good on a sheet nobody sees (1.0.4 hardening).
     func close() {
         isClosed = true
-        finish(isAllowed: false)
+        finish(.notAsked)
     }
 
-    /// The sheet `id` went away without an answer: nothing is allowed.
+    /// The sheet `id` went away without an answer. A person can't swipe it away (`interactiveDismissDisabled`), so a route or a
+    /// call took it down, and that is no «Not now».
     func sheetDismissed(id: UUID) {
         guard id == promptID else { return }
-        finish(isAllowed: false)
+        finish(.notAsked)
     }
 
-    private func finish(isAllowed: Bool) {
+    private func finish(_ answer: ToolAIConsentAnswer) {
         guard let continuation else { return }
         self.continuation = nil
         promptID = nil
         cancellable = nil
         present(nil)
-        continuation.resume(returning: isAllowed)
+        continuation.resume(returning: answer)
     }
 }
 

@@ -209,7 +209,7 @@ struct AgentSettingsContractWireTests {
     @Test
     func theHubCarriesTheVisitorsEntries() async throws {
         stub(status: 200, body: Data(#"""
-        {"needs_action":{"approvals":[],"verifications":[]},"activity":[],"unseen_count":2,"visitor_messages":[
+        {"needs_action":{"approvals":[]},"activity":[],"unseen_count":2,"visitor_messages":[
           {"id":"0199d0a1-7c2e-7b44-9a51-3f1e2d4c5b10","kind":"message","agent_id":"\#(Self.agentID)","visitor_mxid":"@bob:spiral.md",
            "room_id":"!bob:spiral.md","body":"Are we on for Friday?","created_at":"2026-10-16T09:00:00Z"},
           {"id":"0199d0a1-7c2e-7b44-9a51-3f1e2d4c5b11","kind":"missed_call","agent_id":"\#(Self.agentID)","visitor_mxid":"@carol:spiral.md",
@@ -229,7 +229,7 @@ struct AgentSettingsContractWireTests {
     @Test
     func aNewerKindDecodesAndIsAGenericRow() async throws {
         stub(status: 200, body: Data(#"""
-        {"needs_action":{"approvals":[],"verifications":[]},"activity":[],"unseen_count":1,"visitor_messages":[
+        {"needs_action":{"approvals":[]},"activity":[],"unseen_count":1,"visitor_messages":[
           {"id":"0199d0a1-7c2e-7b44-9a51-3f1e2d4c5b12","kind":"voicemail","agent_id":"\#(Self.agentID)","visitor_mxid":"@dave:spiral.md",
            "room_id":"!dave:spiral.md","body":"…","created_at":"2026-10-16T07:00:00Z"}]}
         """#.utf8))
@@ -302,21 +302,6 @@ struct AgentSettingsContractWireTests {
             Issue.record("Expected conflict, got \(result)")
             return
         }
-    }
-
-    @Test
-    func anAttachWhilePausedIsItsOwnRefusal() async throws {
-        problem(status: 409, type: "/errors/agent-paused")
-
-        let result = await service.attachVoiceAgent(agentID: Self.agentID,
-                                                    roomID: "!room:spiral.md",
-                                                    params: VoiceAttachParams(translation: nil, recording: false, summary: true, conversation: false))
-
-        guard case .failure(.agentPaused) = result else {
-            Issue.record("Expected agent paused, got \(result)")
-            return
-        }
-        #expect(NativeAgentCenterError(.agentPaused).localizedDescription == UntranslatedL10n.screenNativeCallAgentCenterErrorAgentPaused)
     }
 
     // MARK: - A refused name (1.0.3)

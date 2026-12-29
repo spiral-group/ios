@@ -43,6 +43,7 @@ nonisolated struct AttributedStringBuilder: AttributedStringBuilderProtocol {
     
     private let cacheKey: String
     private let mentionBuilder: MentionBuilderProtocol
+    private let permalinkBuilder: PermalinkBuilder
     /// Whether custom emoticons are rendered as images, which requires a text view that supports
     /// attachments. When `false` they are shown using their fallback text instead (e.g. `:wave:`).
     private let rendersEmoticonsAsImages: Bool
@@ -56,10 +57,11 @@ nonisolated struct AttributedStringBuilder: AttributedStringBuilderProtocol {
         caches.withLock { $0.removeAll() }
     }
     
-    init(cacheKey: String = defaultKey, mentionBuilder: MentionBuilderProtocol, rendersEmoticonsAsImages: Bool = true) {
+    init(cacheKey: String = defaultKey, mentionBuilder: MentionBuilderProtocol, permalinkBuilder: PermalinkBuilder, rendersEmoticonsAsImages: Bool = true) {
         // Emoticons are baked into the cached strings so builders that differ only by this flag mustn't share them.
         self.cacheKey = rendersEmoticonsAsImages ? cacheKey : "\(cacheKey)-plainEmoticons"
         self.mentionBuilder = mentionBuilder
+        self.permalinkBuilder = permalinkBuilder
         self.rendersEmoticonsAsImages = rendersEmoticonsAsImages
     }
     
@@ -389,6 +391,9 @@ nonisolated struct AttributedStringBuilder: AttributedStringBuilderProtocol {
             }
         })
         
+        // AGENT-PLATFORM: every message's links are found here, so the help lines' numbers are too.
+        matches.append(contentsOf: CrisisHelpLines.calls(in: string).map { TextParsingMatch(type: .link(urlString: $0.address), range: $0.range) })
+        
         matches.append(contentsOf: MatrixEntityRegex.allUsersRegex.matches(in: attributedString.string).map { match in
             TextParsingMatch(type: .atRoom, range: match.range)
         })
@@ -421,17 +426,20 @@ nonisolated struct AttributedStringBuilder: AttributedStringBuilderProtocol {
             switch match.type {
             case .atRoom:
                 attributedString.addAttribute(.MatrixAllUsersMention, value: true, range: match.range)
+            case .userID(let userID):
+                if let url = permalinkBuilder.fromUserID(userID) {
+                    attributedString.addAttribute(.link, value: url, range: match.range)
+                }
             case .roomAlias(let alias):
-                if let urlString = try? matrixToRoomAliasPermalink(roomAlias: alias),
-                   let url = URL(string: urlString) {
+                if let url = permalinkBuilder.fromRoomAlias(alias) {
                     attributedString.addAttribute(.link, value: url, range: match.range)
                 }
             case .matrixURI(let uri):
                 if let url = URL(string: uri) {
                     attributedString.addAttribute(.link, value: url, range: match.range)
                 }
-            case .userID, .link:
-                if let url = match.link {
+            case .link(let urlString):
+                if let url = URL(string: urlString) {
                     attributedString.addAttribute(.link, value: url, range: match.range)
                 }
             }
@@ -551,17 +559,6 @@ private nonisolated struct TextParsingMatch {
     
     let type: MatchType
     let range: NSRange
-    
-    var link: URL? {
-        switch type {
-        case .userID(let identifier):
-            return try? URL(string: matrixToUserPermalink(userId: identifier))
-        case .link(let urlString):
-            return URL(string: urlString)
-        default:
-            return nil
-        }
-    }
 }
 
 private nonisolated extension NSMutableAttributedString {

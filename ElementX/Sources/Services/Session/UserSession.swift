@@ -36,6 +36,9 @@ class UserSession: UserSessionProtocol {
     // and stops it on sign-out; no tab owns it.
     let feedStore: FeedStore?
     let platformSync: PlatformSync?
+    let contacts: SpiralContacts? // AGENT-PLATFORM (1.0.5, Brief 0088)
+    let callHistory: CallHistoryService? // AGENT-PLATFORM (1.0.5): the Calls tab
+    let owedAssistantRemovals: OwedAssistantRemovals? // AGENT-PLATFORM (1.0.5): sends what is owed as the session is made
     
     // AGENT-PLATFORM (Brief 0072, ADR-0083)
     let presenceObserverService: PresenceObserverServiceProtocol?
@@ -95,6 +98,11 @@ class UserSession: UserSessionProtocol {
         self.platformSync = platformSync
         agentsStore = platformSync?.agentsStore
         feedStore = platformSync?.feedStore
+        contacts = agentPlatformService.map { SpiralContacts(clientProxy: clientProxy, agentPlatformService: $0) } // AGENT-PLATFORM (1.0.5, Brief 0088)
+        callHistory = SpiralFeatures.callsTab ? CallHistoryService(clientProxy: clientProxy) : nil // AGENT-PLATFORM (1.0.5)
+        owedAssistantRemovals = agentPlatformService.map { // AGENT-PLATFORM (1.0.5)
+            OwedAssistantRemovals(service: $0, clientProxy: clientProxy, accountSettings: userSettings.account)
+        }
         self.presenceObserverService = presenceObserverService
         presenceLane = PresenceLane(clientProxy: clientProxy) // AGENT-PLATFORM (1.0.4)
         self.sharePresenceSettingSync = sharePresenceSettingSync

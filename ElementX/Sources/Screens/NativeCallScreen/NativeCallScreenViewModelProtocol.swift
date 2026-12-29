@@ -35,4 +35,8 @@ protocol NativeCallScreenViewModelProtocol {
     
     /// The callee refused the ring (MSC4310 decline).
     func remoteDeclined()
+
+    /// AGENT-PLATFORM (1.0.5): whether the screen is full screen in front of the person; a failed ring's alert waits
+    /// for a tap only while it is.
+    func setIsFullScreen(_ isFullScreen: Bool)
 }

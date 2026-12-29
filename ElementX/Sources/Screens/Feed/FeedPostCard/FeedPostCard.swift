@@ -56,6 +56,7 @@ struct FeedPostCard: View {
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.openURL) private var openURL
+    @Environment(\.isFeedPostOpenBeside) private var isOpenBeside
 
     /// Brief 0083 (decision 338): in a list the post's text, media and buttons take the column after the avatar, as
     /// Threads and X draw a post. Opened, or at accessibility sizes, they take the whole width.
@@ -96,7 +97,7 @@ struct FeedPostCard: View {
         .onTapGesture { action(.openPost) }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityLabel)
-        .accessibilityAddTraits(.isButton)
+        .accessibilityAddTraits(isOpenBeside ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction { action(.openPost) }
         .accessibilityActions { accessibilityActions }
         .accessibilityIdentifier(A11yIdentifiers.feedScreen.postCard)
@@ -107,7 +108,6 @@ struct FeedPostCard: View {
         Avatars.Size.user(on: .timeline).value + CompoundDesignTokens.space3X
     }
 
-    @ViewBuilder
     private var layout: some View {
         Group {
             if isIndented {
@@ -151,6 +151,10 @@ struct FeedPostCard: View {
     @ViewBuilder
     private var details: some View {
         content
+            // The system gives a small button a finger's height: the name's, 20 points tall, reached 8 into the words under it.
+            // A tap there is the words' own. The menu's own 44 points lie over them (`headerRow`).
+            .contentShape(.rect)
+            .onTapGesture { action(.openPost) }
         if let engagement = model.engagement {
             FeedEngagementBar(engagement: engagement, canShare: model.canShare(isRevealed: isRevealed), showsLikers: showsLikers, action: action)
         }
@@ -168,6 +172,7 @@ struct FeedPostCard: View {
                 FeedPostMenu(engagement: engagement, action: action)
             }
         }
+        .zIndex(1) // The menu's target reaches into the words under it (`details`), which take their own taps.
     }
 
     private func authorButton(@ViewBuilder label: () -> some View) -> some View {
@@ -426,8 +431,8 @@ struct FeedCountSlot: View {
     }
 }
 
-/// Hide and Report behind "…" at the post's top trailing corner (lane I3); its target reaches 12 pt past the glyph,
-/// into the margin.
+/// Hide and Report behind "…" at the post's top trailing corner (lane I3); its target reaches 12 pt past the glyph on
+/// every side: into the margin, and a few points over the end of the first line under it.
 private struct FeedPostMenu: View {
     let engagement: FeedPostCardModel.Engagement
     let action: (FeedPostCardAction) -> Void
@@ -514,7 +519,7 @@ struct FeedNoticeBox: View {
             .foregroundStyle(.compound.textSecondary)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(CompoundDesignTokens.space3X)
-            .background(.compound.bgSubtleSecondary, in: .rect(cornerRadius: SpiralRadius.block))
+            .feedBoxBackground()
     }
 }
 
@@ -541,7 +546,7 @@ private struct FeedSensitiveCover: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(CompoundDesignTokens.space3X)
-        .background(.compound.bgSubtleSecondary, in: .rect(cornerRadius: SpiralRadius.block))
+        .feedBoxBackground()
     }
 }
 

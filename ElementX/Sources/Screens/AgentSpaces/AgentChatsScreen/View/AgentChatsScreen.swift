@@ -69,7 +69,6 @@ struct AgentChatsScreen_Previews: PreviewProvider, TestablePreview, SpiralGatedP
                 return .failure(.serverError(status: 0))
             }
         }
-        service.listVerificationsForAgentAgentIDReturnValue = .success([])
         service.fetchAgentReadModelAgentIDReturnValue = .success(.init(agentID: card.agentID, matrixUserID: card.matrixUserID, displayName: card.displayName,
                                                                        avatarMXC: nil, kind: card.kind, visibility: card.visibility,
                                                                        lifecycleState: card.lifecycleState, organizationID: "org-1",

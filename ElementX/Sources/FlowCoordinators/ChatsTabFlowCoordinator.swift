@@ -18,8 +18,9 @@ enum ChatsTabFlowCoordinatorAction {
     case showCallScreen(roomProxy: JoinedRoomProxyProtocol, isVoiceCall: Bool)
     case showAIConsentSettings // AGENT-PLATFORM (decision 150)
     case showAgentsTab // AGENT-PLATFORM (question 412)
+    case fromProfile(PushedProfileAction) // AGENT-PLATFORM (1.0.5): from a profile inside Start chat's sheet.
     case hideCallScreenOverlay
-    case logout
+    case addAccount
 }
 
 class ChatsTabFlowCoordinator: FlowCoordinatorProtocol {
@@ -45,6 +46,21 @@ class ChatsTabFlowCoordinator: FlowCoordinatorProtocol {
     private var startChatFlowCoordinator: StartChatFlowCoordinator?
     
     private var cancellables = Set<AnyCancellable>()
+    
+    /// AGENT-PLATFORM (1.0.5): a route waiting for a kept sheet to close: one that needs a sheet of its own under the
+    /// chats' ``keptSheet``, any route under the open chat's ``keptSheetOfTheChat``.
+    private var routeWaitingForKeptSheet: WaitingRoute?
+    private struct WaitingRoute { // AGENT-PLATFORM (1.0.5)
+        let id = UUID()
+        let route: AppRoute
+        let animated: Bool
+        /// The sheet it waits for to go.
+        weak var keptSheet: (any CoordinatorProtocol)?
+    }
+    
+    /// AGENT-PLATFORM (1.0.5, hardening): the route being handled, from its first step to its last: it goes on after
+    /// each wait only while it is still this one. Whatever drops a waiting route drops it too (`dropRoutesOnTheirWay`).
+    private var routeOnItsWay: UUID?
     
     private let sidebarNavigationStackCoordinator: NavigationStackCoordinator
     
@@ -82,6 +98,7 @@ class ChatsTabFlowCoordinator: FlowCoordinatorProtocol {
         }
     }
     
+    // periphery:ignore - AGENT-PLATFORM (1.0.5): `ChatOnScreen` answers for every tab; kept for upstream syncs.
     func isDisplayingRoomScreen(withRoomID roomID: String) -> Bool {
         stateMachine.isDisplayingRoomScreen(withRoomID: roomID)
     }
@@ -97,24 +114,61 @@ class ChatsTabFlowCoordinator: FlowCoordinatorProtocol {
     }
     
     func clearRoute(animated: Bool) {
+        dropRoutesOnTheirWay() // AGENT-PLATFORM (1.0.5)
+        // AGENT-PLATFORM (1.0.5): the chat stays with its kept sheet, whose buttons need the chat's flow.
+        if keptSheetOfTheChat != nil {
+            MXLog.info("Leaving the chat open under the sheet it keeps up.")
+            return
+        }
+        if keptSheet == nil { // AGENT-PLATFORM (1.0.5)
+            navigationSplitCoordinator.setSheetCoordinator(nil, animated: animated)
+        }
+        
+        if case .roomDirectorySearchScreen = stateMachine.state {
+            // AGENT-PLATFORM (1.0.2): the cover's dismissal sends the event, so close the cover itself.
+            navigationSplitCoordinator.setFullScreenCoverCoordinator(nil, animated: animated)
+            if case .roomDirectorySearchScreen = stateMachine.state {
+                stateMachine.processEvent(.dismissedRoomDirectorySearchScreen)
+            }
+        }
+        
+        // Last, as the room can only be closed once the state machine is back on the room list.
         roomFlowCoordinator?.clearRoute(animated: animated)
     }
     
     // MARK: - Private
     
     func asyncHandleAppRoute(_ appRoute: AppRoute, animated: Bool) async {
+        // AGENT-PLATFORM (1.0.5): the newest route wins over one waiting, or one still on its way. Under the open chat's
+        // kept sheet every route waits; under the chats' own, one that needs a sheet of its own does.
+        dropRoutesOnTheirWay()
+        if let sheet = keptSheetOfTheChat {
+            MXLog.info("A route waits for the sheet the open chat keeps up to close.")
+            wait(appRoute, animated: animated, for: sheet)
+            return
+        }
+        if let sheet = keptSheet, Self.needsASheetOfItsOwn(appRoute) {
+            MXLog.info("A route waits for the sheet the chats keep up to close.")
+            wait(appRoute, animated: animated, for: sheet)
+            return
+        }
+        
+        let route = UUID() // AGENT-PLATFORM (1.0.5, hardening)
+        routeOnItsWay = route
+        
         showLoadingIndicator(delay: .seconds(0.5))
         defer { hideLoadingIndicator() }
         
         await clearPresentedSheets(animated: animated)
+        guard isStillOnItsWay(route) else { return } // AGENT-PLATFORM (1.0.5, hardening)
         
         switch appRoute {
         case .room(let roomID, let via):
             stateMachine.processEvent(.selectRoom(roomID: roomID, via: via, entryPoint: .room), userInfo: .init(animated: animated))
         case .roomAlias(let alias):
-            switch await userSession.clientProxy.resolveRoomAlias(alias) {
-            case .success(let resolved): await asyncHandleAppRoute(.room(roomID: resolved.roomId, via: resolved.servers), animated: animated)
-            case .failure(let error): showAliasFailure(error) // AGENT-PLATFORM (re-walk R8)
+            // AGENT-PLATFORM (1.0.5, hardening): resolved unless dropped meanwhile (`resolveAlias(_:of:)`).
+            if let resolved = await resolveAlias(alias, of: route) {
+                await asyncHandleAppRoute(.room(roomID: resolved.roomId, via: resolved.servers), animated: animated)
             }
         case .childRoom(let roomID, let via):
             if let roomFlowCoordinator {
@@ -123,9 +177,8 @@ class ChatsTabFlowCoordinator: FlowCoordinatorProtocol {
                 stateMachine.processEvent(.selectRoom(roomID: roomID, via: via, entryPoint: .room), userInfo: .init(animated: animated))
             }
         case .childRoomAlias(let alias):
-            switch await userSession.clientProxy.resolveRoomAlias(alias) {
-            case .success(let resolved): await asyncHandleAppRoute(.childRoom(roomID: resolved.roomId, via: resolved.servers), animated: animated)
-            case .failure(let error): showAliasFailure(error) // AGENT-PLATFORM (re-walk R8)
+            if let resolved = await resolveAlias(alias, of: route) { // AGENT-PLATFORM (1.0.5, hardening)
+                await asyncHandleAppRoute(.childRoom(roomID: resolved.roomId, via: resolved.servers), animated: animated)
             }
             
         case .roomDetails(let roomID):
@@ -147,30 +200,28 @@ class ChatsTabFlowCoordinator: FlowCoordinatorProtocol {
         case .event(let eventID, let roomID, let via):
             stateMachine.processEvent(.selectRoom(roomID: roomID, via: via, entryPoint: .eventID(eventID)), userInfo: .init(animated: animated))
         case .eventOnRoomAlias(let eventID, let alias):
-            switch await userSession.clientProxy.resolveRoomAlias(alias) {
-            case .success(let resolved): await asyncHandleAppRoute(.event(eventID: eventID, roomID: resolved.roomId, via: resolved.servers), animated: animated)
-            case .failure(let error): showAliasFailure(error) // AGENT-PLATFORM (re-walk R8)
+            if let resolved = await resolveAlias(alias, of: route) { // AGENT-PLATFORM (1.0.5, hardening)
+                await asyncHandleAppRoute(.event(eventID: eventID, roomID: resolved.roomId, via: resolved.servers), animated: animated)
             }
             
         case .childEvent:
             roomFlowCoordinator?.handleAppRoute(appRoute, animated: animated)
         case .childEventOnRoomAlias(let eventID, let alias):
-            switch await userSession.clientProxy.resolveRoomAlias(alias) {
-            case .success(let resolved): await asyncHandleAppRoute(.childEvent(eventID: eventID, roomID: resolved.roomId, via: resolved.servers), animated: animated)
-            case .failure(let error): showAliasFailure(error) // AGENT-PLATFORM (re-walk R8)
+            if let resolved = await resolveAlias(alias, of: route) { // AGENT-PLATFORM (1.0.5, hardening)
+                await asyncHandleAppRoute(.childEvent(eventID: eventID, roomID: resolved.roomId, via: resolved.servers), animated: animated)
             }
             
         case .userProfile(let userID):
             stateMachine.processEvent(.showUserProfileScreen(userID: userID), userInfo: .init(animated: animated))
         case .share(let payload):
-            if let roomID = payload.roomID {
-                stateMachine.processEvent(.selectRoom(roomID: roomID,
-                                                      via: [],
-                                                      entryPoint: .share(payload)),
-                                          userInfo: .init(animated: animated))
-            } else {
-                stateMachine.processEvent(.showShareExtensionRoomList(sharePayload: payload), userInfo: .init(animated: animated))
+            guard let roomID = payload.roomID else {
+                fatalError("Shares without a room are handled by the root flow.")
             }
+            
+            stateMachine.processEvent(.selectRoom(roomID: roomID,
+                                                  via: [],
+                                                  entryPoint: .share(payload)),
+                                      userInfo: .init(animated: animated))
         case .transferOwnership(let roomID):
             if case .room(roomID) = stateMachine.state.detailState {
                 roomFlowCoordinator?.handleAppRoute(appRoute, animated: animated)
@@ -183,10 +234,10 @@ class ChatsTabFlowCoordinator: FlowCoordinatorProtocol {
             stateMachine.processEvent(.selectRoom(roomID: roomID, via: [], entryPoint: .catalogTemplate(templateID)),
                                       userInfo: .init(animated: animated))
         case .catalogTemplate(let templateID, nil):
-            await handleCatalogLink(templateID: templateID, animated: animated)
-        case .authentication, .oAuthCallback, .inviteLink, .settings, .call, .search, .aiConsentSettings: // AGENT-PLATFORM: .inviteLink (Brief 0073), .aiConsentSettings (decision 150), no .accountProvisioningLink (Brief 0083 L1b)
+            await handleCatalogLink(templateID: templateID, animated: animated, route: route)
+        case .authentication, .oAuthCallback, .inviteLink, .settings, .call, .search, .aiConsentSettings, .phoneNumberSettings, .refusedCall: // AGENT-PLATFORM: .inviteLink (Brief 0073), .aiConsentSettings (decision 150), no .accountProvisioningLink (0083 L1b)
             break // These routes cannot be handled.
-        case .approvalDetail, .verificationDetail, .publicProfile:
+        case .approvalDetail, .publicProfile:
             break // AGENT-PLATFORM: handled by AgentsTabFlowCoordinator.
         case .feedPost, .feedNotices:
             break // AGENT-PLATFORM: feed (Brief 0082): handled by FeedTabFlowCoordinator.
@@ -194,7 +245,7 @@ class ChatsTabFlowCoordinator: FlowCoordinatorProtocol {
     }
     
     private func clearPresentedSheets(animated: Bool) async {
-        if navigationSplitCoordinator.sheetCoordinator == nil {
+        if navigationSplitCoordinator.sheetCoordinator == nil || keptSheet != nil { // AGENT-PLATFORM (1.0.5)
             return
         }
         
@@ -202,6 +253,132 @@ class ChatsTabFlowCoordinator: FlowCoordinatorProtocol {
         
         // Prevents system crashes when presenting a sheet if another one was already shown
         try? await Task.sleep(for: .seconds(0.25))
+    }
+    
+    /// AGENT-PLATFORM (1.0.5): the tab's own sheet that a route leaves up, as a call does (the rule is
+    /// ``NavigationTabCoordinator/modalRefusesToBeClosedByACall(_:)``): a recovery key, an identity reset or the
+    /// feedback form, opened from the chats. A chat a route opens goes under it. Every other sheet closes as before.
+    private var keptSheet: (any CoordinatorProtocol)? {
+        guard stateMachine.state.keepsItsSheetOverTheRoomList,
+              let sheet = navigationSplitCoordinator.sheetCoordinator,
+              Self.isKept(sheet) else {
+            return nil
+        }
+        return sheet
+    }
+    
+    /// AGENT-PLATFORM (1.0.5): the open chat's (its room flow's, or a space's) sheet that a route leaves up, by the same
+    /// rule as ``keptSheet`` (one rule: what a call leaves up, the operator, 2026-12-21): the identity review while it
+    /// shows the recovery key or the reset, Report a message.
+    /// The chat's flow owns it, so no route runs under it: one that replaced or closed the chat would leave the sheet
+    /// with nothing behind its buttons, and one inside the chat would move what the sheet came from. Every route waits.
+    private var keptSheetOfTheChat: (any CoordinatorProtocol)? {
+        guard case .roomList(detailState: .some) = stateMachine.state,
+              let sheet = navigationSplitCoordinator.sheetCoordinator,
+              Self.isKept(sheet) else {
+            return nil
+        }
+        return sheet
+    }
+    
+    /// AGENT-PLATFORM (1.0.5): a route that presents a sheet of its own, which can't show over a kept one: a profile,
+    /// the catalogue's chat picker or a template's post, a share, the change of owner.
+    private static func needsASheetOfItsOwn(_ appRoute: AppRoute) -> Bool {
+        switch appRoute {
+        case .userProfile, .catalogTemplate, .share, .transferOwnership: true
+        default: false
+        }
+    }
+    
+    /// AGENT-PLATFORM (1.0.5): drops the route waiting for the kept sheet and the route still on its way (closing the
+    /// sheets before it, resolving its alias, reading the catalogue). A newer route to any tab wins over them; a call
+    /// screen coming up and the flow's stop (a switch, a sign-out) end them too. A route on its way when a call is
+    /// answered would otherwise open its chat over the call and send the call to its bar (review 2026-12-21).
+    func dropRoutesOnTheirWay() {
+        routeWaitingForKeptSheet = nil
+        routeOnItsWay = nil
+    }
+    
+    /// AGENT-PLATFORM (1.0.5, hardening): whether `route` is still the one on its way, after a wait.
+    private func isStillOnItsWay(_ route: UUID) -> Bool {
+        guard routeOnItsWay == route else {
+            MXLog.info("Dropping a route: a newer route, a call screen or the flow's stop came while it was on its way.")
+            return false
+        }
+        return true
+    }
+    
+    /// AGENT-PLATFORM (1.0.5, hardening): the room an alias route names; `nil` when it can't be resolved, which is said,
+    /// or when the route was dropped while it resolved.
+    private func resolveAlias(_ alias: String, of route: UUID) async -> ResolvedRoomAlias? {
+        let result = await userSession.clientProxy.resolveRoomAlias(alias)
+        guard isStillOnItsWay(route) else { return nil }
+        switch result {
+        case .success(let resolved):
+            return resolved
+        case .failure(let error):
+            showAliasFailure(error) // AGENT-PLATFORM (re-walk R8)
+            return nil
+        }
+    }
+    
+    /// AGENT-PLATFORM (1.0.5): `appRoute` waits, the only one that does, until `sheet` is no longer the split's sheet.
+    private func wait(_ appRoute: AppRoute, animated: Bool, for sheet: any CoordinatorProtocol) {
+        let waiting = WaitingRoute(route: appRoute, animated: animated, keptSheet: sheet)
+        routeWaitingForKeptSheet = waiting
+        watchKeptSheet(for: waiting.id)
+    }
+    
+    /// AGENT-PLATFORM (1.0.5): watches the split's sheet while the route `waitingID` waits for its kept sheet to go,
+    /// however it goes (its own button, a swipe where allowed, its flow's end), or to stop being kept (the review back
+    /// on its chooser). A newer route, or a drop, ends the watch.
+    private func watchKeptSheet(for waitingID: UUID) {
+        withObservationTracking {
+            if let sheet = navigationSplitCoordinator.sheetCoordinator {
+                _ = Self.isKept(sheet)
+            }
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self, let waiting = routeWaitingForKeptSheet, waiting.id == waitingID else { return }
+                if let sheet = waiting.keptSheet, navigationSplitCoordinator.sheetCoordinator === sheet, Self.isKept(sheet) {
+                    watchKeptSheet(for: waitingID) // Still up, still kept.
+                } else {
+                    handleRouteWaitingForKeptSheet()
+                }
+            }
+        }
+    }
+    
+    private static func isKept(_ sheet: any CoordinatorProtocol) -> Bool {
+        NavigationTabCoordinator<UserSessionFlowCoordinator.HomeTab>.modalRefusesToBeClosedByACall(sheet)
+    }
+    
+    /// AGENT-PLATFORM (1.0.5): the route that waited, once the kept sheet is gone. It comes a moment later, so the
+    /// sheet's dismissal is over before another presents (as `clearPresentedSheets` waits), unless a newer route or a
+    /// `clearRoute` came meanwhile. It waits again if a kept sheet is up by then.
+    private func handleRouteWaitingForKeptSheet() {
+        guard let waiting = routeWaitingForKeptSheet else { return }
+        Task { [weak self] in // AGENT-PLATFORM (1.0.5, hardening): a flow stopped meanwhile isn't kept for it.
+            try? await Task.sleep(for: .seconds(0.25))
+            guard let self, routeWaitingForKeptSheet?.id == waiting.id else { return }
+            MXLog.info("The kept sheet closed, handling the route that waited for it.")
+            await asyncHandleAppRoute(waiting.route, animated: waiting.animated)
+        }
+    }
+    
+    /// AGENT-PLATFORM (1.0.5): a chat (or a space) that ended itself, left or banned from under a sheet it presented,
+    /// takes that sheet with it: its buttons would do nothing, and a route waiting for it would wait for ever. On the
+    /// room list the split's sheet can only be the chat's; under the chats' own sheet states it is theirs, and stays.
+    private func closeTheSheetOfAnEndedChat(from fromState: ChatsTabFlowCoordinatorStateMachine.State) {
+        guard case .roomList = fromState, navigationSplitCoordinator.sheetCoordinator != nil else { return }
+        MXLog.info("Closing the sheet of a chat that ended.")
+        navigationSplitCoordinator.setSheetCoordinator(nil)
+    }
+    
+    /// AGENT-PLATFORM (1.0.5): closes `sheet` only while it is the one up, as `closeSpiralIdentityReview` does.
+    private func closeSheet(_ sheet: NavigationStackCoordinator?) {
+        guard let sheet, navigationSplitCoordinator.sheetCoordinator === sheet else { return }
+        navigationSplitCoordinator.setSheetCoordinator(nil)
     }
     
     // swiftlint:disable:next function_body_length // AGENT-PLATFORM: Spiral's routes on top of upstream's.
@@ -215,15 +392,18 @@ class ChatsTabFlowCoordinator: FlowCoordinatorProtocol {
             switch (context.fromState, context.event, context.toState) {
             case (.initial, .start, .roomList):
                 presentHomeScreen()
-            case(.roomList(let detailState), .selectRoom(let roomID, let via, let entryPoint), .roomList):
-                handleSelectRoomTransition(roomID: roomID, via: via, entryPoint: entryPoint, detailState: detailState, animated: animated)
-            case(.roomList, .deselectRoom, .roomList):
+            // AGENT-PLATFORM (1.0.5): also under a kept sheet (`keepsItsSheetOverTheRoomList`), whose state follows the chat.
+            case(let fromState, .selectRoom(let roomID, let via, let entryPoint), _) where fromState.keepsTheRoomList:
+                handleSelectRoomTransition(roomID: roomID, via: via, entryPoint: entryPoint, detailState: fromState.detailState, animated: animated)
+            case(let fromState, .deselectRoom, _) where fromState.keepsTheRoomList:
+                closeTheSheetOfAnEndedChat(from: fromState) // AGENT-PLATFORM (1.0.5)
                 dismissRoomFlow(animated: animated)
                 
-            case(.roomList, .startSpaceFlow, .roomList):
+            case(let fromState, .startSpaceFlow, _) where fromState.keepsTheRoomList:
                 guard let spaceRoomListProxy = userInfo?.spaceRoomListProxy else { fatalError("A space room list proxy is required.") }
                 startSpaceFlow(spaceRoomListProxy: spaceRoomListProxy, animated: animated)
-            case (.roomList, .finishedSpaceFlow, .roomList):
+            case (let fromState, .finishedSpaceFlow, _) where fromState.keepsTheRoomList:
+                closeTheSheetOfAnEndedChat(from: fromState) // AGENT-PLATFORM (1.0.5)
                 dismissSpaceFlow(animated: animated)
                 
             case (.roomList, .feedbackScreen, .feedbackScreen):
@@ -284,23 +464,11 @@ class ChatsTabFlowCoordinator: FlowCoordinatorProtocol {
             case (.transferOwnershipScreen, .dismissedTransferOwnershipScreen, .roomList):
                 break
                 
-            case (.roomList(let roomListSelectedRoomID), .showShareExtensionRoomList, .shareExtensionRoomList(let sharePayload)):
-                Task {
-                    if roomListSelectedRoomID != nil {
-                        self.clearRoute(animated: animated)
-                        try? await Task.sleep(for: .seconds(1.5))
-                    }
-                    
-                    self.presentRoomSelectionScreen(sharePayload: sharePayload, animated: animated)
-                }
-            case (.shareExtensionRoomList, .dismissedShareExtensionRoomList, .roomList):
-                dismissRoomSelectionScreen()
-                
-            // AGENT-PLATFORM (decision 111): the share picker's shape, for a catalogue link.
+            // AGENT-PLATFORM (decision 111): Spiral's chat picker, for a catalogue link.
             case (.roomList(let roomListSelectedRoomID), .showCatalogRoomList, .catalogRoomList(let templateID)):
                 presentCatalogRoomSelectionScreen(templateID: templateID, clearingRoom: roomListSelectedRoomID != nil, animated: animated)
             case (.catalogRoomList, .dismissedCatalogRoomList, .roomList):
-                dismissRoomSelectionScreen()
+                navigationSplitCoordinator.setSheetCoordinator(nil)
                 
             default:
                 fatalError("Unknown transition: \(context)")
@@ -308,16 +476,15 @@ class ChatsTabFlowCoordinator: FlowCoordinatorProtocol {
         }
         
         stateMachine.addTransitionHandler { [weak self] context in
-            switch context.toState {
-            case .roomList(detailState: .room(let detailStateRoomID)):
+            guard context.toState.keepsTheRoomList else { return } // AGENT-PLATFORM (1.0.5): a kept sheet's states too
+            switch context.toState.detailState {
+            case .room(let detailStateRoomID):
                 self?.selectedRoomSubject.send(detailStateRoomID)
-            case .roomList(detailState: .space):
+            case .space:
                 // We don't show joined spaces in the room list yet so clear the selected room when accepting a space invite.
                 self?.selectedRoomSubject.send(nil)
-            case .roomList(detailState: nil):
+            case nil:
                 self?.selectedRoomSubject.send(nil)
-            default:
-                break
             }
         }
         
@@ -442,8 +609,8 @@ class ChatsTabFlowCoordinator: FlowCoordinatorProtocol {
                     stateMachine.processEvent(.startEncryptionResetFlow)
                 case .presentStartChatScreen:
                     stateMachine.processEvent(.startStartChatFlow)
-                case .logout:
-                    actionsSubject.send(.logout)
+                case .addAccount:
+                    actionsSubject.send(.addAccount)
                 case .presentDeclineAndBlock(let userID, let roomID):
                     stateMachine.processEvent(.presentDeclineAndBlockScreen(userID: userID, roomID: roomID))
                 case .transferOwnership(let roomIdentifier):
@@ -465,16 +632,18 @@ class ChatsTabFlowCoordinator: FlowCoordinatorProtocol {
         let navigationStackCoordinator = NavigationStackCoordinator()
         let coordinator = ReportRoomScreenCoordinator(parameters: .init(roomProxy: roomProxy,
                                                                         userIndicatorController: flowParameters.userIndicatorController))
-        coordinator.actionsPublisher.sink { [weak self] action in
+        coordinator.actionsPublisher.sink { [weak self, weak navigationStackCoordinator] action in
             guard let self else { return }
             switch action {
             case .dismiss(let shouldLeaveRoom):
+                closeSheet(navigationStackCoordinator) // AGENT-PLATFORM (1.0.5): its own, not whatever is up
+                // AGENT-PLATFORM (1.0.5): after the form's close, which puts the state back on the room list; while
+                // the form's own state was up the check never matched, and the left room's chat beside it stayed.
                 if shouldLeaveRoom,
                    case .roomList(detailState: .room(let detailStateRoomID)) = stateMachine.state,
                    detailStateRoomID == roomID {
                     clearRoute(animated: true)
                 }
-                navigationSplitCoordinator.setSheetCoordinator(nil)
             }
         }
         .store(in: &cancellables)
@@ -491,12 +660,19 @@ class ChatsTabFlowCoordinator: FlowCoordinatorProtocol {
                                                                              clientProxy: userSession.clientProxy,
                                                                              userIndicatorController: flowParameters.userIndicatorController,
                                                                              agentsStore: userSession.agentsStore))
-        coordinator.actionsPublisher.sink { [weak self] action in
+        coordinator.actionsPublisher.sink { [weak self, weak stackCoordinator] action in
             guard let self else { return }
             
             switch action {
-            case .dismiss:
-                navigationSplitCoordinator.setSheetCoordinator(nil)
+            case .dismiss(let hasDeclined):
+                closeSheet(stackCoordinator) // AGENT-PLATFORM (1.0.5): its own, not whatever is up
+                // AGENT-PLATFORM (1.0.5): the declined invite's preview beside the list goes, as Report the room's
+                // left chat does.
+                if hasDeclined,
+                   case .roomList(detailState: .room(let detailStateRoomID)) = stateMachine.state,
+                   detailStateRoomID == roomID {
+                    clearRoute(animated: true)
+                }
             }
         }
         .store(in: &cancellables)
@@ -680,6 +856,9 @@ class ChatsTabFlowCoordinator: FlowCoordinatorProtocol {
                 case .showUserProfile(let userID): // AGENT-PLATFORM (Brief 0073).
                     navigationSplitCoordinator.setSheetCoordinator(nil)
                     handleAppRoute(.userProfile(userID: userID), animated: true)
+                case .fromProfile(let action): // AGENT-PLATFORM (1.0.5): the chat or the call shows under the sheet.
+                    navigationSplitCoordinator.setSheetCoordinator(nil)
+                    actionsSubject.send(.fromProfile(action))
                 }
             }
             .store(in: &cancellables)
@@ -701,11 +880,11 @@ class ChatsTabFlowCoordinator: FlowCoordinatorProtocol {
                                                                             isModallyPresented: true)
         
         let coordinator = userSession.userHooks.recoveryKeyScreenHook.makeCoordinator(parameters: parameters, isCheckingKey: false)
-        coordinator.actions.sink { [weak self] action in
+        coordinator.actions.sink { [weak self, weak sheetNavigationStackCoordinator] action in
             guard let self else { return }
             switch action {
             case .complete:
-                navigationSplitCoordinator.setSheetCoordinator(nil)
+                closeSheet(sheetNavigationStackCoordinator) // AGENT-PLATFORM (1.0.5): its own, not whatever is up
             }
         }
         .store(in: &cancellables)
@@ -726,13 +905,13 @@ class ChatsTabFlowCoordinator: FlowCoordinatorProtocol {
                                                                   windowManger: flowParameters.windowManager)
         
         let coordinator = EncryptionResetFlowCoordinator(parameters: parameters)
-        coordinator.actionsPublisher.sink { [weak self] action in
+        coordinator.actionsPublisher.sink { [weak self, weak sheetNavigationStackCoordinator] action in
             guard let self else { return }
             switch action {
             case .resetComplete:
-                navigationSplitCoordinator.setSheetCoordinator(nil)
+                closeSheet(sheetNavigationStackCoordinator) // AGENT-PLATFORM (1.0.5): its own, not whatever is up
             case .cancel:
-                navigationSplitCoordinator.setSheetCoordinator(nil)
+                closeSheet(sheetNavigationStackCoordinator) // AGENT-PLATFORM (1.0.5)
             case .logoutWithoutConfirmation:
                 // Signing out is only offered when resetting is the user's only option, which can't be the case when started from here.
                 MXLog.error("Unexpected sign out request from the encryption reset flow.")
@@ -864,57 +1043,14 @@ class ChatsTabFlowCoordinator: FlowCoordinatorProtocol {
         return true
     }
     
-    // MARK: Sharing
-    
-    private func presentRoomSelectionScreen(sharePayload: ShareExtensionPayload, animated: Bool) {
-        let roomSummaryProvider = userSession.clientProxy.alternateRoomSummaryProvider
-        
-        let stackCoordinator = NavigationStackCoordinator()
-        
-        let coordinator = RoomSelectionScreenCoordinator(parameters: .init(userSession: userSession,
-                                                                           roomSummaryProvider: roomSummaryProvider))
-        
-        coordinator.actionsPublisher.sink { [weak self] action in
-            guard let self else { return }
-            
-            switch action {
-            case .dismiss:
-                navigationSplitCoordinator.setSheetCoordinator(nil)
-            case .confirm(let roomID):
-                let sharePayload = switch sharePayload {
-                case .mediaFiles(_, let mediaFiles):
-                    ShareExtensionPayload.mediaFiles(roomID: roomID, mediaFiles: mediaFiles)
-                case .text(_, let text):
-                    ShareExtensionPayload.text(roomID: roomID, text: text)
-                }
-                
-                navigationSplitCoordinator.setSheetCoordinator(nil)
-                
-                stateMachine.processEvent(.selectRoom(roomID: roomID,
-                                                      via: [],
-                                                      entryPoint: .share(sharePayload)),
-                                          userInfo: .init(animated: animated))
-            }
-        }
-        .store(in: &cancellables)
-        
-        stackCoordinator.setRootCoordinator(coordinator)
-        
-        navigationSplitCoordinator.setSheetCoordinator(stackCoordinator, animated: animated) { [weak self] in
-            self?.stateMachine.processEvent(.dismissedShareExtensionRoomList)
-        }
-    }
-    
-    private func dismissRoomSelectionScreen() {
-        navigationSplitCoordinator.setSheetCoordinator(nil)
-    }
-    
     // MARK: Catalogue links (AGENT-PLATFORM, decision 111)
     
     /// A template the catalogue has asks which chat it goes to; one it
     /// doesn't have, or that this build can't run, says so and asks nothing.
-    private func handleCatalogLink(templateID: String, animated: Bool) async {
-        switch await SpiralAppCatalog.resolve(templateID, from: flowParameters.userSession.userSettings.app.interactiveCatalogURL) {
+    private func handleCatalogLink(templateID: String, animated: Bool, route: UUID) async {
+        let resolved = await SpiralAppCatalog.resolve(templateID, from: flowParameters.userSession.userSettings.app.interactiveCatalogURL)
+        guard isStillOnItsWay(route) else { return } // AGENT-PLATFORM (1.0.5, hardening)
+        switch resolved {
         case .template:
             stateMachine.processEvent(.showCatalogRoomList(templateID: templateID), userInfo: .init(animated: animated))
         case .needsNewerApp:
@@ -929,7 +1065,7 @@ class ChatsTabFlowCoordinator: FlowCoordinatorProtocol {
         }
     }
     
-    /// As the share picker does, a chat on screen is closed first.
+    /// A chat on screen is closed first, as Element's share picker did.
     private func presentCatalogRoomSelectionScreen(templateID: String, clearingRoom: Bool, animated: Bool) {
         Task {
             if clearingRoom {
@@ -942,9 +1078,9 @@ class ChatsTabFlowCoordinator: FlowCoordinatorProtocol {
     
     private func presentCatalogRoomSelectionScreen(templateID: String, animated: Bool) {
         let stackCoordinator = NavigationStackCoordinator()
-        let coordinator = RoomSelectionScreenCoordinator(parameters: .init(userSession: userSession,
-                                                                           roomSummaryProvider: userSession.clientProxy.alternateRoomSummaryProvider,
-                                                                           confirmTitle: L10n.actionContinue))
+        let coordinator = SpiralChatPickerScreenCoordinator(parameters: .init(userSession: userSession,
+                                                                              roomSummaryProvider: userSession.clientProxy.alternateRoomSummaryProvider,
+                                                                              confirmTitle: L10n.actionContinue))
         
         coordinator.actionsPublisher.sink { [weak self] action in
             guard let self else { return }

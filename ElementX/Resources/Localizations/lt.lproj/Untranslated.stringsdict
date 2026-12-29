@@ -537,7 +537,7 @@
 			<string>Įrankiai pakeisti %1$d kartų</string>
 		</dict>
 	</dict>
-	<key>screen_agent_detail_verification_banner</key>
+	<key>screen_calls_delete_several_title</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
 		<string>%#@COUNT@</string>
@@ -548,13 +548,33 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>d</string>
 			<key>one</key>
-			<string>%1$d patvirtinimo prašymas laukia jūsų</string>
+			<string>Ištrinti %1$d skambutį?</string>
 			<key>few</key>
-			<string>%1$d patvirtinimo prašymai laukia jūsų</string>
+			<string>Ištrinti šiuos %1$d skambučius?</string>
 			<key>many</key>
-			<string>%1$d patvirtinimo prašymo laukia jūsų</string>
+			<string>Ištrinti %1$d skambučio?</string>
 			<key>other</key>
-			<string>%1$d patvirtinimo prašymų laukia jūsų</string>
+			<string>Ištrinti šiuos %1$d skambučių?</string>
+		</dict>
+	</dict>
+	<key>screen_invite_people_invited_total</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@COUNT@</string>
+		<key>COUNT</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>Pakviestas %1$d žmogus</string>
+			<key>few</key>
+			<string>Pakviesti %1$d žmonės</string>
+			<key>many</key>
+			<string>Pakviesta %1$d žmogaus</string>
+			<key>other</key>
+			<string>Pakviesta %1$d žmonių</string>
 		</dict>
 	</dict>
 </dict>

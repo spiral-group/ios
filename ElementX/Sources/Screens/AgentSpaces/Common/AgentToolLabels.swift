@@ -56,7 +56,7 @@ nonisolated enum AgentToolTrigger {
 
     private static func join(_ parts: String?...) -> String? {
         let parts = parts.compactMap(\.self)
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+        return parts.isEmpty ? nil : parts.joined(separator: .listSeparator)
     }
 }
 

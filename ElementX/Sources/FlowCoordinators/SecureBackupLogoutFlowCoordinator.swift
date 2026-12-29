@@ -20,6 +20,7 @@ struct SecureBackupLogoutFlowCoordinatorParameters {
     let userIndicatorController: UserIndicatorControllerProtocol
     let navigationStackCoordinator: NavigationStackCoordinator
     let mode: SecureBackupLogoutConfirmationScreenViewMode
+    let namesAccount: Bool // AGENT-PLATFORM (1.0.5): the phone has several accounts, so the screen says which signs out.
 }
 
 /// Asks the user about the recovery key they'll need after removing their only verified device, and lets them create a new one.
@@ -28,6 +29,7 @@ class SecureBackupLogoutFlowCoordinator: FlowCoordinatorProtocol {
     private let userIndicatorController: UserIndicatorControllerProtocol
     private let navigationStackCoordinator: NavigationStackCoordinator
     private let mode: SecureBackupLogoutConfirmationScreenViewMode
+    private let namesAccount: Bool // AGENT-PLATFORM (1.0.5)
     
     enum State: StateType {
         /// The state machine hasn't started.
@@ -63,6 +65,7 @@ class SecureBackupLogoutFlowCoordinator: FlowCoordinatorProtocol {
         userIndicatorController = parameters.userIndicatorController
         navigationStackCoordinator = parameters.navigationStackCoordinator
         mode = parameters.mode
+        namesAccount = parameters.namesAccount
         
         stateMachine = .init(state: .initial)
         configureStateMachine()
@@ -116,7 +119,10 @@ class SecureBackupLogoutFlowCoordinator: FlowCoordinatorProtocol {
         let coordinator = SecureBackupLogoutConfirmationScreenCoordinator(parameters: .init(secureBackupController: userSession.clientProxy.secureBackupController,
                                                                                             homeserverReachabilityPublisher: userSession.clientProxy.homeserverReachabilityPublisher,
                                                                                             learnMoreURL: userSession.userSettings.app.encryptionURL,
-                                                                                            mode: mode))
+                                                                                            mode: mode,
+                                                                                            // AGENT-PLATFORM (1.0.5)
+                                                                                            accountPublisher: namesAccount ? userSession.clientProxy.userProfilePublisher : nil,
+                                                                                            mediaProvider: userSession.mediaProvider))
         
         coordinator.actions
             .sink { [weak self] action in

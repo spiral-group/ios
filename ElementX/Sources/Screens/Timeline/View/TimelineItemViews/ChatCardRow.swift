@@ -60,6 +60,8 @@ struct ChatCardRow<Content: View>: View {
     /// A logo that may only appear in its own colours (Google's G, 1.0.4), drawn on a white disc instead of `icon`.
     var brandMark: Image?
     var isCritical = false
+    /// A spinner in the disc, in the glyph's place, while what the card stands for starts.
+    var isWorking = false
     /// In a group, who a card that isn't yours came from.
     var sender: TimelineItemSender?
     let title: String
@@ -101,6 +103,14 @@ struct ChatCardRow<Content: View>: View {
         } else {
             glyph
                 .foregroundStyle(glyphColor)
+                .opacity(isWorking ? 0 : 1)
+                .overlay {
+                    if isWorking {
+                        ProgressView()
+                            .controlSize(.small)
+                            .tint(glyphColor)
+                    }
+                }
         }
     }
     

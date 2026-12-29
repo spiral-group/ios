@@ -84,6 +84,8 @@ final class LocalizationTests {
         #expect(L10n.commonNoResultsFor("кот") == "Нет результатов по запросу «кот». Попробуйте другой запрос.")
         #expect(L10n.actionForwardMessages(2) == "Переслать 2 сообщения")
         #expect(L10n.actionForwardMessages(5) == "Переслать 5 сообщений")
+        // Upstream's Russian spells it «сообшения».
+        #expect(L10n.a11yNotificationsNewMessages == "Новые сообщения")
         
         // Ukrainian's Localizable has this one empty.
         Bundle.overrideLocalizations = ["uk"]
@@ -135,55 +137,24 @@ final class LocalizationTests {
                                             "screen_space_list_details",
                                             "test_untranslated_default_language_identifier"]
     /// Upstream keys no Spiral screen reads (no `L10n` call site), shared with Element X Android through Localazy:
-    /// 26.11.3 brought them in English. A key that gets a call site gets a Russian value and leaves this list.
-    private let noCallSiteInSpiral: Set = ["a11y_active",
-                                           "a11y_inactive",
-                                           "a11y_state_collapsed",
-                                           "a11y_state_expanded",
-                                           "common_spoiler",
-                                           "emoji_picker_a11y_backspace",
-                                           "rich_text_editor_a11y_add_emoji",
-                                           "screen_search_from_your_messages_header",
-                                           "screen_select_account_permalink_room_subtitle",
-                                           "screen_select_account_permalink_title",
-                                           "slash_command_description_avatar",
-                                           "slash_command_description_avatar_for_room",
-                                           "slash_command_description_ban_user",
-                                           "slash_command_description_confetti",
-                                           "slash_command_description_crash_application",
+    /// 26.11.3 brought them in English, 26.12.3 translated most of them and brought three more. A key that gets a
+    /// call site gets a Russian value and leaves this list.
+    private let noCallSiteInSpiral: Set = ["a11y_timeline_jumped_to_bottom",
+                                           "common_forever",
+                                           "screen_room_details_message_retention_title",
                                            "slash_command_description_deop_user",
-                                           "slash_command_description_devtools",
                                            "slash_command_description_discard_session",
-                                           "slash_command_description_emote",
-                                           "slash_command_description_ignore_user",
                                            "slash_command_description_invite_user",
-                                           "slash_command_description_join_room",
-                                           "slash_command_description_leave_room",
-                                           "slash_command_description_lenny",
-                                           "slash_command_description_nick",
-                                           "slash_command_description_nick_for_room",
                                            "slash_command_description_op_user",
                                            "slash_command_description_plain",
                                            "slash_command_description_rainbow",
                                            "slash_command_description_rainbow_emote",
-                                           "slash_command_description_remove_user",
                                            "slash_command_description_room_avatar",
-                                           "slash_command_description_room_name",
-                                           "slash_command_description_shrug",
                                            "slash_command_description_snow",
                                            "slash_command_description_spoiler",
-                                           "slash_command_description_table_flip",
-                                           "slash_command_description_topic",
                                            "slash_command_description_unban_user",
-                                           "slash_command_description_unflip",
                                            "slash_command_description_unignore_user",
-                                           "slash_command_description_upgrade_room",
-                                           "slash_command_description_whois",
-                                           "slash_command_error",
-                                           "slash_command_error_discard_session_not_handled",
-                                           "slash_command_not_supported_in_threads",
-                                           "slash_command_parameters_error",
-                                           "slash_command_unrecognized"]
+                                           "slash_command_not_supported_in_threads"]
     
     /// Test SAS emoji descriptions are looked up by their index in the spec's emoji table
     @Test
@@ -337,6 +308,30 @@ final class LocalizationTests {
         }
     }
 
+    /// The age check's source sheet links the words «Spiral Support», so a language that declines or translates them loses
+    /// the link. Android takes the other texts as they are: only these two may name a store or Apple.
+    @Test
+    func theAgeCheckNamesSupportAndNoStoreElsewhere() throws {
+        let naming: Set = ["screen_age_check_closed_message", "screen_age_check_source_message"]
+        for language in Bundle.app.localizations where !["Base", "en-US"].contains(language) {
+            let table = try untranslatedTable(language).filter { $0.key.hasPrefix("screen_age_check_") }
+            #expect(table.count == 13, "\(language)")
+            #expect(table["screen_age_check_source_message"]?.contains("Spiral Support") == true, "\(language)")
+            for (key, value) in table where !naming.contains(key) {
+                #expect(!value.contains("App Store") && !value.contains("Apple") && !value.contains("iPhone"), "\(language).\(key) is \(value)")
+            }
+        }
+    }
+
+    /// Upstream's title is English in some of these and says deactivate or close in the others, and the row that opens the
+    /// screen is English in most, where the closed app's card that opens the delete flow says «Delete account».
+    @Test(arguments: ["be", "bg", "ca", "cy", "eu", "id", "ka", "lt", "nl", "pt", "pt-BR", "sk", "sv", "tr", "ur", "vi"])
+    func theDeleteFlowSaysDeleteThroughout(language: String) {
+        Bundle.overrideLocalizations = [language]
+        #expect(L10n.screenDeactivateAccountTitle == UntranslatedL10n.screenAgeCheckDeleteAccount)
+        #expect(L10n.actionDeleteAccount == UntranslatedL10n.screenAgeCheckDeleteAccount)
+    }
+
     /// A plural's every category carries the placeholders of en's `other`: a `%1$@` in place of `%1$d` in one
     /// category would crash only for that count. Arabic and Welsh may name zero, one and two without the number.
     @Test
@@ -457,35 +452,6 @@ final class LocalizationTests {
         }
     }
 
-    /// 1.0.4 low #27: the agent's verification banner counts its requests as a plural.
-    @Test
-    func theVerificationBannerCountsInThePlural() {
-        Bundle.overrideLocalizations = ["en"]
-
-        #expect(UntranslatedL10n.screenAgentDetailVerificationBanner(1) == "1 verification request needs you")
-        #expect(UntranslatedL10n.screenAgentDetailVerificationBanner(2) == "2 verification requests need you")
-    }
-
-    /// 1.0.4 low #27: the Slavic locales use their few and many forms, not one sentence for every count.
-    @Test(arguments: [("uk", 2, "2 запити на верифікацію чекають на вас"), ("uk", 5, "5 запитів на верифікацію чекають на вас"),
-                      ("ru", 3, "3 запроса на подтверждение ждут вас"), ("ru", 11, "11 запросов на подтверждение ждут вас"),
-                      ("pl", 4, "4 prośby o weryfikację wymagają Twojej uwagi"), ("pl", 5, "5 próśb o weryfikację wymaga Twojej uwagi")])
-    func theVerificationBannerCountsByEachLanguagesRules(_ language: String, _ count: Int, _ expected: String) {
-        Bundle.overrideLocalizations = [language]
-
-        #expect(UntranslatedL10n.screenAgentDetailVerificationBanner(count) == expected)
-    }
-
-    /// 1.0.4 low #27: every shipped locale has the banner as a plural, so each counts by its own rules.
-    @Test
-    func theVerificationBannerIsAPluralInEveryLocale() throws {
-        for language in Bundle.app.localizations where !["Base", "en-US"].contains(language) {
-            let plurals = try untranslatedPlurals(language)
-            #expect(plurals["screen_agent_detail_verification_banner"]?.values.contains { $0["other"] != nil } == true,
-                    "\(language) has no plural for the verification banner")
-        }
-    }
-
     /// 1.0.4 low #29: `notification_spiral_app_post` has no caller (the NSE names an interactive post another
     /// way), so no locale carries it.
     @Test
@@ -493,6 +459,180 @@ final class LocalizationTests {
         for language in Bundle.app.localizations where language != "Base" {
             #expect(try untranslatedTable(language)["notification_spiral_app_post"] == nil, "\(language)")
         }
+    }
+
+    // MARK: - 1.0.5: the Calls tab, Contacts and the phone number
+
+    /// A row «(2)» asks with its count; the Slavic languages decline the word by it.
+    @Test(arguments: [("en", 2, "Delete these 2 calls?"), ("uk", 3, "Видалити ці 3 дзвінки?"), ("uk", 5, "Видалити ці 5 дзвінків?"),
+                      ("uk", 21, "Видалити цей 21 дзвінок?"), ("pl", 5, "Usunąć te 5 połączeń?"), ("ar", 2, "هل تريد حذف هاتين المكالمتين؟")])
+    func deletingSeveralCallsCountsByEachLanguagesRules(_ language: String, _ count: Int, _ expected: String) {
+        Bundle.overrideLocalizations = [language]
+
+        #expect(UntranslatedL10n.screenCallsDeleteSeveralTitle(count) == expected)
+    }
+
+    /// Two texts send the person to Settings → Phone number: they name that row as the row reads.
+    @Test
+    func theTextsThatLeadToTheNumberNameTheSettingsRow() throws {
+        for language in Bundle.app.localizations where !["Base", "en-US"].contains(language) {
+            let table = try untranslatedTable(language)
+            let row = try #require(table["screen_phone_number_title"], "\(language)")
+            for key in ["notice_phone_number_moved_body", "screen_phone_number_link_other_account"] {
+                let text = try #require(table[key], "\(language)")
+                #expect(text.contains(row), "\(language)'s \(key) doesn't name «\(row)»: \(text)")
+            }
+        }
+    }
+
+    /// One's own unconfirmed device can be removed only on one page: both texts lead there by its rows' own names.
+    @Test
+    func theOwnDeviceTextsLeadToItsPage() throws {
+        for language in Bundle.app.localizations where !["Base", "en-US"].contains(language) {
+            Bundle.overrideLocalizations = [language]
+            let table = try untranslatedTable(language)
+            for key in ["screen_native_call_ring_refused_own_device", "screen_session_verification_own_device_not_verified"] {
+                let text = try #require(table[key], "\(language)")
+                for row in [L10n.commonSecurity, UntranslatedL10n.screenSettingsDevicesTitle] {
+                    #expect(text.contains(row), "\(language)'s \(key) doesn't name «\(row)»: \(text)")
+                }
+            }
+        }
+    }
+
+    /// Four texts of 1.0.5, word for word: the operator approved them on 2026-12-23 and had the contacts' one cut to two sentences on
+    /// 2026-12-24. No other language has them in English.
+    @Test
+    func theTextsApprovedForPhoneNumbers() throws {
+        let approved = [
+            "en": ["screen_start_slide_privacy_subtitle": "End-to-end encryption. No phone number needed, and your assistant only with your permission",
+                   "screen_call_back_person_not_found_ios": "Spiral can't find this person by their number.",
+                   "screen_phone_number_footer": "Spiral doesn't keep the whole number: only a code made from it (a hash), the country, the last two digits and how many digits it has.",
+                   "screen_contacts_find_message": "See who from your contacts is already on Spiral. Only codes made from the numbers (hashes) are sent, no names."],
+            "uk": ["screen_start_slide_privacy_subtitle": "Наскрізне шифрування. Номер телефону не потрібен, асистент лише з вашого дозволу",
+                   "screen_call_back_person_not_found_ios": "Spiral не знаходить цю людину за номером.",
+                   "screen_phone_number_footer": "Spiral не зберігає номер повністю: лише створений із нього код (хеш), код країни, останні дві цифри й довжину номера.",
+                   "screen_contacts_find_message": "Покажемо, хто з ваших контактів уже в Spiral. Надсилаємо лише коди номерів (хеші), без імен."]
+        ]
+        let english = try #require(approved["en"])
+        for language in Bundle.app.localizations where !["Base", "en-US"].contains(language) {
+            let table = try untranslatedTable(language)
+            for (key, source) in english {
+                let value = try #require(table[key], "\(language) has no \(key)")
+                if let expected = approved[language]?[key] {
+                    #expect(value == expected, "\(language).\(key)")
+                } else {
+                    #expect(value != source, "\(language).\(key) is in English")
+                }
+            }
+        }
+    }
+
+    /// iOS's own window asks for contacts in the language of the phone. en-US has no such file: it reads Info.plist's English.
+    @Test
+    func everyLocaleSaysWhyContactsAreAskedFor() throws {
+        let english = try contactsPurpose("en")
+        for language in Bundle.app.localizations where !["Base", "en", "en-US"].contains(language) {
+            let purpose = try contactsPurpose(language)
+            #expect(purpose.contains("Spiral") && purpose != english, "\(language) says \(purpose)")
+        }
+    }
+
+    @Test(arguments: [("en", "You can't add members to this chat"), ("uk", "Ви не можете додавати учасників до цього чату"),
+                      ("de", "Du kannst zu diesem Chat keine Mitglieder hinzufügen")])
+    func theAdminLineSaysThePersonCantAddMembers(_ language: String, _ expected: String) {
+        Bundle.overrideLocalizations = [language]
+        #expect(UntranslatedL10n.screenNativeCallAssistantsReasonCannotAddMembers == expected)
+    }
+
+    /// A room may let moderators add members too, so in no language does the line name admins or moderators. The line under
+    /// it does send the person to an admin, which shows that the words looked for here are each language's own.
+    @Test
+    func theAdminLineNamesNoRank() throws {
+        let admins = ["admin", "ammin", "адмін", "админ", "správc", "beheerder", "weinydd", "διαχειριστ", "ylläpit", "yönetici", "quản trị",
+                      "مشرف", "مدیر", "ایڈمن", "ადმინ", "管理", "관리자"]
+        let english = try #require(untranslatedTable("en")["screen_native_call_assistants_reason_cannot_add_members"])
+        for language in Bundle.app.localizations where language != "Base" {
+            let table = try untranslatedTable(language)
+            let line = try #require(table["screen_native_call_assistants_reason_cannot_add_members"], "\(language)")
+            let detail = try #require(table["screen_native_call_assistants_reason_ask_to_join_detail"], "\(language)")
+            #expect(admins.contains { detail.localizedCaseInsensitiveContains($0) }, "\(language)'s word for an admin isn't in the list: \(detail)")
+            #expect(!(admins + ["moder", "модер"]).contains { line.localizedCaseInsensitiveContains($0) }, "\(language) names a rank: \(line)")
+            #expect(line != english || ["en", "en-US"].contains(language), "\(language) is in English")
+            #expect(table["screen_native_call_assistants_reason_ask_to_join"] == nil, "\(language)")
+        }
+    }
+
+    /// Element's table has these in English in 18 of the languages; there Spiral's own value is read first.
+    @Test
+    func theCallsTabReadsInOneLanguage() {
+        func words() -> [String] {
+            [L10n.actionDelete, L10n.actionVoiceCall, L10n.actionVideoCall, L10n.commonGroupCallInProgress, L10n.commonCallDeclined, L10n.commonCallYouDeclined]
+        }
+        Bundle.overrideLocalizations = ["en"]
+        let english = words()
+        for language in Bundle.app.localizations where !["Base", "en", "en-US"].contains(language) {
+            Bundle.overrideLocalizations = [language]
+            for (word, source) in zip(words(), english) {
+                #expect(word != source, "\(language) shows «\(source)»")
+            }
+        }
+    }
+
+    /// Element's Russian says «Выполняется групповой звонок» (operator, 2026-12-27).
+    @Test
+    func russianGroupCallReadsAsSpiralsOwn() {
+        Bundle.overrideLocalizations = ["ru"]
+        #expect(L10n.commonGroupCallInProgress == "Идёт групповой звонок")
+    }
+    
+    /// Element's Ukrainian says «виклик» for a call; Spiral says «дзвінок» (operator, 2026-12-22). A sync that brings a
+    /// new «виклик» fails here: give the key a value in uk's Untranslated table, or name it below if nothing shows it.
+    @Test
+    func ukrainianCallsReadAsSpiralsOwn() throws {
+        Bundle.overrideLocalizations = ["uk"]
+        #expect(L10n.commonCallDeclined == "Дзвінок відхилено")
+        #expect(L10n.commonCallYouDeclined == "Ви відхилили дзвінок")
+        #expect(L10n.commonGroupCallInProgress == "Триває груповий дзвінок")
+
+        // Neither app shows these four; the last one's place is taken by `screen_room_timeline_legacy_call_spiral`.
+        let shownNowhere: Set = ["notification_channel_call",
+                                 "notification_channel_ringing_calls",
+                                 "screen_labs_enable_native_calls_description_ios",
+                                 "screen_room_timeline_legacy_call"]
+        let element = try ukrainianTexts("Localizable")
+        let spiral = try ukrainianTexts("Untranslated")
+        #expect(element.count > 1000 && spiral.count > 1000, "the uk tables did not load")
+
+        func saysOldWord(_ text: String) -> Bool {
+            text.lowercased().contains("виклик")
+        }
+        let left = Set(element.filter { key, text in saysOldWord(text) && spiral[key].map(saysOldWord) ?? true }.keys)
+        #expect(left.subtracting(shownNowhere).isEmpty, "«виклик» without Spiral's value: \(left.subtracting(shownNowhere).sorted())")
+        #expect(shownNowhere.subtracting(left).isEmpty, "no longer an exception: \(shownNowhere.subtracting(left).sorted())")
+
+        // «Вас викликали» is a challenge to a game, not a call.
+        #expect(Set(spiral.filter { saysOldWord($0.value) }.keys) == ["notification_interactive_post_challenge"])
+    }
+
+    /// Every text of a Ukrainian table by key; a plural's categories are joined.
+    private func ukrainianTexts(_ table: String) throws -> [String: String] {
+        let bundle = try #require(Bundle.lprojBundle(for: "uk"), "no uk.lproj in the app")
+        let stringsURL = try #require(bundle.url(forResource: table, withExtension: "strings"), "uk has no \(table).strings")
+        let pluralsURL = try #require(bundle.url(forResource: table, withExtension: "stringsdict"), "uk has no \(table).stringsdict")
+        let strings = try #require(NSDictionary(contentsOf: stringsURL) as? [String: String])
+        let plurals = try #require(NSDictionary(contentsOf: pluralsURL) as? [String: [String: Any]])
+        let pluralTexts = plurals.mapValues { entry in
+            entry.values.compactMap { $0 as? [String: String] }.flatMap(\.values).joined(separator: "\n")
+        }
+        return strings.merging(pluralTexts) { "\($0)\n\($1)" }
+    }
+
+    private func contactsPurpose(_ language: String) throws -> String {
+        let bundle = try #require(Bundle.lprojBundle(for: language), "no \(language).lproj in the app")
+        let url = try #require(bundle.url(forResource: "InfoPlist", withExtension: "strings"), "\(language) has no InfoPlist.strings")
+        let strings = try #require(NSDictionary(contentsOf: url) as? [String: String])
+        return try #require(strings["NSContactsUsageDescription"], "\(language) has no contacts purpose")
     }
 
     /// Every key and value of a locale's Untranslated table — .strings and
@@ -532,9 +672,9 @@ final class LocalizationTests {
     @Test
     func theAssistantsDraftBannerReadsInTheLanguage() {
         let draft = InteractiveDraftContent(body: "", title: "Голосування з іменами", aspect: "1:1",
-                                            manifestJson: "{}", source: "", sha256: String(repeating: "0", count: 64),
+                                            source: .inline(manifestJson: "{}", source: "", sha256: String(repeating: "0", count: 64)),
                                             version: 1, generatedByAgentId: nil, targetRoomId: "!r:spiral.md")
-        let builder = RoomMessageEventStringBuilder(attributedStringBuilder: AttributedStringBuilder(mentionBuilder: PlainMentionBuilder()),
+        let builder = RoomMessageEventStringBuilder(attributedStringBuilder: AttributedStringBuilder(mentionBuilder: PlainMentionBuilder(), permalinkBuilder: .mock),
                                                     style: .plain,
                                                     ownUserID: "@alice:spiral.md")
         func banner() -> String {

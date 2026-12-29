@@ -52,6 +52,10 @@ class CallKitService: NSObject, CallKitServiceProtocol, PKPushRegistryDelegate, 
         /// AGENT-PLATFORM (1.0.4, multi-account iOS-3): or the account that
         /// placed a call here; `nil` when the screen didn't say.
         var receiverID: String?
+        /// AGENT-PLATFORM (1.0.5, ring end): who rang and when; `nil` for a call placed here.
+        var ringOrigin: RingOrigin?
+        /// AGENT-PLATFORM (1.0.5): whom it is with, found at its first report and carried.
+        let person: CallKitPerson
 
         /// Whether this call is of another account than `userID`. An account
         /// not known is taken for the same one, as before 1.0.4.
@@ -74,6 +78,8 @@ class CallKitService: NSObject, CallKitServiceProtocol, PKPushRegistryDelegate, 
     private let audio: NativeCallAudioControlling
     /// AGENT-PLATFORM (1.0.4): where a ring's Recents entry is recorded, for its account.
     private let roomRouting: CallKitRoomRouting
+    /// AGENT-PLATFORM (1.0.5): who of the phone book a call is with, while they are in it.
+    private let people: CallKitPeople
     /// Where the missed-call notification goes. `nil` only in a test process
     /// that did not inject one — a real center would post actual banners from
     /// unit tests, and an un-configured mock crashes by design.
@@ -174,6 +180,11 @@ class CallKitService: NSObject, CallKitServiceProtocol, PKPushRegistryDelegate, 
     /// The declines sent and not answered yet, so a sign-out can wait for
     /// them before the session's token is revoked.
     private var declinesInFlight = [UUID: Task<Void, Never>]()
+    /// AGENT-PLATFORM (1.0.5, direct decline): how long the ring in the slot still rings, for its decline's tries.
+    private var incomingRingWindow: (callKitID: UUID, remaining: () -> Duration)?
+    /// AGENT-PLATFORM (1.0.5, direct decline): the newest ring's server time per room, rooms in the order they rang.
+    private var newestRingTimes = [String: UInt64]()
+    private var ringTimeRooms = [String]()
 
     /// Counts the sign-outs: a kept ring's offer that suspended across one is
     /// over.
@@ -219,11 +230,6 @@ class CallKitService: NSObject, CallKitServiceProtocol, PKPushRegistryDelegate, 
     /// Calls whose screen has stopped and whose teardown has not landed yet
     /// (`markCallEnding`): over for the app, still CallKit's (review item 8).
     private var endingCallKitIDs = Set<UUID>()
-
-    /// Whether this device's call in `roomID` has a screen that is stopping.
-    private func hasEndingCall(inRoomID roomID: String) -> Bool {
-        [ongoingCallID, heldCallID].contains { $0?.roomID == roomID && notEnding($0) == nil }
-    }
 
     /// `callID` unless its screen is stopping.
     private func notEnding(_ callID: CallID?) -> CallID? {
@@ -392,7 +398,8 @@ class CallKitService: NSObject, CallKitServiceProtocol, PKPushRegistryDelegate, 
          timeProvider: TimeProvider? = nil,
          audio: NativeCallAudioControlling? = nil,
          notificationCenter: UserNotificationCenterProtocol? = nil,
-         roomRouting: CallKitRoomRouting = .standard) {
+         roomRouting: CallKitRoomRouting = .standard,
+         phoneBookCallers: PhoneBookCallers = .system) { // AGENT-PLATFORM (1.0.5)
         pushRegistry = PKPushRegistry(queue: nil)
         self.roomRouting = roomRouting
         self.callController = callController
@@ -407,10 +414,12 @@ class CallKitService: NSObject, CallKitServiceProtocol, PKPushRegistryDelegate, 
         if let callProvider {
             self.callProvider = callProvider
         } else {
-            self.callProvider = CXProvider(configuration: Self.makeProviderConfiguration())
+            self.callProvider = CXProvider(configuration: Self.makeProviderConfiguration(takesPhoneNumbers: roomRouting.matchedCalls.takesPhoneNumbers))
         }
+        people = CallKitPeople(callers: phoneBookCallers, matchedCalls: roomRouting.matchedCalls, provider: self.callProvider) // AGENT-PLATFORM (1.0.5)
 
         super.init()
+        people.numberTakenBack = { [weak self] in self?.reportNumberTakenBack(from: $0) } // AGENT-PLATFORM (1.0.5)
 
         pushRegistry.delegate = self
         pushRegistry.desiredPushTypes = [.voIP]
@@ -418,7 +427,9 @@ class CallKitService: NSObject, CallKitServiceProtocol, PKPushRegistryDelegate, 
         self.callProvider.setDelegate(self, queue: nil)
     }
 
-    static func makeProviderConfiguration() -> CXProviderConfiguration {
+    /// AGENT-PLATFORM (1.0.5): `takesPhoneNumbers` offers Spiral on the card of every contact with a number, whoever they are, so
+    /// only while the phone book found somebody (`CallKitPeople`).
+    static func makeProviderConfiguration(takesPhoneNumbers: Bool = false) -> CXProviderConfiguration {
         let configuration = CXProviderConfiguration()
         configuration.supportsVideo = true
         configuration.includesCallsInRecents = true
@@ -426,7 +437,7 @@ class CallKitService: NSObject, CallKitServiceProtocol, PKPushRegistryDelegate, 
         configuration.iconTemplateImageData = Asset.Images.callkitLogo.image.pngData()
 
         // https://stackoverflow.com/a/46077628/730924
-        configuration.supportedHandleTypes = [.generic]
+        configuration.supportedHandleTypes = takesPhoneNumbers ? [.generic, .phoneNumber] : [.generic] // AGENT-PLATFORM (1.0.5)
 
         return configuration
     }
@@ -436,7 +447,8 @@ class CallKitService: NSObject, CallKitServiceProtocol, PKPushRegistryDelegate, 
                           roomDisplayName: String,
                           isVoiceCall: Bool,
                           callKitID screenCallKitID: UUID? = nil,
-                          userID: String? = nil) async -> UUID? {
+                          userID: String? = nil,
+                          personID: String? = nil) async -> UUID? {
         // The accepted in-app ring's screen registering; its watcher may
         // have retired the ring already (follow-up L1).
         let acceptedRing = takeAcceptedInAppRing(forRoomID: roomID)
@@ -482,7 +494,8 @@ class CallKitService: NSObject, CallKitServiceProtocol, PKPushRegistryDelegate, 
                                                       rtcNotificationID: nil,
                                                       isVoiceCall: isVoiceCall,
                                                       ringDisplayName: roomDisplayName,
-                                                      receiverID: userID)
+                                                      receiverID: userID,
+                                                      person: people.person(personID, of: userID)) // AGENT-PLATFORM (1.0.5)
 
         // Read before the ring leaves its slot, which drops the record.
         let callKitRefusedTheRing = matchingIncomingCallID.map { ringsCallKitRefused.remove($0.callKitID) != nil } ?? false
@@ -547,8 +560,9 @@ class CallKitService: NSObject, CallKitServiceProtocol, PKPushRegistryDelegate, 
     /// The registration's CallKit call, started: an outgoing call, or a ring
     /// CallKit refused (`isAnswer`), which rang as incoming already.
     private func startInCallKit(_ callID: CallID, roomID: String, roomDisplayName: String, isAnswer: Bool) async {
-        let handle = recentsHandle(roomID, of: callID.receiverID)
+        let handle = callHandle(of: callID) // AGENT-PLATFORM (1.0.5): as the contact's, if they are one.
         let startCallAction = CXStartCallAction(call: callID.callKitID, handle: handle)
+        startCallAction.contactIdentifier = callID.person.caller?.contactID // AGENT-PLATFORM (1.0.5)
         // Slice 5: a video call is declared as one, so the system UI,
         // Recents and the lock screen agree with what the call is.
         startCallAction.isVideo = !callID.isVoiceCall
@@ -561,7 +575,7 @@ class CallKitService: NSObject, CallKitServiceProtocol, PKPushRegistryDelegate, 
             // declaring support lets iOS drive hold for call waiting
             // instead of tearing the call down.
             update.supportsHolding = holdingOffered(for: callID) // AGENT-PLATFORM (1.0.4)
-            update.localizedCallerName = roomDisplayName
+            update.localizedCallerName = callID.person.caller?.name ?? roomDisplayName
             update.remoteHandle = handle
             callProvider.reportCall(with: callID.callKitID, updated: update)
             // The transport is up but the peer has not answered: report the
@@ -580,6 +594,7 @@ class CallKitService: NSObject, CallKitServiceProtocol, PKPushRegistryDelegate, 
                                             roomDisplayName: roomDisplayName,
                                             isVoiceCall: callID.isVoiceCall,
                                             receiverID: callID.receiverID,
+                                            person: callID.person,
                                             direction: .outgoing)
             }
         } catch {
@@ -595,8 +610,8 @@ class CallKitService: NSObject, CallKitServiceProtocol, PKPushRegistryDelegate, 
         let update = CXCallUpdate()
         update.hasVideo = !callID.isVoiceCall
         update.supportsHolding = holdingOffered(for: callID) // AGENT-PLATFORM (1.0.4)
-        update.localizedCallerName = roomDisplayName
-        update.remoteHandle = recentsHandle(roomID, of: callID.receiverID)
+        update.localizedCallerName = callID.person.caller?.name ?? roomDisplayName
+        update.remoteHandle = callHandle(of: callID) // AGENT-PLATFORM (1.0.5): as the contact's, if they are one.
         callProvider.reportCall(with: callID.callKitID, updated: update)
     }
 
@@ -764,8 +779,8 @@ class CallKitService: NSObject, CallKitServiceProtocol, PKPushRegistryDelegate, 
         let update = CXCallUpdate()
         update.hasVideo = hasVideo
         update.supportsHolding = holdingOffered(for: ongoingCallID) // AGENT-PLATFORM (1.0.4)
-        update.localizedCallerName = ongoingCallDisplayName
-        update.remoteHandle = recentsHandle(ongoingCallID.roomID, of: ongoingCallID.receiverID)
+        update.localizedCallerName = ongoingCallID.person.caller?.name ?? ongoingCallDisplayName
+        update.remoteHandle = callHandle(of: ongoingCallID) // AGENT-PLATFORM (1.0.5): as the contact's, if they are one.
         callProvider.reportCall(with: ongoingCallID.callKitID, updated: update)
     }
 
@@ -818,6 +833,8 @@ class CallKitService: NSObject, CallKitServiceProtocol, PKPushRegistryDelegate, 
         /// The account the NSE received the call's notification for.
         let receiverID: String
         let isVoiceCall: Bool
+        /// AGENT-PLATFORM (1.0.5, ring end): when the ring's notification was sent, by the server's clock, in ms.
+        let rtcNotifyTimestamp: UInt64
 
         /// What the ring is called everywhere the user sees it: the person
         /// for a DM (the room name IS their name there), "Group — Person"
@@ -840,27 +857,22 @@ class CallKitService: NSObject, CallKitServiceProtocol, PKPushRegistryDelegate, 
         init?(payload: PKPushPayload) {
             let dictionary = payload.dictionaryPayload
 
-            guard let roomID = dictionary[CallKitNotificationKey.roomID.rawValue] as? String else {
-                MXLog.error("Something went wrong, missing room identifier for incoming voip call: \(payload)")
-                assertionFailure("Incoming voip push is missing the room identifier")
+            // AGENT-PLATFORM (1.0.5): one rule for what a ring's push must carry, so a test can hold it.
+            if let missing = CallKitService.missingRingKey(in: dictionary) {
+                // The missing key only: the payload carries the caller's and the room's names, and the log can be mailed to support.
+                MXLog.error("Something went wrong, an incoming voip push is missing \(missing.rawValue)")
+                assertionFailure("Incoming voip push is missing \(missing.rawValue)")
                 return nil
             }
-            guard let rtcNotificationID = dictionary[CallKitNotificationKey.rtcNotifyEventID.rawValue] as? String else {
-                MXLog.error("Something went wrong, missing rtc notification event identifier for incoming voip call: \(payload)")
-                assertionFailure("Incoming voip push is missing the rtc notification event identifier")
-                return nil
-            }
-            guard let receiverID = dictionary[CallKitNotificationKey.receiverID.rawValue] as? String else {
-                MXLog.error("Something went wrong, missing receiver for incoming voip call: \(payload)")
-                assertionFailure("Incoming voip push is missing the receiver")
-                return nil
+            guard let roomID = dictionary[CallKitNotificationKey.roomID.rawValue] as? String,
+                  let rtcNotificationID = dictionary[CallKitNotificationKey.rtcNotifyEventID.rawValue] as? String,
+                  let receiverID = dictionary[CallKitNotificationKey.receiverID.rawValue] as? String,
+                  let rtcNotifyTimestamp = CallKitService.ringTimestamp(in: dictionary),
+                  let remainingRingSeconds = dictionary[CallKitNotificationKey.remainingRingSeconds.rawValue] as? Int else {
+                return nil // `missingRingKey` checked each of them.
             }
             self.receiverID = receiverID
-            guard let remainingRingSeconds = dictionary[CallKitNotificationKey.remainingRingSeconds.rawValue] as? Int else {
-                MXLog.error("Something went wrong, missing ring duration for incoming voip call: \(payload)")
-                assertionFailure("Incoming voip push is missing the ring duration")
-                return nil
-            }
+            self.rtcNotifyTimestamp = rtcNotifyTimestamp
 
             let roomDisplayName = dictionary[CallKitNotificationKey.roomDisplayName.rawValue] as? String
 
@@ -886,6 +898,7 @@ class CallKitService: NSObject, CallKitServiceProtocol, PKPushRegistryDelegate, 
             reportImmediatelyEndedCall(reason: .failed, completion: completion)
             return
         }
+        noteRingTime(of: push) // AGENT-PLATFORM (1.0.5, direct decline)
 
         let roomID = push.roomID
         let roomDisplayName = push.roomDisplayName
@@ -900,7 +913,7 @@ class CallKitService: NSObject, CallKitServiceProtocol, PKPushRegistryDelegate, 
         if knowsRing(push.rtcNotificationID) {
             MXLog.warning("Duplicate push for a ring this device knows in room \(roomID); reporting it as handled")
             reportImmediatelyEndedCall(reason: .answeredElsewhere,
-                                       callerInfo: (handle: recentsHandleValue(roomID, of: push.receiverID), name: roomDisplayName),
+                                       callerInfo: callerInfo(of: push, else: roomID, name: roomDisplayName),
                                        completion: completion)
             return
         }
@@ -921,14 +934,14 @@ class CallKitService: NSObject, CallKitServiceProtocol, PKPushRegistryDelegate, 
                 // the Phone app folds the two into one Recents entry should
                 // it ring later; CallKit has no per-call Recents switch.
                 reportImmediatelyEndedCall(reason: .answeredElsewhere,
-                                           callerInfo: (handle: recentsHandleValue(push.callerID, of: push.receiverID), name: push.ringDisplayName),
+                                           callerInfo: callerInfo(of: push, else: push.callerID, name: push.ringDisplayName),
                                            completion: completion)
                 return
             }
             if !isAwaitingScreen {
                 MXLog.warning("Call already ongoing for room \(roomID), reporting the push as handled")
                 reportImmediatelyEndedCall(reason: .answeredElsewhere,
-                                           callerInfo: (handle: recentsHandleValue(roomID, of: push.receiverID), name: roomDisplayName),
+                                           callerInfo: callerInfo(of: push, else: roomID, name: roomDisplayName),
                                            completion: completion)
                 return
             }
@@ -954,9 +967,9 @@ class CallKitService: NSObject, CallKitServiceProtocol, PKPushRegistryDelegate, 
             // any `incomingCallID` at this point is a DIFFERENT call the user
             // can still answer — an expired push must not destroy its timer,
             // room observer and decline listener as collateral.
-            postMissedCallNotification(roomID: roomID, displayName: push.ringDisplayName, receiverID: push.receiverID)
             reportImmediatelyEndedCall(reason: .unanswered,
-                                       callerInfo: (handle: recentsHandleValue(roomID, of: push.receiverID), name: roomDisplayName),
+                                       missed: push,
+                                       callerInfo: callerInfo(of: push, else: roomID, name: roomDisplayName),
                                        completion: completion)
             return
         }
@@ -1306,11 +1319,7 @@ class CallKitService: NSObject, CallKitServiceProtocol, PKPushRegistryDelegate, 
         if let roomID, let heldCallID, heldCallID.roomID == roomID {
             MXLog.info("Tearing down the held call in \(roomID)")
             if sendEndCallAction {
-                callController.request(CXTransaction(action: CXEndCallAction(call: heldCallID.callKitID))) { error in
-                    if let error {
-                        MXLog.error("Failed transaction with error: \(error)")
-                    }
-                }
+                endInCallKit(heldCallID.callKitID)
             }
             // In the in-app ring's tap→adoption window the parked call still
             // sits in the active slot too; a dead call must not stay there
@@ -1349,23 +1358,14 @@ class CallKitService: NSObject, CallKitServiceProtocol, PKPushRegistryDelegate, 
         if roomID == nil, let heldCallID {
             MXLog.info("Unscoped teardown: ending the held call in \(heldCallID.roomID) too")
             if sendEndCallAction {
-                callController.request(CXTransaction(action: CXEndCallAction(call: heldCallID.callKitID))) { error in
-                    if let error {
-                        MXLog.error("Failed transaction with error: \(error)")
-                    }
-                }
+                endInCallKit(heldCallID.callKitID)
             }
             actionsSubject.send(.endCall(roomID: heldCallID.roomID))
             setHeld(nil, name: nil)
         }
 
         if sendEndCallAction, let ongoingCallID {
-            let transaction = CXTransaction(action: CXEndCallAction(call: ongoingCallID.callKitID))
-            callController.request(transaction) { error in
-                if let error {
-                    MXLog.error("Failed transaction with error: \(error)")
-                }
-            }
+            endInCallKit(ongoingCallID.callKitID)
         }
 
         // The session that took its own claim is gone by now (the screen tears
@@ -1390,9 +1390,11 @@ class CallKitService: NSObject, CallKitServiceProtocol, PKPushRegistryDelegate, 
     /// terminates the app with `NSInternalInconsistencyException`. On early-return paths we report
     /// a call and immediately end it. `callerInfo` names the call after the room so the brief
     /// system UI and the Recents entry show the room rather than "Unknown", and the entry can be
-    /// tapped to call back.
+    /// tapped to call back. AGENT-PLATFORM (1.0.5): it is a contact's own (`callerInfo(of:else:name:)`).
+    /// AGENT-PLATFORM (1.0.5): `missed` is a ring the person is told they missed, unless CallKit says that its caller is blocked.
     private func reportImmediatelyEndedCall(reason: CXCallEndedReason,
-                                            callerInfo: (handle: String, name: String?)? = nil,
+                                            missed push: IncomingCallPush? = nil,
+                                            callerInfo: (handle: CXHandle, name: String?)? = nil,
                                             completion: @escaping () -> Void) {
         let callID = UUID()
         let update = CXCallUpdate()
@@ -1400,7 +1402,7 @@ class CallKitService: NSObject, CallKitServiceProtocol, PKPushRegistryDelegate, 
 
         if let callerInfo {
             update.localizedCallerName = callerInfo.name
-            update.remoteHandle = .init(type: .generic, value: callerInfo.handle)
+            update.remoteHandle = callerInfo.handle
         }
 
         // CallKit invokes the completion on a background queue, so hop back to the main actor
@@ -1413,20 +1415,12 @@ class CallKitService: NSObject, CallKitServiceProtocol, PKPushRegistryDelegate, 
 
             Task { @MainActor in
                 self?.callProvider.reportCall(with: callID, endedAt: nil, reason: reason)
+                if let push, !CallKitPeople.isCallerBlocked(error) { // AGENT-PLATFORM (1.0.5)
+                    self?.postMissedCallNotification(roomID: push.roomID, displayName: push.ringDisplayName, receiverID: push.receiverID)
+                }
                 mainActorCompletion()
             }
         }
-    }
-
-    private func sendDeclineCallEvent(_ incomingCallID: CallID, through clientProxy: ClientProxyProtocol) async {
-        guard let rtcNotificationID = incomingCallID.rtcNotificationID else { return }
-
-        guard case let .joined(roomProxy) = await clientProxy.roomForIdentifier(incomingCallID.roomID) else {
-            MXLog.warning("Failed to fetch a joined room for the incoming call.")
-            return
-        }
-
-        _ = await roomProxy.declineCall(notificationID: rtcNotificationID)
     }
 
     private func observeIncomingCall() async {
@@ -1463,33 +1457,9 @@ class CallKitService: NSObject, CallKitServiceProtocol, PKPushRegistryDelegate, 
 
         roomProxy.subscribeToRoomInfoUpdates()
 
-        incomingCallRoomInfoCancellable = roomProxy
-            .infoPublisher
-            .compactMap { ($0.hasRoomCall, $0.activeRoomCallParticipants) }
-            .removeDuplicates { $0 == $1 }
-            .drop { hasRoomCall, _ in
-                // Filter all updates before hasRoomCall becomes `true`. Then we can correctly
-                // detect its change to `false` to stop ringing when the caller hangs up.
-                !hasRoomCall
-            }
-            .sink { [weak self] hasOngoingCall, activeRoomCallParticipants in
-                guard let self else { return }
-
-                if !hasOngoingCall {
-                    MXLog.info("Call cancelled by remote")
-                    reportEndedCall(incomingCallID: incomingCallID, reason: .remoteEnded)
-                } else if activeRoomCallParticipants.contains(roomProxy.ownUserID) { // AGENT-PLATFORM (1.0.4, ring spend)
-                    if hasEndingCall(inRoomID: incomingCallID.roomID) {
-                        // While this device's call in the room is ending, its
-                        // own membership lingers until the leave syncs back:
-                        // only another of the user's devices answers.
-                        Task { [weak self] in await self?.endRingIfAnotherDeviceAnswered(incomingCallID, in: roomProxy) }
-                    } else {
-                        MXLog.info("Call answered elsewhere")
-                        reportEndedCall(incomingCallID: incomingCallID, reason: .answeredElsewhere)
-                    }
-                }
-            }
+        // AGENT-PLATFORM (1.0.5, ring end): upstream dropped every update until the room showed a call, so a call over
+        // before the watch started was never seen ending; the watch reads the ring's own facts too (`watchCall`).
+        incomingCallRoomInfoCancellable = watchCall(of: incomingCallID, in: roomProxy)
         // AGENT-PLATFORM (1.0.4, ring spend): the room's state can end the ring as the watch starts.
         guard keepsWatching(incomingCallID) else { return }
 
@@ -1503,7 +1473,8 @@ class CallKitService: NSObject, CallKitServiceProtocol, PKPushRegistryDelegate, 
         let listener: CallDeclineListener = SDKListener.onMainActor { [weak self] senderID in
             guard let self else { return }
 
-            MXLog.debug("Call declined event received from \(senderID)")
+            // AGENT-PLATFORM (1.0.5): never from whom; an MXID stays out of the call's log.
+            MXLog.debug("Call declined event received")
 
             if senderID == roomProxy.ownUserID {
                 // Stop ringing!
@@ -1518,20 +1489,6 @@ class CallKitService: NSObject, CallKitServiceProtocol, PKPushRegistryDelegate, 
         }
 
         declineListenerHandle = handle
-    }
-
-    /// The room's call has a membership of the user's from another device.
-    /// This device's own, which lingers while its call there ends, is told
-    /// apart by its device ID, not by the user's (residual of the redial round).
-    private func endRingIfAnotherDeviceAnswered(_ incomingCallID: CallID, in roomProxy: JoinedRoomProxyProtocol) async {
-        guard let ownDeviceID = clientProxy(for: incomingCallID.receiverID)?.deviceID,
-              case let .success(session) = roomProxy.matrixRTCSession(),
-              case let .success(memberships) = await session.memberships(),
-              memberships.contains(where: { $0.userID == roomProxy.ownUserID && $0.deviceID != ownDeviceID }) else { return }
-        // The read suspends: the ring may have been answered here, or replaced.
-        guard self.incomingCallID?.callKitID == incomingCallID.callKitID else { return }
-        MXLog.info("Call answered on another device")
-        reportEndedCall(incomingCallID: incomingCallID, reason: .answeredElsewhere)
     }
 
     private func reportEndedCall(incomingCallID: CallID, reason: CXCallEndedReason) {
@@ -1608,6 +1565,7 @@ class CallKitService: NSObject, CallKitServiceProtocol, PKPushRegistryDelegate, 
                                        roomDisplayName: String,
                                        isVoiceCall: Bool,
                                        receiverID: String?,
+                                       person: CallKitPerson,
                                        direction: INInteractionDirection) async {
         await donateCallInteraction(roomID: roomID,
                                     callerID: roomID,
@@ -1615,6 +1573,7 @@ class CallKitService: NSObject, CallKitServiceProtocol, PKPushRegistryDelegate, 
                                     callerAvatarData: nil,
                                     isVoiceCall: isVoiceCall,
                                     receiverID: receiverID,
+                                    person: person,
                                     direction: direction)
     }
 
@@ -1625,9 +1584,12 @@ class CallKitService: NSObject, CallKitServiceProtocol, PKPushRegistryDelegate, 
                                        callerAvatarData: Data?,
                                        isVoiceCall: Bool,
                                        receiverID: String?,
+                                       person callPerson: CallKitPerson,
                                        direction: INInteractionDirection) async {
         guard !ProcessInfo.isRunningTests else { return }
 
+        // AGENT-PLATFORM (1.0.5): a contact's by their number.
+        if await people.donate(callPerson, displayName: callerDisplayName, isVoiceCall: isVoiceCall, direction: direction) { return }
         let image = (callerAvatarData ?? Avatars.generatePlaceholderAvatarImageData(name: callerDisplayName,
                                                                                     id: callerID,
                                                                                     size: .init(width: 100, height: 100)))
@@ -1722,6 +1684,7 @@ extension CallKitService {
                          signedInUserIDs: (() -> [String])? = nil) {
         self.sessionsPublisher = sessionsPublisher
         self.signedInUserIDs = signedInUserIDs
+        people.observeSessions(sessionsPublisher, signedInUserIDs: signedInUserIDs) // AGENT-PLATFORM (1.0.5)
         sessionsCancellable = sessionsPublisher.sink { [weak self] sessions in
             self?.updateLiveSessions(sessions)
         }
@@ -1798,11 +1761,7 @@ extension CallKitService {
 
     /// Ends `callID` in CallKit and takes it out of the slots; its screen's teardown finds it gone.
     private func endInCallKitAndLeaveTheSlots(_ callID: CallID) {
-        callController.request(CXTransaction(action: CXEndCallAction(call: callID.callKitID))) { error in
-            if let error {
-                MXLog.error("Failed transaction with error: \(error)")
-            }
-        }
+        endInCallKit(callID.callKitID)
         if ongoingCallID?.callKitID == callID.callKitID {
             ongoingCallID = nil
             ongoingCallDisplayName = nil
@@ -1847,9 +1806,10 @@ extension CallKitService {
         guard let accepted = acceptedInAppRing, accepted.receiverID == userID else { return }
         MXLog.info("Giving up the in-app ring accepted in \(accepted.roomID), its account's flow is stopping")
         acceptedInAppRing = nil
+        // AGENT-PLATFORM (1.0.5): declined while it still holds the slot, so its decline keeps the ring's own time.
+        decline(accepted)
         forget(acceptedRing: accepted)
         actionsSubject.send(.stopInAppRinging(roomID: accepted.roomID))
-        decline(accepted)
         // The call parked for it at the tap, still in both slots until the ring's screen registers, comes back, as
         // when the accepted ring's call never starts (`tearDownCallSession`).
         if let parked = heldCallID, ongoingCallID?.callKitID == parked.callKitID {
@@ -1907,12 +1867,14 @@ extension CallKitService {
     private func emptyTheRingSlot() {
         spend(incomingCallID?.rtcNotificationID)
         incomingCallID = nil
+        incomingRingWindow = nil // AGENT-PLATFORM (1.0.5): its decline took the window already, if it had one.
     }
 
     /// Whether `ring` still holds the slot once its room's watch is up. The
     /// room's state, read at once, can end it (still answered on another
-    /// device, its call already over); then it keeps no watch, and no decline
-    /// listener is installed for it.
+    /// device); then it keeps no watch, and no decline listener is installed
+    /// for it. A call already over ends it a moment later, once the ring's own
+    /// state is read (`endRingIfItsCallIsOver`, 1.0.5).
     private func keepsWatching(_ ring: CallID) -> Bool {
         guard incomingCallID?.callKitID == ring.callKitID else {
             MXLog.info("Ring \(ring.callKitID) ended as its room's watch started; not watching it")
@@ -1959,8 +1921,9 @@ extension CallKitService {
 
     /// Sends the decline for `ring` through this session, or through the next
     /// one when none is set yet (a cold VoIP launch whose session hasn't
-    /// restored): the caller rings on until it is sent.
-    private func decline(_ ring: CallID) {
+    /// restored): the caller rings on until it is sent. A send that may pass
+    /// is tried again while the ring rings, `remaining` (1.0.5, direct decline).
+    private func decline(_ ring: CallID, within remaining: (() -> Duration)? = nil) {
         guard ring.rtcNotificationID != nil else {
             MXLog.info("No rtc notification event to decline.")
             return
@@ -1969,12 +1932,13 @@ extension CallKitService {
         // would decline it as someone else. That account's session may come.
         guard let clientProxy = clientProxy(for: ring.receiverID) else {
             MXLog.info("No session of the ring's account; the decline for \(ring.roomID) waits for it")
-            pendingDeclines.append(PendingDecline(ring: ring, remaining: Self.countdown(Self.maxRingDuration, on: timeProvider.clock)))
+            pendingDeclines.append(PendingDecline(ring: ring, remaining: remaining ?? ringWindow(of: ring)))
             return
         }
         let id = UUID()
+        let remaining = remaining ?? ringWindow(of: ring)
         declinesInFlight[id] = Task { [weak self] in
-            await self?.sendDeclineCallEvent(ring, through: clientProxy)
+            await self?.sendDeclineCallEvent(ring, through: clientProxy, within: remaining)
             self?.declinesInFlight[id] = nil
         }
     }
@@ -1993,7 +1957,7 @@ extension CallKitService {
         }
         pendingDeclines = live.filter { $0.ring.receiverID != clientProxy.userID }
         for parked in live where parked.ring.receiverID == clientProxy.userID {
-            decline(parked.ring)
+            decline(parked.ring, within: parked.remaining)
         }
     }
 
@@ -2034,7 +1998,7 @@ extension CallKitService {
 
     /// The kept rings whose answer was given up before its screen registered
     /// (S45b) are offered, the oldest first, as a new ring for their room
-    /// would ring then: still fresh, its room still in a call and nothing
+    /// would ring then: still fresh, its call not over and nothing
     /// ringing, it rings; its time over, its caller gone, or another ring
     /// up, it is a missed call. One whose room has a live call here by then
     /// is that call's, and is over silently. Run at the end of whatever can
@@ -2050,29 +2014,29 @@ extension CallKitService {
         Task { [weak self] in
             for kept in due {
                 // AGENT-PLATFORM (1.0.4, multi-account iOS-3): read in the ring's account.
-                let roomHasACall = await Self.roomHasACall(kept.push.roomID, clientProxy: self?.clientProxy(for: kept.push.receiverID))
+                let isOver = await Self.isOver(kept.push, clientProxy: self?.clientProxy(for: kept.push.receiverID))
                 // A sign-out during the lookup spent it.
                 guard let self, self.signOuts == signOuts else { return }
-                offer(kept, roomHasACall: roomHasACall)
+                offer(kept, isOver: isOver)
             }
         }
     }
 
-    /// Whether the room still has a call, or `nil` when it can't be read (no
-    /// session, a room not joined): then the ring's own watcher decides.
-    private static func roomHasACall(_ roomID: String, clientProxy: ClientProxyProtocol?) async -> Bool? {
-        guard let clientProxy, case let .joined(roomProxy) = await clientProxy.roomForIdentifier(roomID) else { return nil }
-        return roomProxy.infoPublisher.value.hasRoomCall
+    /// Whether the call `push` rang for is over, by the rule the ring's watch goes by. Not when it can't be read (no session, a
+    /// room not joined) or hasn't synced yet: then the watch decides once it rings.
+    private static func isOver(_ push: IncomingCallPush, clientProxy: ClientProxyProtocol?) async -> Bool {
+        guard let clientProxy, case let .joined(roomProxy) = await clientProxy.roomForIdentifier(push.roomID) else { return false }
+        return await roomProxy.ringCallState(callerID: push.callerID, ringTimestamp: push.rtcNotifyTimestamp, ringEventID: push.rtcNotificationID) == .ended
     }
 
-    private func offer(_ kept: KeptRing, roomHasACall: Bool?) {
+    private func offer(_ kept: KeptRing, isOver: Bool) {
         let push = kept.push
         if [notEnding(ongoingCallID), notEnding(heldCallID)].contains(where: { $0?.roomID == push.roomID }) {
             MXLog.info("The kept ring for \(push.roomID) is the room's live call's; it is over")
             return
         }
         let remaining = kept.remaining()
-        guard remaining > .zero, roomHasACall != false, incomingCallID == nil else {
+        guard remaining > .zero, !isOver, incomingCallID == nil else {
             MXLog.info("The kept ring for \(push.roomID) is over, its caller gone or another ring up; a missed call")
             postMissedCallNotification(roomID: push.roomID, displayName: push.ringDisplayName, receiverID: push.receiverID)
             return
@@ -2121,6 +2085,7 @@ extension CallKitService {
         // is deliberately out of scope until it can be exercised on a real
         // device; a clean "latest ring wins" is the honest single-slot
         // behaviour.)
+        if missesRingOfAnotherRoom(push, completion: completion) { return } // AGENT-PLATFORM (1.0.5, rings A5)
         if let existing = incomingCallID {
             MXLog.warning("A new incoming ring for room \(roomID) replaces the active ring for room \(existing.roomID)")
             callProvider.reportCall(with: existing.callKitID, endedAt: nil, reason: .unanswered)
@@ -2149,21 +2114,11 @@ extension CallKitService {
                             rtcNotificationID: rtcNotificationID,
                             isVoiceCall: isVoiceCall,
                             ringDisplayName: push.ringDisplayName,
-                            receiverID: push.receiverID)
+                            receiverID: push.receiverID,
+                            ringOrigin: RingOrigin(callerID: callerID, timestamp: push.rtcNotifyTimestamp),
+                            person: person(of: push)) // AGENT-PLATFORM (1.0.5)
         incomingCallID = callID
-
-        Task {
-            // The same composed name the CallKit banner shows — a Recents row
-            // saying "Tester" under a banner saying "welcome — Tester" reads
-            // as two different calls (critic A5).
-            await donateCallInteraction(roomID: roomID,
-                                        callerID: callerID,
-                                        callerDisplayName: push.ringDisplayName,
-                                        callerAvatarData: callerAvatarData,
-                                        isVoiceCall: isVoiceCall,
-                                        receiverID: push.receiverID,
-                                        direction: .incoming)
-        }
+        incomingRingWindow = (callID.callKitID, Self.countdown(ringDuration, on: timeProvider.clock)) // AGENT-PLATFORM (1.0.5)
 
         let update = CXCallUpdate()
         update.hasVideo = !isVoiceCall
@@ -2171,9 +2126,9 @@ extension CallKitService {
         // the caller's name unconditionally, so a group call introduced
         // itself as whoever happened to start it (regression against
         // upstream, which names the banner after the room).
-        update.localizedCallerName = push.ringDisplayName
+        update.localizedCallerName = callID.person.caller?.name ?? push.ringDisplayName
         // https://stackoverflow.com/a/41230020/730924
-        update.remoteHandle = recentsHandle(callerID, of: push.receiverID)
+        update.remoteHandle = callHandle(of: callID) // AGENT-PLATFORM (1.0.5): as the contact's, if they are one.
         // AGENT-PLATFORM (1.0.4, multi-account iOS-3): a ring of another account than the live call's can't hold that
         // call: answering it switches accounts, which a held call wouldn't survive (`endCalls(ofAnotherAccountThan:)`).
         // So iOS offers End & Accept and Decline, not Hold & Accept: neither the ring nor, while it rings, the live
@@ -2196,7 +2151,14 @@ extension CallKitService {
             }
 
             Task { @MainActor in
-                if error != nil {
+                if CallKitPeople.isCallerBlocked(error) { // AGENT-PLATFORM (1.0.5)
+                    self?.silence(callID)
+                    mainActorCompletion()
+                    return
+                }
+                // AGENT-PLATFORM (1.0.5): CallKit also refuses a ring it was told had ended before it finished showing it, so
+                // the refusal of a caller who gave up at once comes last: nobody would take an in-app ring down after it.
+                if error != nil, self?.incomingCallID?.callKitID == callID.callKitID {
                     self?.ringsCallKitRefused.insert(callID.callKitID)
                     // AGENT-PLATFORM (Brief 0063, G15): CallKit refused the
                     // ring — the ONE branch that raises the in-app incoming
@@ -2212,6 +2174,19 @@ extension CallKitService {
                 self?.actionsSubject.send(.receivedIncomingCallRequest)
 
                 mainActorCompletion()
+
+                // AGENT-PLATFORM (1.0.5): after CallKit's word, as Siri isn't told of somebody blocked.
+                // The same composed name the CallKit banner shows — a Recents row
+                // saying "Tester" under a banner saying "welcome — Tester" reads
+                // as two different calls (critic A5).
+                await self?.donateCallInteraction(roomID: roomID,
+                                                  callerID: callerID,
+                                                  callerDisplayName: push.ringDisplayName,
+                                                  callerAvatarData: callerAvatarData,
+                                                  isVoiceCall: isVoiceCall,
+                                                  receiverID: push.receiverID,
+                                                  person: callID.person,
+                                                  direction: .incoming)
             }
         }
 
@@ -2267,5 +2242,249 @@ private final class OneShot: @unchecked Sendable {
             return continuation
         }
         waiting?.resume()
+    }
+}
+
+// AGENT-PLATFORM (1.0.5, rings A5): out of the class body, which is at SwiftLint's length.
+extension CallKitService {
+    /// A ring from another chat doesn't replace the one showing: it is a missed call at once, spent, so a second push
+    /// of it is nothing. One the user accepted in the app is no longer showing, and the next ring rings (R15).
+    private func missesRingOfAnotherRoom(_ push: IncomingCallPush, completion: @escaping () -> Void) -> Bool {
+        guard let existing = incomingCallID, existing.roomID != push.roomID,
+              acceptedInAppRing?.callKitID != existing.callKitID else { return false }
+        MXLog.info("A ring for another room while one rings; a missed call")
+        spend(push.rtcNotificationID)
+        reportImmediatelyEndedCall(reason: .unanswered,
+                                   missed: push,
+                                   callerInfo: callerInfo(of: push, else: push.roomID, name: push.roomDisplayName),
+                                   completion: completion)
+        return true
+    }
+}
+
+// AGENT-PLATFORM (1.0.5): out of the class body, which is at SwiftLint's length.
+extension CallKitService {
+    /// Asks CallKit to end a call that is over here. Refused, the system would go on showing it, and the app has forgotten it by
+    /// then: the provider is told that it ended, once for each refusal. Never of a call that is in a slot, so alive.
+    private func endInCallKit(_ callKitID: UUID) {
+        callController.request(CXTransaction(action: CXEndCallAction(call: callKitID))) { [weak self] error in
+            guard let error else { return }
+            MXLog.error("CallKit refused to end \(callKitID): \(error)")
+            Task { @MainActor [weak self] in
+                guard let self, !isLive(callKitID) else { return }
+                callProvider.reportCall(with: callKitID, endedAt: nil, reason: .remoteEnded)
+            }
+        }
+    }
+}
+
+// AGENT-PLATFORM (1.0.5, ring end): out of the class body, which is at SwiftLint's length.
+extension CallKitService {
+    /// Watches `ring`'s room for the end of its call: another device of the user's joining it, or Rust saying that it is over,
+    /// asked at every update of the room. The room's own call flag and members end nothing: only Rust tells an assistant left
+    /// behind from one that calls, and the user's own ID is in the call for a membership of this phone too.
+    private func watchCall(of ring: CallID, in roomProxy: JoinedRoomProxyProtocol) -> AnyCancellable {
+        let watch = RingWatch()
+        let ownUserID = roomProxy.ownUserID
+        return roomProxy.infoPublisher
+            .map { $0.activeRoomCallParticipants.contains(ownUserID) }
+            .sink { [weak self] isUserInTheCall in
+                watch.updates += 1
+                Task { [weak self, update = watch.updates] in
+                    if isUserInTheCall, await self?.endRingIfAnotherDeviceAnswered(ring, watch: watch, in: roomProxy) == true { return }
+                    await self?.endRingIfItsCallIsOver(ring, watch: watch, update: update, in: roomProxy)
+                }
+            }
+    }
+
+    /// Ends `ring` when another of the user's devices is in the room's call. This phone's own membership answers nothing: it
+    /// lingers while its call there ends, and for hours after it was killed in one. Nor does a read that failed: the next
+    /// update of the room asks again. Returns whether it ended it.
+    private func endRingIfAnotherDeviceAnswered(_ ring: CallID, watch: RingWatch, in roomProxy: JoinedRoomProxyProtocol) async -> Bool {
+        if watch.session == nil, case let .success(session) = roomProxy.matrixRTCSession() { watch.session = session }
+        guard let ownDeviceID = clientProxy(for: ring.receiverID)?.deviceID,
+              case let .success(memberships) = await watch.session?.memberships(),
+              memberships.contains(where: { $0.userID == roomProxy.ownUserID && $0.deviceID != ownDeviceID }) else { return false }
+        // The read suspends: the ring may have been answered here, or replaced.
+        guard incomingCallID?.callKitID == ring.callKitID else { return false }
+        MXLog.info("Call answered on another device")
+        reportEndedCall(incomingCallID: ring, reason: .answeredElsewhere)
+        return true
+    }
+
+    /// Ends `ring` as its caller's when its own state says the call it rang for is over, unless the read was overtaken:
+    /// the room changed meanwhile, so a newer read has the answer, or the ring was answered, replaced or ended.
+    private func endRingIfItsCallIsOver(_ ring: CallID, watch: RingWatch, update: Int, in roomProxy: JoinedRoomProxyProtocol) async {
+        guard await ringCallState(of: ring, in: roomProxy) == .ended else { return }
+        guard incomingCallID?.callKitID == ring.callKitID, watch.updates == update else { return }
+        MXLog.info("The ring's caller left its call or the room after ringing")
+        reportEndedCall(incomingCallID: ring, reason: .remoteEnded)
+    }
+
+    /// What `ring`'s call amounts to now, from its caller and its time, as Rust decides it; a ring without them is
+    /// taken as not synced yet: it rings on.
+    private func ringCallState(of ring: CallID, in roomProxy: JoinedRoomProxyProtocol) async -> RingCallState {
+        guard let origin = ring.ringOrigin else { return .notSyncedYet }
+        return await roomProxy.ringCallState(callerID: origin.callerID, ringTimestamp: origin.timestamp, ringEventID: ring.rtcNotificationID)
+    }
+}
+
+// AGENT-PLATFORM (1.0.5, direct decline): out of the class body, which is at SwiftLint's length.
+extension CallKitService {
+    /// The first wait before a decline is tried again; each next one doubles, up to `declineRetryMaxBackoff`.
+    private static let declineRetryFirstBackoff = Duration.seconds(1)
+    private static let declineRetryMaxBackoff = Duration.seconds(8)
+
+    /// A ring of `ring`'s room sent after it, by anyone in the room: that ring is the one that counts now (in a group
+    /// room, another member's ring too). By the rings' own server times, so an older ring still in a slot (a call
+    /// answered from it, stopping or held) or delivered late is no redial, and a redial that rang and ended within one
+    /// backoff still is.
+    private func hasNewerRing(than ring: CallID) -> Bool {
+        guard let origin = ring.ringOrigin else { return false }
+        return (newestRingTimes[ring.roomID] ?? 0) > origin.timestamp
+    }
+
+    /// Keeps the newest ring time of `push`'s room, for `hasNewerRing(than:)`; at most `maxRingRecords` rooms, the
+    /// least recently rung dropped first.
+    private func noteRingTime(of push: IncomingCallPush) {
+        newestRingTimes[push.roomID] = max(newestRingTimes[push.roomID] ?? 0, push.rtcNotifyTimestamp)
+        ringTimeRooms.removeAll { $0 == push.roomID }
+        ringTimeRooms.append(push.roomID)
+        for dropped in ringTimeRooms.dropLast(Self.maxRingRecords) {
+            newestRingTimes.removeValue(forKey: dropped)
+        }
+        ringTimeRooms = Array(ringTimeRooms.suffix(Self.maxRingRecords))
+    }
+
+    /// The first key a ring's push lacks of those a ring needs, or `nil` when it carries them all. The NSE ships with
+    /// the app, so a push without one is malformed, refused, never rung half-known.
+    static func missingRingKey(in dictionary: [AnyHashable: Any]) -> CallKitNotificationKey? {
+        let strings: [CallKitNotificationKey] = [.roomID, .rtcNotifyEventID, .receiverID]
+        if let missing = strings.first(where: { dictionary[$0.rawValue] as? String == nil }) { return missing }
+        if ringTimestamp(in: dictionary) == nil { return .rtcNotifyTimestamp }
+        if dictionary[CallKitNotificationKey.remainingRingSeconds.rawValue] as? Int == nil { return .remainingRingSeconds }
+        return nil
+    }
+
+    /// When the ring's notification was sent, by the server's clock, in ms.
+    fileprivate static func ringTimestamp(in dictionary: [AnyHashable: Any]) -> UInt64? {
+        (dictionary[CallKitNotificationKey.rtcNotifyTimestamp.rawValue] as? Int).flatMap(UInt64.init(exactly:))
+    }
+
+    /// How long `ring` still rings: the ring in the slot by its own time, any other at most `maxRingDuration` from now.
+    private func ringWindow(of ring: CallID) -> () -> Duration {
+        if let window = incomingRingWindow, window.callKitID == ring.callKitID {
+            return window.remaining
+        }
+        return Self.countdown(Self.maxRingDuration, on: timeProvider.clock)
+    }
+
+    /// Sends `ring`'s decline through `clientProxy`. The proxy sends it directly, outside the room's send queue
+    /// (`SpiralDirectSend`); a failure that may pass is tried again here while the ring rings.
+    private func sendDeclineCallEvent(_ ring: CallID, through clientProxy: ClientProxyProtocol, within remaining: @escaping () -> Duration) async {
+        guard let rtcNotificationID = ring.rtcNotificationID else { return }
+
+        guard case let .joined(roomProxy) = await clientProxy.roomForIdentifier(ring.roomID) else {
+            MXLog.warning("Failed to fetch a joined room for the incoming call.")
+            return
+        }
+
+        var backoff = Self.declineRetryFirstBackoff
+        var tries = 1
+        while true {
+            switch await roomProxy.declineCall(notificationID: rtcNotificationID) {
+            case .success:
+                return
+            case .failure(.transient):
+                MXLog.warning("The ring's decline didn't go out (try \(tries))")
+            case .failure(let refusal):
+                // Nothing to show for a decline: the caller's ring runs out on its own.
+                MXLog.error("The ring's decline was refused, not trying again: \(refusal.logDescription)")
+                return
+            }
+            try? await timeProvider.clock.sleep(for: backoff)
+            guard await declineStillMatters(ring, in: roomProxy, within: remaining) else { return }
+            backoff = min(backoff * 2, Self.declineRetryMaxBackoff)
+            tries += 1
+        }
+    }
+
+    /// Whether a decline that didn't go out is worth another try: the ring still rings, its account is still signed
+    /// in, and its caller is still in the call.
+    private func declineStillMatters(_ ring: CallID, in roomProxy: JoinedRoomProxyProtocol, within remaining: () -> Duration) async -> Bool {
+        guard !Task.isCancelled, remaining() > .zero else {
+            MXLog.info("The ring is over; its decline is not tried again")
+            return false
+        }
+        guard clientProxy(for: ring.receiverID) != nil else {
+            MXLog.info("The ring's account signed out; its decline is not tried again")
+            return false
+        }
+        guard !hasNewerRing(than: ring) else {
+            MXLog.info("The ring's caller rang again; the old ring's decline is not tried again")
+            return false
+        }
+        guard await ringCallState(of: ring, in: roomProxy) != .ended else {
+            MXLog.info("The ring's caller left the call; its decline is not tried again")
+            return false
+        }
+        return true
+    }
+}
+
+/// AGENT-PLATFORM (1.0.5, ring end): how many updates of its room one ring's watch has seen.
+private final class RingWatch {
+    var updates = 0
+    /// Reads whose devices are in the room's call; it never joins.
+    var session: MatrixRTCSessionProtocol?
+}
+
+/// AGENT-PLATFORM (1.0.5, ring end): who rang, and when their `m.rtc.notification` was sent by the server's clock,
+/// in milliseconds.
+private struct RingOrigin: Equatable {
+    let callerID: String
+    let timestamp: UInt64
+}
+
+// AGENT-PLATFORM (1.0.5): whom a call is with is `CallKitPeople`'s; here is what only the slots, private to this file, can say.
+extension CallKitService {
+    /// One answer for every push of a ring, and for a ring into a call that is here.
+    private func person(of push: IncomingCallPush) -> CallKitPerson {
+        let callHere = [ongoingCallID, heldCallID].compactMap(\.self).first { $0.roomID == push.roomID && !$0.isOfAnotherAccount(than: push.receiverID) }
+        return people.person(ofRing: push.rtcNotificationID, by: push.isDM ? push.callerID : nil, callHere: callHere?.person, accountID: push.receiverID)
+    }
+
+    /// Anybody's call that rings is the caller's, and the room's once it is answered or placed.
+    private func callHandle(of callID: CallID) -> CXHandle {
+        let isRinging = incomingCallID?.callKitID == callID.callKitID
+        return callID.person.handle ?? recentsHandle((isRinging ? callID.ringOrigin?.callerID : nil) ?? callID.roomID, of: callID.receiverID)
+    }
+
+    /// Whom a call that ends as it is reported was with: the same row of Recents as their other calls.
+    private func callerInfo(of push: IncomingCallPush, else value: String, name: String?) -> (handle: CXHandle, name: String?) {
+        let person = person(of: push)
+        return (person.handle ?? recentsHandle(value, of: push.receiverID), person.caller?.name ?? name)
+    }
+
+    /// The person's match ended: their call, or ring, goes on as anybody's.
+    private func reportNumberTakenBack(from person: CallKitPerson) {
+        let calls = [(incomingCallID, incomingCallID?.ringDisplayName), (ongoingCallID, ongoingCallDisplayName), (heldCallID, heldCallDisplayName)]
+        var reported = Set<UUID>()
+        for case (let callID?, let name) in calls
+            // A call is in two slots while it is parked. A ring CallKit refused isn't CallKit's.
+            where callID.person == person && !ringsCallKitRefused.contains(callID.callKitID) && reported.insert(callID.callKitID).inserted {
+            let update = CXCallUpdate()
+            update.localizedCallerName = name
+            update.remoteHandle = callHandle(of: callID)
+            callProvider.reportCall(with: callID.callKitID, updated: update)
+        }
+    }
+
+    /// The caller is blocked in the iPhone, which CallKit says of a call with a number: the ring is over with no word of it here, and
+    /// they hear a call nobody answers, so it isn't declined.
+    private func silence(_ ring: CallID) {
+        MXLog.info("The ring's caller is blocked on this iPhone")
+        guard incomingCallID?.callKitID == ring.callKitID else { return }
+        clearIncomingCallState()
     }
 }

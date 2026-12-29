@@ -467,10 +467,10 @@ struct FeedServiceWireTests {
         #expect(request.path == "/api/v1/feed/rules/accept")
         let body = try #require(request.body)
         let json = try #require(try JSONSerialization.jsonObject(with: body) as? [String: Any])
-        #expect(json["version"] as? String == FeedRules.version)
+        #expect(json["version"] as? String == "2026-12-20")
     }
 
-    /// The `rules_version` extension member names the server's current rules.
+    /// The `rules_version` extension member names the oldest rules the server takes.
     @Test
     func aRulesRefusalCarriesTheServersVersion() async {
         let body = Data(#"{"type":"/errors/feed-rules-not-accepted","title":"x","status":409,"detail":"x","rules_version":"2026-11-02"}"#.utf8)

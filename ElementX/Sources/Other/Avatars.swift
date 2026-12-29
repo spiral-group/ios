@@ -70,12 +70,12 @@ enum UserAvatarSizeOnScreen {
     case settings
     case settingsOtherAccount
     case settingsOtherAccountsStack
+    case accountInfoCard
     case roomDetails
     case roomMembersList
-    case roomChangeRoles
     case startChat
     case memberDetails
-    case inviteUsers
+    case selectedItemsCarousel
     case readReceipt
     case readReceiptSheet
     case editUserDetails
@@ -87,6 +87,7 @@ enum UserAvatarSizeOnScreen {
     case knockingUserList
     case mediaPreviewDetails
     case sendInviteConfirmation
+    /// AGENT-PLATFORM (Brief 0083, decision 313): Spiral's verification request card keeps the sender's avatar.
     case sessionVerification
     case threadList
     case threadSummary
@@ -108,7 +109,7 @@ enum UserAvatarSizeOnScreen {
             SpiralAvatarSize.xSmall
         case .knockingUsersBannerStack:
             SpiralAvatarSize.small // 28
-        case .chatsCompact, .spacesCompact, .map,
+        case .chatsCompact, .spacesCompact, .accountInfoCard, .map,
              .timeline, .readReceiptSheet, .completionSuggestions,
              .blockedUsers, .roomMembersList, .knockingUserBanner, .settingsOtherAccount:
             SpiralAvatarSize.small
@@ -118,11 +119,9 @@ enum UserAvatarSizeOnScreen {
             SpiralAvatarSize.small // 40
         case .roomDetails:
             SpiralAvatarSize.medium // 44
-        case .inviteUsers, .knockingUserList, .sessionVerification,
+        case .selectedItemsCarousel, .knockingUserList, .sessionVerification,
              .threadList, .mediaPreviewDetails, .search:
             SpiralAvatarSize.medium
-        case .roomChangeRoles:
-            SpiralAvatarSize.medium // 56
         case .sendInviteConfirmation:
             SpiralAvatarSize.medium // 64
         case .memberDetails, .editUserDetails: // AGENT-PLATFORM (Brief 0083 L1b): no .classicAppAccount
@@ -155,7 +154,7 @@ enum RoomAvatarSizeOnScreen {
     case spaceHeader
     case editSpaceDetails
     case spaceAddRooms
-    case spaceAddRoomsSelected
+    case selectedItemsCarousel
     case completionSuggestions
     case createRoomSelectSpace
     
@@ -170,7 +169,7 @@ enum RoomAvatarSizeOnScreen {
              .spaceAddRooms:
             SpiralAvatarSize.small // 36
         case .chats, .spaces, .spaceSettings,
-             .spaceAddRoomsSelected, .search:
+             .selectedItemsCarousel, .search:
             SpiralAvatarSize.medium
         case .joinRoom, .spaceHeader, .editSpaceDetails:
             SpiralAvatarSize.medium // 64

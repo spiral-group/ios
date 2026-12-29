@@ -4,30 +4,32 @@
 // AGENT-PLATFORM (1.0.3 A3, operator's concept A, 2026-11-20): the assistant's welcome in its chat with the person.
 // The server posts the fact once, on join (`com.spiral.notice` kind `welcome`); the app writes a short hello and, until
 // the person writes anything, offers three starters. Without the person's AI consent the assistant can't read what they
-// write, so the welcome offers the way to allow AI instead (decision 150).
+// write and answers nothing, so the welcome offers the way to allow AI instead (decision 150), for as long as it isn't
+// allowed: whoever wrote all the same would otherwise wait for an answer with nothing that says why none comes.
 //
 
 import Foundation
 
 /// What the assistant's welcome offers under its hello.
 enum SpiralWelcomeExtras: Equatable {
-    /// Just the hello: not the person's assistant, the person has written already, or their consent is being read.
+    /// Just the hello: not the person's assistant, the person has written already and AI is allowed, or their consent is being read.
     case none
     case starters
     /// The person hasn't allowed third-party AI: starters would only bounce.
     case allowAI
 
-    /// A read that failed still offers the starters: the assistant answers one without consent with the notice that
-    /// asks for it.
-    static func decide(needsStarters: Bool, consent: AgentsReadState<AIConsent>?) -> SpiralWelcomeExtras {
-        guard needsStarters else { return .none }
+    /// A read that failed still offers the starters: it is no refusal, and most have allowed it. The server tells an owner
+    /// without consent nothing, so a read that succeeds later brings «Allow AI» back, whatever they have written.
+    static func decide(isOwnAssistant: Bool, isUnanswered: Bool, consent: AgentsReadState<AIConsent>?) -> SpiralWelcomeExtras {
+        guard isOwnAssistant else { return .none }
         switch consent {
         case nil, .failed:
-            return .starters
+            return isUnanswered ? .starters : .none
         case .loading:
             return .none
         case .loaded(let consent):
-            return consent.isGranted ? .starters : .allowAI
+            guard consent.isGranted else { return .allowAI }
+            return isUnanswered ? .starters : .none
         }
     }
 }
@@ -58,13 +60,15 @@ enum SpiralWelcomeStarter: CaseIterable {
 }
 
 /// Follows what a timeline's welcome offers: whether its sender is the person's own assistant, whether the person has
-/// written since, and their AI consent, read for as long as the starters may show. Anyone can post a notice, so only the
+/// written since, and their AI consent, read for as long as the timeline holds the welcome. Anyone can post a notice, so only the
 /// person's own personal assistant's welcome, as their agent spaces name it, gets starters.
 final class SpiralWelcomeWatch {
     private let store: AgentsStore?
     private let onChange: (SpiralWelcomeExtras) -> Void
-    /// The sender of a personal welcome the person hasn't answered yet.
-    private var pendingWelcomeSender: String?
+    /// The sender of the personal welcome the timeline holds.
+    private var welcomeSender: String?
+    /// The person has written nothing since.
+    private var isUnanswered = false
     private var isShowing = false
     /// A starter was sent: they stay hidden while the timeline catches up with the message.
     private var hasSentStarter = false
@@ -91,8 +95,9 @@ final class SpiralWelcomeWatch {
     /// `welcomeSender`: who posted the personal welcome the timeline holds, nil without one. `ownerHasWritten`: it
     /// holds a message of the person's, a starter's included.
     func update(welcomeSender: String?, ownerHasWritten: Bool) {
-        pendingWelcomeSender = ownerHasWritten || hasSentStarter ? nil : welcomeSender
-        let needsReads = pendingWelcomeSender != nil
+        self.welcomeSender = welcomeSender
+        isUnanswered = !ownerHasWritten && !hasSentStarter
+        let needsReads = self.welcomeSender != nil
         if let store, needsReads != isShowing {
             isShowing = needsReads
             if needsReads {
@@ -108,12 +113,13 @@ final class SpiralWelcomeWatch {
 
     func noteStarterSent() {
         hasSentStarter = true
-        update(welcomeSender: nil, ownerHasWritten: true)
+        update(welcomeSender: welcomeSender, ownerHasWritten: true)
     }
 
     private func deliver() {
-        let isOwnAssistant = pendingWelcomeSender.flatMap { store?.card(matrixUserID: $0) }?.isPersonalAssistant == true
-        onChange(SpiralWelcomeExtras.decide(needsStarters: isOwnAssistant,
+        let isOwnAssistant = welcomeSender.flatMap { store?.card(matrixUserID: $0) }?.isPersonalAssistant == true
+        onChange(SpiralWelcomeExtras.decide(isOwnAssistant: isOwnAssistant,
+                                            isUnanswered: isUnanswered,
                                             consent: store?.readState(.aiConsent) { $0.aiConsent }))
     }
 }

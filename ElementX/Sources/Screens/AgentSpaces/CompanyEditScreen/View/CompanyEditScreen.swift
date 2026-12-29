@@ -67,12 +67,12 @@ struct CompanyEditScreen: View {
                                    shape: .roundedRect,
                                    avatarSize: .room(on: .editSpaceDetails),
                                    mediaProvider: context.mediaProvider)
-                .accessibilityLabel(L10n.a11yEditAvatar)
                 .confirmationDialog("", isPresented: $context.showMediaSheet) {
                     mediaActionSheet
                 }
         }
         .buttonStyle(EditAvatarButtonStyle())
+        .accessibilityLabel(L10n.a11yEditAvatar)
         .frame(maxWidth: .infinity, alignment: .center)
         .listRowBackground(Color.clear)
     }

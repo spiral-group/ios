@@ -8,6 +8,7 @@
 
 import Combine
 import Compound
+import SpiralComponents // AGENT-PLATFORM (1.0.5)
 import SwiftUI
 
 struct SecureBackupLogoutConfirmationScreen: View {
@@ -38,6 +39,7 @@ struct SecureBackupLogoutConfirmationScreen: View {
         .toolbar { toolbar }
         .background()
         .backgroundStyle(.compound.bgCanvasDefault)
+        .toolbarVisibility(.visible, for: .navigationBar) // AGENT-PLATFORM (1.0.5, Q9): upstream's, the same top with no close button.
         .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { navigationBarHeight = $0 }
         .presentationDetents(mode.isInitial ? [.height(fittedSheetHeight)] : [.large])
         .alert(item: $context.alertInfo)
@@ -45,13 +47,21 @@ struct SecureBackupLogoutConfirmationScreen: View {
     
     private var content: some View {
         VStack(spacing: 16) {
-            TitleAndIcon(title: context.viewState.title,
-                         subtitle: context.viewState.subtitle,
-                         icon: context.viewState.icon.keyPath,
-                         iconStyle: context.viewState.icon.style,
-                         button: learnMoreButton)
-                .padding(.horizontal, 8)
-                .readHeight($contentHeight)
+            VStack(spacing: 24) { // AGENT-PLATFORM (1.0.5): the sheet is as tall as both.
+                TitleAndIcon(title: context.viewState.title,
+                             subtitle: context.viewState.subtitle,
+                             icon: context.viewState.icon.keyPath,
+                             iconStyle: context.viewState.icon.style,
+                             button: learnMoreButton)
+                    .padding(.horizontal, 8)
+                
+                if let account = context.viewState.account { // AGENT-PLATFORM (1.0.5): which account, with several on the phone.
+                    SpiralCard {
+                        SpiralAccountRow(account: account, mediaProvider: context.mediaProvider)
+                    }
+                }
+            }
+            .readHeight($contentHeight)
             
             backupProgress
         }
@@ -82,6 +92,17 @@ struct SecureBackupLogoutConfirmationScreen: View {
     private var buttons: some View {
         VStack(spacing: 16) {
             switch mode {
+            case .confirmationOnly: // AGENT-PLATFORM (1.0.5, Q9): upstream's mode; «Sign out» for its «Remove» (decision 187).
+                Button(context.viewState.signOutButtonTitle, role: .destructive) {
+                    context.send(viewAction: .logout)
+                }
+                .buttonStyle(.compound(.primary))
+                .accessibilityIdentifier(A11yIdentifiers.secureBackupLogoutConfirmationScreen.logout)
+                
+                Button(L10n.actionCancel) {
+                    context.send(viewAction: .cancel)
+                }
+                .buttonStyle(.compound(.tertiary))
             case .noRecovery:
                 Button {
                     context.send(viewAction: .generateRecoveryKey)
@@ -123,8 +144,10 @@ struct SecureBackupLogoutConfirmationScreen: View {
     
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
-        ToolbarItem(placement: .cancellationAction) {
-            ToolbarButton(role: .close) { context.send(viewAction: .cancel) }
+        if mode.showsCloseButton { // AGENT-PLATFORM (1.0.5, Q9): the confirmation has Cancel instead.
+            ToolbarItem(placement: .cancellationAction) {
+                ToolbarButton(role: .close) { context.send(viewAction: .cancel) }
+            }
         }
     }
 }
@@ -134,10 +157,16 @@ struct SecureBackupLogoutConfirmationScreen: View {
 @available(iOS 26.0, *)
 struct SecureBackupLogoutConfirmationScreen_Previews: PreviewProvider, TestablePreview {
     static let viewModel = makeViewModel(mode: .saveRecoveryKey)
+    static let confirmationOnlyViewModel = makeViewModel(mode: .confirmationOnly) // AGENT-PLATFORM (1.0.5, Q9)
+    static let confirmationOnlyTwoAccountsViewModel = makeViewModel(mode: .confirmationOnly, // AGENT-PLATFORM (1.0.5, Q9)
+                                                                    account: UserProfile(userID: "@alice:spiral.md", displayName: "Alice Liddell"))
     static let noRecoveryViewModel = makeViewModel(mode: .noRecovery)
     static let waitingViewModel = makeViewModel(mode: .waitingToStart(hasStalled: false))
     static let ongoingViewModel = makeViewModel(mode: .backupOngoing(progress: 0.5))
     static let offlineViewModel = makeViewModel(mode: .offline)
+    // AGENT-PLATFORM (1.0.5): one of two accounts on the phone.
+    static let twoAccountsViewModel = makeViewModel(mode: .saveRecoveryKey,
+                                                    account: UserProfile(userID: "@alice:spiral.md", displayName: "Alice Liddell"))
     
     static var previews: some View {
         ElementNavigationStack {
@@ -174,9 +203,26 @@ struct SecureBackupLogoutConfirmationScreen_Previews: PreviewProvider, TestableP
         }
         .previewDisplayName("Offline")
         .snapshotPreferences(expect: offlineViewModel.context.observe(\.viewState.mode).map { $0 == .offline })
+        
+        ElementNavigationStack {
+            SecureBackupLogoutConfirmationScreen(context: twoAccountsViewModel.context)
+        }
+        .previewDisplayName("Two accounts")
+        
+        // AGENT-PLATFORM (1.0.5, Q9): upstream's confirmation with another verified device, alone and with two accounts.
+        ElementNavigationStack {
+            SecureBackupLogoutConfirmationScreen(context: confirmationOnlyViewModel.context)
+        }
+        .previewDisplayName("Confirmation only")
+        
+        ElementNavigationStack {
+            SecureBackupLogoutConfirmationScreen(context: confirmationOnlyTwoAccountsViewModel.context)
+        }
+        .previewDisplayName("Confirmation only with two accounts")
     }
     
-    static func makeViewModel(mode: SecureBackupLogoutConfirmationScreenViewMode) -> SecureBackupLogoutConfirmationScreenViewModel {
+    static func makeViewModel(mode: SecureBackupLogoutConfirmationScreenViewMode,
+                              account: UserProfile? = nil) -> SecureBackupLogoutConfirmationScreenViewModel {
         let secureBackupController = SecureBackupControllerMock()
         secureBackupController.keyBackupState = CurrentValueSubject<SecureBackupKeyBackupState, Never>(.enabled).asCurrentValuePublisher()
         
@@ -194,7 +240,9 @@ struct SecureBackupLogoutConfirmationScreen_Previews: PreviewProvider, TestableP
         let viewModel = SecureBackupLogoutConfirmationScreenViewModel(secureBackupController: secureBackupController,
                                                                       homeserverReachabilityPublisher: .init(reachability),
                                                                       learnMoreURL: UserSettings.mock().app.encryptionURL,
-                                                                      mode: mode.isInitial ? mode : .saveRecoveryKey)
+                                                                      mode: mode.isInitial ? mode : .saveRecoveryKey,
+                                                                      accountPublisher: account.map { .init($0) },
+                                                                      mediaProvider: MediaProviderMock(.init()))
         
         if !mode.isInitial {
             viewModel.context.send(viewAction: .logout)

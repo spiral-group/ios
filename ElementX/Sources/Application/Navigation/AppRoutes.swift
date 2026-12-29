@@ -67,18 +67,6 @@ enum AppRoute: Hashable {
     // the detail coordinator onto the sidebar nav stack).
     case approvalDetail(approvalID: String)
 
-    // AGENT-PLATFORM: deep-link into the VerificationDetailScreen,
-    // triggered by tapping a verification's push. The
-    // `verificationID` is the `verification_approvals` row the
-    // Spiral direct push names. Routing is the
-    // same shape as `.approvalDetail` — `UserSessionFlowCoordinator`
-    // switches to the Agents tab, then `AgentSpacesTabFlowCoordinator`
-    // pops to dashboard root and pushes
-    // `VerificationDetailScreenCoordinator` onto the sidebar
-    // stack so back-button returns to the dashboard rather than
-    // an intermediate Verifications list.
-    case verificationDetail(verificationID: String)
-
     // AGENT-PLATFORM: deep-link into the `PublicProfileScreen`
     // (S178), which lists a person's *public agents*. Reached
     // from the agent surfaces, where those agents are the
@@ -111,6 +99,12 @@ enum AppRoute: Hashable {
     // by the notice's action only: no URL parses into it, so a link in a
     // message can't open Settings.
     case aiConsentSettings
+    // AGENT-PLATFORM (1.0.5, Brief 0088): the account's phone number in Settings, opened once its confirmed number came back
+    // (`PhoneLinkReturns`). No URL parses into it: that link holds a one-time code, and a route is logged.
+    case phoneNumberSettings
+    // AGENT-PLATFORM (1.0.5): a tap on the notice of a call that couldn't be placed: says why and offers the way on; it never
+    // calls by itself, as `call` would. No URL parses into it.
+    case refusedCall(RefusedCallNotice)
 
     // AGENT-PLATFORM: feed (Brief 0082): one feed post, `spiral.md/feed/<id>`,
     // opened on the Feed tab. 1.0.4 (defects 2026-11-25 # 18): a comment or

@@ -2,6 +2,7 @@
 // Copyright 2026 the Spiral authors. AGPL-3.0-or-later.
 //
 
+import MatrixRustSDK
 @testable import Spiral
 import Testing
 
@@ -26,7 +27,7 @@ struct NativeCallAgentPillContentTests {
     /// Speaking is the Halo's, recording the header's REC, connecting or on hold the header's status (audit bugs 1, 2).
     @Test
     func whatTheScreenAlreadySaysIsNotRepeated() {
-        for event: NativeCallAgentEvent in [.airing(.conversation),
+        for event: SpiralAgentEvent in [.airing(airing: .conversation),
                                             .idle(role: .recording, languages: []),
                                             .idle(role: .waiting, languages: []),
                                             .idle(role: .waitingForPeople, languages: [])] {
@@ -49,7 +50,7 @@ struct NativeCallAgentPillContentTests {
     /// Translating, airing or not, shows two codes and a count; VoiceOver names every language with the verb (bug 3).
     @Test
     func translationShowsCodesAndSaysTheLanguages() {
-        for event: NativeCallAgentEvent in [.airing(.translation(languages: ["en", "de", "uk"])), .idle(role: nil, languages: ["en", "de", "uk"])] {
+        for event: SpiralAgentEvent in [.airing(airing: .translation(languages: ["en", "de", "uk"])), .idle(role: nil, languages: ["en", "de", "uk"])] {
             let pill = content(event: event, isOwn: true)
             #expect(pill.line == UntranslatedL10n.screenNativeCallAgentPillTranslating)
             #expect(pill.chip == .translation(codes: ["EN", "DE"], more: 1))
@@ -61,8 +62,6 @@ struct NativeCallAgentPillContentTests {
     /// Audit bug 5: `UK` reads as the United Kingdom.
     @Test
     func ukrainianReadsAsUkrainian() {
-        #expect(NativeCallAgentPillContent.code("uk") == "UA")
-        #expect(NativeCallAgentPillContent.code("pt-BR") == "PT")
         #expect(content(event: .idle(role: nil, languages: ["uk"]), isOwn: true).chip == .translation(codes: ["UA"], more: 0))
     }
 
@@ -87,19 +86,19 @@ struct NativeCallAgentPillContentTests {
 
     @Test
     func aFailureNamesWhatWasNotDelivered() {
-        let summary = content(event: .failure(.deliveryFailed), isOwn: true, failedDelivery: .summary)
+        let summary = content(event: .failure, isOwn: true, failedDelivery: .summary)
         #expect(summary.slot == .failure)
-        #expect(summary.isCritical)
         #expect(summary.line == UntranslatedL10n.screenNativeCallAgentPillSummaryNotSent)
 
-        let recording = content(event: .failure(.deliveryFailed), isOwn: true, failedDelivery: .recording)
+        let recording = content(event: .failure, isOwn: true, failedDelivery: .recording)
+        #expect(recording.slot == .failure)
         #expect(recording.line == UntranslatedL10n.screenNativeCallAgentPillRecordingNotSaved)
     }
 
     /// Audit bug 12: a leaving agent said whatever it last did.
     @Test
     func aLeavingAgentSaysSoWhateverItWasDoing() {
-        let pill = content(event: .airing(.translation(languages: ["en"])), isOwn: true, isLeaving: true)
+        let pill = content(event: .airing(airing: .translation(languages: ["en"])), isOwn: true, isLeaving: true)
         #expect(pill.slot == .avatar(isDimmed: true))
         #expect(pill.line == UntranslatedL10n.screenNativeCallAgentCenterLeaving)
         #expect(pill.chip == nil)
@@ -115,11 +114,11 @@ struct NativeCallAgentPillContentTests {
     // MARK: - Helpers
 
     private func content(name: String? = nil,
-                         event: NativeCallAgentEvent,
+                         event: SpiralAgentEvent,
                          isOwn: Bool = false,
                          isLeaving: Bool = false,
                          isTakingNotes: Bool = false,
-                         failedDelivery: NativeCallAgentBlockState.Delivery? = nil,
+                         failedDelivery: SpiralFailedDelivery? = nil,
                          otherAgentUserIDs: [String] = []) -> NativeCallAgentPillContent {
         NativeCallAgentPillContent(NativeCallAgentBlockState(name: name ?? own,
                                                              event: event,

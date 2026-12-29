@@ -2,6 +2,7 @@
 // Copyright 2026 the Spiral authors. AGPL-3.0-or-later.
 //
 
+import MatrixRustSDK
 @testable import Spiral
 import SpiralComponents
 import SwiftUI
@@ -131,17 +132,17 @@ struct NativeCallAssistantTitleTests {
     /// like are the ring's to show (operator, 2026-11-08); the interpreter's language is the avatar's badge (L12).
     @Test
     func thePageLineSaysOnlyWhatTheRingCant() {
-        #expect(NativeCallAgentStatusCopy.assistantPageLine(.airing(.conversation)) == nil)
+        #expect(NativeCallAgentStatusCopy.assistantPageLine(.airing(airing: .conversation)) == nil)
         #expect(NativeCallAgentStatusCopy.assistantPageLine(.idle(role: .conversation, languages: [])) == nil)
         #expect(NativeCallAgentStatusCopy.assistantPageLine(.idle(role: .waiting, languages: [])) == nil)
         #expect(NativeCallAgentStatusCopy.assistantPageLine(.idle(role: nil, languages: [])) == nil)
 
-        #expect(NativeCallAgentStatusCopy.assistantPageLine(.failure(.deliveryFailed)) == UntranslatedL10n.screenNativeCallAgentBlockNotDelivered)
+        #expect(NativeCallAgentStatusCopy.assistantPageLine(.failure) == UntranslatedL10n.screenNativeCallAgentBlockNotDelivered)
         #expect(NativeCallAgentStatusCopy.assistantPageLine(.idle(role: .recording, languages: []))
             == UntranslatedL10n.screenNativeCallAgentBlockRecording)
 
         // L12: no "my · neighbour" pair under the timer.
-        #expect(NativeCallAgentStatusCopy.assistantPageLine(.airing(.translation(languages: ["uk", "es"]))) == nil)
+        #expect(NativeCallAgentStatusCopy.assistantPageLine(.airing(airing: .translation(languages: ["uk", "es"]))) == nil)
         #expect(NativeCallAgentStatusCopy.assistantPageLine(.idle(role: nil, languages: ["uk", "es"])) == nil)
     }
 }

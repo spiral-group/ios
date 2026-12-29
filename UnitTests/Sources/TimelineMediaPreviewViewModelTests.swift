@@ -236,7 +236,7 @@ struct TimelineMediaPreviewViewModelTests {
                                   isEditable: false,
                                   canBeRepliedTo: true,
                                   sender: .init(id: "Alice"),
-                                  content: .init(filename: "upload.jpg", imageInfo: .mockImage, thumbnailInfo: nil, blurhash: nil))
+                                  content: .init(filename: "upload.jpg", source: .mockImage, imageInfo: .mockImage(withThumbnail: false)))
         }
         var items: [RoomTimelineItemProtocol] = makeItems()
         items.append(makeUpload(id: .transactionID("t1")))
@@ -565,8 +565,8 @@ struct TimelineMediaPreviewViewModelTests {
                                   sender: .init(id: "", displayName: "Sally Sanderson"),
                                   content: .init(filename: "Amazing image.jpeg",
                                                  caption: "A caption goes right here.",
-                                                 imageInfo: .mockImage,
-                                                 thumbnailInfo: .mockThumbnail,
+                                                 source: .mockImage,
+                                                 imageInfo: .mockImage(),
                                                  contentType: .jpeg)),
             VideoRoomTimelineItem(id: .randomEvent,
                                   timestamp: .mock,
@@ -576,6 +576,7 @@ struct TimelineMediaPreviewViewModelTests {
                                   sender: .init(id: ""),
                                   content: .init(filename: "Super video.mp4",
                                                  videoInfo: .mockVideo,
+                                                 thumbnailSource: .mockImage,
                                                  thumbnailInfo: .mockThumbnail,
                                                  contentType: .mpeg4Movie)),
             FileRoomTimelineItem(id: .randomEvent,

@@ -30,6 +30,40 @@ import WebKit
 
 @MainActor
 struct SpiralAppRuntimeTests {
+    /// AGENT-PLATFORM (1.0.5, operator 2026-12-19): the logs leave the phone with «Report a problem», so a post's console
+    /// text is logged in Debug only; a Release build logs its length. The shell's own lines keep their text.
+    @Test("A post's console text stays out of a Release build's log")
+    func postConsoleTextOnlyInDebug() {
+        let secret = "my card is 4111 and my address is Main St"
+        let release = SpiralAppConsoleRelay.logLine(secret, isMainFrame: false, logsPostText: false)
+        #expect(!release.contains("4111"))
+        #expect(release == "[SpiralApp/app] console message, \(secret.count) characters")
+        #expect(SpiralAppConsoleRelay.logLine(secret, isMainFrame: false, logsPostText: true) == "[SpiralApp/app] \(secret)")
+        #expect(SpiralAppConsoleRelay.logLine("CSP blocked", isMainFrame: true, logsPostText: false) == "[SpiralApp/shell] CSP blocked")
+        
+        // The shell's relays of a post's words, in the form the injected hook joins them.
+        let relayed = [("[spiral-app] ", "[spiral-app] \(secret)"),
+                       ("[spiral-shell] [render] ", "[spiral-shell] [render] \(secret)"),
+                       ("[spiral-shell] [unknown] ", "[spiral-shell] [unknown] \(secret)"),
+                       ("[spiral-shell] [", "[spiral-shell] [later] \(secret)"),
+                       ("[spiral-shell] malformed request: unknown method: ", "[spiral-shell] malformed request: unknown method: \(secret)")]
+        for (prefix, line) in relayed {
+            let logged = SpiralAppConsoleRelay.logLine(line, isMainFrame: true, logsPostText: false)
+            #expect(!logged.contains("4111"))
+            #expect(logged == "[SpiralApp/shell] \(prefix)… \(line.count - prefix.count) characters")
+            #expect(SpiralAppConsoleRelay.logLine(line, isMainFrame: true, logsPostText: true) == "[SpiralApp/shell] \(line)")
+        }
+        
+        // The shell's own lines keep their words.
+        for own in ["[spiral-shell] runtime booted in the frame",
+                    "[spiral-shell] frame loaded, sending spiral-init with the state",
+                    "[spiral-shell] the runtime module never evaluated in the frame",
+                    "[spiral-shell] malformed request: missing id"] {
+            #expect(SpiralAppConsoleRelay.logLine(own, isMainFrame: true, logsPostText: false) == "[SpiralApp/shell] \(own)")
+        }
+        #expect(SpiralAppConsoleRelay.logsPostText == (AppBuildType.current == .debug))
+    }
+
     // MARK: - The host
 
     /// A shell that doesn't come is a host that has died, not a wait for ever.
@@ -93,7 +127,7 @@ struct SpiralAppRuntimeTests {
         } }, "*");
         export default () => null;
         """#)
-        let artifact = try #require(SpiralAppArtifact.verified(packed: bytes, claimedDigest: Self.digest(of: bytes)))
+        let artifact = try #require(SpiralAppArtifact.opened(packed: bytes, claimedDigest: Self.digest(of: bytes)))
         let host = SpiralAppWebViewHost()
         defer { host.destroy() }
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 300))
@@ -107,7 +141,7 @@ struct SpiralAppRuntimeTests {
         }); 'listening'
         """)
 
-        try await host.mount(SpiralAppMount(instanceID: "clipboard", artifact: artifact, capabilities: [], viewerID: "@a:spiral.md"))
+        try await host.mount(SpiralAppMount(instanceID: "clipboard", artifact: artifact, capabilities: [], runtime: "1", viewerID: "@a:spiral.md"))
 
         var answer: String?
         let deadline = ContinuousClock.now + .seconds(10)
@@ -373,7 +407,7 @@ struct SpiralAppRuntimeTests {
     @Test(.timeLimit(.minutes(1)))
     func aPostCannotMakeAnActivation() async throws {
         let bytes = Self.packed(Self.activationForger)
-        let artifact = try #require(SpiralAppArtifact.verified(packed: bytes, claimedDigest: Self.digest(of: bytes)))
+        let artifact = try #require(SpiralAppArtifact.opened(packed: bytes, claimedDigest: Self.digest(of: bytes)))
         let host = SpiralAppWebViewHost()
         defer { host.destroy() }
         final class Pings {
@@ -402,7 +436,7 @@ struct SpiralAppRuntimeTests {
         }); 'listening'
         """)
 
-        try await host.mount(SpiralAppMount(instanceID: "activation", artifact: artifact, capabilities: [], viewerID: "@a:spiral.md"))
+        try await host.mount(SpiralAppMount(instanceID: "activation", artifact: artifact, capabilities: [], runtime: "1", viewerID: "@a:spiral.md"))
 
         var answer: String?
         let deadline = ContinuousClock.now + .seconds(10)
@@ -445,7 +479,7 @@ struct SpiralAppRuntimeTests {
         parent.postMessage({ popupProbe: { ...probe(), picker } }, "*");
         export default () => null;
         """)
-        let artifact = try #require(SpiralAppArtifact.verified(packed: bytes, claimedDigest: Self.digest(of: bytes)))
+        let artifact = try #require(SpiralAppArtifact.opened(packed: bytes, claimedDigest: Self.digest(of: bytes)))
         let host = SpiralAppWebViewHost()
         defer { host.destroy() }
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 300))
@@ -461,7 +495,7 @@ struct SpiralAppRuntimeTests {
         }); 'listening'
         """)
 
-        try await host.mount(SpiralAppMount(instanceID: "popups", artifact: artifact, capabilities: [], viewerID: "@a:spiral.md"))
+        try await host.mount(SpiralAppMount(instanceID: "popups", artifact: artifact, capabilities: [], runtime: "1", viewerID: "@a:spiral.md"))
 
         var answer: String?
         let deadline = ContinuousClock.now + .seconds(10)
@@ -638,12 +672,12 @@ struct SpiralAppRuntimeTests {
     @Test
     func aMountGivenBackWhileItWaitsNeverStarts() async throws {
         let bytes = Self.packed("export default () => null;")
-        let artifact = try #require(SpiralAppArtifact.verified(packed: bytes, claimedDigest: Self.digest(of: bytes)))
+        let artifact = try #require(SpiralAppArtifact.opened(packed: bytes, claimedDigest: Self.digest(of: bytes)))
         let host = SpiralAppWebViewHost()
         try await host.waitUntilReady()
 
         let mounting = Task {
-            try await host.mount(SpiralAppMount(instanceID: "left", artifact: artifact, capabilities: [], viewerID: "@a:spiral.md"))
+            try await host.mount(SpiralAppMount(instanceID: "left", artifact: artifact, capabilities: [], runtime: "1", viewerID: "@a:spiral.md"))
         }
         try await Task.sleep(for: .milliseconds(100))
         await host.unmount()
@@ -691,7 +725,7 @@ struct SpiralAppRuntimeTests {
     @Test
     func aRealAppLeavesAPictureAndDrawsWhenItComesBack() async throws {
         let bytes = Self.packed("export default () => 'still here';")
-        let artifact = try #require(SpiralAppArtifact.verified(packed: bytes, claimedDigest: Self.digest(of: bytes)))
+        let artifact = try #require(SpiralAppArtifact.opened(packed: bytes, claimedDigest: Self.digest(of: bytes)))
         let host = SpiralAppWebViewHost()
         let scene = try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene)
         let window = UIWindow(windowScene: scene)
@@ -701,7 +735,7 @@ struct SpiralAppRuntimeTests {
         window.makeKeyAndVisible()
         host.containerView.frame = window.bounds
         parent.view.addSubview(host.containerView)
-        try await host.mount(SpiralAppMount(instanceID: "away", artifact: artifact, capabilities: [], viewerID: "@a:spiral.md"))
+        try await host.mount(SpiralAppMount(instanceID: "away", artifact: artifact, capabilities: [], runtime: "1", viewerID: "@a:spiral.md"))
 
         var picture: UIImage?
         var hasAnswered = false
@@ -734,7 +768,7 @@ struct SpiralAppRuntimeTests {
     @Test
     func aPageThatNeverReachesItsRowsSizeIsNotTakenForASilentOne() async throws {
         let bytes = Self.packed("export default () => 'still here';")
-        let artifact = try #require(SpiralAppArtifact.verified(packed: bytes, claimedDigest: Self.digest(of: bytes)))
+        let artifact = try #require(SpiralAppArtifact.opened(packed: bytes, claimedDigest: Self.digest(of: bytes)))
         let host = SpiralAppWebViewHost()
         let scene = try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene)
         let window = UIWindow(windowScene: scene)
@@ -744,7 +778,7 @@ struct SpiralAppRuntimeTests {
         window.makeKeyAndVisible()
         host.containerView.frame = window.bounds
         parent.view.addSubview(host.containerView)
-        try await host.mount(SpiralAppMount(instanceID: "resized", artifact: artifact, capabilities: [], viewerID: "@a:spiral.md"))
+        try await host.mount(SpiralAppMount(instanceID: "resized", artifact: artifact, capabilities: [], runtime: "1", viewerID: "@a:spiral.md"))
 
         let start = ContinuousClock.now
         let hasDrawn = await host.waitForLayout(CGSize(width: 320, height: 480))
@@ -761,7 +795,7 @@ struct SpiralAppRuntimeTests {
     @Test
     func aFramePreloadsTheRuntimeAndFetchesItOnce() async throws {
         let bytes = Self.packed("export default () => null;")
-        let artifact = try #require(SpiralAppArtifact.verified(packed: bytes, claimedDigest: Self.digest(of: bytes)))
+        let artifact = try #require(SpiralAppArtifact.opened(packed: bytes, claimedDigest: Self.digest(of: bytes)))
         let host = SpiralAppWebViewHost()
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 300))
         window.isHidden = false
@@ -769,15 +803,15 @@ struct SpiralAppRuntimeTests {
         window.addSubview(host.containerView)
         SpiralAppSchemeHandler.requestedPathsForTesting = []
 
-        try await host.mount(SpiralAppMount(instanceID: "preload", artifact: artifact, capabilities: [], viewerID: "@a:spiral.md"))
+        try await host.mount(SpiralAppMount(instanceID: "preload", artifact: artifact, capabilities: [], runtime: "1", viewerID: "@a:spiral.md"))
 
         let requested = SpiralAppSchemeHandler.requestedPathsForTesting
         // The same files for a second app in the same process: nothing new
         // comes off the disk.
         let readsBefore = SpiralAppSchemeHandler.diskReadsForTesting
         let second = Self.packed("export default () => 1 && null;")
-        let secondArtifact = try #require(SpiralAppArtifact.verified(packed: second, claimedDigest: Self.digest(of: second)))
-        try await host.mount(SpiralAppMount(instanceID: "again", artifact: secondArtifact, capabilities: [], viewerID: "@a:spiral.md"))
+        let secondArtifact = try #require(SpiralAppArtifact.opened(packed: second, claimedDigest: Self.digest(of: second)))
+        try await host.mount(SpiralAppMount(instanceID: "again", artifact: secondArtifact, capabilities: [], runtime: "1", viewerID: "@a:spiral.md"))
         #expect(SpiralAppSchemeHandler.diskReadsForTesting == readsBefore, "a bundled file was read from disk again")
         host.destroy()
         #expect(requested.contains("/runtime/v1/sdk.js"), "the preload never happened: \(requested)")
@@ -794,10 +828,10 @@ struct SpiralAppRuntimeTests {
         let compiled = Self.packed(#"import { jsx as _jsx } from "react/jsx-runtime"; export default () => _jsx("p", { children: "compiled" });"#,
                                    entry: "app.js")
         let source = Self.packed("export default () => <p>source</p>;")
-        let compiledArtifact = try #require(SpiralAppArtifact.verified(packed: compiled, claimedDigest: Self.digest(of: compiled)))
-        let sourceArtifact = try #require(SpiralAppArtifact.verified(packed: source, claimedDigest: Self.digest(of: source)))
-        #expect(compiledArtifact.manifest.isCompiled)
-        #expect(!sourceArtifact.manifest.isCompiled)
+        let compiledArtifact = try #require(SpiralAppArtifact.opened(packed: compiled, claimedDigest: Self.digest(of: compiled)))
+        let sourceArtifact = try #require(SpiralAppArtifact.opened(packed: source, claimedDigest: Self.digest(of: source)))
+        #expect(compiledArtifact.isCompiled)
+        #expect(!sourceArtifact.isCompiled)
         let host = SpiralAppWebViewHost()
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 300))
         window.isHidden = false
@@ -805,12 +839,12 @@ struct SpiralAppRuntimeTests {
         window.addSubview(host.containerView)
 
         SpiralAppSchemeHandler.requestedPathsForTesting = []
-        try await host.mount(SpiralAppMount(instanceID: "compiled", artifact: compiledArtifact, capabilities: [], viewerID: "@a:spiral.md"))
+        try await host.mount(SpiralAppMount(instanceID: "compiled", artifact: compiledArtifact, capabilities: [], runtime: "1", viewerID: "@a:spiral.md"))
         #expect(!SpiralAppSchemeHandler.requestedPathsForTesting.contains("/runtime/v1/compile.js"),
                 "a compiled module loaded the compiler: \(SpiralAppSchemeHandler.requestedPathsForTesting)")
 
         SpiralAppSchemeHandler.requestedPathsForTesting = []
-        try await host.mount(SpiralAppMount(instanceID: "source", artifact: sourceArtifact, capabilities: [], viewerID: "@a:spiral.md"))
+        try await host.mount(SpiralAppMount(instanceID: "source", artifact: sourceArtifact, capabilities: [], runtime: "1", viewerID: "@a:spiral.md"))
         #expect(SpiralAppSchemeHandler.requestedPathsForTesting.count { $0 == "/runtime/v1/compile.js" } == 1,
                 "\(SpiralAppSchemeHandler.requestedPathsForTesting)")
         host.destroy()
@@ -878,7 +912,7 @@ struct SpiralAppRuntimeTests {
           return null;
         }
         """#, capabilities: ["members.basic.read", "state.shared.read", "state.shared.write", "state.private.read", "state.private.write", "time.read"])
-        let artifact = try #require(SpiralAppArtifact.verified(packed: bytes, claimedDigest: digest(of: bytes)))
+        let artifact = try #require(SpiralAppArtifact.opened(packed: bytes, claimedDigest: digest(of: bytes)))
         final class Made {
             var host: SpiralAppWebViewHost?
         }
@@ -907,7 +941,7 @@ struct SpiralAppRuntimeTests {
         try await host.waitUntilReady()
         _ = await SpiralAppAttackRunner.evaluate(host, listen)
 
-        let outcome = await instance.start(artifact, instanceID: "first-render")
+        let outcome = await instance.start(artifact, judged: .event("1"), instanceID: "first-render")
 
         var answer: String?
         let deadline = ContinuousClock.now + .seconds(10)
@@ -948,9 +982,9 @@ struct SpiralAppRuntimeTests {
     @Test
     func theMountRequestCarriesTheTitleCapped() throws {
         let bytes = Self.packed("export default () => null;")
-        let artifact = try #require(SpiralAppArtifact.verified(packed: bytes, claimedDigest: Self.digest(of: bytes)))
+        let artifact = try #require(SpiralAppArtifact.opened(packed: bytes, claimedDigest: Self.digest(of: bytes)))
         let long = String(repeating: "a", count: 199) + "😀😀"
-        var mount = SpiralAppMount(instanceID: "$post", artifact: artifact, capabilities: [], viewerID: "@a:spiral.md")
+        var mount = SpiralAppMount(instanceID: "$post", artifact: artifact, capabilities: [], runtime: "1", viewerID: "@a:spiral.md")
 
         #expect(SpiralAppWebViewHost.mountRequest(mount)["title"] == nil)
 
@@ -971,7 +1005,7 @@ struct SpiralAppRuntimeTests {
         let bytes = Self.packed("export default () => null;")
         let digest = Self.digest(of: bytes)
 
-        let artifact = SpiralAppArtifact.verified(packed: bytes, claimedDigest: digest)
+        let artifact = SpiralAppArtifact.opened(packed: bytes, claimedDigest: digest)
 
         #expect(artifact != nil)
         #expect(artifact?.digest == digest)
@@ -983,7 +1017,7 @@ struct SpiralAppRuntimeTests {
 
         // A media repository that served different bytes than the event
         // claimed would look exactly like this.
-        let artifact = SpiralAppArtifact.verified(packed: bytes,
+        let artifact = SpiralAppArtifact.opened(packed: bytes,
                                                   claimedDigest: String(repeating: "0", count: 64))
 
         #expect(artifact == nil)
@@ -1004,14 +1038,14 @@ struct SpiralAppRuntimeTests {
         tampered.append(Data(source.utf8))
 
         #expect(Self.digest(of: honest) != Self.digest(of: tampered))
-        #expect(SpiralAppArtifact.verified(packed: tampered, claimedDigest: Self.digest(of: honest)) == nil)
+        #expect(SpiralAppArtifact.opened(packed: tampered, claimedDigest: Self.digest(of: honest)) == nil)
     }
 
     @Test
     func artifactOriginIsDerivedFromTheDigest() {
         let bytes = Self.packed("export default () => null;")
         let digest = Self.digest(of: bytes)
-        let artifact = SpiralAppArtifact.verified(packed: bytes, claimedDigest: digest)
+        let artifact = SpiralAppArtifact.opened(packed: bytes, claimedDigest: digest)
 
         // Two different artifacts must never share an origin, or a future
         // change that granted `allow-same-origin` would let them see each

@@ -18,11 +18,14 @@ enum RoomProxyMockError: Error {
 struct JoinedRoomProxyMockConfiguration {
     var id = UUID().uuidString
     var name: String?
+    /// AGENT-PLATFORM (1.0.5): whether everybody else has left, and the name is the app's own words for that.
+    var isEmptied = false
     var topic: String?
     var avatarURL: URL?
     var isDirect = false
     var isSpace = false
     var isEncrypted = true
+    var isEncryptionStateKnown = true
     var hasOngoingCall = true
     var activeRoomCallParticipants: [String] = []
     var canonicalAlias: String?
@@ -30,7 +33,6 @@ struct JoinedRoomProxyMockConfiguration {
     var pinnedEventIDs: Set<String> = []
     var historyVisibility: RoomHistoryVisibility = .shared
     var unreadMessagesCount: UInt = 0
-    var fullyReadEventID: String?
     
     var timelineStartReached = false
     
@@ -70,6 +72,7 @@ extension JoinedRoomProxyMock {
         knockRequestsStatePublisher = CurrentValueSubject(configuration.knockRequestsState).asCurrentValuePublisher()
         typingMembersPublisher = CurrentValueSubject([]).asCurrentValuePublisher()
         identityStatusChangesPublisher = CurrentValueSubject([]).asCurrentValuePublisher()
+        effectiveRetentionMaxLifetimePublisher = CurrentValueSubject(nil).asCurrentValuePublisher()
         
         makeLiveLocationServiceReturnValue = RoomLiveLocationServiceMock(.init())
         
@@ -82,20 +85,31 @@ extension JoinedRoomProxyMock {
             }
             return .success(member)
         }
+        // AGENT-PLATFORM (1.0.5): the fresh read answers from the same members unless a test says otherwise.
+        getUpdatedMemberUserIDClosure = { [weak self] userID in
+            guard let member = self?.membersPublisher.value.first(where: { $0.userID == userID }) else {
+                return .failure(.sdkError(RoomProxyMockError.generic))
+            }
+            return .success(member)
+        }
         
         ignoreDeviceTrustAndResendDevicesSendHandleReturnValue = .success(())
         withdrawVerificationAndResendUserIDsSendHandleReturnValue = .success(())
         // AGENT-PLATFORM (Brief 0066 § 5.87): a refused raw send's answers.
         ignoreDeviceTrustDevicesReturnValue = .success(())
         withdrawVerificationUserIDsReturnValue = .success(())
+        // AGENT-PLATFORM (1.0.5): what the server would say, the room info's state as configured.
+        resolveEncryptionStateReturnValue = !configuration.isEncryptionStateKnown ? .unknown : configuration.isEncrypted ? .encrypted : .notEncrypted
         // AGENT-PLATFORM (1.0.4, spiral.21): a read that fails, so a test that publishes from a thread says what the
         // server answers; «no post» by default would let a forgotten setup send.
         spiralPostLivePostThreadRootDraftEventIDReturnValue = .failure(.Unavailable(msg: "not set up"))
         // AGENT-PLATFORM (1.0.4, SDK spiral.29): no edit built, so a test that updates a post says what Rust answers.
         spiralPostEditContentPostFileJSONEventIDReturnValue = .failure(.ReadFailed)
+        spiralPostEditCheckPostEventIDReturnValue = .failure(.ReadFailed)
         
         flagAsUnreadReturnValue = .success(())
         declineCallNotificationIDReturnValue = .success(())
+        ringCallStateCallerIDRingTimestampRingEventIDReturnValue = .notSyncedYet // AGENT-PLATFORM (1.0.5, ring end)
         markAsReadReceiptTypeReturnValue = .success(())
         loadOrFetchEventDetailsForReturnValue = .failure(.eventNotFound)
         flagAsFavouriteReturnValue = .success(())
@@ -128,8 +142,8 @@ extension JoinedRoomProxyMock {
         unbanUserReturnValue = .success(())
         
         // AGENT-PLATFORM (Brief 0067): no Element Call widget driver to mock (ADR-0079).
-        matrixToPermalinkReturnValue = .success(.homeDirectory)
-        matrixToEventPermalinkReturnValue = .success(.homeDirectory)
+        permalinkReturnValue = .success(.homeDirectory)
+        eventPermalinkReturnValue = .success(.homeDirectory)
         loadDraftThreadRootEventIDReturnValue = .success(nil)
         clearDraftThreadRootEventIDReturnValue = .success(())
         sendTypingNotificationIsTypingReturnValue = .success(())
@@ -155,8 +169,12 @@ extension RoomInfoProxyMock {
         self.init()
         
         id = configuration.id
-        isEncrypted = configuration.isEncrypted
+        isEncrypted = configuration.isEncryptionStateKnown && configuration.isEncrypted
+        isKnownUnencrypted = configuration.isEncryptionStateKnown && !configuration.isEncrypted
+        // AGENT-PLATFORM (1.0.5)
+        encryptionState = !configuration.isEncryptionStateKnown ? .unknown : configuration.isEncrypted ? .encrypted : .notEncrypted
         displayName = configuration.name
+        editableName = configuration.isEmptied ? nil : configuration.name // AGENT-PLATFORM (1.0.5)
         topic = configuration.topic
         avatarURL = configuration.avatarURL
         isDirect = configuration.isDirect
@@ -176,12 +194,14 @@ extension RoomInfoProxyMock {
         serviceMembers = Set(configuration.members.filter(\.isServiceMember).map(\.userID))
         activeServiceMembersCount = configuration.members.count { $0.isServiceMember && ($0.membership == .join || $0.membership == .invite) }
         hasRoomCall = configuration.hasOngoingCall
-        activeRoomCallParticipants = configuration.activeRoomCallParticipants
+        // AGENT-PLATFORM (1.0.5): an ongoing call has somebody in it; with only oneself there it isn't one to join.
+        activeRoomCallParticipants = configuration.hasOngoingCall && configuration.activeRoomCallParticipants.isEmpty
+            ? ["@caller:matrix.org"]
+            : configuration.activeRoomCallParticipants
         pinnedEventIDs = configuration.pinnedEventIDs
         joinRule = configuration.joinRule
         historyVisibility = configuration.historyVisibility
         unreadMessagesCount = configuration.unreadMessagesCount
-        fullyReadEventID = configuration.fullyReadEventID
         
         powerLevels = RoomPowerLevelsProxyMock(configuration.powerLevelsConfiguration)
     }

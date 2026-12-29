@@ -30,6 +30,81 @@ struct PlatformSyncTests {
         sync.stop()
     }
 
+    /// The stub's own guard, not the sync's: a socket another process binds to `127.0.0.1` on the stub's port (as
+    /// the Mac's Gradle daemons do, with `SO_REUSEADDR`) would take every request from a wildcard listener.
+    @Test
+    func noOtherSocketCanTakeTheStubsPort() async throws {
+        let stub = try await PlatformSyncStreamStub()
+        let port = try #require(URL(string: stub.baseURL)?.port)
+
+        let squatter = socket(AF_INET, SOCK_STREAM, 0)
+        try #require(squatter >= 0, "a socket to try the port with (errno \(errno))")
+        defer { close(squatter) }
+        var reuse: Int32 = 1
+        let reused = setsockopt(squatter, SOL_SOCKET, SO_REUSEADDR, &reuse, socklen_t(MemoryLayout<Int32>.size))
+        try #require(reused == 0, "SO_REUSEADDR on the socket (errno \(errno))")
+        var address = sockaddr_in()
+        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_port = UInt16(port).bigEndian
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        let failure = withExtendedLifetime(stub) {
+            withUnsafePointer(to: &address) {
+                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                    bind(squatter, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) == 0 ? 0 : errno
+                }
+            }
+        }
+        #expect(failure == EADDRINUSE, "another socket bound 127.0.0.1:\(port) beside the stub")
+    }
+
+    /// The setup's wait for a stream ends without one when its guard runs out, and at once when its test is
+    /// stopped, before or while it waits.
+    @Test
+    func theWaitForAStreamEndsOnItsGuardAndOnCancellation() async throws {
+        let stub = try await PlatformSyncStreamStub()
+
+        #expect(await stub.untilAStreamIsOpen(hangGuard: .milliseconds(50)) == false)
+
+        let cancelledFirst = Task { await stub.untilAStreamIsOpen(hangGuard: .seconds(30)) }
+        cancelledFirst.cancel()
+        let waiting = Task { await stub.untilAStreamIsOpen(hangGuard: .seconds(30)) }
+        try await Task.sleep(for: .milliseconds(100))
+        let began = ContinuousClock.now
+        waiting.cancel()
+        #expect(await cancelledFirst.value == false)
+        #expect(await waiting.value == false)
+        #expect(ContinuousClock.now - began < .seconds(5), "the cancelled waits ended before their guards")
+    }
+
+    /// `.streamedStores` ends the streams of the stores a test made, and lets them go, when the test ends.
+    @Test
+    func theStreamedStoresTraitEndsATestsStreams() async throws {
+        let made = MadeStore()
+        try await StreamedStores().provideScope(for: #require(Test.current), testCase: Test.Case.current) {
+            try await Self.makeStreamedStore(into: made)
+        }
+
+        let store = try #require(made.store)
+        let stub = try #require(made.stub)
+        #expect(!StreamedStoreBag.isKept(store))
+        try await syncEventually("the store's stream ends") { stub.openStreams == 0 }
+    }
+
+    private final class MadeStore {
+        var store: FeedStore?
+        var stub: PlatformSyncStreamStub?
+    }
+
+    private static func makeStreamedStore(into made: MadeStore) async throws {
+        let store = try await FeedStore.streamed(feedService: FeedServiceMock())
+        let stub = try store.streamStub()
+        #expect(StreamedStoreBag.isKept(store))
+        #expect(stub.openStreams == 1)
+        made.store = store
+        made.stub = stub
+    }
+
     @Test
     func aChangeOfTheAgentsTabReadsWhatIsShown() async throws {
         let stub = try await PlatformSyncStreamStub()
@@ -193,5 +268,36 @@ struct PlatformSyncTests {
         reachability.send(.unreachable)
         reachability.send(.reachable)
         #expect(sdkSync.retryNowCallsCount == 1, "a stopped sync isn't asked")
+    }
+
+    @Test("Each change of network is told once, in the background too: another one without a gap, and one back after none; an update of the same one isn't")
+    func changesOfNetwork() throws {
+        let sdkSync = SpiralPlatformSyncSDKMock.overStandaloneCores()
+        let interfaces = PassthroughSubject<String?, Never>()
+        let appMoves = PassthroughSubject<Bool, Never>()
+        let sync = try #require(PlatformSync.overRecordedSync(sdkSync,
+                                                              appMoves: appMoves.eraseToAnyPublisher(),
+                                                              networkInterfaces: interfaces.eraseToAnyPublisher()) { true })
+        sync.start()
+        interfaces.send("en0")
+        interfaces.send("en0")
+        #expect(sdkSync.retryNowCallsCount == 0, "the network of the start, and an update that changes nothing")
+
+        interfaces.send("pdp_ip0")
+        interfaces.send("pdp_ip0")
+        #expect(sdkSync.retryNowCallsCount == 1)
+
+        interfaces.send(nil)
+        #expect(sdkSync.retryNowCallsCount == 1, "nothing to try by")
+        interfaces.send("pdp_ip0")
+        #expect(sdkSync.retryNowCallsCount == 2)
+
+        appMoves.send(false)
+        interfaces.send("en0")
+        #expect(sdkSync.retryNowCallsCount == 3)
+
+        sync.stop()
+        interfaces.send("pdp_ip0")
+        #expect(sdkSync.retryNowCallsCount == 3, "a stopped sync isn't asked")
     }
 }

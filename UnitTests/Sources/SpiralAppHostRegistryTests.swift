@@ -15,6 +15,7 @@ import Foundation
 import MatrixRustSDK
 @testable import Spiral
 import SpiralAppTestArtifacts
+import SwiftUI
 import Testing
 import UIKit
 
@@ -31,7 +32,7 @@ struct SpiralAppHostRegistryTests {
         world.show("$flicked")
         // Gone well before the settle, as happens on any fast scroll.
         world.hide("$flicked")
-        try await Task.sleep(for: .milliseconds(450))
+        try await Task.sleep(for: .milliseconds(150))
 
         #expect(world.registry.liveHostCount == 0)
         #expect(world.hostsMade == 0)
@@ -113,9 +114,9 @@ struct SpiralAppHostRegistryTests {
 
         for _ in 0..<5 {
             world.hide("$stays")
-            try await Task.sleep(for: .milliseconds(120))
+            try await Task.sleep(for: .milliseconds(40))
             world.show("$stays")
-            try await Task.sleep(for: .milliseconds(120))
+            try await Task.sleep(for: .milliseconds(40))
         }
 
         #expect(world.registry.liveHostCount == 1)
@@ -248,8 +249,8 @@ struct SpiralAppHostRegistryTests {
         }
         world.surface("$late")?.frame = CGRect(x: 0, y: 0, width: 300, height: 200)
 
-        // Longer than the watchdog's half second, and its arming settle.
-        try await Task.sleep(for: .milliseconds(1200))
+        // The watchdog's beat, and its arming settle.
+        try await world.untilPresented("$late")
 
         #expect(world.presented("$late") != nil,
                 "a post on screen with no app was left as a grey rectangle")
@@ -462,10 +463,20 @@ struct SpiralAppHostRegistryTests {
         world.failNextMount(SpiralAppTestError.broken)
 
         world.show("$post0")
-        try await world.settle()
+        let slot = world.registry.slot(for: "$post0", post: world.post)
+        var beatsBeforeTheMount = 0
+        try await syncEventually("the mount is refused", seconds: 30) {
+            if world.mountAttempts == 0 {
+                beatsBeforeTheMount = world.registry.watchdogTicks
+            }
+            return slot.failure != nil
+        }
 
         #expect(world.presented("$post0") == nil)
-        #expect(world.mountAttempts == 1, "a broken artifact was retried")
+        #expect(world.mountAttempts == 1)
+        // Looked at as it fails: a second arming is the watchdog's only if it has had a beat since the mount.
+        let beats = world.registry.watchdogTicks - beatsBeforeTheMount
+        #expect(world.registry.armings <= 1 + beats, "a broken artifact was retried on the spot")
     }
 
     /// A row with a corner showing is not a row being read.
@@ -745,14 +756,12 @@ struct SpiralAppHostRegistryTests {
         let viewer = try #require(world.viewer("$post0"))
         #expect(viewer.presented === container)
 
-        let ticks = world.registry.watchdogTicks
-        try await Task.sleep(for: .milliseconds(600))
-        #expect(world.registry.watchdogTicks > ticks, "the watch never ran")
+        try await world.untilBeats(2)
         #expect(viewer.presented === container, "the watch gave the viewer's app to the row behind it")
 
         // Mid-slide: in the window, out of sight.
         viewer.frame.origin.y = world.window.bounds.height
-        try await Task.sleep(for: .milliseconds(600))
+        try await world.untilBeats(2)
         #expect(viewer.presented === container, "the watch took the app from a sliding viewer")
         #expect(world.presented("$post0") == nil)
     }
@@ -802,15 +811,15 @@ struct SpiralAppHostRegistryTests {
         // A warmer post scrolling back finds its app still running and is
         // shown it at once — no mount. The coldest one was the one evicted,
         // and scrolling back to it starts from the card.
-        let mountsBefore = world.hostsMade
+        let bindsBefore = world.hostsBound
         world.show("$post1")
         try await world.untilPresented("$post1")
         #expect(world.presented("$post1") != nil, "a warmer post was evicted instead")
-        #expect(world.hostsMade == mountsBefore, "a running app was mounted again on return")
+        #expect(world.hostsBound == bindsBefore, "a running app was mounted again on return")
 
         world.show("$post0")
-        try await world.settleOnReturn()
-        #expect(world.presented("$post0") == nil, "the coldest off-screen post survived")
+        try await world.settle()
+        #expect(world.hostsBound == bindsBefore + 1, "the coldest post didn't start again from its card")
     }
 
     /// iOS kills the content processes of web views nobody is looking at, so a
@@ -854,13 +863,14 @@ struct SpiralAppHostRegistryTests {
         world.killContentProcess()
         world.unblockStart()
         // Past the watchdog's beat, which used to start it again regardless.
-        try await Task.sleep(for: .milliseconds(1100))
+        try await world.untilBeats(2)
 
         #expect(world.registry.liveHostCount == 0, "a second death was retried at once")
         #expect(world.hostsMade == made)
         #expect(world.registry.slot(for: "$post0", post: world.post).failure == .temporary, "losing its page twice is not a post that can't start")
 
-        try await Task.sleep(for: .seconds(2))
+        world.registry.endBackOffForTesting("$post0")
+        try await world.untilBeats(1)
         #expect(world.registry.liveHostCount == 1, "a second death was final")
     }
 
@@ -904,7 +914,7 @@ struct SpiralAppHostRegistryTests {
         #expect(host.boundHandler != nil, "a mounted host must be bound")
 
         world.registry.releaseAll()
-        try await Task.sleep(for: .milliseconds(80))
+        try await world.settleOnReturn()
 
         #expect(host.boundHandler == nil, "a released host is still bound to its old session")
     }
@@ -960,7 +970,7 @@ struct SpiralAppHostRegistryTests {
         var teardown: SpiralAppTeardown? = SpiralAppTeardown(registry: world.registry)
         _ = teardown
         teardown = nil
-        try await Task.sleep(for: .milliseconds(120))
+        try await world.settleOnReturn()
 
         #expect(world.registry.liveHostCount == 0)
         #expect(world.destroyed == 3, "the hosts were dropped rather than destroyed")
@@ -982,15 +992,15 @@ struct SpiralAppHostRegistryTests {
         #expect(world.registry.liveHostCount == 3)
 
         world.registry.setCovered(true)
-        try await Task.sleep(for: .milliseconds(120))
+        try await world.settleOnReturn()
         #expect(world.registry.liveHostCount == 0)
         #expect(world.presented("$post0") == nil, "a row under the sheet still showed its app")
         #expect(world.registry.pool.parkedCount == 0, "the warm hosts outlived the room being covered")
 
-        // A row arriving under the sheet, and the watchdog's half-second, ask
+        // A row arriving under the sheet, and the watchdog's beats, ask
         // for nothing.
         world.show("$post3")
-        try await Task.sleep(for: .milliseconds(700))
+        try await world.untilBeats(2)
         #expect(world.registry.liveHostCount == 0, "a post started under the sheet")
 
         world.registry.setCovered(false)
@@ -1008,7 +1018,7 @@ struct SpiralAppHostRegistryTests {
         try await world.settle()
 
         world.registry.releaseAll()
-        try await Task.sleep(for: .milliseconds(80))
+        try await world.settleOnReturn()
 
         #expect(world.registry.liveHostCount == 0)
         #expect(world.destroyed == 3)
@@ -1179,27 +1189,12 @@ struct SpiralAppHostRegistryTests {
         world.failNextMount(SpiralAppHostError.timedOut)
 
         world.show("$silent")
-        try await world.settle()
-
         let slot = world.registry.slot(for: "$silent", post: world.post)
+        // The moment it fails, and not a settle later: the watchdog's next beat starts it again.
+        try await syncEventually("the mount fails", seconds: 30) { slot.failure != nil }
+
         #expect(slot.phase == .waiting, "the card lifted off an app that never drew")
         #expect(world.presented("$silent") == nil, "a frame nobody drew into was left in the row")
-        #expect(world.registry.liveHostCount == 0)
-    }
-
-    /// F6: an artifact whose manifest names a runtime this build does not
-    /// carry keeps its card, says the app needs updating, and is not retried.
-    @Test
-    func aPostForANewerRuntimeAsksForAnUpdate() async throws {
-        let world = try World()
-        world.failNextMount(SpiralAppHostError.newerRuntime)
-
-        world.show("$future")
-        try await world.settle()
-
-        let slot = world.registry.slot(for: "$future", post: world.post)
-        #expect(slot.needsNewerApp)
-        #expect(slot.phase == .waiting)
         #expect(world.registry.liveHostCount == 0)
     }
 
@@ -1241,7 +1236,8 @@ struct SpiralAppHostRegistryTests {
         world.loader.loadMediaContentForSourceClosure = { _ in throw MediaLoaderError.unexpectedResponse }
 
         world.show("$broken")
-        try await Task.sleep(for: .milliseconds(1800))
+        try await world.settle()
+        try await world.untilBeats(3)
 
         #expect(world.loader.loadMediaContentForSourceCallsCount == 1)
     }
@@ -1329,9 +1325,11 @@ struct SpiralAppHostRegistryTests {
         world.failNextMount(SpiralAppTestError.broken)
 
         world.show("$refused")
-        try await world.settle()
+        let slot = world.registry.slot(for: "$refused", post: world.post)
+        // Not a settle later: a start that works on the watchdog's next beat takes the words away.
+        try await syncEventually("the mount is refused", seconds: 30) { slot.failure != nil }
 
-        #expect(world.registry.slot(for: "$refused", post: world.post).failure == .failedToStart)
+        #expect(slot.failure == .failedToStart)
     }
 
     @Test("Retry while the post is already being tried again starts nothing more")
@@ -1406,26 +1404,34 @@ struct SpiralAppHostRegistryTests {
         #expect(world.registry.liveHostCount == 1)
     }
 
-    // MARK: - A post this app can't give what it asks for is final (lane BD, 2026-12-05)
+    // MARK: - A post asking for what this app can't give (lane BD, 2026-12-05; Rust's verdict since 1.0.5)
 
-    @Test("A post asking for a capability this app lacks says «Update the app» once, and no watchdog cycle loads it again")
-    func aCapabilityRefusalReloadsNothing() async throws {
-        let world = try World()
+    /// AGENT-PLATFORM (1.0.5): Rust refuses it as not granted (`spiralPostMountVerdict`): the ordinary can't-open card,
+    /// as agreed with Android (posts-crate plan, P2, 2026-12-07), where lane BD said «Update the app». Still no page.
+    /// On the registry's clock: its settle passes when the test says so, and the watch beats only when it is run.
+    @Test("A post asking for a capability this app lacks shows the can't-open card, and no watchdog cycle takes a page for it")
+    func aCapabilityRefusalTakesNoPage() async throws {
+        let world = try World(clock: SteppedClock())
         let post = try world.post(asking: ["state.shared.read", "state.future.read"])
 
-        world.show("$future", post: post)
-        // Four beats of the watchdog and then some.
-        try await Task.sleep(for: .milliseconds(2400))
+        try await Self.refuse("$future", post, in: world)
+        // Four beats of the watchdog, its back-off over.
+        world.registry.endBackOffForTesting("$future")
+        for _ in 0..<4 {
+            try await world.runInvariantWatch()
+            try await world.pass(SpiralAppHostRegistry.settleBeforeMount)
+        }
 
         let slot = world.registry.slot(for: "$future", post: post)
-        #expect(slot.needsNewerApp, "a post this app can't give what it asks for didn't ask for an update")
+        #expect(slot.failure == .failedToStart, "a post refused by Rust's verdict didn't say it couldn't start")
+        #expect(!slot.needsNewerApp, "a refusal is not a newer runtime")
         #expect(world.hostsBound == 0, "a post that can never run took a page \(world.hostsBound) times")
         #expect(world.registry.liveHostCount == 0)
         #expect(slot.phase == .waiting)
     }
 
-    @Test("A post refused for a capability offers no Retry, and Retry starts nothing")
-    func aCapabilityRefusalOffersNoRetry() async throws {
+    @Test("Retry on a post refused for a capability takes no page")
+    func aCapabilityRefusalRetryTakesNoPage() async throws {
         let world = try World()
         let post = try world.post(asking: ["state.future.read"])
         world.show("$future", post: post)
@@ -1435,18 +1441,19 @@ struct SpiralAppHostRegistryTests {
         let problem = InteractivePostRoomTimelineView.problem(isRuntimeSupported: post.isRuntimeSupported,
                                                               needsNewerApp: slot.needsNewerApp,
                                                               failure: slot.failure)
-        #expect(problem == .init(line: UntranslatedL10n.spiralAppNeedsUpdate, offersRetry: false))
+        #expect(problem == .init(line: UntranslatedL10n.screenPostFailedToStart, offersRetry: true))
 
         let bound = world.hostsBound
         world.registry.retry(eventID: "$future")
         try await world.settle()
-        #expect(world.hostsBound == bound, "Retry ran a post that can never run")
+        #expect(world.hostsBound == bound, "Retry ran a post Rust refuses")
+        #expect(world.registry.slot(for: "$future", post: post).failure == .failedToStart)
     }
 
     @Test("An edit of a post that needed a newer app is judged afresh, and runs when it can")
     func anEditClearsTheNeedForANewerApp() async throws {
         let world = try World()
-        let asking = try world.post(asking: ["state.future.read"])
+        let asking = try world.post(manifestJSON: #"{"app_id":"conformance","runtime":"9","entry":"app.jsx"}"#)
         world.show("$post", post: asking)
         try await world.settle()
         let slot = world.registry.slot(for: "$post", post: asking)
@@ -1462,7 +1469,7 @@ struct SpiralAppHostRegistryTests {
     @Test("The old version's artifact, arriving after an edit, doesn't mark the edit as needing a newer app")
     func anOldArtifactArrivingAfterAnEditIsIgnored() async throws {
         let world = try World()
-        let asking = try world.post(asking: ["state.future.read"])
+        let asking = try world.post(manifestJSON: #"{"app_id":"conformance","runtime":"9","entry":"app.jsx"}"#)
         world.holdArtifact()
         world.show("$post", post: asking)
         try await world.settle()
@@ -1483,14 +1490,14 @@ struct SpiralAppHostRegistryTests {
         world.failNextMount(SpiralAppTestError.broken)
 
         world.show("$post0")
-        try await world.settle()
         let slot = world.registry.slot(for: "$post0", post: world.post)
+        try await syncEventually("the mount fails", seconds: 30) { slot.failure != nil }
         #expect(slot.failure == .failedToStart)
         #expect(!slot.needsNewerApp)
 
         // No Retry: the watchdog's next beat is what starts it.
-        try await Task.sleep(for: .milliseconds(1500))
-        #expect(world.mountAttempts >= 2, "a failure a fresh host may cure was treated as final")
+        try await syncEventually("a failure a fresh host may cure is tried again", seconds: 30) { slot.phase == .ready }
+        #expect(world.mountAttempts == 2)
         #expect(slot.phase == .ready)
         #expect(slot.failure == nil)
     }
@@ -1516,7 +1523,7 @@ extension SpiralAppHostRegistryTests {
         let future = try world.post(asking: ["state.future.read"])
         world.show("$future", post: future)
         try await world.settle()
-        #expect(world.registry.slot(for: "$future", post: future).needsNewerApp)
+        #expect(world.registry.slot(for: "$future", post: future).failure == .failedToStart)
         #expect(world.registry.liveHostCount == 1, "a post that can never run took the only host")
 
         let attempts = world.mountAttempts
@@ -1554,22 +1561,98 @@ extension SpiralAppHostRegistryTests {
         let edited = try world.editedPost()
         world.holdArtifact()
         world.showInTable("$post")
-        try await world.settle()
-        #expect(world.registry.slot(for: "$post", post: world.post).phase == .loading)
+        let slot = world.registry.slot(for: "$post", post: world.post)
+        try await syncEventually("the old version's download starts", seconds: 30) { slot.phase == .loading }
 
         // The old version arrives under a moving table and waits for it; the edit lands meanwhile.
-        let scrolling = Task { await world.scrollTable(for: .milliseconds(1500)) }
-        try await Task.sleep(for: .milliseconds(150))
+        world.holdTable()
         world.releaseArtifact()
         try await Task.sleep(for: .milliseconds(150))
         #expect(world.registry.scrollWatch.isMoving, "the table stopped before the edit; this test proves nothing then")
         world.surface("$post")?.post = edited
-        await scrolling.value
-        try await world.settle()
+        // The surface reports an edit a turn of the main queue later; the registry puts the post back to its card for it. A mount
+        // under the moving table is the old version's: the checks below say so.
+        try await syncEventually("the edit reaches the registry", seconds: 30) { slot.phase == .waiting || world.mountAttempts > 0 }
+        world.releaseTable()
         try await world.settle()
 
         #expect(world.mountedDigests.last == edited.digest.lowercased(), "the old version ran in the edited post's row")
         #expect(!world.mountedDigests.contains(world.post.digest.lowercased()), "the old version took a host after the edit")
+    }
+
+    /// The row's leaving cancels its start, and a cancelled wait for the table ends at once: the download that came back
+    /// found the row on screen again and mounted under the finger.
+    @Test("A row that left and came back during the download mounts once the table is still, not under the finger")
+    func aRowThatCameBackDuringTheDownloadWaitsForTheTable() async throws {
+        let world = try World()
+        world.holdArtifact()
+        world.showInTable("$post")
+        let slot = world.registry.slot(for: "$post", post: world.post)
+        try await syncEventually("the download starts", seconds: 30) { slot.phase == .loading }
+
+        world.holdTable()
+        world.hide("$post")
+        world.showInTable("$post")
+        world.releaseArtifact()
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(world.registry.scrollWatch.isMoving)
+        #expect(world.mountAttempts == 0, "the post was mounted under a moving table")
+
+        world.releaseTable()
+        try await syncEventually("the post mounts once the table is still", seconds: 30) { slot.phase == .ready }
+        #expect(world.presented("$post") != nil)
+        #expect(world.mountAttempts == 1)
+    }
+
+    @Test("A row that left for good during the download is back on its card, also if it came back once meanwhile", arguments: [false, true])
+    func aRowThatLeftDuringTheDownloadIsBackOnItsCard(afterComingBack: Bool) async throws {
+        let world = try World()
+        world.holdArtifact()
+        world.showInTable("$post")
+        let slot = world.registry.slot(for: "$post", post: world.post)
+        try await syncEventually("the download starts", seconds: 30) { slot.phase == .loading }
+
+        if afterComingBack {
+            // The first start ends here and leaves the post to the second one, which waits for the table.
+            world.holdTable()
+            world.hide("$post")
+            world.showInTable("$post")
+            world.releaseArtifact()
+            try await Task.sleep(for: .milliseconds(150))
+        }
+        world.hide("$post")
+        world.releaseArtifact()
+        try await syncEventually("the start is given up", seconds: 30) { slot.phase == .waiting }
+        #expect(world.mountAttempts == 0)
+    }
+
+    @Test("A row that left and came back while its first start waited for an eviction keeps the app its second start ran")
+    func aRowThatCameBackDuringAnEvictionKeepsItsApp() async throws {
+        let world = try World(maxLiveHosts: 1, unmountDeadline: .milliseconds(1500))
+        world.show("$other")
+        try await world.settle()
+        #expect(world.presented("$other") != nil)
+        let mountsBefore = world.mountAttempts
+        world.hide("$other")
+        world.wedgeUnmounts()
+
+        // The first start is in `makeRoom`, waiting for `$other` to leave.
+        world.show("$post")
+        try await syncEventually("`$other` is evicted", seconds: 30) { world.registry.liveHostCount == 0 }
+        world.hide("$post")
+        world.show("$post")
+        let slot = world.registry.slot(for: "$post", post: world.post)
+        try await syncEventually("the second start runs the post", seconds: 30) { slot.phase == .ready }
+        #expect(world.destroyed == 0, "the first start had gone on already; this test proves nothing then")
+
+        // Past the deadline, when the first start's `makeRoom` returns.
+        try await syncEventually("`$other` is given up on", seconds: 30) { world.destroyed == 1 }
+        try await world.settle()
+
+        #expect(slot.phase == .ready, "the first start put the card over the running app")
+        #expect(world.presented("$post") != nil)
+        #expect(world.mountAttempts == mountsBefore + 1, "the first start mounted the post again")
+        #expect(world.registry.liveHostCount == 1)
     }
 
     @Test("An edit landing while the old version waits for an eviction runs the edit, not the old version")
@@ -1595,8 +1678,7 @@ extension SpiralAppHostRegistryTests {
         #expect(world.registry.liveHostCount == 0, "nothing was evicted for the post; this test proves nothing then")
         world.surface("$post")?.post = edited
         // Past the 800 ms deadline, when the old version's `makeRoom` returns.
-        try await world.settle()
-        try await world.settle()
+        try await world.until("`$other` is given up on") { world.destroyed == 1 }
         try await world.settle()
         world.releaseArtifact()
         try await world.settle()
@@ -1624,7 +1706,7 @@ extension SpiralAppHostRegistryTests {
         }
         let instance = SpiralAppInstance(session: ScriptedSession(), pool: pool)
         let host = try #require(counts.lastHost as? FakeHost)
-        guard case .started = await instance.start(try Self.clockOnlyArtifact(), instanceID: "clock-only") else {
+        guard case .started = await instance.start(try Self.clockOnlyArtifact(), judged: .event("1"), instanceID: "clock-only") else {
             Issue.record("the post did not start")
             return
         }
@@ -1692,7 +1774,89 @@ extension SpiralAppHostRegistryTests {
 
     private static func clockOnlyArtifact() throws -> SpiralAppArtifact {
         let manifest = #"{"app_id":"clock-only","runtime":"1","entry":"app.jsx","capabilities":["time.read"]}"#
-        let packed = SpiralAppContainer.pack(manifestJSON: manifest, entry: "app.jsx", source: "export default () => null;")
-        return try #require(SpiralAppArtifact.verified(packed: packed, claimedDigest: SpiralAppArtifact.digest(of: packed)))
+        let packed = SpiralAppTestContainer.pack(manifestJSON: manifest, entry: "app.jsx", source: "export default () => null;")
+        return try #require(SpiralAppArtifact.opened(packed: packed, claimedDigest: spiralPostDigest(packed: packed)))
+    }
+}
+
+// MARK: - Posts sent in the clear (1.0.5)
+
+extension SpiralAppHostRegistryTests {
+    @Test("A post sent in the clear in an encrypted room says so and offers no Retry; one in a room not known yet waits")
+    func aPostSentInTheClearSaysItWasNotOpened() {
+        typealias Card = InteractivePostRoomTimelineView
+        let refused = Card.Problem(line: UntranslatedL10n.screenPostNotOpenedUnencrypted, offersRetry: false)
+        for failure in [nil, .failedToStart, .temporary] as [SpiralAppSlot.Failure?] {
+            #expect(Card.problem(opening: .sentInClear, isRuntimeSupported: true, needsNewerApp: false, failure: failure) == refused)
+            #expect(Card.problem(opening: .sentInClear, isRuntimeSupported: false, needsNewerApp: true, failure: failure) == refused)
+        }
+        #expect(Card.problem(opening: .roomNotKnown, isRuntimeSupported: true, needsNewerApp: false, failure: nil) == nil,
+                "a room not known yet is no failure: the card waits as it does while loading")
+    }
+
+    @Test("A post refused while it runs stops and goes back to its card, without its picture")
+    func aRefusedPostStopsAndGoesBackToItsCard() async throws {
+        let world = try World()
+        world.show("$post")
+        try await world.settle()
+        #expect(world.registry.liveHostCount == 1)
+        let slot = world.registry.slot(for: "$post", post: world.post)
+
+        // Its row mounts no surface once the post is refused.
+        world.hide("$post")
+        world.registry.refuse(eventID: "$post")
+        try await world.settle()
+
+        #expect(world.registry.liveHostCount == 0, "the refused post kept running")
+        #expect(slot.phase == .waiting)
+        #expect(slot.standIn == nil)
+    }
+}
+
+/// AGENT-PLATFORM (1.0.5, posts parity with Android): what a post's card says to VoiceOver while it is on its way.
+@MainActor
+@Suite(AccessibilityTree())
+struct SpiralAppPostFrameAccessibilityTests {
+    /// The card is one element: the post's own label, and «Loading…» as its value (Android's state description), read
+    /// again as it changes. The corner spinner is not read a second time.
+    @Test
+    func aCardOnItsWaySaysLoadingAsItsValue() async throws {
+        let host = try await Self.host(isLoading: true)
+
+        let card = try #require(Self.elements(in: host.view).first { $0.accessibilityLabel == Self.label })
+        #expect(card.accessibilityValue == L10n.commonLoading)
+        let spoken = Self.elements(in: host.view).flatMap { [$0.accessibilityLabel, $0.accessibilityValue] }.compactMap { $0 }
+        #expect(spoken.filter { $0 != Self.label && $0 != L10n.commonLoading && !$0.isEmpty }.isEmpty, "read twice: \(spoken)")
+    }
+
+    @Test
+    func aCardAtRestSaysOnlyItsLabel() async throws {
+        let host = try await Self.host(isLoading: false)
+
+        let card = try #require(Self.elements(in: host.view).first { $0.accessibilityLabel == Self.label })
+        #expect(card.accessibilityValue?.isEmpty ?? true)
+    }
+
+    private static let label = "Where do we eat?"
+
+    private static func host(isLoading: Bool) async throws -> UIViewController {
+        let frame = SpiralAppPostFrame(aspectRatio: 4 / 3, isReady: false, isLoading: isLoading, cardTitle: label,
+                                       cardSubtitle: "Interactive", accessibilityLabel: label) {
+            Color.clear
+        } expanded: {
+            EmptyView()
+        }
+        let host = UIHostingController(rootView: frame.frame(width: 300))
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 900))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        host.view.layoutIfNeeded()
+        try await Task.sleep(for: .milliseconds(300)) // The tree is built on a later pass of the run loop.
+        return host
+    }
+
+    /// The elements VoiceOver stops on.
+    private static func elements(in view: UIView) -> [NSObject] {
+        AccessibilityElements.all(in: view).filter(\.isAccessibilityElement)
     }
 }

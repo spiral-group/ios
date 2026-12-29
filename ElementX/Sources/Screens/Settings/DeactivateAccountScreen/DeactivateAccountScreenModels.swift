@@ -28,10 +28,6 @@ struct DeactivateAccountScreenViewState: BindableState {
     /// AGENT-PLATFORM (1.0.4): the account this screen deletes, drawn as the account switcher draws it, so with two accounts
     /// on the phone it's plain which one goes.
     var account: UserProfile
-    /// AGENT-PLATFORM (1.0.4): the account's display name as the row and the confirmation say it; `nil` without one.
-    var accountDisplayName: String? {
-        Self.normalisedName(account.displayName)
-    }
     
     var bindings = DeactivateAccountScreenViewStateBindings()
     

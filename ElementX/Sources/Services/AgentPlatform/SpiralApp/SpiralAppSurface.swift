@@ -81,6 +81,7 @@ final class SpiralAppSurface: UIView {
 
     @objc private func handleLongPress(_ recogniser: UILongPressGestureRecognizer) {
         guard recogniser.state == .began else { return }
+        cancelTouchesInside() // Lifting this finger is no tap on the post (1.0.5).
         UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
         onLongPress?()
     }
@@ -374,6 +375,13 @@ final class SpiralAppScrollWatch {
     var speed: CGFloat {
         isMoving ? pace.speed : 0
     }
+
+    #if DEBUG
+    /// A rest of the table is on its way: it moved, and `onSettled` hasn't run yet (`SpiralAppHostRegistry.isQuietForTesting`).
+    var isSettlingForTesting: Bool {
+        settling != nil
+    }
+    #endif
 
     func watch(_ scrollView: UIScrollView, for surface: SpiralAppSurface) {
         surfaces.add(surface)

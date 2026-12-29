@@ -10,12 +10,19 @@ struct GenerateSDKMocks: AsyncParsableCommand {
     
     func run() async throws {
         if version == "local" {
-            try generateSDKMocks(ffiPath: "\(URL.sdkDirectory.path)/bindings/apple/generated/swift")
+            try generateSDKMocks(ffiPath: pinnedSources() ?? "\(URL.sdkDirectory.path)/bindings/apple/generated/swift") // AGENT-PLATFORM
         } else {
             let path = try downloadSDK(version: version)
             try generateSDKMocks(ffiPath: "\(path)/Sources/MatrixRustSDK")
             try FileManager.default.removeItem(atPath: path)
         }
+    }
+    
+    /// AGENT-PLATFORM (1.0.5): the bindings of the local components version project.yml names by its path, or nil when it names none.
+    private func pinnedSources() throws -> String? {
+        try String(contentsOf: .projectDirectory.appending(component: "project.yml"), encoding: .utf8)
+            .firstMatch(of: /(?m)^ {4}path: (\.\.\/matrix-rust-components-swift.*)$/)
+            .map { "\($0.1)/Sources/MatrixRustSDK" }
     }
     
     /// Generates the SDK mocks using Sourcery.

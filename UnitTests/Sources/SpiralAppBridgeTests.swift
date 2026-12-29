@@ -123,19 +123,6 @@ struct SpiralAppBridgeTests {
         #expect(served.contains(#""ok":true"#))
     }
 
-    /// The mount's grant as Rust names it: the nine, never DEBUG's
-    /// `spike.report`, which no post has.
-    @Test
-    func theGrantIsRustsNamesOfTheMounts() {
-        let all = SpiralAppBridge.granted(SpiralAppCapability.production)
-        #expect(all == spiralPostCapabilities())
-
-        let some = SpiralAppBridge.granted([.timeRead, .uiHaptic])
-        #expect(some == [.timeRead, .uiHaptic])
-
-        #expect(SpiralAppBridge.granted([.spikeReport]).isEmpty)
-    }
-
     // MARK: - The page
 
     /// The artifact's document and every runtime file on its origin are
@@ -147,7 +134,7 @@ struct SpiralAppBridgeTests {
         let handler = SpiralAppSchemeHandler()
         handler.register(artifact)
         let origin = "spiral-app://\(artifact.originHost)"
-        let document = spiralPostArtifactDocument(source: artifact.source, isCompiled: artifact.manifest.isCompiled,
+        let document = spiralPostArtifactDocument(source: artifact.source, isCompiled: artifact.isCompiled,
                                                   origin: origin, shellOrigin: "spiral-app://shell")
 
         let page = try Self.serve(handler, "\(origin)/index.html")
@@ -172,7 +159,7 @@ struct SpiralAppBridgeTests {
     func anArtifactOriginServesTheSameBytesInAnyOrder() throws {
         let artifact = try Self.artifact()
         let compiled = try Self.artifact(source: "export default () => null;", entry: "app.js")
-        #expect(compiled.manifest.isCompiled)
+        #expect(compiled.isCompiled)
         let handler = SpiralAppSchemeHandler()
         handler.register(artifact)
         handler.register(compiled)
@@ -263,8 +250,8 @@ struct SpiralAppBridgeTests {
     private static func artifact(source: String = "export default () => '</script><b>';",
                                  entry: String = "app.jsx") throws -> SpiralAppArtifact {
         let manifest = #"{"app_id":"bridge-test","runtime":"1","entry":"\#(entry)","capabilities":["time.read"]}"#
-        let packed = SpiralAppContainer.pack(manifestJSON: manifest, entry: entry, source: source)
-        return try #require(SpiralAppArtifact.verified(packed: packed, claimedDigest: SpiralAppArtifact.digest(of: packed)))
+        let packed = SpiralAppTestContainer.pack(manifestJSON: manifest, entry: entry, source: source)
+        return try #require(SpiralAppArtifact.opened(packed: packed, claimedDigest: spiralPostDigest(packed: packed)))
     }
 
     private static func serve(_ handler: SpiralAppSchemeHandler, _ address: String) throws -> CapturingTask {

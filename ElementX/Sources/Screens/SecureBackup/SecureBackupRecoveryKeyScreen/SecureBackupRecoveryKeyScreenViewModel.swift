@@ -18,6 +18,9 @@ class SecureBackupRecoveryKeyScreenViewModel: SecureBackupRecoveryKeyScreenViewM
     private let retryTimeout: Duration
     private var retryTask: Task<Void, Never>?
     
+    /// AGENT-PLATFORM (1.0.5): the first run leaves this screen as soon as the device is verified, with the recovery still going.
+    private var isOnScreen = true
+    
     @CancellableTask
     private var keyCheckTask: Task<Void, Never>?
     
@@ -73,6 +76,8 @@ class SecureBackupRecoveryKeyScreenViewModel: SecureBackupRecoveryKeyScreenViewM
         case .keySaved:
             state.doneButtonEnabled = true
         case .confirmKey:
+            // AGENT-PLATFORM (1.0.5): the keyboard's Return is above the loader and began a second recovery beside the first.
+            guard !secureBackupController.isConfirmingRecoveryKey.value else { return }
             Task {
                 showLoadingIndicator()
                 
@@ -82,10 +87,7 @@ class SecureBackupRecoveryKeyScreenViewModel: SecureBackupRecoveryKeyScreenViewM
                     actionsSubject.send(.complete)
                 case .failure(let error):
                     MXLog.error("Failed confirming recovery key with error: \(error)")
-                    // AGENT-PLATFORM (Brief 0083, decision 314): Spiral's copy.
-                    state.bindings.alertInfo = .init(id: .init(),
-                                                     title: UntranslatedL10n.screenRecoveryKeyConfirmErrorTitleSpiral,
-                                                     message: UntranslatedL10n.screenRecoveryKeyConfirmErrorContentSpiral)
+                    showFailure(error) // AGENT-PLATFORM (1.0.5)
                 }
                 
                 hideLoadingIndicator()
@@ -113,6 +115,34 @@ class SecureBackupRecoveryKeyScreenViewModel: SecureBackupRecoveryKeyScreenViewM
             state.keyValidity = .unchecked
         case .submitCheckedKey:
             checkKey()
+        // AGENT-PLATFORM (1.0.5)
+        case .appeared:
+            isOnScreen = true
+        case .disappeared:
+            isOnScreen = false
+        }
+    }
+    
+    /// AGENT-PLATFORM (1.0.5): only a refused key is called wrong. The key stays in the field.
+    private func showFailure(_ error: SecureBackupControllerError) {
+        // Over whatever came after this screen an alert would be out of place. Chats' banner asks for the key again there, as
+        // the recovery is still incomplete.
+        guard isOnScreen else { return }
+        
+        state.bindings.alertInfo = switch error {
+        case .recoveryKeyRefused:
+            // AGENT-PLATFORM (Brief 0083, decision 314): Spiral's copy.
+            .init(id: .init(),
+                  title: UntranslatedL10n.screenRecoveryKeyConfirmErrorTitleSpiral,
+                  message: UntranslatedL10n.screenRecoveryKeyConfirmErrorContentSpiral)
+        case .recoveredWithoutVerification:
+            // Neither the key nor the connection is at fault, and trying again mends nothing, so it advises neither. The
+            // screen before this one has the other ways.
+            .init(id: .init(), title: L10n.commonSomethingWentWrong)
+        default:
+            .init(id: .init(),
+                  title: L10n.commonSomethingWentWrong,
+                  message: UntranslatedL10n.screenFeedLoadFailedMessage)
         }
     }
     
@@ -132,8 +162,12 @@ class SecureBackupRecoveryKeyScreenViewModel: SecureBackupRecoveryKeyScreenViewM
             case .success:
                 state.keyValidity = .unchecked
                 state.isCompleted = true
-            case .failure:
+            // AGENT-PLATFORM (1.0.5): a key that couldn't be checked isn't an invalid one.
+            case .failure(.recoveryKeyRefused):
                 state.keyValidity = .invalid
+            case .failure(let error):
+                state.keyValidity = .unchecked
+                showFailure(error)
             }
         }
     }

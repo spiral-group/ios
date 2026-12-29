@@ -24,6 +24,8 @@ struct SearchScreen<Base: View>: View {
     @State private var selectedID: String?
     /// The selection is only meaningful with a hardware keyboard, so don't highlight anything otherwise.
     @State private var isHardwareKeyboardConnected = false
+    /// AGENT-PLATFORM (1.0.5): the system's controller behind the field, to know when its dismissal has finished.
+    @State private var searchController = SearchControllerReference()
     
     init(context: SearchScreenViewModel.Context,
          @ViewBuilder base: () -> Base) {
@@ -83,6 +85,9 @@ struct SearchScreen<Base: View>: View {
         // undoes the system's. That comes within a moment, if at all: after it, a focus is the person's.
         .onChange(of: context.isSearchPresented) { _, isPresented in
             isSearchFieldFocused = isPresented
+            if !isPresented {
+                reportWhenSearchHasClosed() // AGENT-PLATFORM (1.0.5)
+            }
         }
         .onChange(of: isSearchFieldFocused) { _, isFocused in
             guard isFocused, context.isFieldReturning else { return }
@@ -98,9 +103,26 @@ struct SearchScreen<Base: View>: View {
             guard !Task.isCancelled else { return }
             context.isFieldReturning = false
         }
-        .searchResultsKeyboardNavigation(moveUp: { moveSelection(backwards: true) },
+        .searchResultsKeyboardNavigation(searchController: searchController, // AGENT-PLATFORM (1.0.5)
+                                         moveUp: { moveSelection(backwards: true) },
                                          moveDown: { moveSelection(backwards: false) },
                                          cancel: { context.send(viewAction: .cancel) })
+    }
+    
+    /// AGENT-PLATFORM (1.0.5): tells the screen once the field's dismissal has finished, so a room opened from a result
+    /// isn't pushed while it runs (UIKit drops that push). SwiftUI hands the closed state to the system's controller
+    /// after this update, so it is read on the next turn of the main queue: by then the dismissal has begun, and its
+    /// transition says when it ends. With no dismissal running, the search has already closed.
+    private func reportWhenSearchHasClosed() {
+        DispatchQueue.main.async { [searchController, context] in
+            guard let transitionCoordinator = searchController.controller?.transitionCoordinator,
+                  transitionCoordinator.animate(alongsideTransition: nil, completion: { _ in
+                      context.send(viewAction: .searchClosed)
+                  }) else {
+                context.send(viewAction: .searchClosed)
+                return
+            }
+        }
     }
     
     private var results: some View {
@@ -119,7 +141,7 @@ struct SearchScreen<Base: View>: View {
             
             switch context.viewState.bindings.searchMode {
             case .rooms:
-                if context.viewState.rooms.isEmpty {
+                if context.viewState.rooms.isEmpty, context.viewState.peopleSection == .hidden { // AGENT-PLATFORM (1.0.5)
                     if context.viewState.isLoadingRooms {
                         loadingState
                     } else {
@@ -167,6 +189,12 @@ struct SearchScreen<Base: View>: View {
         .sheet(isPresented: $isPresentingHistoryLimitSheet) {
             SearchScreenHistoryLimitSheet()
         }
+        // AGENT-PLATFORM (1.0.5): a new person is confirmed before their chat starts, as in Start chat.
+        .sheet(item: $context.personToInvite) { userToInvite in
+            SendInviteConfirmationView(userToInvite: userToInvite, mediaProvider: context.mediaProvider) {
+                context.send(viewAction: .startDirectChat(userToInvite.user))
+            }
+        }
     }
     
     @ViewBuilder
@@ -200,20 +228,37 @@ struct SearchScreen<Base: View>: View {
     
     private var roomList: some View {
         List {
-            ForEach(context.viewState.rooms) { room in
-                SearchScreenRoomCell(room: room,
-                                     context: context,
-                                     isSelected: isHardwareKeyboardConnected && selectedID == room.id)
-                    .onAppear {
-                        if room == context.viewState.rooms.first {
-                            context.send(viewAction: .reachedTop)
-                        } else if room == context.viewState.rooms.last {
-                            context.send(viewAction: .reachedBottom)
-                        }
-                    }
+            // AGENT-PLATFORM (1.0.5): the chats get a header once «People in Spiral» may follow them.
+            if context.viewState.showsChatsHeader {
+                Section {
+                    roomRows
+                } header: {
+                    Text(L10n.screenSearchTabChats)
+                        .compoundListSectionHeader()
+                }
+            } else {
+                roomRows
             }
+            
+            SearchScreenPeopleSectionView(section: context.viewState.peopleSection, context: context) // AGENT-PLATFORM (1.0.5)
         }
         .compoundList(.plain)
+    }
+    
+    // AGENT-PLATFORM (1.0.5): upstream's rows, split out of `roomList` for its sections.
+    private var roomRows: some View {
+        ForEach(context.viewState.rooms) { room in
+            SearchScreenRoomCell(room: room,
+                                 context: context,
+                                 isSelected: isHardwareKeyboardConnected && selectedID == room.id)
+                .onAppear {
+                    if room == context.viewState.rooms.first {
+                        context.send(viewAction: .reachedTop)
+                    } else if room == context.viewState.rooms.last {
+                        context.send(viewAction: .reachedBottom)
+                    }
+                }
+        }
     }
     
     private var messagesList: some View {
@@ -315,7 +360,9 @@ struct SearchScreen<Base: View>: View {
     }
     
     private func updateHardwareKeyboardConnected() {
-        isHardwareKeyboardConnected = GCKeyboard.coalesced != nil
+        // AGENT-PLATFORM (1.0.5): the test simulator's keyboard connects a moment after launch, which highlighted the first
+        // row in snapshots that wait for the people search.
+        isHardwareKeyboardConnected = GCKeyboard.coalesced != nil && !ProcessInfo.isRunningUnitTests
     }
 }
 
@@ -414,7 +461,7 @@ private struct SearchScreenRoomCell: View {
     }
 }
 
-private struct SearchScreenRoomCellButtonStyle: ButtonStyle {
+struct SearchScreenRoomCellButtonStyle: ButtonStyle { // AGENT-PLATFORM (1.0.5): not private, the people rows use it
     let isSelected: Bool
     
     func makeBody(configuration: Configuration) -> some View {
@@ -463,7 +510,7 @@ private struct SearchScreenQueryCell: View {
 }
 
 /// Reserves the height of a title and subtitle so every row matches, scaling with dynamic type.
-private struct SearchScreenRowHeightPlaceholder: View {
+struct SearchScreenRowHeightPlaceholder: View { // AGENT-PLATFORM (1.0.5): not private, the people rows use it
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(verbatim: " ")
@@ -584,10 +631,10 @@ private struct SearchScreenMediaPreviewView: View {
             icon(\.attachment)
         case .audio:
             icon(\.audio)
-        case .image(let thumbnail, let blurhash):
-            thumbnailView(thumbnail, blurhash: blurhash, isVideo: false)
-        case .video(let thumbnail, let blurhash):
-            thumbnailView(thumbnail, blurhash: blurhash, isVideo: true)
+        case .image(let thumbnail, let size, let blurhash):
+            thumbnailView(thumbnail, size: size, blurhash: blurhash, isVideo: false)
+        case .video(let thumbnail, let size, let blurhash):
+            thumbnailView(thumbnail, size: size, blurhash: blurhash, isVideo: true)
         }
     }
     
@@ -600,19 +647,19 @@ private struct SearchScreenMediaPreviewView: View {
                         in: RoundedRectangle(cornerRadius: 4, style: .continuous))
     }
     
-    private func thumbnailView(_ thumbnail: ImageInfoProxy?, blurhash: String?, isVideo: Bool) -> some View {
+    private func thumbnailView(_ thumbnail: MediaSourceProxy?, size: CGSize?, blurhash: String?, isVideo: Bool) -> some View {
         // AGENT-PLATFORM: Spiral's bgSubtlePrimary is white in light mode, under the white play icon; the
         // empty-item gray is translucent, so it shows on the card in both modes. The image covers it.
         Color.compound._bgEmptyItemAlpha // Let the image aspect fill in place
             .overlay {
                 if let thumbnail {
-                    LoadableImage(mediaSource: thumbnail.source,
+                    LoadableImage(mediaSource: thumbnail,
                                   blurhash: blurhash,
-                                  size: thumbnail.size,
+                                  size: size,
                                   mediaProvider: mediaProvider) {
                         Color.clear // AGENT-PLATFORM: the gray behind shows through
                     }
-                    .mediaGalleryTimelineAspectRatio(imageInfo: thumbnail)
+                    .mediaGalleryTimelineAspectRatio(size: size)
                 }
             }
             .overlay {
@@ -631,11 +678,14 @@ private extension View {
     /// The `.search` role tab owns its text field, so there's no SwiftUI hook for its key presses. We reach the
     /// field through the navigation stack (as ``SearchFieldStyle`` does) and swap its class for one that overrides
     /// `pressesBegan` — the same key interception the old global search performed on its own field.
-    func searchResultsKeyboardNavigation(moveUp: @escaping () -> Void, moveDown: @escaping () -> Void, cancel: @escaping () -> Void) -> some View {
+    func searchResultsKeyboardNavigation(searchController: SearchControllerReference, // AGENT-PLATFORM (1.0.5)
+                                         moveUp: @escaping () -> Void, moveDown: @escaping () -> Void, cancel: @escaping () -> Void) -> some View {
         introspect(.navigationStack, on: .supportedVersions, scope: .ancestor) { navigationController in
-            guard let textField = navigationController.navigationBar.topItem?.searchController?.searchBar.searchTextField else {
+            guard let controller = navigationController.navigationBar.topItem?.searchController else {
                 return
             }
+            searchController.controller = controller // AGENT-PLATFORM (1.0.5)
+            let textField = controller.searchBar.searchTextField
             
             if !(textField is KeyNavigatingSearchTextField) {
                 object_setClass(textField, KeyNavigatingSearchTextField.self)
@@ -656,6 +706,12 @@ private extension View {
             }
         }
     }
+}
+
+/// AGENT-PLATFORM (1.0.5): the system's search controller behind Chats' field, held weakly; it isn't view state.
+@MainActor
+final class SearchControllerReference {
+    weak var controller: UISearchController?
 }
 
 /// A `UISearchTextField` whose class is installed at runtime via `object_setClass`, so it must not declare any
@@ -719,11 +775,13 @@ struct SearchScreen_Previews: PreviewProvider, TestablePreview {
         ElementNavigationStack {
             SearchScreen(context: noResultsViewModel.context)
         }
+        .snapshotPreferences(expect: noResultsViewModel.context.observe(\.viewState.people).map(\.isSettled)) // AGENT-PLATFORM (1.0.5)
         .previewDisplayName("No results")
         
         ElementNavigationStack {
             SearchScreen(context: roomsViewModel.context)
         }
+        .snapshotPreferences(expect: roomsViewModel.context.observe(\.viewState.people).map(\.isSettled)) // AGENT-PLATFORM (1.0.5)
         .previewDisplayName("Rooms")
         
         ElementNavigationStack {
@@ -807,9 +865,8 @@ private extension [SearchServiceResult] {
                                 sender: .init(id: "@office:matrix.org", displayName: "Office"),
                                 content: .message(.image(.init(filename: "Foundation.jpg",
                                                                caption: nil,
-                                                               imageInfo: .mockImage,
-                                                               thumbnailInfo: .mockThumbnail,
-                                                               blurhash: nil,
+                                                               source: .mockImage,
+                                                               imageInfo: .mockImage(),
                                                                contentType: nil))),
                                 timestamp: .mock),
             SearchServiceResult(roomID: "!room6:matrix.org",
@@ -818,6 +875,7 @@ private extension [SearchServiceResult] {
                                 content: .message(.video(.init(filename: "Foundation.mp4",
                                                                caption: nil,
                                                                videoInfo: .mockVideo,
+                                                               thumbnailSource: .mockImage,
                                                                thumbnailInfo: .mockThumbnail,
                                                                blurhash: nil,
                                                                contentType: nil))),
@@ -829,6 +887,7 @@ private extension [SearchServiceResult] {
                                 content: .message(.video(.init(filename: "Foundation trailer.mp4",
                                                                caption: nil,
                                                                videoInfo: .mockVideo,
+                                                               thumbnailSource: nil,
                                                                thumbnailInfo: nil,
                                                                blurhash: nil,
                                                                contentType: nil))),

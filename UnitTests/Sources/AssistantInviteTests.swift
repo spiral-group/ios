@@ -80,7 +80,7 @@ struct AssistantInviteTests {
             state.rooms.contains { $0.id == "!assistant-dm" && $0.assistantInvite == .unconfirmed(isReading: false) }
         }.fulfill()
         
-        let noAlert = deferFailure(viewModel.context.$viewState, timeout: .seconds(1)) { $0.bindings.alertInfo != nil }
+        let noAlert = deferFailure(viewModel.context.$viewState, timeout: .milliseconds(300)) { $0.bindings.alertInfo != nil }
         viewModel.context.send(viewAction: .declineInvite(roomIdentifier: "!assistant-dm"))
         try await noAlert.fulfill()
     }
@@ -100,7 +100,7 @@ struct AssistantInviteTests {
         let viewModel = makeHomeScreenViewModel(inviterID: AgentProfileMock.assistant.matrixUserID)
         try await deferFulfillment(viewModel.context.$viewState) { $0.rooms.first?.assistantInvite == .own }.fulfill()
 
-        let noAlert = deferFailure(viewModel.context.$viewState, timeout: .seconds(1)) { $0.bindings.alertInfo != nil }
+        let noAlert = deferFailure(viewModel.context.$viewState, timeout: .milliseconds(300)) { $0.bindings.alertInfo != nil }
         viewModel.context.send(viewAction: .declineInvite(roomIdentifier: "!assistant-dm"))
         try await noAlert.fulfill()
     }
@@ -143,7 +143,7 @@ struct AssistantInviteTests {
             state.rooms.contains { $0.id == "!assistant-dm" && $0.assistantInvite == .unconfirmed(isReading: true) }
         }.fulfill()
 
-        let noAlert = deferFailure(viewModel.context.$viewState, timeout: .seconds(1)) { $0.bindings.alertInfo != nil }
+        let noAlert = deferFailure(viewModel.context.$viewState, timeout: .milliseconds(300)) { $0.bindings.alertInfo != nil }
         viewModel.context.send(viewAction: .declineInvite(roomIdentifier: "!assistant-dm"))
         try await noAlert.fulfill()
     }
@@ -385,7 +385,7 @@ struct AssistantInviteTests {
         let (viewModel, clientProxy) = makeJoinRoomScreenViewModel(inviterID: AgentProfileMock.assistant.matrixUserID)
         try await deferFulfillment(viewModel.context.$viewState) { $0.showsAssistantInvite }.fulfill()
 
-        let noAlert = deferFailure(viewModel.context.$viewState, timeout: .seconds(1)) { $0.bindings.alertInfo != nil }
+        let noAlert = deferFailure(viewModel.context.$viewState, timeout: .milliseconds(300)) { $0.bindings.alertInfo != nil }
         viewModel.context.send(viewAction: .declineInvite)
         viewModel.context.send(viewAction: .declineInviteAndBlock(userID: AgentProfileMock.assistant.matrixUserID))
         try await noAlert.fulfill()
@@ -405,7 +405,7 @@ struct AssistantInviteTests {
         try await deferFulfillment(viewModel.context.$viewState) { $0.isReadingAssistantInvite }.fulfill()
         
         #expect(!viewModel.context.viewState.showsAssistantInvite)
-        let noAlert = deferFailure(viewModel.context.$viewState, timeout: .seconds(1)) { $0.bindings.alertInfo != nil || !$0.isReadingAssistantInvite }
+        let noAlert = deferFailure(viewModel.context.$viewState, timeout: .milliseconds(300)) { $0.bindings.alertInfo != nil || !$0.isReadingAssistantInvite }
         viewModel.context.send(viewAction: .declineInvite)
         try await noAlert.fulfill()
     }

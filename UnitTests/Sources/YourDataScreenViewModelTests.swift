@@ -252,8 +252,20 @@ struct YourDataScreenViewModelTests {
     func callDescriptionSaysHowLongOrThatItIsOngoing() {
         let ongoing = VoiceSessionRecord(id: "s", agentMXID: "@a:b", roomID: "!r:b", createdAt: Self.start, startedAt: Self.start, endedAt: nil)
 
-        #expect(YourDataScreen.callDescription(Self.standup).hasSuffix(" · 25 min"))
-        #expect(YourDataScreen.callDescription(ongoing).hasSuffix(" · \(UntranslatedL10n.screenYourDataCallOngoing)"))
+        #expect(YourDataScreen.callDescription(Self.standup).hasSuffix(" \u{00B7} 25 min"))
+        #expect(YourDataScreen.callDescription(ongoing).hasSuffix(" \u{00B7} Ongoing"))
         #expect(!YourDataScreen.callDescription(Self.left).contains("·"))
+    }
+
+    /// Beside Persian digits a «·» reads as a zero: Persian joins the time and the length with «، ».
+    @Test
+    func callDescriptionJoinsByTheLanguagesSeparator() {
+        defer { Bundle.overrideLocalizations = nil }
+        let ongoing = VoiceSessionRecord(id: "s", agentMXID: "@a:b", roomID: "!r:b", createdAt: Self.start, startedAt: Self.start, endedAt: nil)
+
+        Bundle.overrideLocalizations = ["fa"]
+        #expect(YourDataScreen.callDescription(Self.standup).hasSuffix("\u{060C} 25 min"))
+        #expect(YourDataScreen.callDescription(ongoing).hasSuffix("\u{060C} در جریان"))
+        #expect(!YourDataScreen.callDescription(Self.left).contains("\u{060C}"))
     }
 }

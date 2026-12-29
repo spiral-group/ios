@@ -20,7 +20,7 @@ struct SpiralRoomListMoveLineVectorsTests {
     @Test
     func everyCaseGivesTheAgreedLine() throws {
         let cases = try Self.cases.get()
-        #expect(cases.count == 53)
+        #expect(cases.count == 58)
         var failures: [String] = []
         for vector in cases {
             let name = vector["name"] as? String ?? "?"
@@ -90,7 +90,7 @@ struct SpiralRoomListMoveLineVectorsTests {
     // MARK: - Helpers
 
     /// `room-list-line-vectors.json` as it was agreed (`~/Projects/docs/DESIGNS/android/`).
-    private static let vectorsSHA256 = "8542d333c9e2b6da8d94a804c0cce0f08a719b0c7163061a60e3b485a45b5793"
+    private static let vectorsSHA256 = "d064724dff0cceeeeda933ad7994d22aafdf50639df0eb40fa424fcd2f955573"
 
     private static let cases: Result<[[String: Any]], Error> = Result {
         let url = try Bundle(for: MoveLineVectorsBundleToken.self).url(forResource: "room-list-line-vectors", withExtension: "json")
@@ -104,7 +104,7 @@ struct SpiralRoomListMoveLineVectorsTests {
     }
 
     private static let builder = RoomEventStringBuilder(stateEventStringBuilder: RoomStateEventStringBuilder(userID: "@alice:matrix.org"),
-                                                        messageEventStringBuilder: RoomMessageEventStringBuilder(attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder()),
+                                                        messageEventStringBuilder: RoomMessageEventStringBuilder(attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder(), permalinkBuilder: .mock),
                                                                                                                  style: .senderPrefixed,
                                                                                                                  ownUserID: "@alice:matrix.org"),
                                                         shouldPrefixSenderName: true)

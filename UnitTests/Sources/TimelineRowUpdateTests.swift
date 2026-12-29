@@ -473,7 +473,7 @@ struct TimelineRowUpdateTests {
                                          sender: .init(id: Self.them),
                                          isDM: false,
                                          isVoiceCall: true,
-                                         callState: .active(activeMembers: [Self.member.userID], isJoined: true, callStartTimestamp: nil))
+                                         callState: .active(activeMembers: [Self.member.userID], callStartTimestamp: nil, isGroup: true, isCallerAlone: false, canJoin: true))
     }
     
     private func stateRow(_ index: Int, body: String) -> StateRoomTimelineItem {

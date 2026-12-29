@@ -49,7 +49,7 @@ struct CallMotionGroupStage: View {
             .animation(.spring(duration: 0.45, bounce: 0), value: levels.turn)
 
             NativeCallAgentBlock(state: NativeCallAgentBlockState(name: "Alex Sample · assistant",
-                                                                  event: .airing(.translation(languages: ["en", "uk"])),
+                                                                  event: .airing(airing: .translation(languages: ["en", "uk"])),
                                                                   agentUserID: CallMotionLabGroupLevels.agentID,
                                                                   isOwn: true)) { }
             NativeCallGlassDock(controls: CallMotionLabControls.controls, showsCaptions: !layout.isVideo)
@@ -100,7 +100,8 @@ struct CallMotionGroupStage: View {
                 .transition(.scale(scale: 0.9).combined(with: .opacity))
             Spacer(minLength: 0)
             // The call's strip: whole faces inside the margins, four on a usual phone, the rest by scrolling.
-            NativeCallTileStrip(items: others, minimumTileLength: 76, spacing: CompoundDesignTokens.space2X, crossInset: 12) { person, width in
+            NativeCallTileStrip(items: others, minimumTileLength: 76, spacing: CompoundDesignTokens.space2X, crossInset: 12,
+                                crossReach: NativeCallAuraRing.reach) { person, width in
                 face(person, size: min(64, width - 24))
                     .frame(width: width)
             }
@@ -110,7 +111,7 @@ struct CallMotionGroupStage: View {
 
     private func face(_ person: CallMotionLabGroupLevels.Person, size: CGFloat) -> some View {
         VStack(spacing: CompoundDesignTokens.space4X) {
-            NativeCallSpeakingRing(userID: person.id, diameter: size) {
+            NativeCallSpeakingRing(userID: person.id) {
                 NativeCallLetterAvatar(userID: person.id, profile: nil, fallbackName: person.name, size: size, mediaProvider: nil)
             }
             label(person)

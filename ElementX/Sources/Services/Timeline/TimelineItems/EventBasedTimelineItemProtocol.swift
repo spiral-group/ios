@@ -7,6 +7,7 @@
 //
 
 import Foundation
+import MatrixRustSDK // AGENT-PLATFORM (1.0.5)
 import Synchronization
 import UIKit
 
@@ -28,7 +29,8 @@ nonisolated extension EventBasedTimelineItemProtocol {
         "\(String(describing: Self.self)): id: \(id), timestamp: \(timestamp), isOutgoing: \(isOutgoing), properties: \(properties)"
     }
     
-    var isForwardable: Bool {
+    // AGENT-PLATFORM (1.0.5, posts in clear): of the room's encryption, so a post or a draft that doesn't open forwards nowhere.
+    func isForwardable(roomEncryption: EncryptionState) -> Bool {
         isRemoteMessage
             && !isRedacted
             && !hasFailedDecryption
@@ -37,6 +39,7 @@ nonisolated extension EventBasedTimelineItemProtocol {
             && !(self is PollRoomTimelineItem)
             && !(self is LiveLocationRoomTimelineItem)
             && !(self is StickerRoomTimelineItem) // The SDK can only forward m.room.message content and stickers are m.sticker events.
+            && opensIfAPost(roomEncryption: roomEncryption) // AGENT-PLATFORM (1.0.5)
     }
     
     var isRemoteMessage: Bool {

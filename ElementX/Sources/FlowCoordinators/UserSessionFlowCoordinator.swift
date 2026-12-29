@@ -8,6 +8,7 @@
 
 import Combine
 import Compound
+import MatrixRustSDK
 import SwiftState
 import SwiftUI
 
@@ -16,6 +17,8 @@ enum UserSessionFlowCoordinatorAction {
     case switchAccount(userID: String)
     
     case logout
+    /// AGENT-PLATFORM (1.0.5): Logout, though no server said whether this is the account's only device.
+    case logoutWithNoServer
     case clearCache
     /// Logout without any confirmation. The account was deactivated.
     case accountDeactivated
@@ -27,7 +30,7 @@ class UserSessionFlowCoordinator: FlowCoordinatorProtocol {
     // AGENT-PLATFORM: added `.agents` case so the tab bar carries a
     // destination for the agent-platform feature.
     // AGENT-PLATFORM: feed (Brief 0082): `.feed`, second after Chats (D-P9).
-    enum HomeTab: Hashable { case chats, feed, spaces, agents, settings } // AGENT-PLATFORM (Brief 0083, question 343): settings, no search tab
+    enum HomeTab: Hashable { case chats, feed, calls, spaces, agents, settings } // AGENT-PLATFORM (Brief 0083, question 343): settings, no search tab; 1.0.5: calls
     
     private let navigationRootCoordinator: NavigationRootCoordinator
     private let navigationTabCoordinator: NavigationTabCoordinator<HomeTab>
@@ -56,6 +59,8 @@ class UserSessionFlowCoordinator: FlowCoordinatorProtocol {
     private let onboardingFlowCoordinator: OnboardingFlowCoordinator
     /// AGENT-PLATFORM (1.0.3): how long the sign-in's logo may wait for onboarding's cover, from the session's start.
     var signInCoverTimeout: TimeInterval = 3
+    /// AGENT-PLATFORM (1.0.5): the wait before an in-app decline's try again; tests pass one that doesn't wait.
+    var callDeclineRetrySleep: SpiralDirectSendRetry.Sleep = SpiralDirectSendRetry.realSleep
     private let onboardingStackCoordinator: NavigationStackCoordinator
     private let chatsTabFlowCoordinator: ChatsTabFlowCoordinator
     private let chatsTabDetails: NavigationTabCoordinator<HomeTab>.TabDetails
@@ -67,6 +72,8 @@ class UserSessionFlowCoordinator: FlowCoordinatorProtocol {
     // AGENT-PLATFORM: feed (Brief 0082)
     private let feedTabFlowCoordinator: FeedTabFlowCoordinator
     private let feedTabDetails: NavigationTabCoordinator<HomeTab>.TabDetails
+    lazy var callStartQuestion = makeCallStartQuestion() // AGENT-PLATFORM (1.0.5): set by tests.
+    let callsTabFlowCoordinator: CallsTabFlowCoordinator? // AGENT-PLATFORM (1.0.5): `nil` while `SpiralFeatures.callsTab` is off.
     
     let searchScreenCoordinator: SearchScreenCoordinator? // AGENT-PLATFORM (Brief 0083): readable, so a test can open a result.
     
@@ -103,10 +110,14 @@ class UserSessionFlowCoordinator: FlowCoordinatorProtocol {
         actionsSubject.eraseToAnyPublisher()
     }
     
+    /// - Parameter startsChatsFirst: AGENT-PLATFORM (1.0.5): on a cold launch the other tabs wait for the chats to show
+    ///   (`startTheRestOnceChatsShow`).
     init(isNewLogin: Bool,
+         startsChatsFirst: Bool = false,
          navigationRootCoordinator: NavigationRootCoordinator,
          appLockService: AppLockServiceProtocol,
          flowParameters: CommonFlowParameters) {
+        self.startsChatsFirst = startsChatsFirst // AGENT-PLATFORM (1.0.5)
         self.navigationRootCoordinator = navigationRootCoordinator
         self.appLockService = appLockService
         self.flowParameters = flowParameters
@@ -121,9 +132,13 @@ class UserSessionFlowCoordinator: FlowCoordinatorProtocol {
         
         // AGENT-PLATFORM (Brief 0083, question 343): search is Chats' field now, so its coordinator comes first.
         if flowParameters.userSession.userSettings.app.globalSearchEnabled {
-            let searchCoordinator = SearchScreenCoordinator(parameters: .init(roomSummaryProvider: flowParameters.userSession.clientProxy.alternateRoomSummaryProvider,
+            let searchCoordinator = SearchScreenCoordinator(parameters: .init(roomSummaryProvider: flowParameters.userSession.clientProxy.globalSearchSummaryProvider,
                                                                               userSession: flowParameters.userSession,
-                                                                              userIndicatorController: flowParameters.userIndicatorController))
+                                                                              userIndicatorController: flowParameters.userIndicatorController,
+                                                                              // AGENT-PLATFORM (1.0.5): as the `.search` route tells.
+                                                                              opensRoomsOverChats: { [windowManager = flowParameters.windowManager] in
+                                                                                  windowManager.mainWindow?.traitCollection.horizontalSizeClass == .compact
+                                                                              }))
             searchCoordinator.start()
             searchScreenCoordinator = searchCoordinator
         } else {
@@ -149,7 +164,7 @@ class UserSessionFlowCoordinator: FlowCoordinatorProtocol {
                                title: UntranslatedL10n.screenHomeTabFeed,
                                symbol: SpiralTabSymbol.feed, // AGENT-PLATFORM (decision 386): Crest
                                accessibilityIdentifier: A11yIdentifiers.feedScreen.tab)
-        feedTabDetails.navigationSplitCoordinator = feedSplitCoordinator
+        callsTabFlowCoordinator = CallsTabFlowCoordinator(flowParameters: flowParameters) // AGENT-PLATFORM (1.0.5)
         
         // AGENT-PLATFORM (decision 301): without the flag there is no Spaces tab; spaces open in Chats.
         let spacesTab: NavigationTabCoordinator<HomeTab>.Tab?
@@ -200,6 +215,7 @@ class UserSessionFlowCoordinator: FlowCoordinatorProtocol {
         let tabEntries: [NavigationTabCoordinator<HomeTab>.Tab?] = [
             .init(coordinator: chatsSplitCoordinator, details: chatsTabDetails),
             .init(coordinator: feedSplitCoordinator, details: feedTabDetails), // AGENT-PLATFORM: feed (Brief 0082)
+            callsTabFlowCoordinator?.tab, // AGENT-PLATFORM (1.0.5)
             spacesTab, // AGENT-PLATFORM (decision 301)
             // AGENT-PLATFORM: third tab for the agents feature.
             .init(coordinator: agentsSplitCoordinator, details: agentsTabDetails),
@@ -212,13 +228,15 @@ class UserSessionFlowCoordinator: FlowCoordinatorProtocol {
         configureStateMachine()
         
         setupObservers()
+        navigationTabCoordinator.tabSelected = { [weak self] in self?.startTab($0) } // AGENT-PLATFORM (1.0.5)
         
         // AGENT-PLATFORM (1.0.4, defect #30's remainder): a chat in a tab that isn't selected, or under the call screen,
         // isn't in front of the person. Each split hears it from its tab, and a room's flow from the split of its stack.
         for tab in tabEntries.compactMap(\.self) {
             guard let split = tab.coordinator as? NavigationSplitCoordinator else { continue }
             let tag = tab.details.tag
-            split.isShowing = { [weak tabs = navigationTabCoordinator] in tabs?.isShowingTab(tag) ?? false }
+            // AGENT-PLATFORM (1.0.5): nor under what the root shows over the tabs, or once another root took their place.
+            split.isShowing = { [weak tabs = navigationTabCoordinator, weak navigationRootCoordinator] in tabs.map { navigationRootCoordinator?.isShowing($0) == true && $0.isShowingTab(tag) } ?? false }
         }
     }
     
@@ -235,6 +253,13 @@ class UserSessionFlowCoordinator: FlowCoordinatorProtocol {
     /// still live, which that account's flow joins: this flow's stop doesn't end it. This flow's own screens still go.
     func stop(keepingCallInRoomID roomID: String?) {
         isStopped = true // AGENT-PLATFORM (1.0.4, multi-account iOS-3)
+        callsTabFlowCoordinator?.stop() // AGENT-PLATFORM (1.0.5): its screens can outlive the flow for a moment.
+        callStartQuestion.withdraw() // AGENT-PLATFORM (1.0.5)
+        // AGENT-PLATFORM (1.0.5): a stopped flow's chat opens for no one, even if its kept sheet goes afterwards or a route
+        // on its way gets there (a switch to another account, for its call or its push, or a sign-out, remote too, stops
+        // this flow).
+        chatsTabFlowCoordinator.dropRoutesOnTheirWay()
+        restStart?.cancel() // AGENT-PLATFORM (1.0.5)
         // AGENT-PLATFORM (1.0.4): a stopped flow presents no verification request; its account's next flow does.
         sessionVerificationRequestsCancellable = nil
         // AGENT-PLATFORM (1.0.4): its «Sign out?» would stay over the account shown next, a button that does nothing.
@@ -293,7 +318,14 @@ class UserSessionFlowCoordinator: FlowCoordinatorProtocol {
     
     /// AGENT-PLATFORM (1.0.4, multi-account iOS-3): the rooms of the call screens being looked up before they show
     /// (lane BH: by room, so a tap waiting for its members can tell another room's answer from its own).
-    private var callScreensOpening: [String] = []
+    /// AGENT-PLATFORM (1.0.5): kept in an observable box, so a share waiting for the answered ring also waits while its
+    /// call screen opens (``keepsAModalAboveTheTabs``). Cleared on every way out of the open, a failed one included.
+    private var callScreensOpening: [String] {
+        get { callScreensAside.openingRoomIDs }
+        set { callScreensAside.openingRoomIDs = newValue }
+    }
+    
+    private let callScreensAside = CallScreensAside() // AGENT-PLATFORM (1.0.5)
     /// AGENT-PLATFORM (1.0.4, multi-account iOS-3): a screen still being looked up when the flow stopped never shows:
     /// as an outgoing call it would end the call another account's flow now has.
     private var isStopped = false
@@ -310,33 +342,57 @@ class UserSessionFlowCoordinator: FlowCoordinatorProtocol {
     func handleAppRoute(_ appRoute: AppRoute, animated: Bool) {
         MXLog.info("Handling app route: \(appRoute)")
         
+        // AGENT-PLATFORM (1.0.5): search (⌘F) would open under a screen a route leaves up (a recovery key, say), so it
+        // isn't opened, in either width.
+        if appRoute == .search,
+           navigationTabCoordinator.hasModalCoveringTheOverlay(keptBy: { coordinator, _ in
+               NavigationTabCoordinator<HomeTab>.modalRefusesToBeClosedByACall(coordinator)
+           }) {
+            MXLog.info("Ignoring search while a screen is kept above the tabs.")
+            return
+        }
+        
+        switch appRoute {
+        case .authentication, .oAuthCallback, .inviteLink:
+            break
+        default:
+            // AGENT-PLATFORM (1.0.5): this route wins over a search result's room still waiting for the field to close.
+            searchScreenCoordinator?.dropRoomWaitingForSearchToClose()
+            // AGENT-PLATFORM (1.0.5): and over a Chats route waiting for a kept sheet or still on its way, whichever tab
+            // it opens.
+            chatsTabFlowCoordinator.dropRoutesOnTheirWay()
+        }
+        
         switch appRoute {
         case .authentication, .oAuthCallback, .inviteLink: // AGENT-PLATFORM: .inviteLink (Brief 0073), no .accountProvisioningLink (Brief 0083 L1b)
             break // We always ignore these flows when logged in.
-        case .settings, .chatBackupSettings, .aiConsentSettings: // AGENT-PLATFORM: .aiConsentSettings (decision 150)
+        case .settings, .chatBackupSettings, .aiConsentSettings, .phoneNumberSettings: // AGENT-PLATFORM: .aiConsentSettings (decision 150), .phoneNumberSettings (Brief 0088)
             if isiOSAppOnMac, flowParameters.windowManager.secondaryWindowsEnabled {
                 startDetachedSettingsFlow()
             } else {
                 // AGENT-PLATFORM (Brief 0083, question 343): the route opens the person's tab, at the screen it names.
+                startTab(.settings) // AGENT-PLATFORM (1.0.5)
                 settingsStackCoordinator.popToRoot(animated: false)
                 if appRoute != .settings {
                     settingsFlowCoordinator.handleAppRoute(appRoute, animated: animated)
                 }
                 navigationTabCoordinator.selectedTab = .settings
             }
-        case .call(let roomID, let isVoiceCall):
-            Task { await presentCallScreen(roomID: roomID, isVoiceCall: isVoiceCall) }
-        // AGENT-PLATFORM: route approval-detail + verification-detail
+        case .call(let roomID, let isVoiceCall): startCall(roomID: roomID, isVoiceCall: isVoiceCall) // AGENT-PLATFORM (1.0.5): it asks before it ends another.
+        case .refusedCall(let notice): showRefusedCall(notice) // AGENT-PLATFORM (1.0.5)
+        // AGENT-PLATFORM: route approval-detail
         // deep links into the Agents tab. Listed before the chats
         // catch-all so the explicit cases win.
-        case .approvalDetail, .verificationDetail, .publicProfile:
+        case .approvalDetail, .publicProfile:
             closeSettingsSheet(animated: animated) // AGENT-PLATFORM (DEBT B10)
+            startTab(.agents) // AGENT-PLATFORM (1.0.5)
             agentsTabFlowCoordinator.handleAppRoute(appRoute, animated: animated)
             if navigationTabCoordinator.selectedTab != .agents {
                 navigationTabCoordinator.selectedTab = .agents
             }
         case .feedPost, .feedNotices: // AGENT-PLATFORM: feed (Brief 0082)
             closeSettingsSheet(animated: animated) // AGENT-PLATFORM (DEBT B10)
+            startTab(.feed) // AGENT-PLATFORM (1.0.5)
             feedTabFlowCoordinator.handleAppRoute(appRoute, animated: animated)
             if navigationTabCoordinator.selectedTab != .feed {
                 navigationTabCoordinator.selectedTab = .feed
@@ -379,7 +435,33 @@ class UserSessionFlowCoordinator: FlowCoordinatorProtocol {
     }
 
     func clearRoute(animated: Bool) {
+        clearPresentedSheets(animated: animated)
         chatsTabFlowCoordinator.clearRoute(animated: animated)
+    }
+    
+    /// AGENT-PLATFORM (1.0.5, Q9 review): a call screen being looked up before it shows full screen, as part of what
+    /// the root's own modals wait for. Observable.
+    var isOpeningACallScreen: Bool {
+        !callScreensOpening.isEmpty
+    }
+    
+    /// AGENT-PLATFORM (1.0.5): a modal over the tabs that ``clearRoute(animated:)`` leaves up, as a call does: a screen
+    /// its person can't swipe away (a recovery key, a PIN being set) and any cover (onboarding, the invite welcome, the
+    /// in-app ring). A sheet on the root, the share sheet, would close it. So does the call screen full screen, which
+    /// the sheet would cover: the call is on screen until it goes to its bar or floating window, or ends. And so does a
+    /// call screen still opening: the ring's cover goes on Answer, the screen comes up once the room is looked up (up to
+    /// a second or so later), full screen. Observable.
+    var keepsAModalAboveTheTabs: Bool {
+        let isCallFullScreen = navigationTabCoordinator.overlayCoordinator != nil
+            && navigationTabCoordinator.overlayPresentationMode == .fullScreen
+        return isCallFullScreen || !callScreensOpening.isEmpty || navigationTabCoordinator.hasModalCoveringTheOverlay(keptBy: callSpares)
+    }
+    
+    /// AGENT-PLATFORM (Element X 26.12.3 sync): upstream closes its Settings sheet here. Spiral's tabs each present
+    /// their own sheets, and the root's share sheet can't present over any of them, so every modal over the tabs
+    /// goes that a call would close too; a screen its person can't swipe away (a recovery key) and onboarding stay.
+    private func clearPresentedSheets(animated: Bool) {
+        navigationTabCoordinator.dismissModalsCoveringTheOverlay(sparing: callSpares, animated: animated)
     }
     
     /// AGENT-PLATFORM (DEBT B10): Settings is a tab now, so a route to another tab closes the sheet over Settings
@@ -433,9 +515,10 @@ class UserSessionFlowCoordinator: FlowCoordinatorProtocol {
         navigationTabCoordinator.setFullScreenCoverCoordinator(coordinator)
     }
     
-    func isDisplayingRoomScreen(withRoomID roomID: String) -> Bool {
-        guard navigationTabCoordinator.selectedTab == .chats else { return false }
-        return chatsTabFlowCoordinator.isDisplayingRoomScreen(withRoomID: roomID)
+    /// AGENT-PLATFORM (1.0.5): in every tab and sheet, where upstream asked the Chats tab for its room, whatever covered it.
+    func isDisplayingRoomScreen(withRoomID roomID: String, threadRootEventID: String?) -> Bool {
+        guard let chat = ChatOnScreen.current(in: navigationRootCoordinator) else { return false }
+        return chat.shows(messageIn: roomID, threadRootEventID: threadRootEventID, threadsEnabled: userSession.userSettings.app.threadsEnabled)
     }
     
     // MARK: - Private
@@ -444,14 +527,13 @@ class UserSessionFlowCoordinator: FlowCoordinatorProtocol {
         stateMachine.addRoutes(event: .start, transitions: [.initial => .tabBar]) { [weak self] _ in
             guard let self else { return }
             
-            chatsTabFlowCoordinator.start()
-            settingsFlowCoordinator.handleAppRoute(.settings, animated: false) // AGENT-PLATFORM (Brief 0083, question 343)
-            spacesTabFlowCoordinator?.start() // AGENT-PLATFORM (decision 301)
-            agentsTabFlowCoordinator.start() // AGENT-PLATFORM: bring up Agents tab.
-            feedTabFlowCoordinator.start() // AGENT-PLATFORM: feed (Brief 0082)
-            // AGENT-PLATFORM: platform sync (decision 289): the session's one stream, for every tab.
-            // 1.0.4: back on a switch, it resumes from its position, and its `ready` re-reads what went stale.
-            flowParameters.userSession.platformSync?.start()
+            startTab(.chats)
+            refreshAIConsent() // AGENT-PLATFORM (1.0.5): one request, not what the other tabs wait for.
+            if startsChatsFirst { // AGENT-PLATFORM (1.0.5)
+                startTheRestOnceChatsShow()
+            } else {
+                startTheRest()
+            }
             attemptStartingOnboarding()
             // AGENT-PLATFORM (1.0.3): nothing to wait for; else a cover that never appears (one doesn't show over a
             // sheet a route opened meanwhile) must not leave the logo over the app.
@@ -460,18 +542,23 @@ class UserSessionFlowCoordinator: FlowCoordinatorProtocol {
             } else {
                 removeSignInCover(after: signInCoverTimeout)
             }
-            // AGENT-PLATFORM (Brief 0078 phase 2): ask about third-party AI once the server says so.
-            Task { [weak self] in
-                await self?.onboardingFlowCoordinator.refreshAIConsent()
-                self?.attemptStartingOnboarding()
-                self?.showPendingInviteWelcomeIfOnboardingSettled()
-            }
         }
         
         stateMachine.addErrorHandler { context in
             fatalError("Unexpected transition: \(context)")
         }
     }
+    
+    // MARK: - AGENT-PLATFORM (1.0.5): the tabs' start
+    
+    let startsChatsFirst: Bool
+    private var startedTabs = Set<HomeTab>()
+    private(set) var hasStartedTheRest = false
+    private var restStart: Task<Void, Never>?
+    /// How long the other tabs wait for the chats' first reading at most, then up to `chatsFramesTimeout` for its frames.
+    /// Set by tests.
+    var chatsFirstTimeout = Duration.seconds(2)
+    var chatsFramesTimeout = Duration.seconds(1)
     
     // AGENT-PLATFORM: the Agents tab and call observers keep this past upstream's cap.
     // swiftlint:disable:next function_body_length
@@ -492,10 +579,12 @@ class UserSessionFlowCoordinator: FlowCoordinatorProtocol {
                     handleAppRoute(.aiConsentSettings, animated: true)
                 case .showAgentsTab: // AGENT-PLATFORM (question 412)
                     showAgentsTab()
+                case .fromProfile(let action): // AGENT-PLATFORM (1.0.5)
+                    handleProfileAction(action)
                 case .hideCallScreenOverlay:
                     hideCallScreenOverlay()
-                case .logout:
-                    Task { await self.runLogoutFlow() }
+                case .addAccount:
+                    actionsSubject.send(.addAccount)
                 }
             }
             .store(in: &cancellables)
@@ -514,6 +603,8 @@ class UserSessionFlowCoordinator: FlowCoordinatorProtocol {
                     presentSessionVerificationScreen(flow: .userInitiator(userID: userID))
                 case .showSettings:
                     handleAppRoute(.settings, animated: true) // AGENT-PLATFORM (Brief 0083, question 343)
+                case .switchAccount(let userID):
+                    actionsSubject.send(.switchAccount(userID: userID))
                 }
             }
             .store(in: &cancellables)
@@ -685,19 +776,12 @@ class UserSessionFlowCoordinator: FlowCoordinatorProtocol {
 
     /// AGENT-PLATFORM (question 412): the Agents tab at its list, where the person's agent is or is being set up —
     /// what «Create an agent» on a post the agent fills in leads to.
-    private func showAgentsTab() {
+    func showAgentsTab() { // AGENT-PLATFORM (1.0.5): not private, for the tests of a cold launch.
+        startTab(.agents) // AGENT-PLATFORM (1.0.5)
         agentsTabFlowCoordinator.clearRoute(animated: false)
         navigationTabCoordinator.selectedTab = .agents
     }
 
-    /// AGENT-PLATFORM: what waits for the owner, as the store last read it.
-    private func updateAgentsBadge() {
-        let count = userSession.agentsStore?.needsAction?.count ?? 0
-        if agentsTabDetails.badgeCount != count {
-            agentsTabDetails.badgeCount = count
-        }
-    }
-    
     // MARK: - Onboarding
     
     // AGENT-PLATFORM (1.0.3, operator 2026-11-23): the logo the sign-in left over the root (`AuthenticationFlowCoordinator`
@@ -741,6 +825,8 @@ class UserSessionFlowCoordinator: FlowCoordinatorProtocol {
             switch action {
             case .openUserProfile(let userID): // AGENT-PLATFORM (Brief 0073).
                 handleAppRoute(.userProfile(userID: userID), animated: true)
+            case .fromProfile(let action): // AGENT-PLATFORM (1.0.5)
+                handleProfileAction(action)
             case .addAccount: // AGENT-PLATFORM (1.0.4, multi-account iOS-5): Settings' account list.
                 actionsSubject.send(.addAccount)
             case .switchAccount(let userID): // AGENT-PLATFORM (1.0.4, multi-account iOS-5)
@@ -806,6 +892,8 @@ class UserSessionFlowCoordinator: FlowCoordinatorProtocol {
             MXLog.info("Not opening the accounts: another sheet is up.")
             return
         }
+        // AGENT-PLATFORM (1.0.5, Q9 group 5): the gesture Chats' banner teaches is used, as upstream's first swipe of the avatar.
+        userSession.userSettings.app.hasSeenMultiAccountGestureBanner = true
         let coordinator = AccountSwitcherScreenCoordinator(parameters: .init(shownProfilePublisher: userSession.clientProxy.userProfilePublisher,
                                                                              availableSessionsPublisher: flowParameters.availableSessionsPublisher))
         accountSwitcherCancellable = coordinator.actionsPublisher
@@ -847,7 +935,9 @@ class UserSessionFlowCoordinator: FlowCoordinatorProtocol {
             }
     }
     
-    private func presentSessionVerificationScreen(flow: SessionVerificationScreenFlow) {
+    func presentSessionVerificationScreen(flow: SessionVerificationScreenFlow) { // AGENT-PLATFORM (1.0.5): not private, for the tests.
+        guard Self.canVerify(flow) else { return } // AGENT-PLATFORM (1.0.5)
+        
         guard let sessionVerificationController = userSession.clientProxy.sessionVerificationController else {
             fatalError("The sessionVerificationController should aways be valid at this point")
         }
@@ -856,7 +946,7 @@ class UserSessionFlowCoordinator: FlowCoordinatorProtocol {
         
         let parameters = SessionVerificationScreenCoordinatorParameters(sessionVerificationControllerProxy: sessionVerificationController,
                                                                         flow: flow,
-                                                                        userSession: userSession)
+                                                                        userSession: userSession, showDevices: showDevices) // AGENT-PLATFORM (1.0.5): showDevices
         
         let coordinator = SessionVerificationScreenCoordinator(parameters: parameters)
         
@@ -916,6 +1006,9 @@ class UserSessionFlowCoordinator: FlowCoordinatorProtocol {
         // AGENT-PLATFORM: the scope reads the members this fresh proxy is
         // still loading; the check below covers an end during the wait too.
         await NativeCallConfiguration.awaitFirstMembers(of: roomProxy)
+        // AGENT-PLATFORM (1.0.5, R-B): a freshly joined room or a cold CallKit answer may not know its encryption yet;
+        // the call's is fixed at its start, so it is asked now, briefly. Still unknown, the call is encrypted.
+        let encryptionState = await NativeCallConfiguration.encryptionStateForCall(in: roomProxy)
         guard !isStopped else { return } // AGENT-PLATFORM (1.0.4, multi-account iOS-3)
         
         if wasAnsweredCall, flowParameters.callKitService.ongoingCallRoomIDPublisher.value != roomID {
@@ -938,7 +1031,7 @@ class UserSessionFlowCoordinator: FlowCoordinatorProtocol {
             return
         }
         
-        presentCallScreen(roomProxy: roomProxy, voiceOnly: isVoiceCall, isAnswer: wasAnsweredCall || isAnsweringInAppRing)
+        presentCallScreen(roomProxy: roomProxy, voiceOnly: isVoiceCall, isAnswer: wasAnsweredCall || isAnsweringInAppRing, encryptionState: encryptionState)
     }
     
     private func setupUnreadNotificationsObserver() {
@@ -948,7 +1041,8 @@ class UserSessionFlowCoordinator: FlowCoordinatorProtocol {
             .store(in: &cancellables)
     }
     
-    private func presentCallScreen(roomProxy: JoinedRoomProxyProtocol, voiceOnly: Bool, isAnswer: Bool = false) {
+    /// `encryptionState`: the room's, resolved by the caller; else as known.
+    private func presentCallScreen(roomProxy: JoinedRoomProxyProtocol, voiceOnly: Bool, isAnswer: Bool = false, encryptionState: EncryptionState? = nil) {
         // AGENT-PLATFORM (Brief 0063/0067): every room is a native call
         // (ADR-0079 D3); the room's shape only decides scope and whether a
         // fresh call rings or merely notifies.
@@ -966,11 +1060,11 @@ class UserSessionFlowCoordinator: FlowCoordinatorProtocol {
         members \(members.count), heroes \(roomInfo.heroes.count), hasRawName \(roomInfo.rawName != nil)
         """)
         
-        presentNativeCallScreen(roomProxy: roomProxy, configuration: configuration, isAnswer: isAnswer)
+        presentNativeCallScreen(roomProxy: roomProxy, configuration: configuration, isAnswer: isAnswer, encryptionState: encryptionState ?? roomInfo.encryptionState)
     }
     
     // AGENT-PLATFORM (Brief 0063)
-    private func presentNativeCallScreen(roomProxy: JoinedRoomProxyProtocol, configuration: NativeCallConfiguration, isAnswer: Bool) {
+    private func presentNativeCallScreen(roomProxy: JoinedRoomProxyProtocol, configuration: NativeCallConfiguration, isAnswer: Bool, encryptionState: EncryptionState) {
         // Keyed on the OVERLAY's room, not on `ongoingCallRoomID` (audit C6):
         // the published id only appears at `.ringing`/`.connected`, so during
         // the connect window a re-tap (or a double-tapped Accept) used to
@@ -980,8 +1074,6 @@ class UserSessionFlowCoordinator: FlowCoordinatorProtocol {
         if returnedToExistingCallScreen(for: roomProxy.id, isAnswer: isAnswer) {
             return
         }
-        // Read after an ended screen came down: its call is ending by then.
-        let isOngoingCall = flowParameters.ongoingCallRoomIDPublisher.value == roomProxy.id
         // Brief 0068 Slice 2: the room whose call is parked behind the active
         // one — a tap on it is a swap, through CallKit, not a second join.
         if let held = heldCallCoordinator, held.callRoomID == roomProxy.id {
@@ -990,21 +1082,24 @@ class UserSessionFlowCoordinator: FlowCoordinatorProtocol {
             return
         }
         
-        // Ring only when starting a fresh call: answering our own CallKit ring
-        // or joining a call that is already active in the room must not ring
-        // the other members again. An answer never rings, even when the room
-        // does not show the call (yet, or any more) — follow-up L1.
-        let notifyRoom = !isAnswer && !isOngoingCall && !roomProxy.infoPublisher.value.hasRoomCall
+        // AGENT-PLATFORM (1.0.5, SDK spiral.10): Rust's rule, one for both apps: a start that isn't an answer (our own
+        // CallKit ring, follow-up L1: even when the room doesn't show the call) rings unless another person is in the
+        // room's call. One's own other device, a stale membership of ours or a lone assistant is nobody to join.
+        let notifyRoom = spiralCallStartRings(isAnswer: isAnswer,
+                                              participantUserIds: roomProxy.infoPublisher.value.activeRoomCallParticipants,
+                                              ownUserId: roomProxy.ownUserID)
         let coordinator = NativeCallScreenCoordinator(parameters: .init(roomProxy: roomProxy,
                                                                         callKitService: flowParameters.callKitService,
                                                                         agentPlatformService: flowParameters.userSession.agentPlatformService,
                                                                         agentsStore: flowParameters.userSession.agentsStore, // AGENT-PLATFORM: S5
-                                                                        isRoomEncrypted: roomProxy.infoPublisher.value.isEncrypted,
+                                                                        accountSettings: flowParameters.userSession.userSettings.account, owedRemovals: flowParameters.userSession.owedAssistantRemovals, // AGENT-PLATFORM (1.0.5)
+                                                                        // AGENT-PLATFORM (1.0.5, R-B): unknown is encrypted.
+                                                                        isRoomEncrypted: NativeCallConfiguration.isCallEncrypted(encryptionState),
                                                                         notifyRoom: notifyRoom,
                                                                         isAnswer: isAnswer,
                                                                         configuration: configuration,
                                                                         appMediator: flowParameters.appMediator,
-                                                                        mediaProvider: flowParameters.userSession.mediaProvider))
+                                                                        mediaProvider: flowParameters.userSession.mediaProvider, showDevices: showDevices))
         
         coordinator.actions
             .sink { [weak self, weak coordinator] action in
@@ -1020,25 +1115,16 @@ class UserSessionFlowCoordinator: FlowCoordinatorProtocol {
                         // The parked call ended (from the system UI, or a
                         // third call displaced it): its screen was never on
                         // screen to be torn down, so stop it here.
-                        heldCallCoordinator = nil
-                        coordinator.isParked = false
-                        coordinator.stop()
+                        stopParkedCallScreen(coordinator) // AGENT-PLATFORM (1.0.5)
                     }
                 case .minimize:
                     // G13 — back to the chat with the call running; the
                     // coordinator (and the call it owns) stays alive and
                     // renders the bar.
                     guard isOnScreen else { return }
-                    navigationTabCoordinator.setOverlayPresentationMode(.minimized)
+                    minimizeCallScreen(coordinator) // AGENT-PLATFORM (1.0.5)
                 case .expand:
-                    // Covers the bar tap AND the window's restore button —
-                    // either way the full screen returns, so the window goes
-                    // (a no-op for the restore path, where AVKit is already
-                    // stopping it).
-                    guard isOnScreen else { return }
-                    coordinator.stopPictureInPictureForFullScreenReturn()
-                    dismissModalsCoveringTheCallScreen() // AGENT-PLATFORM (1.0.2): the PiP restore can come under a sheet
-                    navigationTabCoordinator.setOverlayPresentationMode(.fullScreen)
+                    expandCallScreen(coordinator, isOnScreen: isOnScreen) // AGENT-PLATFORM (1.0.5)
                 case .pictureInPictureStarted:
                     // The picture lives in the floating window now; the
                     // overlay steps aside so the app underneath is usable.
@@ -1048,8 +1134,13 @@ class UserSessionFlowCoordinator: FlowCoordinatorProtocol {
                 // with the call on its bar, as the bar's own way back to the chat does.
                 case .showProfile(let userID):
                     guard isOnScreen else { return }
-                    navigationTabCoordinator.setOverlayPresentationMode(.minimized)
+                    minimizeCallScreen(coordinator) // AGENT-PLATFORM (1.0.5)
                     handleAppRoute(.userProfile(userID: userID), animated: true)
+                // AGENT-PLATFORM (1.0.5, SDK spiral.5/.6): the person a refused ring named was set aside; the call is
+                // placed again, the ended screen replaced as a new call to its room replaces it.
+                case .callAgain:
+                    guard isOnScreen else { return }
+                    presentCallScreenOnceMembersLoad(roomProxy: roomProxy, voiceOnly: configuration.media == .audio)
                 }
             }
             .store(in: &cancellables)
@@ -1070,16 +1161,41 @@ class UserSessionFlowCoordinator: FlowCoordinatorProtocol {
         }
         dismissModalsCoveringTheCallScreen() // AGENT-PLATFORM (1.0.2)
         navigationTabCoordinator.setOverlayCoordinator(coordinator, animated: true)
+        // AGENT-PLATFORM (1.0.5): the camera runs only while the call can be seen; full screen is this call's
+        // overlay, not minimised (a parked call's screen isn't the overlay).
+        coordinator.followVisibility { [weak self, weak coordinator] in
+            coordinator.flatMap { self?.isFullScreen($0) } ?? false
+        }
         
         flowParameters.analytics.track(screen: .RoomCall)
+    }
+    
+    /// AGENT-PLATFORM (1.0.5): the call steps aside. A live video call goes to the floating window, started before the
+    /// overlay steps aside (as `hideCallScreenOverlay`); an audio call, or one whose window can't open, to the bar.
+    private func minimizeCallScreen(_ coordinator: NativeCallScreenCoordinator) {
+        coordinator.startPictureInPicture()
+        navigationTabCoordinator.setOverlayPresentationMode(.minimized)
+    }
+    
+    /// AGENT-PLATFORM (1.0.5): the call's screen is the overlay, full screen. Reads observable state only.
+    private func isFullScreen(_ coordinator: NativeCallScreenCoordinator) -> Bool {
+        navigationTabCoordinator.overlayCoordinator === coordinator && navigationTabCoordinator.overlayPresentationMode == .fullScreen
     }
     
     /// AGENT-PLATFORM (1.0.2, DEBT "a call under the sheet"): the call screen is the tab view's overlay, drawn
     /// under every sheet and cover: answered with Settings open, the call ran with its controls hidden until the
     /// sheet was swiped away. As the screen comes up, the viewers over the app and the modals their owners let go
-    /// close — the call wins (the operator, 2026-11-14).
-    private func dismissModalsCoveringTheCallScreen(animated: Bool = true) {
-        NotificationCenter.default.post(name: .callScreenWillCoverTheApp, object: nil)
+    /// close — the call wins (the operator, 2026-11-14). AGENT-PLATFORM (1.0.5): so does the root's share sheet, which
+    /// tells this flow's call from another's by the notification's object.
+    private func dismissModalsCoveringTheCallScreen(animated: Bool = true, forARing: Bool = false) {
+        // AGENT-PLATFORM (1.0.5): a Chats route waiting for a kept sheet doesn't come after a call on screen: it would
+        // open its chat and send the call to its bar once a sheet the call closes went. Nor does one still on its way
+        // (closing sheets, resolving its alias; 1.0.5 hardening). A ring may still be declined or missed, so the route
+        // keeps waiting, or going, through it; answered, the call screen's own pass drops it.
+        if !forARing {
+            chatsTabFlowCoordinator.dropRoutesOnTheirWay()
+        }
+        NotificationCenter.default.post(name: .callScreenWillCoverTheApp, object: self)
         navigationTabCoordinator.dismissModalsCoveringTheOverlay(sparing: callSpares, animated: animated)
     }
     
@@ -1179,9 +1295,6 @@ class UserSessionFlowCoordinator: FlowCoordinatorProtocol {
         navigationTabCoordinator.setOverlayPresentationMode(.fullScreen)
     }
     
-    // AGENT-PLATFORM (Brief 0068 Slice 2): the second call's screen, parked.
-    private var heldCallCoordinator: NativeCallScreenCoordinator?
-    
     /// Put a parked screen back on screen. `start()` is latched inside the
     /// coordinator, so re-presenting does not re-join the call.
     private func presentParkedCallScreen(_ coordinator: NativeCallScreenCoordinator) {
@@ -1261,7 +1374,9 @@ class UserSessionFlowCoordinator: FlowCoordinatorProtocol {
                         // MSC4310 — the caller sees an explicit refusal, the
                         // same signal the CallKit decline path sends.
                         guard case let .joined(roomProxy) = await self.userSession.clientProxy.roomForIdentifier(roomID) else { return }
-                        _ = await roomProxy.declineCall(notificationID: rtcNotificationID)
+                        // AGENT-PLATFORM (1.0.5): sent directly, with one try again; nothing here knows whether the
+                        // ring still rings, so the retry is bounded instead.
+                        await SpiralCallDecline.decline(notificationID: rtcNotificationID, in: roomProxy, sleep: self.callDeclineRetrySleep)
                     }
                 }
             }
@@ -1270,7 +1385,7 @@ class UserSessionFlowCoordinator: FlowCoordinatorProtocol {
         // AGENT-PLATFORM (1.0.2, DEBT "a call under the sheet"): a cover can't present over the tab view while
         // a sheet is up there or in a tab, so the ring never showed. What a call may close closes at once,
         // unanimated, so the cover presents in this same pass; a cover already up is replaced below, as before.
-        dismissModalsCoveringTheCallScreen(animated: false)
+        dismissModalsCoveringTheCallScreen(animated: false, forARing: true) // AGENT-PLATFORM (1.0.5)
         navigationTabCoordinator.setFullScreenCoverCoordinator(coordinator)
     }
 
@@ -1333,18 +1448,17 @@ class UserSessionFlowCoordinator: FlowCoordinatorProtocol {
             return
         }
         MXLog.info("Hiding the call overlay behind picture in picture / the call bar.")
-        nativeCallCoordinator.startPictureInPicture()
-        navigationTabCoordinator.setOverlayPresentationMode(.minimized)
+        minimizeCallScreen(nativeCallCoordinator)
     }
     
     // MARK: - Logout
     
     // AGENT-PLATFORM (decision 187): internal for tests; the confirmations say
     // «Sign out», not upstream's «Remove this device».
-    func runLogoutFlow() async {
+    func runLogoutFlow(isOnlyDevice: Bool = false) async { // AGENT-PLATFORM (1.0.5): `isOnlyDevice` when it is known already.
         let secureBackupController = userSession.clientProxy.secureBackupController
         
-        let hasDevicesToVerifyAgainst = await userSession.clientProxy.hasDevicesToVerifyAgainst()
+        let otherDevicesCheck = isOnlyDevice ? .known(hasOtherVerifiedDevice: false) : await checkForOtherDevices() // AGENT-PLATFORM (1.0.5)
         // AGENT-PLATFORM (1.0.4): a switch during the check stopped this flow. Its prompt would show over the account
         // switched to, on the shared root, and the root would sign that one out.
         guard !isStopped else {
@@ -1353,24 +1467,20 @@ class UserSessionFlowCoordinator: FlowCoordinatorProtocol {
         }
         let alertID = UUID()
         ownRootAlertID = alertID
-        guard case let .success(hasOtherVerifiedDevice) = hasDevicesToVerifyAgainst else {
-            navigationRootCoordinator.alertInfo = .init(id: alertID)
+        guard case let .known(hasOtherVerifiedDevice) = otherDevicesCheck else {
+            signOutCheckFailed(otherDevicesCheck, alertID: alertID) // AGENT-PLATFORM (1.0.5)
             return
         }
         
         switch AvailableRecoveryOptions(hasOtherVerifiedDevice: hasOtherVerifiedDevice, recoveryState: secureBackupController.recoveryState.value) {
         case .otherVerifiedDevice:
-            navigationRootCoordinator.alertInfo = .init(id: alertID,
-                                                        title: UntranslatedL10n.screenSignoutConfirmationDialogTitleSpiral,
-                                                        message: UntranslatedL10n.screenSignoutConfirmationDialogContentSpiral,
-                                                        primaryButton: .init(title: UntranslatedL10n.screenSignoutConfirmationDialogSubmitSpiral, role: .destructive) { [weak self] in
-                                                            self?.actionsSubject.send(.logout)
-                                                        })
+            // AGENT-PLATFORM (1.0.5, Q9): upstream 26.12.3's confirmation on the sheet, where Spiral had an alert.
+            presentSecureBackupLogoutConfirmationScreen(mode: .confirmationOnly)
         case .recoveryKeyOnly:
             guard secureBackupController.keyBackupState.value == .enabled else {
                 navigationRootCoordinator.alertInfo = .init(id: alertID,
                                                             title: L10n.screenSignoutKeyBackupDisabledTitle,
-                                                            message: L10n.screenSignoutKeyBackupDisabledSubtitle,
+                                                            message: signOutAlertMessage(L10n.screenSignoutKeyBackupDisabledSubtitle), // AGENT-PLATFORM (1.0.5)
                                                             primaryButton: .init(title: UntranslatedL10n.screenSignoutConfirmationDialogSubmitSpiral, role: .destructive) { [weak self] in // AGENT-PLATFORM (decision 187)
                                                                 self?.actionsSubject.send(.logout)
                                                             }, secondaryButton: .init(title: L10n.commonSettings, role: .cancel) { [weak self] in
@@ -1390,7 +1500,8 @@ class UserSessionFlowCoordinator: FlowCoordinatorProtocol {
         let coordinator = SecureBackupLogoutFlowCoordinator(parameters: .init(userSession: userSession,
                                                                               userIndicatorController: flowParameters.userIndicatorController,
                                                                               navigationStackCoordinator: sheetNavigationStackCoordinator,
-                                                                              mode: mode))
+                                                                              mode: mode,
+                                                                              namesAccount: flowParameters.hasSeveralAccounts())) // AGENT-PLATFORM (1.0.5)
         
         coordinator.actionsPublisher
             .sink { [weak self] action in
@@ -1413,6 +1524,182 @@ class UserSessionFlowCoordinator: FlowCoordinatorProtocol {
     }
 }
 
+extension UserSessionFlowCoordinator {
+    /// AGENT-PLATFORM (1.0.5): opens Settings' «Devices & sessions», for a call or a verification one's own device stopped.
+    private var showDevices: () -> Void {
+        { [weak settingsFlowCoordinator] in settingsFlowCoordinator?.showDevices() }
+    }
+    
+    /// AGENT-PLATFORM (1.0.5): the server couldn't be told and the person stays: the sheet they confirmed on goes.
+    func signOutWasCancelled() {
+        guard secureBackupLogoutFlowCoordinator != nil else { return }
+        navigationTabCoordinator.setSheetCoordinator(nil)
+    }
+    
+    /// AGENT-PLATFORM (1.0.5): with no connection this takes seconds, which the tap on «Sign out» showed nothing of.
+    private func checkForOtherDevices() async -> OtherDevicesCheck {
+        let indicatorID = "\(Self.self)-OtherDevicesCheck"
+        flowParameters.userIndicatorController.submitIndicator(.init(id: indicatorID, type: .modal, title: L10n.commonLoading, persistent: true),
+                                                               delay: .milliseconds(200))
+        defer { flowParameters.userIndicatorController.retractIndicatorWithId(indicatorID) }
+        return await userSession.clientProxy.checkForOtherDevices()
+    }
+    
+    /// AGENT-PLATFORM (1.0.5): with no server the root asks whether to leave without it; any other failure says so, as before.
+    private func signOutCheckFailed(_ check: OtherDevicesCheck, alertID: UUID) {
+        if check == .noServer {
+            actionsSubject.send(.logoutWithNoServer)
+        } else {
+            navigationRootCoordinator.alertInfo = .init(id: alertID)
+        }
+    }
+}
+
+// MARK: - AGENT-PLATFORM (1.0.5): Chats first on a cold launch
+
+extension UserSessionFlowCoordinator {
+    /// Gives a tab its root screen, once: all of them start with the flow, and on a cold launch a tab a person or a
+    /// route gets to before its turn starts then, as a route goes on top of the root.
+    private func startTab(_ tab: HomeTab) {
+        guard !isStopped, startedTabs.insert(tab).inserted else { return }
+        switch tab {
+        case .chats: chatsTabFlowCoordinator.start()
+        case .settings: settingsFlowCoordinator.handleAppRoute(.settings, animated: false) // Brief 0083, question 343
+        case .spaces: spacesTabFlowCoordinator?.start() // Decision 301
+        case .agents: agentsTabFlowCoordinator.start()
+        case .feed: feedTabFlowCoordinator.start() // Brief 0082
+        case .calls: startCallsTab()?.store(in: &cancellables)
+        }
+    }
+    
+    /// After the chats' first reading (rooms or none) and its frames; without a reading, after `chatsFirstTimeout`.
+    private func startTheRestOnceChatsShow() {
+        let roomSummaryProvider = userSession.clientProxy.roomSummaryProvider
+        restStart = Task { [weak self, chatsFirstTimeout, chatsFramesTimeout] in
+            if await roomSummaryProvider.waitForFirstReading(atMost: chatsFirstTimeout) {
+                await OnTimeFrames.wait(atMost: chatsFramesTimeout)
+            }
+            guard !Task.isCancelled else { return }
+            self?.startTheRest()
+        }
+    }
+    
+    /// Everything but Chats: the other tabs and the session's one stream.
+    private func startTheRest() {
+        guard !isStopped, !hasStartedTheRest else { return }
+        hasStartedTheRest = true
+        // Platform sync (decision 289): the session's one stream, for every tab.
+        // 1.0.4: back on a switch, it resumes from its position, and its `ready` re-reads what went stale.
+        flowParameters.userSession.platformSync?.start()
+        flowParameters.userSession.contacts?.sessionShown() // AGENT-PLATFORM (1.0.5, Brief 0088)
+        for tab in navigationTabCoordinator.tabTags {
+            startTab(tab)
+        }
+    }
+    
+    /// Brief 0078 phase 2: ask about third-party AI once the server says so. At the flow's start, on a cold launch too:
+    /// an onboarding step waits for it, and a route opened meanwhile would close when it comes. The store reads it
+    /// before the platform sync starts.
+    private func refreshAIConsent() {
+        Task { [weak self] in
+            await self?.onboardingFlowCoordinator.refreshAIConsent()
+            self?.attemptStartingOnboarding()
+            self?.showPendingInviteWelcomeIfOnboardingSettled()
+        }
+    }
+}
+
+// MARK: - AGENT-PLATFORM: the tabs' own matters
+
+// Out of the class body, which is at SwiftLint's length limit.
+extension UserSessionFlowCoordinator {
+    /// AGENT-PLATFORM: what waits for the owner, as the store last read it.
+    private func updateAgentsBadge() {
+        let count = userSession.agentsStore?.needsAction?.count ?? 0
+        if agentsTabDetails.badgeCount != count {
+            agentsTabDetails.badgeCount = count
+        }
+    }
+    
+    /// AGENT-PLATFORM (1.0.5, operator 2026-12-23): a call by its room: a row of the history, a redial from the phone's Recents,
+    /// its contact card or Siri, and a ring answered in CallKit. That one is CallKit's call already, so nothing is asked.
+    /// `name` is who the person tapped; without one, the room's as Chats has it.
+    func startCall(roomID: String, isVoiceCall: Bool, name: String? = nil) {
+        let name = name ?? userSession.clientProxy.roomSummaryForIdentifier(roomID)?.name ?? L10n.commonNoRoomName
+        callStartQuestion.start(in: roomID, name: name) { [weak self] in
+            Task { await self?.presentCallScreen(roomID: roomID, isVoiceCall: isVoiceCall) }
+        }
+    }
+    
+    /// AGENT-PLATFORM (1.0.5, D9): a tap on a refused call's notice. Its own screen is there still, with its alert; after the app was
+    /// closed the same words are asked over whatever is shown. «Call anyway» then starts the call as any other: the SDK looks at
+    /// the devices again, and what it refuses is said on the call's screen, never waved through from what the notice remembers.
+    private func showRefusedCall(_ notice: RefusedCallNotice) {
+        if let callScreen = navigationTabCoordinator.overlayCoordinator as? NativeCallScreenCoordinator, callScreen.callRoomID == notice.roomID {
+            expandCallScreen(callScreen, isOnScreen: true)
+            return
+        }
+        Task {
+            guard await callStartQuestion.asksAgain(notice), !isStopped else { return }
+            if notice.reason == .ownDevice {
+                showDevices()
+            } else {
+                startCall(roomID: notice.roomID, isVoiceCall: notice.isVoiceCall)
+            }
+        }
+    }
+    
+    /// Whether a call there would ask first, so that nothing makes way for it before the person has agreed.
+    func asksBeforeCalling(in roomID: String) -> Bool {
+        callStartQuestion.asksBeforeCalling(in: roomID)
+    }
+    
+    /// Read by tests, which put a person of their own in its place.
+    func makeCallStartQuestion() -> CallStartQuestion {
+        let question = CallStartQuestion(window: { [flowParameters] in flowParameters.windowManager.mainWindow },
+                                         liveCallRoomIDs: { [weak self] in self?.liveCallRoomIDs ?? [] },
+                                         callKitChanges: callKitChanges)
+        // Behind the app lock too: the question waits under it, for whoever holds the phone, and is seen once they unlock.
+        question.isOnScreen = { [flowParameters] in flowParameters.appMediator.appState != .background }
+        question.sayNotStarted = { [userID = userSession.clientProxy.userID] in CallNotStartedNotification.post(roomID: $0, name: $1, userID: userID) }
+        return question
+    }
+    
+    /// CallKit's part of `liveCallRoomIDs`, the only one that isn't observable.
+    var callKitChanges: AnyPublisher<Void, Never> {
+        flowParameters.callKitService.ongoingCallRoomIDPublisher.map { _ in }.eraseToAnyPublisher()
+    }
+    
+    /// AGENT-PLATFORM (1.0.5): the call screens that aren't the overlay. Observable.
+    @Observable final class CallScreensAside {
+        var openingRoomIDs = [String]()
+        var held: NativeCallScreenCoordinator?
+    }
+    
+    // AGENT-PLATFORM (Brief 0068 Slice 2): the second call's screen, parked.
+    private var heldCallCoordinator: NativeCallScreenCoordinator? {
+        get { callScreensAside.held }
+        set { callScreensAside.held = newValue }
+    }
+    
+    /// AGENT-PLATFORM (1.0.5): the rooms of the calls the person is in: on screen or on its bar, held, or still opening, and
+    /// CallKit's, which may have one before its screen. One that shows its call's end isn't. All of it but CallKit's is observable,
+    /// and an account's own calls move between these places within one turn, so a turn later it is what the person is in.
+    var liveCallRoomIDs: Set<String> {
+        var roomIDs = Set(callScreensOpening)
+        if let roomID = flowParameters.callKitService.ongoingCallRoomIDPublisher.value { roomIDs.insert(roomID) }
+        if let heldCallCoordinator { roomIDs.insert(heldCallCoordinator.callRoomID) }
+        if let callScreen = navigationTabCoordinator.overlayCoordinator as? NativeCallScreenCoordinator {
+            if callScreen.hasCallEnded {
+                roomIDs.remove(callScreen.callRoomID)
+            } else {
+                roomIDs.insert(callScreen.callRoomID)
+            }
+        }
+        return roomIDs
+    }
+}
+
 // MARK: - «Message» on an agent
 
 // AGENT-PLATFORM (1.0.4 defect 5, owner DM re-invite): kept out of the class body, which is at SwiftLint's length limit.
@@ -1431,6 +1718,11 @@ extension UserSessionFlowCoordinator {
         flowParameters.windowManager.registerCoordinator(navigationStackCoordinator,
                                                          flowCoordinator: coordinator,
                                                          forWindowType: .settings)
+    }
+    
+    /// AGENT-PLATFORM (1.0.5)
+    private func signOutAlertMessage(_ message: String) -> String {
+        userSession.clientProxy.userProfilePublisher.value.signOutAlertMessage(message, namesAccount: flowParameters.hasSeveralAccounts())
     }
 }
 
@@ -1546,12 +1838,30 @@ extension UserSessionFlowCoordinator {
 
 // AGENT-PLATFORM (1.0.4, lane BA): kept out of the class body, which is at SwiftLint's length limit.
 extension UserSessionFlowCoordinator {
-    /// A call placed from a screen: a room, a tab, a profile. A room whose call reads its members before they load
-    /// (`NativeCallConfiguration.waitsForMembers`: a DM, or a group whose ring turns on its hinted agents) waits for
-    /// them under a loader, the one wait on this path. An ambiguous DM waits longer (`ambiguousMembersWait`). Another
-    /// room's call that comes during the wait (an answer, a route) wins: the tap then presents nothing (lane BH).
+    /// Only people and one's own devices are verified, never an agent, whoever starts it (operator, 2026-12-22).
+    static func canVerify(_ flow: SessionVerificationScreenFlow) -> Bool {
+        guard let otherUserID = flow.otherUserID, SpiralAgentID.isAgent(otherUserID) else { return true }
+        MXLog.info("No verification with an agent")
+        return false
+    }
+
+    /// A call placed from a screen: a room, a tab, a profile, «Call anyway». A room whose call reads its
+    /// members before they load (`NativeCallConfiguration.waitsForMembers`: a DM, or a group whose ring turns on its
+    /// hinted agents) waits for them under a loader, and so does a room whose encryption isn't known yet, for the
+    /// server's answer (`encryptionStateForCall`, AGENT-PLATFORM 1.0.5): the waits on this path. An ambiguous DM waits
+    /// longer (`ambiguousMembersWait`). Another room's call that comes during the wait (an answer, a route) wins: the
+    /// tap then presents nothing (lane BH).
+    ///
+    /// Asks first when it would end the call the person is in (AGENT-PLATFORM 1.0.5): before the wait, so a «no» leaves nothing begun.
     func presentCallScreenOnceMembersLoad(roomProxy: JoinedRoomProxyProtocol, voiceOnly: Bool) {
-        guard NativeCallConfiguration.waitsForMembers(of: roomProxy) else {
+        callStartQuestion.start(in: roomProxy.id, name: roomProxy.infoPublisher.value.displayName ?? L10n.commonNoRoomName) { [weak self] in
+            self?.presentAgreedCallScreenOnceMembersLoad(roomProxy: roomProxy, voiceOnly: voiceOnly)
+        }
+    }
+    
+    private func presentAgreedCallScreenOnceMembersLoad(roomProxy: JoinedRoomProxyProtocol, voiceOnly: Bool) {
+        let isEncryptionKnown = roomProxy.infoPublisher.value.encryptionState != .unknown
+        guard !isEncryptionKnown || NativeCallConfiguration.waitsForMembers(of: roomProxy) else {
             presentCallScreen(roomProxy: roomProxy, voiceOnly: voiceOnly)
             return
         }
@@ -1566,6 +1876,7 @@ extension UserSessionFlowCoordinator {
                                                                                  persistent: true),
                                                                    delay: .milliseconds(200))
             await NativeCallConfiguration.awaitFirstMembers(of: roomProxy, ambiguousTimeout: NativeCallConfiguration.ambiguousMembersWait)
+            let encryptionState = await NativeCallConfiguration.encryptionStateForCall(in: roomProxy)
             flowParameters.userIndicatorController.retractIndicatorWithId(loaderID)
             guard !isStopped else { return }
             // AGENT-PLATFORM (1.0.4, lane BH): as an outgoing call the tap would replace a call answered in the wait.
@@ -1573,8 +1884,32 @@ extension UserSessionFlowCoordinator {
                 MXLog.info("A call in \(otherRoomID) came while the call in \(roomProxy.id) waited for its members; not presenting it")
                 return
             }
-            presentCallScreen(roomProxy: roomProxy, voiceOnly: voiceOnly)
+            presentCallScreen(roomProxy: roomProxy, voiceOnly: voiceOnly, encryptionState: encryptionState)
         }
+    }
+
+    /// The bar's tap, the floating window's restore button, or an alert the screen has to show (AGENT-PLATFORM 1.0.5):
+    /// the full screen returns, so the window goes (a no-op for the restore path, where AVKit is already stopping it).
+    /// A parked call (held behind the live one) can't come on screen without holding the live call, so its alert (a
+    /// refused ring) isn't shown: its call ends, as a minimised refused ring's did before 1.0.5.
+    func expandCallScreen(_ coordinator: NativeCallScreenCoordinator, isOnScreen: Bool) {
+        guard isOnScreen else {
+            if heldCallCoordinator === coordinator, coordinator.alertInfo != nil {
+                MXLog.info("A parked call in \(coordinator.callRoomID) has an alert it can't show; ending it")
+                stopParkedCallScreen(coordinator)
+            }
+            return
+        }
+        coordinator.stopPictureInPictureForFullScreenReturn()
+        dismissModalsCoveringTheCallScreen() // AGENT-PLATFORM (1.0.2): the PiP restore can come under a sheet
+        navigationTabCoordinator.setOverlayPresentationMode(.fullScreen)
+    }
+
+    /// A parked call's screen was never on screen to be torn down: its call stops here.
+    private func stopParkedCallScreen(_ coordinator: NativeCallScreenCoordinator) {
+        heldCallCoordinator = nil
+        coordinator.isParked = false
+        coordinator.stop()
     }
     
     /// The calls there when a tap started waiting for its room's members: CallKit's call, the call on screen (CallKit
@@ -1642,9 +1977,20 @@ extension UserSessionFlowCoordinator {
 
 // AGENT-PLATFORM (1.0.2, DEBT "a call under the sheet"): the viewers presented over the app, outside the
 // coordinators (the media viewer, a post played full screen), close on this as a call screen or the in-app ring
-// comes up.
+// comes up. AGENT-PLATFORM (1.0.5): its object is the `UserSessionFlowCoordinator` whose call it is.
 extension Notification.Name {
     static let callScreenWillCoverTheApp = Notification.Name("SpiralCallScreenWillCoverTheApp")
+}
+
+private extension SessionVerificationScreenFlow {
+    /// AGENT-PLATFORM (1.0.5): whom the verification is with; `nil` for one's own device.
+    var otherUserID: String? {
+        switch self {
+        case .deviceInitiator, .deviceResponder: nil
+        case .userInitiator(let userID): userID
+        case .userResponder(let details): details.senderProfile.id
+        }
+    }
 }
 
 // AGENT-PLATFORM (1.0.2, review of 93d0663ef): screens their person can't swipe away; a call leaves the

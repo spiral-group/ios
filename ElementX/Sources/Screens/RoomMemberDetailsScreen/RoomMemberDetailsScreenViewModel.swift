@@ -100,7 +100,7 @@ class RoomMemberDetailsScreenViewModel: RoomMemberDetailsScreenViewModelType, Ro
     // MARK: - Public
     
     func stop() {
-        // Work around QLPreviewController dismissal issues, see the InteractiveQuickLookModifier.
+        state.bindings.mediaPreviewItem?.dismissImmediately()
         state.bindings.mediaPreviewItem = nil
         
         hideMemberLoadingIndicator()
@@ -226,6 +226,7 @@ class RoomMemberDetailsScreenViewModel: RoomMemberDetailsScreenViewModelType, Ro
         case .success(let member):
             roomMemberProxy = member
             state.memberDetails = RoomMemberDetails(withProxy: member)
+            state.permalink = member.permalink // AGENT-PLATFORM (Brief 0060): the spiral.md link, not upstream's `PermalinkBuilder`.
             state.isOwnMemberDetails = member.userID == roomProxy.ownUserID
             loadAgentBlocksIfOffered() // AGENT-PLATFORM (decision 87)
             switch userSession.clientProxy.directRoomForUserID(member.userID) {
@@ -268,7 +269,7 @@ class RoomMemberDetailsScreenViewModel: RoomMemberDetailsScreenViewModelType, Ro
             details?.isIgnored = true
             state.memberDetails = details
             
-            updateMembers()
+            Task { await updateMembers() }
         case .failure:
             state.bindings.alertInfo = .init(id: .unknown)
         }
@@ -288,16 +289,15 @@ class RoomMemberDetailsScreenViewModel: RoomMemberDetailsScreenViewModelType, Ro
             details?.isIgnored = false
             state.memberDetails = details
             
-            updateMembers()
+            Task { await updateMembers() }
         case .failure:
             state.bindings.alertInfo = .init(id: .unknown)
         }
     }
     
-    private func updateMembers() {
-        Task {
-            await self.roomProxy.updateMembers()
-        }
+    private func updateMembers() async {
+        // Manually update the room's members to recompute with the new ignored state.
+        await roomProxy.updateMembers()
     }
     
     private func displayFullScreenAvatar(_ url: URL) async {
@@ -409,7 +409,7 @@ class RoomMemberDetailsScreenViewModel: RoomMemberDetailsScreenViewModelType, Ro
         let parameters = userSession.userHooks.roomMemberDetailsScreenHook.update(.directRoom(userID: roomMemberProxy.userID))
         switch await userSession.clientProxy.createRoom(parameters) {
         case .success(let roomID):
-            analytics.trackCreatedRoom(isDM: true)
+            analytics.trackCreatedRoom(isDM: true, joinRule: .Invite)
             actionsSubject.send(.openDirectChat(roomID: roomID))
         case .failure:
             state.bindings.alertInfo = .init(id: .failedOpeningDirectChat)

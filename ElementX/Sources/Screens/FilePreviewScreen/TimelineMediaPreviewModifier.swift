@@ -47,6 +47,7 @@ final class MediaViewerPresentingController: UIViewController {
     /// A viewer asked for before this screen reached a window, shown once it has.
     private var pendingViewModel: TimelineMediaPreviewViewModel?
     private var callObserver: AnyCancellable?
+    private var immediateDismissalObserver: AnyCancellable?
 
     override func loadView() {
         view = UIView()
@@ -75,6 +76,11 @@ final class MediaViewerPresentingController: UIViewController {
         }
         pendingViewModel = nil
         shownViewModelID = viewModel.instanceID
+        // Element X 26.12.3: a screen going away (a room switched to from a notification) closes its viewer at once.
+        immediateDismissalObserver = viewModel.immediateDismissalPublisher
+            .sink { [weak self] in
+                self?.viewer?.closeAtOnce()
+            }
 
         let viewer = MediaViewerController(context: viewModel.context)
         viewer.onDismissed = { [weak self] in

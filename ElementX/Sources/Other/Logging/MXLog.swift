@@ -109,11 +109,16 @@ nonisolated enum MXLog {
     #endif
     
     #if DEBUG
-    /// AGENT-PLATFORM (1.0.4 low defects #20, #32): what a piece of code logs at info and above, for the tests that say
-    /// what a log line may carry. Task-local, so a test hears only its own task's lines (and its child tasks'), never a
+    /// AGENT-PLATFORM (1.0.4 low defects #20, #32): what a piece of code logs, at info and above unless asked for more, for
+    /// the tests that say what a log line may carry. Task-local, so a test hears only its own task's lines (and its child tasks'), never a
     /// test running beside it, and the log file is left where it is.
     final class Capture: Sendable {
+        fileprivate let level: LogLevel
         private let lines = Mutex<[String]>([])
+        
+        init(level: LogLevel = .info) {
+            self.level = level
+        }
         
         var text: String {
             lines.withLock { $0.joined(separator: "\n") }
@@ -137,8 +142,8 @@ nonisolated enum MXLog {
                             line: Int = #line,
                             column: Int = #column) {
         #if DEBUG
-        // AGENT-PLATFORM (1.0.4 low defects #20, #32): what a released build, set to info, would write.
-        if let capture, LogLevel.info.includes(level) {
+        // AGENT-PLATFORM (1.0.4 low defects #20, #32): what a build set to the capture's level would write.
+        if let capture, capture.level.includes(level) {
             capture.append("\(message)")
         }
         #endif

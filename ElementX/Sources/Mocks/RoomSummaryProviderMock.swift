@@ -41,6 +41,8 @@ extension RoomSummaryProviderMock {
         
         roomListPublisher = roomListSubject.asCurrentValuePublisher()
         statePublisher = stateSubject.asCurrentValuePublisher()
+        mayHaveMoreRooms = false // AGENT-PLATFORM (1.0.5)
+        hasReadRooms = stateSubject.value.isLoaded // AGENT-PLATFORM (1.0.5)
         
         setFilterClosure = { [initialRooms, roomListSubject] filter in
             switch filter {
@@ -67,6 +69,13 @@ extension RoomSummaryProviderMock {
                 roomListSubject.send([])
             }
         }
+        
+        // AGENT-PLATFORM (1.0.5): the rooms `.search` finds above, which here are all on one page.
+        matchingRoomIDsForClosure = { [initialRooms] query in
+            AsyncStream { continuation in
+                continuation.yield(Set(initialRooms.filter { $0.name.localizedCaseInsensitiveContains(query) }.map(\.id)))
+            }
+        }
     }
 }
 
@@ -86,7 +95,10 @@ extension RoomSummary {
                      isDirect: Bool = false,
                      isSpace: Bool = false,
                      isJoined: Bool = true,
-                     membership: Membership = .joined) -> RoomSummary {
+                     membership: Membership = .joined,
+                     // AGENT-PLATFORM (1.0.5): a DM's person, for Chats' search, and how many are in it, for Contacts.
+                     heroes: [UserProfile] = [],
+                     activeMembersCount: UInt = 0) -> RoomSummary {
         RoomSummary(room: RoomSDKMock(.init(membership: membership)),
                     id: id,
                     joinRequestType: joinRequestType,
@@ -95,8 +107,8 @@ extension RoomSummary {
                     isDirect: isDirect,
                     isSpace: isSpace,
                     avatarURL: nil,
-                    heroes: [],
-                    activeMembersCount: 0,
+                    heroes: heroes,
+                    activeMembersCount: activeMembersCount,
                     lastMessage: AttributedString("I do not wish to take the trouble to understand mysticism"),
                     lastMessageDate: .mock,
                     lastMessageState: nil,

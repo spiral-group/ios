@@ -429,7 +429,7 @@
 			<string>Tools %1$d-mal geändert</string>
 		</dict>
 	</dict>
-	<key>screen_agent_detail_verification_banner</key>
+	<key>screen_calls_delete_several_title</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
 		<string>%#@COUNT@</string>
@@ -440,9 +440,25 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>d</string>
 			<key>one</key>
-			<string>%1$d Verifizierungsanfrage wartet auf dich</string>
+			<string>%1$d Anruf löschen?</string>
 			<key>other</key>
-			<string>%1$d Verifizierungsanfragen warten auf dich</string>
+			<string>Diese %1$d Anrufe löschen?</string>
+		</dict>
+	</dict>
+	<key>screen_invite_people_invited_total</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@COUNT@</string>
+		<key>COUNT</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%1$d Person eingeladen</string>
+			<key>other</key>
+			<string>%1$d Personen eingeladen</string>
 		</dict>
 	</dict>
 </dict>

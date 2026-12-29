@@ -627,7 +627,7 @@ struct TimelineOpeningTests {
                                                                   timelineController: timelineController,
                                                                   mediaPlayerProvider: MediaPlayerProviderMock(),
                                                                   emojiProvider: EmojiProvider(userSettings: .mock()),
-                                                                  linkMetadataProvider: LinkMetadataProvider(),
+                                                                  linkMetadataProvider: LinkMetadataProvider(userSession: UserSessionMock(.init())),
                                                                   completionSuggestionService: CompletionSuggestionServiceMock(configuration: .init()),
                                                                   ongoingCallRoomIDPublisher: .init(.init(nil)),
                                                                   appMediator: AppMediatorMock(.init()),
@@ -788,7 +788,7 @@ struct TimelineOpeningTests {
             return .failure(.eventNotFound)
         }
         
-        chat.roomInfo.send(RoomInfoProxyMock(.init(name: "", fullyReadEventID: "$elsewhere")))
+        chat.timelineController.callbacks.send(.fullyReadEventID("$elsewhere")) // Element X 26.12.3: the marker is the timeline's.
         await chat.mainQueue()
         
         #expect(!chat.viewModel.state.timelineState.isFullyReadWithoutRow)

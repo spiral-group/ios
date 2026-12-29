@@ -1,0 +1,121 @@
+{
+  "about": "Whether starting a call rings the room or joins the call already there (1.0.5): a start that isn't an answer rings, unless another person is in the room's call. One's own other devices don't count, nor do agents of one's server (R-A's is_local_agent); members that couldn't be read ring. Participants are raw Matrix user IDs. Run by tests/agent_center.rs and by both apps against spiral_call_start_rings.",
+  "cases": [
+    {
+      "id": "ring-01",
+      "from": "derived: nobody in the call",
+      "is_answer": false,
+      "participants": [],
+      "me": "@me:spiral.md",
+      "rings": true
+    },
+    {
+      "id": "ring-02",
+      "from": "derived: only my own other device",
+      "is_answer": false,
+      "participants": [
+        "@me:spiral.md"
+      ],
+      "me": "@me:spiral.md",
+      "rings": true
+    },
+    {
+      "id": "ring-03",
+      "from": "derived: my two other devices",
+      "is_answer": false,
+      "participants": [
+        "@me:spiral.md",
+        "@me:spiral.md"
+      ],
+      "me": "@me:spiral.md",
+      "rings": true
+    },
+    {
+      "id": "ring-04",
+      "from": "derived: another user is in the call",
+      "is_answer": false,
+      "participants": [
+        "@me:spiral.md",
+        "@ann:spiral.md"
+      ],
+      "me": "@me:spiral.md",
+      "rings": false
+    },
+    {
+      "id": "ring-05",
+      "from": "derived: the members couldn't be read",
+      "is_answer": false,
+      "participants": null,
+      "me": "@me:spiral.md",
+      "rings": true
+    },
+    {
+      "id": "ring-06",
+      "from": "derived: an answer never rings",
+      "is_answer": true,
+      "participants": [],
+      "me": "@me:spiral.md",
+      "rings": false
+    },
+    {
+      "id": "ring-07",
+      "from": "derived: an answer with unread members",
+      "is_answer": true,
+      "participants": null,
+      "me": "@me:spiral.md",
+      "rings": false
+    },
+    {
+      "id": "ring-08",
+      "from": "review: a lone assistant left in the call",
+      "is_answer": false,
+      "participants": [
+        "@assistant-red:spiral.md"
+      ],
+      "me": "@me:spiral.md",
+      "rings": true
+    },
+    {
+      "id": "ring-09",
+      "from": "review: my device and an agent of my server",
+      "is_answer": false,
+      "participants": [
+        "@me:spiral.md",
+        "@agent-news:spiral.md"
+      ],
+      "me": "@me:spiral.md",
+      "rings": true
+    },
+    {
+      "id": "ring-10",
+      "from": "review: an agent and another user",
+      "is_answer": false,
+      "participants": [
+        "@assistant-red:spiral.md",
+        "@ann:spiral.md"
+      ],
+      "me": "@me:spiral.md",
+      "rings": false
+    },
+    {
+      "id": "ring-11",
+      "from": "review: another user alone, without me",
+      "is_answer": false,
+      "participants": [
+        "@ann:spiral.md"
+      ],
+      "me": "@me:spiral.md",
+      "rings": false
+    },
+    {
+      "id": "ring-12",
+      "from": "review: another server's agent is a stranger, as R-A's rule says",
+      "is_answer": false,
+      "participants": [
+        "@assistant-red:other.org"
+      ],
+      "me": "@me:spiral.md",
+      "rings": false
+    }
+  ]
+}

@@ -10,6 +10,7 @@
 // (403, Q3).
 
 import Compound
+import MatrixRustSDK
 import SpiralComponents
 import SpiralTokens
 import SwiftUI
@@ -26,71 +27,83 @@ enum NativeCallOwnAssistantStage: Equatable {
     /// Accepted and on its way, or the add answered before its session is read (board A of 401).
     case joining(mxid: String, control: NativeCallAgentPresentation.Control?)
     /// Not in the call: a tap on a button brings it.
-    case notInCall(NativeAgentCenterCandidate)
+    case notInCall(SpiralAgentCenterCandidate)
     /// This person has no assistant.
     case none
 
+    /// Rust says where it stands (`SpiralAgentCenter.stage`); here its names get what the sheet shows of them.
     init(_ context: NativeCallScreenViewModel.Context) {
         let agents = context.viewState.agents
-        let layout = NativeCallAssistantsLayout(panel: agents.panel)
-        switch layout.content {
-        case .placeholders:
+        switch context.viewState.ownAssistantStage {
+        case .loading:
             self = .loading
-            return
-        case .nothing:
+        case .unavailable:
             self = .unavailable
-            return
-        case .ready:
-            break
-        }
-        let panel = agents.panel
-        if let agent = agents.ownAgents.first {
-            self = .inCall(agent)
-        } else if let control = (agents.joining + agents.removing).first(where: { $0.canControl || panel.ownAgentMxids.contains($0.agentMxid) }) {
-            self = .joining(mxid: control.agentMxid, control: control)
-        } else if let candidate = panel.candidates.first(where: { candidate in
-            panel.acceptedAttaches.contains(candidate.id)
-                && context.viewState.agentActionsInFlight.contains(.add(agentID: candidate.id))
-                && !agents.agents.contains { $0.mxid == candidate.mxid }
-        }) {
-            self = .joining(mxid: candidate.mxid, control: nil)
-        } else if let candidate = panel.candidates.first(where: { $0.id == context.viewState.pickedAssistantID }) ?? panel.candidates.first {
-            self = .notInCall(candidate)
-        } else {
+        case .inCall(let agentMxid):
+            self = agents.agents.first { $0.mxid == agentMxid }.map(Self.inCall) ?? .loading
+        case .joining(let agentMxid, let sessionID):
+            self = .joining(mxid: agentMxid, control: sessionID.flatMap { id in (agents.joining + agents.removing).first { $0.sessionID == id } })
+        case .notInCall(let agentID):
+            // There is one, so never «no assistant».
+            self = agents.panel.candidates.first { $0.id == agentID }.map(Self.notInCall) ?? .loading
+        case .noAssistant:
             self = .none
         }
     }
 }
 
-/// 1.0.3 (operator's pick B, 2026-11-19): the one action under your assistant's translation, the same whichever way
-/// the sheet opened — the 文A menu's «Add your own translation…» or the Assistant button. None in the private call, whose
-/// interpreter starts from its pair (L11).
-enum NativeCallTranslationAction: Equatable {
-    /// Not running: «Start translation» and what it costs, or «Listen» when someone already translates into it (L4.3).
-    case start
-    /// Running: «Stop translation».
-    case stop
-    /// Running, and another language picked in «Translate into»: only this moves it there.
-    case translateInto(language: String)
-
-    init?(stage: NativeCallOwnAssistantStage, viewState: NativeCallScreenViewState) {
-        guard !viewState.isAssistantPage else { return nil }
-        switch stage {
-        case .inCall(let agent):
-            if !agent.isTranslationOn {
-                // As the buttons: nothing starts on an assistant still waiting, leaving, or without its session yet.
-                guard agent.control != nil, agent.shown.presence == .present else { return nil }
-                self = .start
-            } else if let picked = viewState.pickedTranslationLanguage, picked != agent.translationLanguage {
-                self = .translateInto(language: picked)
-            } else {
-                self = .stop
-            }
-        case .notInCall:
-            self = .start
-        case .loading, .unavailable, .joining, .none:
-            return nil
+extension NativeCallOwnAssistantStage {
+    /// 1.0.3 (operator's pick B, 2026-11-19): the one action under your assistant's translation, the same whichever way
+    /// the sheet opened — the 文A menu's «Add your own translation…» or the Assistant button: «Start translation» and what
+    /// it costs (or «Listen» when someone already translates into it, L4.3), «Stop translation», or «Translate into …» for
+    /// another language picked while it runs. None in the private call, whose interpreter starts from its pair (L11), nor
+    /// while your assistant waits, leaves or has no session yet. Rust decides it, and the job ringed as asked for:
+    /// `questionJob`, or Translation while its Start is offered; never Translation while nobody else is in the call.
+    func translationAction(viewState: NativeCallScreenViewState,
+                           questionJob: SpiralAssistantJob? = nil,
+                           isStartOffered: Bool = false) -> SpiralTranslationActionAnswer {
+        let agent: NativeCallAgentPresentation.Agent? = if case .inCall(let agent) = self { agent } else { nil }
+        let stage: SpiralTranslationActionStage = switch self {
+        case .inCall: .inCall
+        case .notInCall: .notInCall
+        case .loading, .unavailable, .joining, .none: .other
         }
+        return spiralAgentCenterTranslationAction(facts: .init(stage: stage,
+                                                               isAssistantPage: viewState.isAssistantPage,
+                                                               isTranslationOn: agent?.isTranslationOn ?? false,
+                                                               hasControl: agent?.control != nil,
+                                                               isPresent: agent?.shown.presence == .present,
+                                                               pickedLanguage: viewState.pickedTranslationLanguage,
+                                                               translationLanguage: agent?.translationLanguage,
+                                                               isAlone: viewState.translation.isAlone,
+                                                               isStarting: viewState.isStartingTranslation(ownSessionID: agent?.control?.sessionID),
+                                                               questionJob: questionJob,
+                                                               isStartOffered: isStartOffered))
+    }
+
+    /// One line on what it does, or why it can't (L5): «Не в звонке», «Идёт в звонок…», «Переводит на украинский». Rust's
+    /// (`spiral_agent_center_status`), with the time a join becomes one that takes long.
+    func status(viewState: NativeCallScreenViewState, now: UInt64) -> SpiralAgentCenterStatus {
+        let stage: SpiralAgentCenterStage = switch self {
+        case .loading: .loading
+        case .unavailable: .unavailable
+        case .none: .noAssistant
+        case .notInCall(let candidate): .notInCall(isPaused: candidate.isPaused)
+        case .joining(_, let control):
+            .joining(isEndRequested: control?.isEndRequested == true,
+                     joinStartedAtMs: control.flatMap { control in viewState.agents.panel.joinStartedAtMs.first { $0.sessionId == control.sessionID }?.atMs })
+        case .inCall(let agent):
+            // Its translation into a language everyone else already speaks: standing by covers nobody's lanes, there are none.
+            .inCall(shown: agent.shown,
+                    hasLimitPause: agent.control?.translation.pause != nil,
+                    isSyncing: agent.control?.translation.isSyncing == true,
+                    isNothingToTranslate: agent.control?.translation.forLanguage.map(viewState.isNothingToTranslate(into:)) ?? false,
+                    isOwnerLeft: agent.live.stoppedReason == .ownerLeft)
+        }
+        return spiralAgentCenterStatus(facts: .init(stage: stage,
+                                                    isRinging: viewState.callState != .connected,
+                                                    isAssistantPage: viewState.isAssistantPage,
+                                                    nowMs: now))
     }
 }
 
@@ -104,7 +117,7 @@ extension NativeCallAgentPresentation.Agent {
     /// The language its translation runs in: the platform's intent, else what the document translates into. A held
     /// pick is compared with this, never with «my language», which a failed switch may already have moved.
     var translationLanguage: String? {
-        control?.translation.effective.forLanguage ?? shown.languages.first
+        control?.translation.forLanguage ?? shown.languages.first
     }
 }
 
@@ -126,11 +139,8 @@ struct NativeCallOwnAssistantPage: View {
     let onLearnMore: () -> Void
 
     @State private var isRemoveConfirmationPresented = false
-    /// Ticks once a second while your assistant is on its way, so "Still joining…" comes on time (N8).
-    @State private var now = Date()
-
-    /// N8: join time is not measured yet; about 20 s, then the status says it's still on its way.
-    static let stillJoiningAfter: TimeInterval = 20
+    /// Looked at again when a join becomes one that takes long, so "Still joining…" comes on time (N8).
+    @State private var now = SpiralCallClock.now
 
     private var agents: NativeCallAgentPresentation {
         context.viewState.agents
@@ -156,13 +166,13 @@ struct NativeCallOwnAssistantPage: View {
         }
     }
 
-    private var translationAction: NativeCallTranslationAction? {
-        NativeCallTranslationAction(stage: stage, viewState: context.viewState)
+    private var translationAction: SpiralTranslationAction? {
+        stage.translationAction(viewState: context.viewState).action
     }
 
     /// «Start translation» and its line at the bottom, whenever your assistant could start translating and doesn't.
     private var showsStart: Bool {
-        translationAction == .start
+        if case .start = translationAction { true } else { false }
     }
 
     var body: some View {
@@ -214,21 +224,20 @@ struct NativeCallOwnAssistantPage: View {
                 if let control = ownAgent?.control { context.send(viewAction: .removeAgent(sessionID: control.sessionID)) }
             }
         }
-        .task(id: isJoining) {
-            while isJoining, !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(1))
-                now = Date()
-            }
+        .task(id: stage.status(viewState: context.viewState, now: now).nextLookAtMs) {
+            guard let time = stage.status(viewState: context.viewState, now: now).nextLookAtMs,
+                  await SpiralCallClock.wait(until: time) else { return }
+            now = SpiralCallClock.now
         }
     }
 
     // MARK: Header
 
     private func header(_ stage: NativeCallOwnAssistantStage) -> some View {
-        let status = status(stage)
+        let status = stage.status(viewState: context.viewState, now: now)
         return NativeCallSheetHeader(title: title(stage),
-                                     status: status?.text,
-                                     isStatusCritical: status?.isCritical ?? false,
+                                     status: status.line.map { NativeCallAssistantsCopy.status($0, catalog: panel.catalog) },
+                                     isStatusCritical: status.isCritical,
                                      isLoading: stage == .loading,
                                      hasAccessory: ownMxid(stage) != nil,
                                      onClose: { context.send(viewAction: .dismissAgentCenter) },
@@ -276,45 +285,6 @@ struct NativeCallOwnAssistantPage: View {
         return context.viewState.memberProfiles[mxid]?.displayName
             ?? panel.candidates.first { $0.mxid == mxid }?.displayName
             ?? UntranslatedL10n.screenNativeCallAssistantsYourAssistant
-    }
-
-    /// One line on what it does, or why it can't (L5): «Не в звонке», «Идёт в звонок…», «Переводит на украинский».
-    private func status(_ stage: NativeCallOwnAssistantStage) -> (text: String, isCritical: Bool)? {
-        switch stage {
-        case .loading:
-            return nil
-        case .unavailable:
-            return (UntranslatedL10n.screenNativeCallAssistantsUnavailable, false)
-        case .none:
-            return (UntranslatedL10n.screenNativeCallAssistantsNoneOfYourOwn, false)
-        case .notInCall(let candidate):
-            return (candidate.isPaused ? UntranslatedL10n.screenNativeCallAssistantsStatusPaused : UntranslatedL10n.screenNativeCallAssistantsNotInCall, false)
-        case .joining(_, let control):
-            if control?.isEndRequested == true { return (UntranslatedL10n.screenNativeCallAssistantsLeaving, false) }
-            if isRinging { return (UntranslatedL10n.screenNativeCallAssistantsJoinsWhenAnswered, false) }
-            return (isStillJoining ? UntranslatedL10n.screenNativeCallAssistantsStillJoining : UntranslatedL10n.screenNativeCallAssistantsJoining, false)
-        case .inCall(let agent):
-            if agent.shown.presence == .leaving { return (UntranslatedL10n.screenNativeCallAssistantsLeaving, false) }
-            if pauseLine(agent) != nil { return (UntranslatedL10n.screenNativeCallAssistantsStatusLimit, true) }
-            if let line = NativeCallAssistantsCopy.translationStatus(isSyncing: agent.control?.translation.isSyncing == true,
-                                                                     isStandby: agent.shown.isStandby,
-                                                                     isNothingToTranslate: isNothingToTranslate(agent)) {
-                return (line, false)
-            }
-            if context.viewState.isAssistantPage, agent.shown.isTranslating {
-                return (UntranslatedL10n.screenNativeCallAssistantsStatusBothWays, false)
-            }
-            if agent.live.stoppedReason == .ownerLeft {
-                return (UntranslatedL10n.screenNativeCallAssistantsStatusOwnerLeft, false)
-            }
-            return (NativeCallAssistantsCopy.status(agent.shown, catalog: panel.catalog), false)
-        }
-    }
-
-    /// Its translation into a language everyone else already speaks: standing by covers nobody's lanes, there are none.
-    private func isNothingToTranslate(_ agent: NativeCallAgentPresentation.Agent) -> Bool {
-        guard let language = agent.control?.translation.effective.forLanguage else { return false }
-        return context.viewState.translation.isNothingToTranslate(into: language)
     }
 
     /// The assistant the header names, whenever the sheet shows one of your own.
@@ -389,7 +359,7 @@ struct NativeCallOwnAssistantPage: View {
     /// The root's shape — four buttons and the translation's rows — so the answer lands in place.
     private var placeholders: some View {
         VStack(spacing: CompoundDesignTokens.space3X) {
-            NativeCallAssistantDockView(state: NativeCallAssistantDockState(.init()), isInteractive: false) { _ in }
+            NativeCallAssistantDockView(buttons: SpiralDockFacts.idle.buttons, isInteractive: false) { _ in }
                 .spiralLoadingSlot(true, label: L10n.commonLoading)
             translationPlaceholderRows
         }
@@ -438,9 +408,9 @@ struct NativeCallOwnAssistantPage: View {
     private func inCallJobs(_ agent: NativeCallAgentPresentation.Agent) -> some View {
         let control = agent.control
         let dock = dock(agent)
-        NativeCallAssistantDockView(state: dock, isInteractive: control != nil && agent.shown.presence == .present, coverBadge: coverBadge, onTap: tap)
+        NativeCallAssistantDockView(buttons: dock, isInteractive: control != nil && agent.shown.presence == .present, coverBadge: coverBadge, onTap: tap)
         if let control {
-            NativeCallInlineError(scope: .session(control.sessionID, .remove), context: context)
+            NativeCallInlineError(scope: .session(sessionId: control.sessionID, row: .remove), context: context)
         }
         if let job = questionJob {
             question(job)
@@ -486,16 +456,17 @@ struct NativeCallOwnAssistantPage: View {
         }
     }
 
-    private func dock(_ agent: NativeCallAgentPresentation.Agent) -> NativeCallAssistantDockState {
+    private func dock(_ agent: NativeCallAgentPresentation.Agent) -> [SpiralDockButton] {
         let control = agent.control
-        var facts = NativeCallAssistantDockState.Facts(isTranslating: agent.isTranslationOn,
-                                                       isTakingNotes: agent.shown.isSummaryArmed,
-                                                       isRecording: agent.shown.isRecording,
-                                                       isTalking: agent.shown.isConversationActive,
-                                                       isRecordingStopped: control?.recording.isStopped == true
-                                                           || control.map { NativeCallAssistantsCopy.isDelivering($0.recording) } == true)
+        var facts = SpiralDockFacts.idle
+        facts.isTranslating = agent.isTranslationOn
+        facts.isTakingNotes = agent.shown.isSummaryArmed
+        facts.isRecording = agent.shown.isRecording
+        facts.isTalking = agent.shown.isConversationActive
+        // Stopped in this call: what was captured is on its way, and a new recording can't start.
+        facts.isRecordingStopped = control?.recording.isStopped == true || control.map { NativeCallAssistantsCopy.isDelivering($0.recording) } == true
         if let control {
-            facts.busy = Set(NativeCallAssistantJob.allCases.filter { context.viewState.agentActionsInFlight.contains(.session(control.sessionID, $0.row)) })
+            facts.busy = SpiralAssistantJob.allCases.filter { context.viewState.agentActionsInFlight.contains(.session(control.sessionID, $0.row)) }
             facts.busyTakesTaps = context.viewState.switchingAssistantJob == nil
         }
         facts.refused = refusal(agent)?.job ?? (pauseLine(agent) == nil ? nil : .translation)
@@ -506,7 +477,7 @@ struct NativeCallOwnAssistantPage: View {
         facts.isTranslationSyncing = control?.translation.isSyncing == true
         facts.isTalkUnavailable = control.map { !$0.conversation.isAvailable } ?? false
         facts.recordingCover = context.viewState.recordingCover?.phase
-        return NativeCallAssistantDockState(facts)
+        return facts.buttons
     }
 
     /// «New translation» has a main action: «Start translation», or «Listen» free; none while everyone already speaks
@@ -517,21 +488,19 @@ struct NativeCallOwnAssistantPage: View {
     }
 
     /// The job waiting on its question, or on "Start translation" (2.1), ringed only while that is offered.
-    private func pendingJob(isStartOffered: Bool) -> NativeCallAssistantJob? {
-        // Alone in the call the Start under Translation's question is disabled: nothing waits on you to start it.
-        if let job = questionJob { return job == .translation && context.viewState.translation.isAlone ? nil : job }
-        return isStartOffered ? .translation : nil
+    private func pendingJob(isStartOffered: Bool) -> SpiralAssistantJob? {
+        stage.translationAction(viewState: context.viewState, questionJob: questionJob, isStartOffered: isStartOffered).pendingJob
     }
 
     /// The `call_translation` cap stopped translation (L5 2.4).
     private func pauseLine(_ agent: NativeCallAgentPresentation.Agent) -> String? {
-        agent.control?.translation.pause.map { AgentLimitWording.categoryPauseLine(.callTranslation, $0) }
+        agent.control?.translation.pause.map { AgentLimitWording.categoryPauseLine(.callTranslation, AILimitPause($0)) }
     }
 
     /// A refused write, on the button that asked (audit F8).
-    private func refusal(_ agent: NativeCallAgentPresentation.Agent) -> (job: NativeCallAssistantJob, reason: String, offersRetry: Bool)? {
+    private func refusal(_ agent: NativeCallAgentPresentation.Agent) -> (job: SpiralAssistantJob, reason: String, offersRetry: Bool)? {
         guard let control = agent.control, let error = panel.lastError else { return nil }
-        guard let job = NativeCallAssistantJob.allCases.first(where: { panel.lastErrorScope == .session(control.sessionID, $0.row) }) else { return nil }
+        guard let job = SpiralAssistantJob.allCases.first(where: { panel.lastErrorScope == .session(sessionId: control.sessionID, row: $0.row) }) else { return nil }
         return (job, NativeCallAssistantsCopy.errorTitle(error, context: context), NativeCallAssistantsCopy.offersRetry(error))
     }
 
@@ -546,14 +515,14 @@ struct NativeCallOwnAssistantPage: View {
 
     /// The Translation button is the same switch as the action under it: on is «Start translation», off is Stop. It
     /// never applies a language picked while translation runs; only «Translate into …» does.
-    private func tap(_ job: NativeCallAssistantJob) {
+    private func tap(_ job: SpiralAssistantJob) {
         context.send(viewAction: .tapAssistantJob(job))
     }
 
     /// While your translation runs, the bottom action follows it: «Stop translation», or «Translate into …» once another
     /// language is picked, which only this applies (1.0.3, B).
     @ViewBuilder
-    private func runningAction(_ action: NativeCallTranslationAction, control: NativeCallAgentPresentation.Control, isStandby: Bool) -> some View {
+    private func runningAction(_ action: SpiralTranslationAction, control: NativeCallAgentPresentation.Control, isStandby: Bool) -> some View {
         let isWaiting = context.viewState.agentActionsInFlight.contains(.session(control.sessionID, .translation))
         if case .translateInto(let language) = action {
             NativeCallSheetPrimaryButton(title: UntranslatedL10n.screenNativeCallAssistantsTranslateIntoLanguage(NativeCallTranslationCopy.languageName(language)),
@@ -572,24 +541,10 @@ struct NativeCallOwnAssistantPage: View {
 
     // MARK: On its way (1.2, 3.4)
 
-    private var isJoining: Bool {
-        if case .joining = stage { return true }
-        return false
-    }
-
-    private var isRinging: Bool {
-        context.viewState.callState != .connected
-    }
-
-    private var isStillJoining: Bool {
-        guard !isRinging, case .joining(_, let control?) = stage, let started = panel.joinStartedAt[control.sessionID] else { return false }
-        return now.timeIntervalSince(started) >= Self.stillJoiningAfter
-    }
-
     @ViewBuilder
     private func joining(mxid: String, control: NativeCallAgentPresentation.Control?) -> some View {
         let sent = context.viewState.attachesSent[mxid]
-        NativeCallAssistantDockView(state: NativeCallAssistantDockState(.init(pending: sentJob(sent, control: control))), isInteractive: false) { _ in }
+        NativeCallAssistantDockView(buttons: dock(calledFor: sentJob(sent, control: control)), isInteractive: false) { _ in }
         if sent?.translation != nil || control?.translation.isOn == true {
             translationRow
         }
@@ -599,12 +554,18 @@ struct NativeCallOwnAssistantPage: View {
             if let control { context.send(viewAction: .cancelAgentJoin(sessionID: control.sessionID)) }
         }
         if let control {
-            NativeCallInlineError(scope: .session(control.sessionID, .remove), context: context)
+            NativeCallInlineError(scope: .session(sessionId: control.sessionID, row: .remove), context: context)
         }
     }
 
+    private func dock(calledFor job: SpiralAssistantJob?) -> [SpiralDockButton] {
+        var facts = SpiralDockFacts.idle
+        facts.pending = job
+        return facts.buttons
+    }
+
     /// The job it was called for: the one button ringed while it comes.
-    private func sentJob(_ sent: VoiceAttachParams?, control: NativeCallAgentPresentation.Control?) -> NativeCallAssistantJob? {
+    private func sentJob(_ sent: SpiralAttachParams?, control: NativeCallAgentPresentation.Control?) -> SpiralAssistantJob? {
         if sent?.translation != nil || control?.translation.isOn == true { return .translation }
         if sent?.conversation == true { return .conversation }
         if sent?.recording ?? control?.recording.isEnabled == true { return .recording }
@@ -614,11 +575,12 @@ struct NativeCallOwnAssistantPage: View {
 
     // MARK: Not in the call (1.1, 2.1, 3.1, 3.2)
 
-    private func notInCall(_ candidate: NativeAgentCenterCandidate) -> some View {
+    private func notInCall(_ candidate: SpiralAgentCenterCandidate) -> some View {
         let failure = panel.startFailure(for: candidate)
         let isAdding = panel.candidates.contains { context.viewState.agentActionsInFlight.contains(.add(agentID: $0.id)) }
         let isChecking = panel.isJoinCheckPending(candidate)
-        var facts = NativeCallAssistantDockState.Facts(block: context.viewState.translation.block)
+        var facts = SpiralDockFacts.idle
+        facts.block = context.viewState.translation.block
         if isAdding, let job = lastJob {
             facts.busy = [job]
         }
@@ -635,14 +597,14 @@ struct NativeCallOwnAssistantPage: View {
     }
 
     @ViewBuilder
-    private func notInCallJobs(facts: NativeCallAssistantDockState.Facts,
-                               failure: NativeAgentCenterJoinFailure?,
-                               candidate: NativeAgentCenterCandidate,
+    private func notInCallJobs(facts: SpiralDockFacts,
+                               failure: SpiralAgentCenterJoinFailure?,
+                               candidate: SpiralAgentCenterCandidate,
                                isAdding: Bool,
                                isChecking: Bool) -> some View {
-        let dock = NativeCallAssistantDockState(facts)
+        let dock = facts.buttons
         VStack(spacing: CompoundDesignTokens.space3X) {
-            NativeCallAssistantDockView(state: dock, isInteractive: !isAdding && !isChecking, coverBadge: coverBadge, onTap: tap)
+            NativeCallAssistantDockView(buttons: dock, isInteractive: !isAdding && !isChecking, coverBadge: coverBadge, onTap: tap)
                 .spiralLoadingSlot(isChecking, label: L10n.commonLoading)
             // A tapped job's question shows over a failed join too: its action is the retry.
             if let job = questionJob, !isChecking, failure == nil || isQuestionAsked {
@@ -661,17 +623,17 @@ struct NativeCallOwnAssistantPage: View {
     }
 
     /// The job the add in flight asked for.
-    private var lastJob: NativeCallAssistantJob? {
+    private var lastJob: SpiralAssistantJob? {
         guard let sent = panel.candidates.lazy.compactMap({ context.viewState.attachesSent[$0.mxid] }).first else { return nil }
         return sentJob(sent, control: nil)
     }
 
     /// L5 3.1, 3.2: why it can't come, in one block, and its one way out — the main action blue, a lesser one glass.
     @ViewBuilder
-    private func blocked(_ failure: NativeAgentCenterJoinFailure, candidate: NativeAgentCenterCandidate) -> some View {
+    private func blocked(_ failure: SpiralAgentCenterJoinFailure, candidate: SpiralAgentCenterCandidate) -> some View {
         let copy = NativeCallAssistantsCopy.joinFailure(failure, context: context)
         NativeCallSheetNotice(systemImage: copy.symbol, title: copy.title, detail: copy.detail)
-        NativeCallInlineError(scope: .agent(candidate.id), context: context)
+        NativeCallInlineError(scope: .agent(agentId: candidate.id), context: context)
         if let next = nextStep(failure, candidate: candidate) {
             let isWaiting = context.viewState.agentActionsInFlight.contains(.resume(agentID: candidate.id))
             if next.isMain {
@@ -689,7 +651,7 @@ struct NativeCallOwnAssistantPage: View {
         let action: () -> Void
     }
 
-    private func nextStep(_ failure: NativeAgentCenterJoinFailure, candidate: NativeAgentCenterCandidate) -> NextStep? {
+    private func nextStep(_ failure: SpiralAgentCenterJoinFailure, candidate: SpiralAgentCenterCandidate) -> NextStep? {
         switch failure {
         case .paused:
             NextStep(title: UntranslatedL10n.screenNativeCallAssistantsResume, isMain: true) { context.send(viewAction: .resumeAgent(agentID: candidate.id)) }
@@ -772,7 +734,7 @@ struct NativeCallOwnAssistantPage: View {
 
     /// Question 404: the avatar of the assistant that records, on the covered «Записує».
     private var coverBadge: NativeCallSheetAvatar? {
-        guard let cover = context.viewState.recordingCover, cover.phase == .recording, let agent = cover.agentMxid else { return nil }
+        guard let cover = context.viewState.recordingCover, cover.phase == .recording, let agent = cover.agent else { return nil }
         return NativeCallSheetAvatar(mxid: agent,
                                      name: context.viewState.memberProfiles[agent]?.displayName ?? NativeCallFallbackName.make(mxid: agent),
                                      url: context.viewState.memberProfiles[agent]?.avatarURL,
@@ -827,7 +789,7 @@ struct NativeCallOwnAssistantPage: View {
     }
 
     /// Whether your assistant already does `job`: a question for it is answered.
-    private func isOn(_ job: NativeCallAssistantJob) -> Bool {
+    private func isOn(_ job: SpiralAssistantJob) -> Bool {
         guard let shown = ownAgent?.shown else { return false }
         switch job {
         case .translation: return ownAgent?.isTranslationOn == true
@@ -841,7 +803,7 @@ struct NativeCallOwnAssistantPage: View {
     /// translation could start and nothing else stands there (operator, 2026-11-21: «за замовченням буде цей з кнопкою
     /// почати переклад»). Not in the private call, whose interpreter keeps its own pair (L11), not while the assistant
     /// talks (translation is off then; the talk's info block stands there), and not over a refusal or a limit.
-    private var questionJob: NativeCallAssistantJob? {
+    private var questionJob: SpiralAssistantJob? {
         if case .start(let job) = context.assistantConfirmation {
             return isOn(job) ? nil : job
         }
@@ -851,7 +813,7 @@ struct NativeCallOwnAssistantPage: View {
         return .translation
     }
 
-    private func questionDetail(_ job: NativeCallAssistantJob) -> String? {
+    private func questionDetail(_ job: SpiralAssistantJob) -> String? {
         switch job {
         case .translation: nil
         case .summary: UntranslatedL10n.screenNativeCallAssistantsNotesConfirmMessage
@@ -860,7 +822,7 @@ struct NativeCallOwnAssistantPage: View {
         }
     }
 
-    private func questionTitle(_ job: NativeCallAssistantJob) -> String? {
+    private func questionTitle(_ job: SpiralAssistantJob) -> String? {
         switch job {
         case .translation: nil
         case .summary: UntranslatedL10n.screenNativeCallAssistantsNotesConfirmTitle
@@ -870,7 +832,7 @@ struct NativeCallOwnAssistantPage: View {
     }
 
     @ViewBuilder
-    private func question(_ job: NativeCallAssistantJob) -> some View {
+    private func question(_ job: SpiralAssistantJob) -> some View {
         switch job {
         case .translation:
             translationQuestion
@@ -899,7 +861,7 @@ struct NativeCallOwnAssistantPage: View {
     /// Notes, Talk or Recording: what turning it on means, the action, and Cancel, which brings Translation's question
     /// back.
     @ViewBuilder
-    private func jobQuestion(_ job: NativeCallAssistantJob, symbol: String, title: String, detail: String, action: String) -> some View {
+    private func jobQuestion(_ job: SpiralAssistantJob, symbol: String, title: String, detail: String, action: String) -> some View {
         NativeCallSheetNotice(systemImage: symbol, title: title, detail: detail, isCritical: false, isIconCritical: job == .recording)
         NativeCallSheetPrimaryButton(title: action) {
             context.send(viewAction: .confirmAssistantJob(job))
@@ -921,7 +883,7 @@ struct NativeCallOwnAssistantPage: View {
         let listenOption = translation.production == nil
             ? translation.options.first { $0.language == language && !$0.producers.isEmpty }
             : nil
-        let disabledReason = NativeCallAssistantsCopy.startTranslationDisabledReason(translation, isStarting: isStartingTranslation)
+        let disabledReason = NativeCallAssistantsCopy.startTranslationDisabledReason(translationAction)
         NativeCallSheetRow(icon: "translate",
                            title: listenOption == nil ? UntranslatedL10n.screenNativeCallAssistantsTranslateQuestionTitle
                                : UntranslatedL10n.screenNativeCallAssistantsListenQuestionTitle,
@@ -969,7 +931,7 @@ struct NativeCallOwnAssistantPage: View {
         } else if translation.isAlone {
             // Nobody else in the call: Start waits, disabled, its line in the cost line's place (operator, 2026-12-07);
             // a start already on its way keeps its spinner and the cost line.
-            let disabledReason = NativeCallAssistantsCopy.startTranslationDisabledReason(translation, isStarting: isStartingTranslation)
+            let disabledReason = NativeCallAssistantsCopy.startTranslationDisabledReason(translationAction)
             NativeCallSheetPrimaryButton(title: UntranslatedL10n.screenNativeCallAssistantsStartTranslation,
                                          isWaiting: isStartingTranslation,
                                          isDisabled: disabledReason != nil) {
@@ -983,7 +945,7 @@ struct NativeCallOwnAssistantPage: View {
             NativeCallSheetPrimaryButton(title: UntranslatedL10n.screenNativeCallAssistantsStartTranslation, isWaiting: isStartingTranslation) {
                 context.send(viewAction: .produceTranslation)
             }
-            if case .others(_, let speakers) = translation.production {
+            if let speakers = translation.production?.speakers {
                 NativeCallSheetCaption(text: UntranslatedL10n.screenNativeCallAssistantsNewTranslationOthers(speakers.map { NativeCallTranslationCopy.firstName($0, context: context) }
                         .formatted(.list(type: .and))))
             } else {
@@ -1024,7 +986,7 @@ struct NativeCallOwnAssistantPage: View {
         return NativeCallAssistantsCopy.removeConfirmation(isRecording: agent.shown.isRecording, isTakingNotes: agent.shown.isSummaryArmed)
     }
 
-    private func isInFlight(_ row: NativeAgentCenterErrorScope.Row) -> Bool {
+    private func isInFlight(_ row: SpiralAgentCenterRow) -> Bool {
         guard let control = ownAgent?.control else { return false }
         return context.viewState.agentActionsInFlight.contains(.session(control.sessionID, row))
     }
@@ -1036,7 +998,7 @@ struct NativeCallOwnAssistantPage: View {
 /// can't come.
 struct NativeCallAssistantChooserPage: View {
     @ObservedObject var context: NativeCallScreenViewModel.Context
-    let job: NativeCallAssistantJob
+    let job: SpiralAssistantJob
     let onBack: () -> Void
 
     var body: some View {
@@ -1048,14 +1010,14 @@ struct NativeCallAssistantChooserPage: View {
                                   onClose: { context.send(viewAction: .dismissAgentCenter) },
                                   leading: { EmptyView() })
         } content: {
-            ForEach(panel.candidates) { candidate in
-                NativeCallSheetRow(title: candidate.displayName,
+            ForEach(panel.candidates, id: \.id) { candidate in
+                NativeCallSheetRow(title: candidate.name,
                                    detail: panel.startFailure(for: candidate).map { NativeCallAssistantsCopy.joinFailure($0, context: context).title },
                                    isSelected: candidate.id == context.viewState.pickedAssistantID,
                                    isWaiting: context.viewState.agentActionsInFlight.contains(.add(agentID: candidate.id)),
                                    action: { context.send(viewAction: .pickAssistant(agentID: candidate.id, job: job)) },
                                    leading: {
-                                       NativeCallSheetAvatar(mxid: candidate.mxid, name: candidate.displayName, url: candidate.avatarURL,
+                                       NativeCallSheetAvatar(mxid: candidate.mxid, name: candidate.name, url: candidate.avatarURL,
                                                              size: 28, mediaProvider: context.mediaProvider)
                                    })
             }
@@ -1089,14 +1051,14 @@ struct NativeCallLanguagePage: View {
     /// The catalog's languages: `first` in that order, then the rest alphabetically, without `excluding`.
     /// The pocket interpreter's one pick (L11): the neighbour's language, the last one first; never your own, since
     /// translating into the language you already speak makes no sense.
-    static func neighbourLanguages(catalog: [VoiceControlsCatalogLanguage], neighbour: String?, myLanguage: String) -> [String] {
+    static func neighbourLanguages(catalog: [SpiralCatalogLanguage], neighbour: String?, myLanguage: String) -> [String] {
         languages(catalog: catalog, first: [neighbour].compactMap(\.self), excluding: [myLanguage])
     }
 
     /// The suggested section's languages (every list's rule): the selected one, the phone's and the keyboards', as the
     /// catalog has them, without `excluding` — the free ones, or my own for the neighbour.
     static func suggested(selected: String?,
-                          catalog: [VoiceControlsCatalogLanguage],
+                          catalog: [SpiralCatalogLanguage],
                           excluding: [String] = [],
                           preferred: [String],
                           keyboards: [String]) -> [String] {
@@ -1107,7 +1069,7 @@ struct NativeCallLanguagePage: View {
                                  limit: 5)
     }
 
-    static func languages(catalog: [VoiceControlsCatalogLanguage], first: [String], excluding: [String] = []) -> [String] {
+    static func languages(catalog: [SpiralCatalogLanguage], first: [String], excluding: [String] = []) -> [String] {
         var codes = catalog.map(\.code)
         // The catalog is every list's only source: a first entry it lacks isn't offered.
         let first = first.filter(codes.contains)
@@ -1180,7 +1142,7 @@ struct NativeCallInTheCallPage: View {
 
     /// What each does for you reads the platform's answer (who listens to what): placeholders until it comes.
     private var isLoading: Bool {
-        NativeCallAssistantsLayout(panel: context.viewState.agents.panel).content == .placeholders
+        NativeCallAssistantsLayout(context.viewState).content == .placeholders
     }
 
     var body: some View {
@@ -1204,7 +1166,7 @@ struct NativeCallInTheCallPage: View {
                                                              mediaProvider: context.mediaProvider)
                                    })
                                    .spiralLoadingSlot(isLoading, label: L10n.commonLoading)
-                NativeCallInlineError(scope: .foreign(agent.mxid), context: context)
+                NativeCallInlineError(scope: .foreign(agentMxid: agent.mxid), context: context)
             }
             NativeCallSheetCaption(text: UntranslatedL10n.screenNativeCallAssistantsOthersFooter)
         }
@@ -1267,15 +1229,20 @@ struct NativeCallForeignAgentPage: View {
         }
     }
 
+    private func readOnlyDock(_ agent: NativeCallAgentPresentation.Agent) -> [SpiralDockButton] {
+        var facts = SpiralDockFacts.idle
+        facts.isTranslating = agent.shown.isTranslating && !agent.shown.isStandby
+        facts.isTakingNotes = agent.shown.isSummaryArmed
+        facts.isRecording = agent.shown.isRecording
+        facts.isTalking = agent.shown.isConversationActive
+        facts.isReadOnly = true
+        return facts.buttons
+    }
+
     @ViewBuilder
     private func details(_ agent: NativeCallAgentPresentation.Agent, name: String) -> some View {
-        NativeCallAssistantDockView(state: NativeCallAssistantDockState(.init(isTranslating: agent.shown.isTranslating && !agent.shown.isStandby,
-                                                                              isTakingNotes: agent.shown.isSummaryArmed,
-                                                                              isRecording: agent.shown.isRecording,
-                                                                              isTalking: agent.shown.isConversationActive,
-                                                                              isReadOnly: true)),
-                                    isInteractive: false) { _ in }
-        let isLoading = NativeCallAssistantsLayout(panel: context.viewState.agents.panel).content == .placeholders
+        NativeCallAssistantDockView(buttons: readOnlyDock(agent), isInteractive: false) { _ in }
+        let isLoading = NativeCallAssistantsLayout(context.viewState).content == .placeholders
         ForEach(NativeCallAssistantsCopy.foreignRows(agent, context: context)) { row in
             NativeCallSheetRow(title: row.title, detail: row.detail) {
                 Image(systemName: row.symbol)
@@ -1313,7 +1280,7 @@ struct NativeCallForeignAgentPage: View {
                 context.assistantConfirmation = .removeFromChat(agentMxid: agent.mxid)
             }
         }
-        NativeCallInlineError(scope: .foreign(agent.mxid), context: context)
+        NativeCallInlineError(scope: .foreign(agentMxid: agent.mxid), context: context)
     }
 }
 
@@ -1321,7 +1288,7 @@ struct NativeCallForeignAgentPage: View {
 
 /// A failed write, by what it concerns (audit F8): removing an assistant, or someone else's from the chat.
 struct NativeCallInlineError: View {
-    let scope: NativeAgentCenterErrorScope?
+    let scope: SpiralAgentCenterErrorScope?
     @ObservedObject var context: NativeCallScreenViewModel.Context
 
     var body: some View {
@@ -1363,22 +1330,23 @@ enum NativeCallAssistantsCopy {
 
     /// Why «Start translation» is disabled: nobody else is in the call yet (operator, 2026-12-07). Nil while it can start,
     /// and while a start is already on its way: that one goes through and ends in Stop, so its spinner wins over the grey.
-    static func startTranslationDisabledReason(_ translation: NativeCallTranslationState, isStarting: Bool) -> String? {
-        translation.isAlone && !isStarting ? UntranslatedL10n.screenNativeCallAssistantsStartTranslationAlone : nil
+    static func startTranslationDisabledReason(_ action: SpiralTranslationAction?) -> String? {
+        guard case .start(.alone) = action else { return nil }
+        return UntranslatedL10n.screenNativeCallAssistantsStartTranslationAlone
     }
 
     /// The line under Translation's question: why Start waits first, then Listen's «free», then whom your assistant
     /// would add, else what it costs.
     static func translationQuestionDetail(disabledReason: String?,
-                                          listenOption: NativeCallTranslationState.Option?,
-                                          production: NativeCallTranslationState.Production?,
+                                          listenOption: SpiralTranslationOption?,
+                                          production: SpiralTranslationProduction?,
                                           firstName: (String) -> String) -> String {
         if let disabledReason {
             disabledReason
         } else if let listenOption {
             listenOption.producerOwners.first.map { UntranslatedL10n.screenNativeCallAssistantsListenFreeBy(firstName($0)) }
                 ?? UntranslatedL10n.screenNativeCallAssistantsListenFree
-        } else if case .others(_, let speakers) = production {
+        } else if let speakers = production?.speakers {
             UntranslatedL10n.screenNativeCallAssistantsNewTranslationOthers(speakers.map(firstName).formatted(.list(type: .and)))
         } else {
             UntranslatedL10n.screenNativeCallAssistantsStartTranslationDetail
@@ -1386,7 +1354,7 @@ enum NativeCallAssistantsCopy {
     }
 
     /// F6 — where an artifact went, as the backend says (`recording.delivery`).
-    static func isDelivering(_ artifact: NativeAgentCenterArtifact) -> Bool {
+    static func isDelivering(_ artifact: SpiralAgentCenterArtifact) -> Bool {
         switch artifact.delivery {
         case .delivered, .failed: true
         case .pending: artifact.isStopped
@@ -1395,7 +1363,7 @@ enum NativeCallAssistantsCopy {
     }
 
     /// A stopped recording: Delivering… / Delivered to this chat / … to your chat with your assistant / failed.
-    static func recordingDelivery(_ artifact: NativeAgentCenterArtifact) -> String? {
+    static func recordingDelivery(_ artifact: SpiralAgentCenterArtifact) -> String? {
         switch artifact.delivery {
         case .pending: UntranslatedL10n.screenNativeCallAssistantsDeliveryPending
         case .notArmed: nil
@@ -1404,7 +1372,7 @@ enum NativeCallAssistantsCopy {
     }
 
     /// Notes are made when the call ends, so "pending" during the call is not news; only the outcome is.
-    static func notesDelivery(_ artifact: NativeAgentCenterArtifact) -> String? {
+    static func notesDelivery(_ artifact: SpiralAgentCenterArtifact) -> String? {
         switch artifact.delivery {
         case .delivered(let target):
             target == "owner_dm"
@@ -1415,30 +1383,33 @@ enum NativeCallAssistantsCopy {
         }
     }
 
-    /// The translation's own line when the document can't say it (rows 10, 11): starting, from the owner's REST
-    /// `syncing` while the document still shows the old mode; else standing by — «nothing to translate» when everyone
-    /// else speaks its language, «takes over» only when another assistant covers them. Nil: the document says it.
-    static func translationStatus(isSyncing: Bool, isStandby: Bool, isNothingToTranslate: Bool = false) -> String? {
-        if isSyncing { return UntranslatedL10n.screenNativeCallAssistantsStatusStarting }
-        if isStandby {
-            return isNothingToTranslate ? UntranslatedL10n.screenNativeCallAssistantsStatusNothingToTranslate : UntranslatedL10n.screenNativeCallAssistantsStatusStandby
+    /// The header's one line (L5): the main thing only — «Переводит на украинский», «Разговаривает с вами», «Ведёт
+    /// заметки»; the buttons under it say the rest.
+    static func status(_ line: SpiralAgentCenterStatusLine, catalog: [SpiralCatalogLanguage]) -> String {
+        switch line {
+        case .unavailable: UntranslatedL10n.screenNativeCallAssistantsUnavailable
+        case .noneOfYourOwn: UntranslatedL10n.screenNativeCallAssistantsNoneOfYourOwn
+        case .paused: UntranslatedL10n.screenNativeCallAssistantsStatusPaused
+        case .notInCall: UntranslatedL10n.screenNativeCallAssistantsNotInCall
+        case .leaving: UntranslatedL10n.screenNativeCallAssistantsLeaving
+        case .joinsWhenAnswered: UntranslatedL10n.screenNativeCallAssistantsJoinsWhenAnswered
+        case .joining: UntranslatedL10n.screenNativeCallAssistantsJoining
+        case .stillJoining: UntranslatedL10n.screenNativeCallAssistantsStillJoining
+        case .limit: UntranslatedL10n.screenNativeCallAssistantsStatusLimit
+        case .starting: UntranslatedL10n.screenNativeCallAssistantsStatusStarting
+        case .nothingToTranslate: UntranslatedL10n.screenNativeCallAssistantsStatusNothingToTranslate
+        case .standby: UntranslatedL10n.screenNativeCallAssistantsStatusStandby
+        case .bothWays: UntranslatedL10n.screenNativeCallAssistantsStatusBothWays
+        case .ownerLeft: UntranslatedL10n.screenNativeCallAssistantsStatusOwnerLeft
+        case .translating(let languages):
+            UntranslatedL10n.screenNativeCallAssistantsTranslating(NativeCallAgentStatusCopy.languageList(languages, catalog: catalog))
+        case .talks: UntranslatedL10n.screenNativeCallAssistantsJobTalks
+        case .takingNotes: UntranslatedL10n.screenNativeCallAgentPillTakingNotes
+        case .listening: UntranslatedL10n.screenNativeCallAgentPillListening
         }
-        return nil
     }
 
-    /// What an own assistant does, in the header's one line (L5): the main thing only — «Переводит на украинский»,
-    /// «Разговаривает с вами», «Ведёт заметки»; the buttons under it say the rest.
-    static func status(_ shown: NativeCallAgentPresentation.Shown, catalog: [VoiceControlsCatalogLanguage]) -> String {
-        if shown.isTranslating {
-            return UntranslatedL10n.screenNativeCallAssistantsTranslating(NativeCallAgentStatusCopy.languageList(shown.languages, catalog: catalog))
-        }
-        if shown.isConversationActive {
-            return UntranslatedL10n.screenNativeCallAssistantsJobTalks
-        }
-        return shown.isSummaryArmed ? UntranslatedL10n.screenNativeCallAgentPillTakingNotes : UntranslatedL10n.screenNativeCallAgentPillListening
-    }
-
-    static func title(_ job: NativeCallAssistantJob) -> String {
+    static func title(_ job: SpiralAssistantJob) -> String {
         switch job {
         case .translation: UntranslatedL10n.screenNativeCallAssistantsJobTranslation
         case .summary: UntranslatedL10n.screenNativeCallAssistantsJobSummary
@@ -1449,7 +1420,7 @@ enum NativeCallAssistantsCopy {
 
     /// The dock's word for a button: «Записує» while someone else's recording covers the call, «Продовжити» once it
     /// stopped (question 404); the job's name otherwise.
-    static func title(_ button: NativeCallAssistantDockState.Button) -> String {
+    static func title(_ button: SpiralDockButton) -> String {
         switch button.cover {
         case .recording: UntranslatedL10n.screenNativeCallAssistantsRecordingCoveredButton
         case .stopped: UntranslatedL10n.screenNativeCallAssistantsRecordingContinue
@@ -1461,9 +1432,9 @@ enum NativeCallAssistantsCopy {
     /// з’явиться «Продовжити».» — by the owner's first name, «Хтось» when unknown. The name is the sentence's subject,
     /// in the present tense, so no language declines it or agrees a verb with its gender (operator, 2026-11-12). Nil
     /// unless someone else's recording covers the call.
-    static func recordingCoveredCard(_ cover: NativeCallRecordingCover?, context: NativeCallScreenViewModel.Context) -> Row? {
+    static func recordingCoveredCard(_ cover: SpiralRecordingCover?, context: NativeCallScreenViewModel.Context) -> Row? {
         guard let cover, cover.phase == .recording else { return nil }
-        let owner = cover.ownerMxid.map { NativeCallTranslationCopy.firstName($0, context: context) }
+        let owner = cover.owner.map { NativeCallTranslationCopy.firstName($0, context: context) }
         return Row(title: owner.map { UntranslatedL10n.screenNativeCallAssistantsRecordingCovered($0) } ?? UntranslatedL10n.screenNativeCallAssistantsRecordingCoveredSomeone,
                    detail: UntranslatedL10n.screenNativeCallAssistantsRecordingCoveredCardDetail,
                    symbol: "record.circle", isCritical: true)
@@ -1472,11 +1443,12 @@ enum NativeCallAssistantsCopy {
     /// «Аліна вже говорить мовою перекладу: українська · Перекладати нічого…» — the one other person by first name, as
     /// the subject; «Усі…» for several. The language stands after a colon in the languages that decline it, so no
     /// locale agrees a case with the catalog's name (operator, 2026-11-15). Nil while there is something to translate.
-    static func nothingToTranslateCard(_ translation: NativeCallTranslationState, context: NativeCallScreenViewModel.Context) -> Row? {
+    static func nothingToTranslateCard(_ translation: SpiralTranslationState, context: NativeCallScreenViewModel.Context) -> Row? {
         let language = translation.myLanguage
-        guard translation.isNothingToTranslate(into: language) else { return nil }
+        guard translation.isNothingToTranslate else { return nil }
         let name = NativeCallTranslationCopy.languageName(language)
-        let title = if translation.speakers.count == 1, let person = translation.speakers.first {
+        let others = Set(context.viewState.humanParticipants.map(\.userID)).subtracting([context.viewState.ownUserID].compactMap(\.self))
+        let title = if others.count == 1, let person = others.first {
             UntranslatedL10n.screenNativeCallAssistantsNothingToTranslateOne(NativeCallTranslationCopy.firstName(person, context: context), name)
         } else {
             UntranslatedL10n.screenNativeCallAssistantsNothingToTranslateEveryone(name)
@@ -1486,13 +1458,13 @@ enum NativeCallAssistantsCopy {
 
     /// «Записувати дзвінок?»'s line (L5 1.5). After someone else's recording stopped — the button said «Продовжити» —
     /// it says so, and that yours is a file of its own (question 404).
-    static func recordingConfirmationDetail(_ cover: NativeCallRecordingCover?, context: NativeCallScreenViewModel.Context) -> String {
+    static func recordingConfirmationDetail(_ cover: SpiralRecordingCover?, context: NativeCallScreenViewModel.Context) -> String {
         guard let cover, cover.phase == .stopped else { return UntranslatedL10n.screenNativeCallAssistantsRecordConfirmMessage }
-        return cover.ownerMxid.map { UntranslatedL10n.screenNativeCallAssistantsRecordConfirmMessageAfterOther(NativeCallTranslationCopy.firstName($0, context: context)) }
+        return cover.owner.map { UntranslatedL10n.screenNativeCallAssistantsRecordConfirmMessageAfterOther(NativeCallTranslationCopy.firstName($0, context: context)) }
             ?? UntranslatedL10n.screenNativeCallAssistantsRecordConfirmMessageAfterSomeone
     }
 
-    static func symbol(_ job: NativeCallAssistantJob) -> String {
+    static func symbol(_ job: SpiralAssistantJob) -> String {
         switch job {
         case .translation: "translate"
         case .summary: "square.and.pencil"
@@ -1502,7 +1474,7 @@ enum NativeCallAssistantsCopy {
     }
 
     /// Why an own assistant can't come, and what that means (F3).
-    static func joinFailure(_ reason: NativeAgentCenterJoinFailure, context: NativeCallScreenViewModel.Context) -> Row {
+    static func joinFailure(_ reason: SpiralAgentCenterJoinFailure, context: NativeCallScreenViewModel.Context) -> Row {
         switch reason {
         case .paused:
             .init(title: UntranslatedL10n.screenNativeCallAssistantsReasonPaused,
@@ -1514,14 +1486,14 @@ enum NativeCallAssistantsCopy {
             .init(title: UntranslatedL10n.screenNativeCallAssistantsReasonConsentRoom,
                   detail: UntranslatedL10n.screenNativeCallAssistantsReasonConsentRoomDetail, symbol: "person.2")
         case .askToJoin:
-            .init(title: UntranslatedL10n.screenNativeCallAssistantsReasonAskToJoin,
+            .init(title: UntranslatedL10n.screenNativeCallAssistantsReasonCannotAddMembers,
                   detail: UntranslatedL10n.screenNativeCallAssistantsReasonAskToJoinDetail, symbol: "lock")
         case .budgetReached:
             .init(title: UntranslatedL10n.screenNativeCallAssistantsReasonBudget,
                   detail: UntranslatedL10n.screenNativeCallAssistantsReasonBudgetDetail, symbol: "hourglass")
         // The Limit page's wording, after the category's name: «Звонки на паузе до понедельника, 3:00».
         case .categoryPaused(let category, let pause):
-            .init(title: AgentLimitWording.categoryPauseLine(category, pause),
+            .init(title: AgentLimitWording.categoryPauseLine(.init(serverValue: category), pause.map(AILimitPause.init)),
                   detail: pause == nil ? UntranslatedL10n.screenNativeCallAssistantsReasonCategoryPausedDetail : nil, symbol: "pause.fill")
         case .cannotJoinCalls:
             .init(title: UntranslatedL10n.screenNativeCallAssistantsReasonCannotJoinCalls,
@@ -1575,7 +1547,20 @@ enum NativeCallAssistantsCopy {
                                    talks: agent.shown.isConversationActive,
                                    records: agent.shown.isRecording,
                                    takesNotes: agent.shown.isSummaryArmed)
-        return isHeard(agent, context: context) ? "\(status) · \(UntranslatedL10n.screenNativeCallAssistantsForeignYouListen)" : status
+        return foreignStatus(status, isHeard: isHeard(agent, context: context))
+    }
+
+    /// The status, then that you listen to its translation now.
+    static func foreignStatus(_ status: String, isHeard: Bool) -> String {
+        guard isHeard else { return status }
+        return [status, UntranslatedL10n.screenNativeCallAssistantsForeignYouListen].joined(separator: .listSeparator)
+    }
+
+    /// A translation row's detail: the language it is for, then that you listen to it now.
+    static func foreignTranslationDetail(languages: String, isHeard: Bool) -> String {
+        [UntranslatedL10n.screenNativeCallAssistantsForeignForLanguage(languages),
+         isHeard ? UntranslatedL10n.screenNativeCallAssistantsForeignYouListen : nil]
+            .compactMap(\.self).joined(separator: .listSeparator)
     }
 
     /// You listen to its translation now.
@@ -1603,14 +1588,14 @@ enum NativeCallAssistantsCopy {
             if records {
                 return [UntranslatedL10n.screenNativeCallAssistantsForeignStatusRecordsYou,
                         takesNotes ? UntranslatedL10n.screenNativeCallAssistantsForeignStatusAlsoNotes : nil]
-                    .compactMap(\.self).joined(separator: " · ")
+                    .compactMap(\.self).joined(separator: .listSeparator)
             }
             return takesNotes ? UntranslatedL10n.screenNativeCallAssistantsForeignNotes : UntranslatedL10n.screenNativeCallAssistantsForeignListening
         }
         return [main,
                 records ? UntranslatedL10n.screenNativeCallAssistantsForeignStatusAlsoRecords : nil,
                 takesNotes ? UntranslatedL10n.screenNativeCallAssistantsForeignStatusAlsoNotes : nil]
-            .compactMap(\.self).joined(separator: " · ")
+            .compactMap(\.self).joined(separator: .listSeparator)
     }
 
     /// L5 4.3: what someone else's assistant does, from your side (D10), and what each means for you.
@@ -1632,10 +1617,9 @@ enum NativeCallAssistantsCopy {
             let title = agent.live.coversMe == nil
                 ? UntranslatedL10n.screenNativeCallAssistantsForeignTranslates(list)
                 : UntranslatedL10n.screenNativeCallAssistantsForeignTranslatesYou(list)
-            let detail = [UntranslatedL10n.screenNativeCallAssistantsForeignForLanguage(list),
-                          isHeard(agent, context: context) ? UntranslatedL10n.screenNativeCallAssistantsForeignYouListen : nil]
-                .compactMap(\.self).joined(separator: " · ")
-            rows.append(Row(title: title, detail: detail, symbol: "translate"))
+            rows.append(Row(title: title,
+                            detail: foreignTranslationDetail(languages: list, isHeard: isHeard(agent, context: context)),
+                            symbol: "translate"))
         }
         if agent.shown.isRecording {
             rows.append(Row(title: UntranslatedL10n.screenNativeCallAssistantsForeignRecordsYou,
@@ -1663,19 +1647,19 @@ enum NativeCallAssistantsCopy {
 
     /// Whether a refused write's notice offers «Try again». Not for the assistant that has left the chat: the platform's
     /// 409 is final, and a retry never helps (1.0.4, «Four answers from the night's report»).
-    static func offersRetry(_ error: NativeAgentCenterError) -> Bool {
+    static func offersRetry(_ error: SpiralAgentCenterError) -> Bool {
         error != .agentLeft
     }
 
-    static func errorTitle(_ error: NativeAgentCenterError, context: NativeCallScreenViewModel.Context) -> String {
+    static func errorTitle(_ error: SpiralAgentCenterError, context: NativeCallScreenViewModel.Context) -> String {
         switch error {
         case .conflict: UntranslatedL10n.screenNativeCallAssistantsErrorChanged
         case .gone: UntranslatedL10n.screenNativeCallAssistantsErrorLeft
         case .agentLeft: UntranslatedL10n.screenNativeCallAgentCenterErrorAgentLeft
         case .conversationRefused: UntranslatedL10n.screenNativeCallAssistantsErrorTalkRefused
         // Row 12: the limit's or the pause's own line.
-        case .translationPaused: error.localizedDescription
-        case .rejected, .notOwner, .agentPaused, .unavailable: UntranslatedL10n.screenNativeCallAssistantsErrorFailed
+        case .translationPaused(let refusal): refusal.line
+        case .rejected, .agentPaused, .unavailable: UntranslatedL10n.screenNativeCallAssistantsErrorFailed
         }
     }
 

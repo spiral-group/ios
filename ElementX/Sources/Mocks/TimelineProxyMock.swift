@@ -32,6 +32,7 @@ extension TimelineProxyMock {
         markAsReadReceiptTypeReturnValue = .success(()) // AGENT-PLATFORM (§ 5.73): reading the newest item marks the room read.
         createPollQuestionAnswersMaxSelectionsPollKindReturnValue = .success(())
         editPollOriginalQuestionAnswersMaxSelectionsPollKindReturnValue = .success(())
+        fullyReadEventIDPublisher = Empty().eraseToAnyPublisher()
         
         if let provider = configuration.timelineItemProvider {
             timelineItemProvider = provider

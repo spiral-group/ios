@@ -6,6 +6,7 @@
 // glass pill under their name, and one big glass dock with End across it.
 
 import Compound
+import MatrixRustSDK
 import SpiralTokens
 import SwiftUI
 
@@ -18,30 +19,64 @@ struct NativeCallPortraitLayout: View {
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
+    /// A window this wide and low, an iPhone on its side or a short one on an iPad, has the person and the words side by
+    /// side, up in the header's row between its buttons: under the avatar, the timer and «Call ended» lay behind the dock.
+    private static let sideBySideWidth: CGFloat = 520
+    private static let lowHeight: CGFloat = 480
+    private static let headerHeight: CGFloat = 44
+
     var body: some View {
-        VStack(spacing: CompoundDesignTokens.space4X) {
-            HStack(spacing: CompoundDesignTokens.space2X) {
-                NativeCallBackButton(context: context)
-                Spacer()
-                NativeCallTranslateButton(context: context)
-            }
-            .animation(.easeInOut(duration: 0.25), value: context.viewState.translation.isButtonVisible)
-            .padding(.horizontal, CompoundDesignTokens.space3X)
-
-            NativeCallHeldCallPill(context: context)
-
-            // A large group or an accessibility size scrolls: nothing is cut.
-            ViewThatFits(in: .vertical) {
-                stage
-
-                ScrollView {
-                    stage
+        GeometryReader { proxy in
+            let isWide = proxy.size.width >= Self.sideBySideWidth
+            Group {
+                if isWide, proxy.size.height < Self.lowHeight {
+                    ZStack(alignment: .top) {
+                        header
+                            .accessibilitySortPriority(1)
+                        content(isWide: true, isLow: true)
+                    }
+                } else {
+                    VStack(spacing: CompoundDesignTokens.space4X) {
+                        header
+                        content(isWide: isWide, isLow: false)
+                    }
                 }
             }
-            // The full width between the header and the dock: the corner tile's corners are the screen's, never the
-            // stage's narrow column round the avatar (question 383).
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .overlay { cornerTile }
+            .frame(width: proxy.size.width, height: proxy.size.height)
+        }
+        .background {
+            NativeCallBackdrop(photoURL: context.viewState.backdropPhotoURL,
+                               contentID: context.viewState.backdropContentID,
+                               mediaProvider: context.mediaProvider,
+                               tone: .wash)
+                .ignoresSafeArea()
+        }
+    }
+
+    private var header: some View {
+        HStack(spacing: CompoundDesignTokens.space2X) {
+            NativeCallBackButton(context: context)
+            Spacer()
+            NativeCallTranslateButton(context: context)
+        }
+        .animation(.easeInOut(duration: 0.25), value: context.viewState.translation.isButtonVisible)
+        .padding(.horizontal, CompoundDesignTokens.space3X)
+    }
+
+    private func content(isWide: Bool, isLow: Bool) -> some View {
+        VStack(spacing: isLow ? CompoundDesignTokens.space2X : CompoundDesignTokens.space4X) {
+            NativeCallHeldCallPill(context: context)
+                .padding(.horizontal, isLow ? CompoundDesignTokens.space14X : 0)
+
+            fittingStage(isWide: isWide, isLow: isLow)
+                .padding(.horizontal, isLow ? CompoundDesignTokens.space14X : 0)
+                // The full width between the header and the dock: the corner tile's corners are the screen's, never the
+                // stage's narrow column round the avatar (question 383).
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .overlay {
+                    cornerTile
+                        .padding(.top, isLow ? Self.headerHeight : 0)
+                }
 
             // The pill sits just above the dock, as in a video call (question 383), so the speaker centres in the space
             // left. The assistant's own page has none: its state is the line under its name.
@@ -52,13 +87,40 @@ struct NativeCallPortraitLayout: View {
 
             NativeCallGlassDock(controls: controls)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background {
-            NativeCallBackdrop(photoURL: context.viewState.backdropPhotoURL,
-                               contentID: context.viewState.backdropContentID,
-                               mediaProvider: context.mediaProvider,
-                               tone: .wash)
-                .ignoresSafeArea()
+    }
+
+    /// The first arrangement that fits; at the largest text sizes, or with a large group, none does and it scrolls.
+    @ViewBuilder
+    private func fittingStage(isWide: Bool, isLow: Bool) -> some View {
+        if isWide, context.viewState.scope != .group {
+            ViewThatFits(in: .vertical) {
+                stage
+                sideBySidePersonStage(avatarSize: SpiralAvatarSize.large)
+                sideBySidePersonStage(avatarSize: SpiralAvatarSize.medium)
+
+                scrolling(isLow: isLow) {
+                    sideBySidePersonStage(avatarSize: SpiralAvatarSize.medium)
+                }
+            }
+        } else {
+            ViewThatFits(in: .vertical) {
+                stage
+
+                scrolling(isLow: isLow) {
+                    stage
+                }
+            }
+        }
+    }
+
+    /// A low window's stage touches the top edge, where the scroll view's effect would blur the name.
+    @ViewBuilder
+    private func scrolling(isLow: Bool, @ViewBuilder content: () -> some View) -> some View {
+        if isLow {
+            ScrollView(content: content)
+                .backportScrollEdgeEffectHidden()
+        } else {
+            ScrollView(content: content)
         }
     }
 
@@ -75,33 +137,47 @@ struct NativeCallPortraitLayout: View {
         VStack(spacing: CompoundDesignTokens.space6X) {
             NativeCallStageAvatar(context: context)
 
-            VStack(spacing: CompoundDesignTokens.space2X) {
-                if context.viewState.isPlacingCall {
-                    Text(context.viewState.isVideoCall
-                        ? UntranslatedL10n.screenNativeCallIncomingVideo
-                        : UntranslatedL10n.screenNativeCallIncomingVoice)
-                        .font(.compound.bodyMD)
-                        .foregroundStyle(.compound.textPrimary)
-                }
+            personWords()
+                .padding(.horizontal, CompoundDesignTokens.space6X)
+        }
+    }
 
-                if isAssistantPage {
-                    assistantTitle
-                } else {
-                    Text(context.viewState.roomName)
-                        .font(.compound.headingXLBold)
-                        .foregroundStyle(.compound.textPrimary)
-                        .multilineTextAlignment(.center)
-                        .lineLimit(2)
-                        .minimumScaleFactor(0.7)
-                }
+    private func sideBySidePersonStage(avatarSize: CGFloat) -> some View {
+        HStack(spacing: CompoundDesignTokens.space6X) {
+            NativeCallStageAvatar(context: context, sideBySideSize: avatarSize)
 
-                NativeCallMetaLine(context: context)
+            personWords(isCompact: true)
+        }
+        .padding(.horizontal, CompoundDesignTokens.space6X)
+    }
 
-                if isAssistantPage {
-                    assistantStateLine
-                }
+    /// `isCompact`: beside the avatar in a low window, where the name gives way before the timer does.
+    private func personWords(isCompact: Bool = false) -> some View {
+        VStack(spacing: isCompact ? CompoundDesignTokens.space1X : CompoundDesignTokens.space2X) {
+            if context.viewState.isPlacingCall {
+                Text(context.viewState.isVideoCall
+                    ? UntranslatedL10n.screenNativeCallIncomingVideo
+                    : UntranslatedL10n.screenNativeCallIncomingVoice)
+                    .font(.compound.bodyMD)
+                    .foregroundStyle(.compound.textPrimary)
             }
-            .padding(.horizontal, CompoundDesignTokens.space6X)
+
+            if isAssistantPage {
+                assistantTitle
+            } else {
+                Text(context.viewState.roomName)
+                    .font(isCompact ? .compound.headingMDBold : .compound.headingXLBold)
+                    .foregroundStyle(.compound.textPrimary)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(isCompact ? 1 : 2)
+                    .minimumScaleFactor(0.7)
+            }
+
+            NativeCallMetaLine(context: context)
+
+            if isAssistantPage {
+                assistantStateLine
+            }
         }
     }
 
@@ -199,7 +275,9 @@ struct NativeCallLimitLine: View {
 /// What the pill would say on the assistant's page, only when its Aura can't show it (an error, translation, a
 /// recording), as one quiet line; an error keeps its glyph, so it doesn't rest on colour alone (question 383).
 struct NativeCallAssistantStateLine: View {
-    let event: NativeCallAgentEvent
+    let event: SpiralAgentEvent
+
+    @Environment(\.nativeCallIsOverPicture) private var isOverPicture
 
     var body: some View {
         if let line = NativeCallAgentStatusCopy.assistantPageLine(event) {
@@ -207,6 +285,9 @@ struct NativeCallAssistantStateLine: View {
                 if case .failure = event {
                     CompoundIcon(\.error, size: .xSmall, relativeTo: .compound.bodyMD)
                         .foregroundStyle(.compound.iconCriticalPrimary)
+                        // On its own hue over a picture, as in the pill: on the glass over a bright one it was lost.
+                        .padding(isOverPicture ? CompoundDesignTokens.space1X : 0)
+                        .background(isOverPicture ? Color.compound.bgCriticalSubtle : .clear, in: Circle())
                         .accessibilityHidden(true)
                 }
 

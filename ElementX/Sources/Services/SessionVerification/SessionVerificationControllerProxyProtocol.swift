@@ -18,6 +18,9 @@ enum SessionVerificationControllerProxyError: Error {
     case failedApprovingVerification
     case failedDecliningVerification
     case failedCancellingVerification
+    /// AGENT-PLATFORM (1.0.5): a device of the person's own isn't confirmed, so nothing of a verification with somebody else
+    /// goes out. Starting again helps only once it is confirmed or signed out.
+    case ownDevicesUnconfirmed
 }
 
 enum SessionVerificationControllerProxyAction: Equatable {

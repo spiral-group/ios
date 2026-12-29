@@ -60,6 +60,16 @@ protocol UserSessionProtocol: Sendable {
     var feedStore: FeedStore? { get }
     var platformSync: PlatformSync? { get }
     
+    // AGENT-PLATFORM (1.0.5, Brief 0088): the account's own phone number and who of the phone book is on Spiral. `nil`
+    // with `agentPlatformService`.
+    var contacts: SpiralContacts? { get }
+    
+    // AGENT-PLATFORM (1.0.5): the account's calls, for the Calls tab and its badge. `nil` while the tab is off.
+    var callHistory: CallHistoryService? { get }
+    
+    // AGENT-PLATFORM (1.0.5): what the person's own assistants are still to be removed from. `nil` with `agentPlatformService`.
+    var owedAssistantRemovals: OwedAssistantRemovals? { get }
+    
     // AGENT-PLATFORM (Brief 0072, ADR-0083): who is online, for the DM
     // header and the room list. Session-scoped so two screens share one
     // cache and one poll. Optional for the mocks and the UI-tests session.

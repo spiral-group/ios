@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import MatrixRustSDK
 @testable import Spiral
 import Testing
 
@@ -70,6 +71,22 @@ struct VerifiedUserSendFailureResolverTests {
             return
         }
         #expect(attempts.count == 2)
+    }
+
+    /// A raw send's refusal is logged by its kind and count: logs are mailed to support, and the users and devices it
+    /// names are not theirs to read (the review of `786b739bc3`).
+    @Test
+    func aRawSendsRefusalIsLoggedWithoutItsUsers() async throws {
+        let roomProxy = JoinedRoomProxyMock(.init())
+        let attempts = Attempts([.failure(.verifiedUser(.hasUnsignedDevice(devices: [alice: ["ALICEDEVICE"], bob: ["BOBDEVICE"]])))])
+
+        let log = try await LogCapture.text {
+            _ = await RawSendResolution.send(roomProxy: roomProxy, present: { _, _ in }, appearanceDeadline: .zero, attempt: attempts.next)
+        }
+
+        #expect(log.contains("unsigned devices of 2 verified user(s)"))
+        #expect(!log.contains(alice) && !log.contains(bob))
+        #expect(!log.contains("ALICEDEVICE") && !log.contains("BOBDEVICE"))
     }
 
     @Test
@@ -433,12 +450,97 @@ struct VerifiedUserSendFailureResolverTests {
 
     // MARK: - Helpers
 
-    private func answerEveryone(_ viewModel: ResolveVerifiedUserSendFailureScreenViewModel, count: Int) async throws {
+    // MARK: - A sent message's refused edit, removal or reaction (1.0.5)
+    
+    @Test
+    func aPendingSendIsNotRetriedWhenTheTrustChangeFails() async {
+        let roomProxy = JoinedRoomProxyMock(.init())
+        roomProxy.withdrawVerificationUserIDsReturnValue = .failure(.eventNotFound)
+        let retries = Retries()
+        let resolver = VerifiedUserSendFailureResolver.pendingSend(roomProxy: roomProxy, discardTitle: L10n.actionDiscard,
+                                                                   retry: retries.retry, discard: { .success(()) })
+        let failure = TimelineItemSendFailure.VerifiedUser.changedIdentity(users: [alice])
+
+        let result = await resolver.resolve(failure, failure, true)
+
+        #expect(throws: (any Error).self) { try result.get() }
+        #expect(retries.count == 0)
+    }
+
+    @Test
+    func aPendingSendIsNotRetriedWhenTheSheetIsCancelledMidway() async throws {
+        let roomProxy = JoinedRoomProxyMock(.init())
+        let retries = Retries()
+        let viewModel = ResolveVerifiedUserSendFailureScreenViewModel(failure: .changedIdentity(users: [alice, bob]),
+                                                                      resolver: .pendingSend(roomProxy: roomProxy, discardTitle: L10n.actionDiscard,
+                                                                                             retry: retries.retry, discard: { .success(()) }),
+                                                                      userIndicatorController: UserIndicatorControllerMock())
+
+        // The first person is answered, then the sheet is sent away.
+        try await answerEveryone(viewModel, count: 2, answeringLast: false)
+        let deferred = deferFulfillment(viewModel.actionsPublisher) { $0 == .dismiss }
+        viewModel.context.send(viewAction: .cancel)
+        try await deferred.fulfill()
+
+        #expect(roomProxy.withdrawVerificationUserIDsCallsCount == 1)
+        #expect(retries.count == 0)
+    }
+
+    @Test
+    func aPendingSendIsRetriedOnceOnADoubleTap() async throws {
+        let roomProxy = JoinedRoomProxyMock(.init())
+        let retries = Retries()
+        let viewModel = ResolveVerifiedUserSendFailureScreenViewModel(failure: .changedIdentity(users: [alice]),
+                                                                      resolver: .pendingSend(roomProxy: roomProxy, discardTitle: L10n.actionDiscard,
+                                                                                             retry: retries.retry, discard: { .success(()) }),
+                                                                      userIndicatorController: UserIndicatorControllerMock())
+
+        let deferred = deferFulfillment(viewModel.actionsPublisher) { $0 == .dismiss }
+        viewModel.context.send(viewAction: .resolveAndResend)
+        viewModel.context.send(viewAction: .resolveAndResend)
+        try await deferred.fulfill()
+
+        #expect(retries.count == 1)
+    }
+
+    @Test
+    func aFailedRetryOfAPendingSendSaysSoAndKeepsTheSheet() async throws {
+        let userIndicatorController = UserIndicatorControllerMock()
+        let viewModel = ResolveVerifiedUserSendFailureScreenViewModel(failure: .changedIdentity(users: [alice]),
+                                                                      resolver: .pendingSend(roomProxy: JoinedRoomProxyMock(.init()),
+                                                                                             discardTitle: L10n.actionDiscard,
+                                                                                             retry: { .failure(TimelineControllerError.generic) },
+                                                                                             discard: { .success(()) }),
+                                                                      userIndicatorController: userIndicatorController)
+
+        let deferredFailure = deferFailure(viewModel.actionsPublisher, timeout: .milliseconds(500)) { $0 == .dismiss }
+        viewModel.context.send(viewAction: .resend)
+        try await deferredFailure.fulfill()
+
+        #expect(userIndicatorController.submitIndicatorDelayCalled)
+    }
+
+    @Test
+    func aFailedPendingSendWinsOverOneOnItsWay() {
+        // A refused reaction blocks the queue; an edit made after it waits behind it.
+        let refused = EventSendState.sendingFailed(error: .identityViolations(users: [bob]), isRecoverable: false)
+        var item = EventTimelineItem(configuration: .init(isOwn: true,
+                                                          reactions: [.init(key: "👍", senders: [.init(senderId: alice, timestamp: 0, sendState: refused)])]))
+        item.editSendState = .notSentYet(progress: nil)
+        let proxy = EventTimelineItemProxy(item: item, uniqueID: .init("1"))
+
+        #expect(proxy.pendingSend?.target == .reaction(key: "👍"))
+        #expect(proxy.deliveryStatus == .sendingFailed(.verifiedUser(.changedIdentity(users: [bob]))))
+    }
+
+    /// Answers each of `count` users; the last only when `answeringLast`.
+    private func answerEveryone(_ viewModel: ResolveVerifiedUserSendFailureScreenViewModel, count: Int, answeringLast: Bool = true) async throws {
         for _ in 1..<count {
             let deferredFailure = deferFailure(viewModel.actionsPublisher, timeout: .seconds(1)) { $0 == .dismiss }
             viewModel.context.send(viewAction: .resolveAndResend)
             try await deferredFailure.fulfill()
         }
+        guard answeringLast else { return }
         let deferred = deferFulfillment(viewModel.actionsPublisher) { $0 == .dismiss }
         viewModel.context.send(viewAction: .resolveAndResend)
         try await deferred.fulfill()
@@ -502,5 +604,16 @@ private final class Hold {
     func release() {
         continuations.forEach { $0.resume() }
         continuations = []
+    }
+}
+
+/// Counts the retries of a pending send.
+@MainActor
+private final class Retries {
+    private(set) var count = 0
+
+    func retry() async -> Result<Void, Error> {
+        count += 1
+        return .success(())
     }
 }

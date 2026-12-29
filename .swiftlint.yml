@@ -106,8 +106,8 @@ custom_rules:
   # place both inputs meet; `NativeCallAgentSurfaceReadsTests` checks the
   # same rule from the test target.
   native_call_agent_surface_reads:
-    regex: "(?<!viewModel\\.state)\\.(agentCenter|agentClaims)\\b|\\.live\\.(isAiring|isRecording|isSummaryArmed|isConversationActive|isLeaving|languages|style)\\b"
-    message: "Call surfaces read agent facts through viewState.agents / agent.shown (NativeCallAgentPresentation), never agentCenter/agentClaims/live."
+    regex: "(?<!viewModel\\.state)\\.(agentCenter|callAgents)\\b|\\.live\\.(isAiring|isRecording|isSummaryArmed|isConversationActive|isLeaving|languages|style)\\b"
+    message: "Call surfaces read agent facts through viewState.agents / agent.shown (NativeCallAgentPresentation), never agentCenter/callAgents/live."
     severity: error
     included: "ElementX/Sources/Screens/NativeCallScreen/(View/.*|NativeCallScreenModels)\\.swift"
 
@@ -121,13 +121,13 @@ custom_rules:
   # is not an error.
   spiral_raw_font:
     included: &spiral_code
-      - "/ElementX/Sources/Screens/(AIConsentPromptScreen|AddAgentPickerScreen|AgentPickerScreen|AgentSheetScreen|AgentSpaces|ArmToolScreen|Feed|InteractivePostCatalogScreen|InviteWelcomeScreen|LanguagePickerScreen|ToolMemberPickerScreen)/"
+      - "/ElementX/Sources/Screens/(AIConsentPromptScreen|AddAgentPickerScreen|AgentPickerScreen|AgentSheetScreen|AgentSpaces|ArmToolScreen|Feed|InteractivePostCatalogScreen|InviteWelcomeScreen|LanguagePickerScreen|SpiralCallsScreen|ToolMemberPickerScreen)/"
       - "/ElementX/Sources/Screens/NativeCallScreen/View/"
       # Brief 0083 slice: the room screen, the reviewer path's assistant DM, and the Spiral files it draws.
       - "/ElementX/Sources/Screens/RoomScreen/"
       - "/ElementX/Sources/Screens/Timeline/View/Style/OwnBubbleStyle.swift"
       - "/ElementX/Sources/Screens/Timeline/View/TimelineItemViews/SpiralNoticeRoomTimelineView.swift"
-      - "/ElementX/Sources/Screens/Settings/(AppearanceAndMediaSettingsScreen|NewPhrase|SecuritySettingsScreen|YourDataScreen)/"
+      - "/ElementX/Sources/Screens/Settings/(AppearanceAndMediaSettingsScreen|NewPhrase|PhoneNumberScreen|SecuritySettingsScreen|YourDataScreen)/"
       # Brief 0083 phase 4, batch P4-C, lane settings: Settings and what it opens, and Spiral's grouped list in Compound.
       - "/ElementX/Sources/Screens/Settings/(SettingsScreen|AnalyticsSettingsScreen|DeactivateAccountScreen|LegalInformationScreen|MediaUploadQualitySettingsScreen|ModerationAndSafetySettingsScreen|NotificationSettingsEditScreen|NotificationSettingsScreen|UserDetailsEditScreen)/"
       - "/ElementX/Sources/Screens/(BlockedUsersScreen|SecureBackup/SecureBackupScreen|AppLock/AppLockSetupSettingsScreen)/"
@@ -143,7 +143,7 @@ custom_rules:
       # Brief 0083 phase 4, batch P4-B, lane room-menus: what opens from a message.
       - "/ElementX/Sources/Screens/Timeline/View/(ItemMenu|ReadReceipts)/"
       - "/ElementX/Sources/Screens/Timeline/View/Supplementary/ReactionsSummaryView.swift"
-      - "/ElementX/Sources/Screens/EmojiPickerScreen/"
+      - "/ElementX/Sources/Screens/ExpressionPickerScreen/"
       # Brief 0083 phase 4, batch P4-B: the room's timeline, its bubbles and what hangs under them.
       - "/ElementX/Sources/Screens/Timeline/View/(Style|Supplementary|Threads)/"
       - "/ElementX/Sources/Screens/Timeline/View/TimelineSenderAvatarView.swift"

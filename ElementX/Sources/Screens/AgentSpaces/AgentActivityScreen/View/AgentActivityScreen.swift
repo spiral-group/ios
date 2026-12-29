@@ -123,7 +123,7 @@ struct AgentActivityScreen: View {
         if let roomName = item.roomName {
             parts.append(roomName)
         }
-        return parts.joined(separator: " · ")
+        return parts.joined(separator: .listSeparator)
     }
 
     private func sentinelSection(_ state: LoadMoreState) -> some View {

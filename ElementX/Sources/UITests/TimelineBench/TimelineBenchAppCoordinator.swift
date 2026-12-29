@@ -10,6 +10,7 @@
 
 import Combine
 import Kingfisher
+import MatrixRustSDK
 import SwiftUI
 
 final class TimelineBenchAppCoordinator: AppCoordinatorProtocol, SecureWindowManagerDelegate {
@@ -159,8 +160,9 @@ enum TimelineBenchPostArtifact {
           );
         }
         """
-        let data = SpiralAppContainer.pack(manifestJSON: manifest, entry: "app.jsx", source: source)
-        return (data, SpiralAppArtifact.digest(of: data))
+        // AGENT-PLATFORM (1.0.5): packed by Rust, as every post.
+        let data = (try? spiralPostPack(manifestJson: manifest, entry: "app.jsx", source: Data(source.utf8))) ?? Data()
+        return (data, spiralPostDigest(packed: data))
     }
 }
 
@@ -216,7 +218,7 @@ final class TimelineBenchRoom {
                                                      timelineController: controller,
                                                      mediaPlayerProvider: session.mediaPlayerProvider,
                                                      emojiProvider: EmojiProvider(userSettings: userSession.userSettings),
-                                                     linkMetadataProvider: LinkMetadataProvider(),
+                                                     linkMetadataProvider: LinkMetadataProvider(userSession: userSession),
                                                      completionSuggestionService: CompletionSuggestionServiceMock(configuration: .init()),
                                                      ongoingCallRoomIDPublisher: .init(.init(nil)),
                                                      appMediator: AppMediatorMock(.init()),

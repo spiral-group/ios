@@ -12,4 +12,8 @@ nonisolated enum SpiralFeatures {
     /// it back. Off, the Agents tab is the personal assistant alone, and a
     /// company space the server still lists is neither read nor shown.
     static let companySpaces = false
+    
+    /// The Calls tab: the history of all chats' calls, and Contacts. On since 1.0.5. Off, the history isn't started either,
+    /// so there is neither a tab nor a badge nor a request.
+    static let callsTab = true
 }

@@ -10,10 +10,14 @@ import SwiftUI
 
 /// «Not translated», quietly, under a message.
 struct TimelineItemNotTranslatedLabel: View {
+    /// Hidden while messages are being selected.
+    let isAccessibilityHidden: Bool
+    
     var body: some View {
         Text(UntranslatedL10n.screenRoomTimelineNotTranslated)
             .font(.compound.bodyXS)
             .foregroundStyle(.compound.textSecondary)
+            .accessibilityHidden(isAccessibilityHidden) // Before the chip, see `chatBackgroundChip()`.
             .chatBackgroundChip()
     }
 }

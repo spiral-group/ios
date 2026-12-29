@@ -86,7 +86,7 @@ class UserProfileScreenViewModel: UserProfileScreenViewModelType, UserProfileScr
     // MARK: - Public
     
     func stop() {
-        // Work around QLPreviewController dismissal issues, see the InteractiveQuickLookModifier.
+        state.bindings.mediaPreviewItem?.dismissImmediately()
         state.bindings.mediaPreviewItem = nil
         
         hideLoadingIndicator()
@@ -330,7 +330,7 @@ class UserProfileScreenViewModel: UserProfileScreenViewModelType, UserProfileScr
         let parameters = userSession.userHooks.userProfileScreenHook.update(.directRoom(userID: userProfile.id))
         switch await userSession.clientProxy.createRoom(parameters) {
         case .success(let roomID):
-            analytics.trackCreatedRoom(isDM: true)
+            analytics.trackCreatedRoom(isDM: true, joinRule: .Invite)
             actionsSubject.send(.openDirectChat(roomID: roomID))
         case .failure:
             state.bindings.alertInfo = .init(id: .failedOpeningDirectChat)

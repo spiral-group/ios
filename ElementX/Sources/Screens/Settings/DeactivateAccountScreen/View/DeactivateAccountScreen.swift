@@ -38,22 +38,10 @@ struct DeactivateAccountScreen: View {
         .alert(item: $context.alertInfo)
     }
     
-    /// AGENT-PLATFORM (1.0.4): the account as the account switcher draws it: its avatar, its name and its Matrix ID. Always
-    /// two lines, so the name arriving after the screen opens moves nothing: without a name (or before it loads) the
-    /// handle stands in its place, never a blank line over the ID.
+    /// AGENT-PLATFORM (1.0.4): the account as the account switcher draws it.
     private var accountSection: some View {
-        let account = context.viewState.account
-        let name = context.viewState.accountDisplayName
-        return Section {
-            ListRow(label: .avatar(title: name ?? DeactivateAccountScreenViewModel.handle(of: account.id),
-                                   description: account.id,
-                                   icon: LoadableAvatarImage(url: account.avatarURL,
-                                                             name: name,
-                                                             contentID: account.id,
-                                                             avatarSize: .user(on: .settingsOtherAccount),
-                                                             mediaProvider: context.mediaProvider)),
-                    kind: .label)
-                .environment(\.listRowDescriptionIsIdentifier, true)
+        Section {
+            SpiralAccountRow(account: context.viewState.account, mediaProvider: context.mediaProvider)
                 .accessibilityIdentifier(A11yIdentifiers.deactivateAccountScreen.account)
         } header: {
             Text(UntranslatedL10n.screenDeactivateAccountSpiralAccountHeader)

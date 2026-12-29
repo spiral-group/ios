@@ -25,5 +25,6 @@ extension NotificationServiceMock {
         // AGENT-PLATFORM (1.0.4)
         spiralPushRegistryURL = SpiralEnvironment.current.platformURL
         registerSpiralPushDeviceTakerClientSecretReturnValue = .registered(clientSecret: "\(configuration.userID)-spiral-push-secret")
+        registerSpiralPushDeviceAsTakerReturnValue = .registered(clientSecret: "\(configuration.userID)-spiral-push-secret") // AGENT-PLATFORM (1.0.5)
     }
 }

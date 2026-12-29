@@ -1,4 +1,5 @@
 "NSCameraUsageDescription" = "要进行视频通话，或拍摄照片或视频并作为消息发送，Spiral 需要访问相机。";
+"NSContactsUsageDescription" = "Spiral 会显示你的哪些联系人在这里。它只发送号码的哈希值，绝不会发送姓名或号码本身。";
 "NSFaceIDUsageDescription" = "面容 ID 可用于访问你的账户时的防护。";
 "NSMicrophoneUsageDescription" = "要进行通话，或录制和发送音频消息，Spiral 需要访问麦克风。";
 "NSPhotoLibraryUsageDescription" = "这将允许你将照片和视频保存到图库。";

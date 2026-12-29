@@ -58,6 +58,8 @@
 	<false/>
 	<key>NSCameraUsageDescription</key>
 	<string>To make video calls, and to take pictures or videos and send them as a message, $(APP_DISPLAY_NAME) needs access to the camera.</string>
+	<key>NSContactsUsageDescription</key>
+	<string>Spiral shows who from your contacts is here. It sends only hashes of their numbers, never names or the numbers themselves.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Face ID is used to access your app.</string>
 	<key>NSMicrophoneUsageDescription</key>

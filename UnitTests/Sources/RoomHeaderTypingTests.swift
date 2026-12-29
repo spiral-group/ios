@@ -382,7 +382,7 @@ struct RoomHeaderLayoutTests {
                                          appMediator: AppMediatorMock(.init()),
                                          analyticsService: AnalyticsServiceMock(.init()),
                                          emojiProvider: EmojiProvider(userSettings: userSettings),
-                                         linkMetadataProvider: LinkMetadataProvider(),
+                                         linkMetadataProvider: LinkMetadataProvider(userSession: userSession),
                                          timelineControllerFactory: TimelineControllerFactoryMock(.init()))
         let composer = ComposerToolbarViewModel.mock()
         

@@ -12,7 +12,7 @@ import OrderedCollections
 import SwiftUI
 
 enum TimelineViewModelAction {
-    case displayEmojiPicker(selectedEmojis: Set<String>, continuation: EmojiPickerScreenContinuation)
+    case displayExpressionPicker(mode: ExpressionPickerScreenMode, selectedEmojis: Set<String>, continuation: ExpressionPickerScreenContinuation)
     case displayReportContent(itemID: TimelineItemIdentifier, senderID: String)
     case displayCameraPicker
     case displayMediaPicker
@@ -110,7 +110,7 @@ enum TimelineViewAction {
     
     case tappedOnSenderDetails(sender: TimelineItemSender)
     case displayReactionSummary(itemID: TimelineItemIdentifier, key: String)
-    case displayEmojiPicker(itemID: TimelineItemIdentifier)
+    case displayExpressionPicker(itemID: TimelineItemIdentifier)
     case displayThread(itemID: TimelineItemIdentifier)
     
     case handlePasteOrDrop(providers: [NSItemProvider])
@@ -177,15 +177,21 @@ struct TimelineViewState: BindableState {
     var canCurrentUserPin = false
     var canCurrentUserKick = false
     var canCurrentUserBan = false
+    /// AGENT-PLATFORM (1.0.5, posts in clear): the room's encryption, «unknown» kept; with a post's own fact, Rust says
+    /// whether it runs (`spiralPostOpening`).
+    var roomEncryption: EncryptionState = .unknown
     
     var hideTimelineMedia: Bool
     
     var isViewSourceEnabled: Bool
     var areThreadsEnabled: Bool
-    var linkPreviewsEnabled: Bool
+    var linkPreviewsMode = LinkPreviewMode.off
     var jumpToReadMarkerEnabled: Bool
     
     var messageSelection = TimelineMessageSelectionState()
+    
+    /// AGENT-PLATFORM (1.0.5): votes and ends sent directly that their polls don't count yet.
+    var spiralPendingPolls = SpiralPendingPolls()
     
     let hasPredecessor: Bool
     
@@ -199,6 +205,9 @@ struct TimelineViewState: BindableState {
     /// — see `SpiralAppHostRegistry`. Optional so previews and mocks, which
     /// have no session to run an app against, simply draw the quiet card.
     var spiralAppHosts: SpiralAppHostRegistry?
+    /// AGENT-PLATFORM (1.0.5, large posts): the files of drafts whose code the agent uploaded, read once for the card,
+    /// its code and its publish.
+    var spiralDraftFiles: SpiralAppDraftFiles?
 
     /// A closure providing the associated audio player state for an item in the timeline.
     var audioPlayerStateProvider: (@MainActor (_ itemId: TimelineItemIdentifier) -> AudioPlayerState?)?
@@ -209,18 +218,16 @@ struct TimelineViewState: BindableState {
     /// A closure that returns the associated room name give its id
     var roomNameForIDResolver: (@MainActor (String) -> String?)?
     
-    /// The people of a room, as `members.basic.read` answers them — nil
-    /// for this timeline's room. A draft previews with the people of the
-    /// room it is FOR, not the thread's.
-    var spiralMembersResolver: (@MainActor (String?) async -> [String: Any])?
+    /// The people of a room for a preview — nil for this timeline's room. A
+    /// draft previews with the people of the room it is FOR, not the thread's.
+    var spiralPreviewPeopleResolver: (@MainActor (String?) -> SpiralAppPreviewPeople)?
     
     /// AGENT-PLATFORM (decision 38): a person's name from their profile, for a
     /// notice naming someone who is not in this room. Nil in previews and mocks.
     var spiralDisplayNameResolver: (@MainActor (String) async -> String?)?
 
-    /// AGENT-PLATFORM (decision 150): whether the reader allowed third-party
-    /// AI — nil when unknown (no platform, a failed read). Nil in previews.
-    var spiralAIConsentResolver: (@MainActor () async -> Bool?)?
+    /// AGENT-PLATFORM (decision 150): whether the reader allows third-party AI, once a notice here asks them to.
+    var spiralReaderAI = SpiralReaderAI.notAllowed
     
     /// AGENT-PLATFORM (1.0.3 A3): what the assistant's welcome offers under its hello.
     var spiralWelcomeExtras = SpiralWelcomeExtras.none
@@ -265,7 +272,8 @@ struct TimelineViewState: BindableState {
         case .unread:
             return .send
         case .checking(let read):
-            return read.isRetry ? .rechecking : .checking
+            // A Retry, or a read again of a post the card offered (1.0.5), keeps «Publish as new» where it was.
+            return read.isRetry || read.keeping != nil ? .rechecking : .checking
         case .couldNotCheck:
             return .couldNotCheck
         case .live:
@@ -492,9 +500,9 @@ struct TimelineState {
     /// Recomputed by ``recomputeReadMarkerUniqueID()`` whenever ``itemsDictionary`` changes.
     private(set) var readMarkerUniqueID: TimelineItemIdentifier.UniqueID?
     
-    /// The user's `m.fully_read` event ID, pushed from `RoomInfo`. Used as a fallback
-    /// signal when ``readMarkerUniqueID`` is nil because the marker event isn't paginated
-    /// into the loaded timeline window.
+    /// The active timeline's ``TimelineProxyProtocol/fullyReadEventID``. Used as a fallback signal
+    /// when ``readMarkerUniqueID`` is nil because the marker event isn't paginated into the loaded
+    /// timeline window.
     var fullyReadEventID: String?
     /// AGENT-PLATFORM (Brief 0083, question 364): `m.fully_read` is on an event that's among the rows but isn't one, such as a
     /// reaction. It's not above them, so nothing need wait for a back-pagination to bring it in.

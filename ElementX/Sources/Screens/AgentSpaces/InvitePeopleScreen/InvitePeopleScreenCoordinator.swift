@@ -19,11 +19,18 @@ struct InvitePeopleScreenCoordinatorParameters {
 enum InvitePeopleScreenCoordinatorAction {
     /// Open the profile of someone who joined through the link.
     case openUser(userID: String)
+    /// The page of everyone who came by an unlimited link (1.0.5).
+    case showEveryone(InvitedPeople)
 }
 
 final class InvitePeopleScreenCoordinator: CoordinatorProtocol {
     private let viewModel: InvitePeopleScreenViewModelProtocol
     private var cancellables = Set<AnyCancellable>()
+    
+    /// Readable, so a test can tap what the screen shows.
+    var context: InvitePeopleScreenViewModelType.Context {
+        viewModel.context
+    }
     
     private let actionsSubject: PassthroughSubject<InvitePeopleScreenCoordinatorAction, Never> = .init()
     var actionsPublisher: AnyPublisher<InvitePeopleScreenCoordinatorAction, Never> {
@@ -41,6 +48,8 @@ final class InvitePeopleScreenCoordinator: CoordinatorProtocol {
                 switch action {
                 case .openUser(let userID):
                     self?.actionsSubject.send(.openUser(userID: userID))
+                case .showEveryone(let people):
+                    self?.actionsSubject.send(.showEveryone(people))
                 }
             }
             .store(in: &cancellables)

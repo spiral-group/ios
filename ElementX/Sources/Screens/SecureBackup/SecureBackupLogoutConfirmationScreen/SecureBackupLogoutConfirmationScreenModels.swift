@@ -20,6 +20,9 @@ enum SecureBackupLogoutConfirmationScreenViewModelAction {
 }
 
 nonisolated enum SecureBackupLogoutConfirmationScreenViewMode: Equatable {
+    /// The user has other devices, show a friendly confirmation prompt.
+    /// AGENT-PLATFORM (1.0.5, Q9): upstream 26.12.3's mode, taken in place of Spiral's alert for this case.
+    case confirmationOnly
     /// The user has a recovery key but this is their only verified device.
     case saveRecoveryKey
     /// The user has no recovery key and this is their only verified device.
@@ -30,18 +33,31 @@ nonisolated enum SecureBackupLogoutConfirmationScreenViewMode: Equatable {
     
     /// Whether the user is still being asked about removing the device, as opposed to the removal being underway.
     var isInitial: Bool {
-        self == .saveRecoveryKey || self == .noRecovery
+        switch self {
+        case .confirmationOnly, .saveRecoveryKey, .noRecovery: true
+        default: false
+        }
+    }
+    
+    /// Whether the toolbar shows a button to close the screen.
+    var showsCloseButton: Bool {
+        switch self {
+        case .confirmationOnly: false
+        default: true
+        }
     }
 }
 
 struct SecureBackupLogoutConfirmationScreenViewState: BindableState {
     let learnMoreURL: URL
     var mode: SecureBackupLogoutConfirmationScreenViewMode
+    /// AGENT-PLATFORM (1.0.5): the account that signs out, named when the phone has others; `nil` with one account.
+    var account: UserProfile?
     var bindings = SecureBackupLogoutConfirmationScreenBindings()
     
     var icon: (keyPath: KeyPath<CompoundIcons, Image>, style: BigIcon.Style) {
         switch mode {
-        case .saveRecoveryKey:
+        case .confirmationOnly, .saveRecoveryKey:
             (\.info, .defaultSolid)
         case .noRecovery:
             (\.errorSolid, .alertSolid)
@@ -52,6 +68,8 @@ struct SecureBackupLogoutConfirmationScreenViewState: BindableState {
     
     var title: String {
         switch mode {
+        case .confirmationOnly:
+            UntranslatedL10n.screenSignoutConfirmationDialogTitleSpiral // AGENT-PLATFORM (decision 187): «Sign out?».
         case .saveRecoveryKey:
             L10n.screenSignoutSaveRecoveryKeyTitle
         case .noRecovery:
@@ -71,6 +89,8 @@ struct SecureBackupLogoutConfirmationScreenViewState: BindableState {
     
     var subtitle: String {
         switch mode {
+        case .confirmationOnly:
+            UntranslatedL10n.screenSignoutConfirmationDialogContentSpiral // AGENT-PLATFORM (decision 187)
         case .saveRecoveryKey:
             L10n.screenSignoutSaveRecoveryKeySubtitle
         case .noRecovery:

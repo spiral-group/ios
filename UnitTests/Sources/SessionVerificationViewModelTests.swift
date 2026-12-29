@@ -8,6 +8,7 @@
 
 import Combine
 import Foundation
+import enum MatrixRustSDK.ClientError
 @testable import Spiral
 import Testing
 
@@ -224,6 +225,101 @@ struct SessionVerificationViewModelTests {
         try await deferred.fulfill()
         
         #expect(controller.cancelVerificationCallsCount == 1)
+    }
+    
+    // AGENT-PLATFORM (1.0.5): a device of the person's own that isn't confirmed refuses every send of a verification with
+    // somebody else. Whatever step it stops at, the screen ends and says so; asked again, it starts afresh.
+    enum Step: CaseIterable { case request, accept, start, approve }
+    
+    @Test(arguments: Step.allCases)
+    func oneStoppedByAnOwnDeviceSaysSo(at step: Step) async throws {
+        let controller = SessionVerificationControllerProxyMock.configureMock(requestDelay: .milliseconds(20))
+        let accepts: () async -> Result<Void, SessionVerificationControllerProxyError> = { [weak controller] in
+            Task { controller?.actions.send(.acceptedVerificationRequest) }
+            return .success(())
+        }
+        controller.requestUserVerificationClosure = { _ in await accepts() }
+        controller.acceptVerificationRequestClosure = accepts
+        switch step {
+        case .request: controller.requestUserVerificationClosure = { _ in .failure(.ownDevicesUnconfirmed) }
+        case .accept: controller.acceptVerificationRequestClosure = { .failure(.ownDevicesUnconfirmed) }
+        case .start: controller.startSasVerificationClosure = { .failure(.ownDevicesUnconfirmed) }
+        case .approve: controller.approveVerificationClosure = { .failure(.ownDevicesUnconfirmed) }
+        }
+        let flow: SessionVerificationScreenFlow = step == .accept
+            ? .userResponder(requestDetails: SessionVerificationRequestDetailsView_Previews.details)
+            : .userInitiator(userID: "@bob:matrix.org")
+        let viewModel = SessionVerificationScreenViewModel(sessionVerificationControllerProxy: controller, flow: flow, userSession: UserSessionMock(.init()))
+        let context = viewModel.context
+        
+        let cancelled = deferFulfillment(context.$viewState) { $0.verificationState == .cancelled }
+        if step == .approve {
+            let challenge = deferFulfillment(context.$viewState) { $0.verificationState == .showingChallenge(emojis: SessionVerificationControllerProxyMock.emojis) }
+            context.send(viewAction: .requestVerification)
+            try await challenge.fulfill()
+            context.send(viewAction: .accept)
+        } else {
+            context.send(viewAction: step == .accept ? .acceptVerificationRequest : .requestVerification)
+        }
+        try await cancelled.fulfill()
+        
+        #expect(context.viewState.message == UntranslatedL10n.screenSessionVerificationOwnDeviceNotVerified)
+        // The button that comes with it opens the page that device can be removed on, and ends nothing.
+        let devices = deferFulfillment(viewModel.actions) { if case .showDevices = $0 { true } else { false } }
+        context.send(viewAction: .showDevices)
+        try await devices.fulfill()
+        #expect(context.viewState.verificationState == .cancelled)
+        // A cancel would be refused by the same rule, whoever asks for it.
+        context.send(viewAction: .cancel)
+        viewModel.stop()
+        #expect(!controller.cancelVerificationCalled)
+        #expect(context.viewState.verificationState == .cancelled)
+        
+        context.send(viewAction: .restart)
+        #expect(context.viewState.verificationState == .initial)
+        #expect(!context.viewState.isStoppedByOwnDevice)
+    }
+    
+    /// The error of a refused cancel or decline names the other person and the devices that stopped it: the log says its kind.
+    @Test
+    func aRefusedCancelNamesNobodyInTheLog() {
+        let refused = ClientError.Generic(msg: "@bob:spiral.md has unsigned devices: BOBDEVICE", details: "@bob:spiral.md")
+        #expect(SessionVerificationControllerProxy.kind(of: refused) == "client")
+        let api = ClientError.MatrixApi(kind: .forbidden, code: "M_FORBIDDEN", msg: "@bob:spiral.md isn't here", details: nil)
+        #expect(SessionVerificationControllerProxy.kind(of: api) == "server, M_FORBIDDEN")
+    }
+    
+    /// Any other failure keeps Element's way: a request that wasn't sent can be sent again.
+    @Test
+    func anotherFailureNamesNoOwnDevice() async throws {
+        let controller = SessionVerificationControllerProxyMock.configureMock()
+        controller.requestUserVerificationReturnValue = .failure(.failedRequestingVerification)
+        let viewModel = SessionVerificationScreenViewModel(sessionVerificationControllerProxy: controller,
+                                                           flow: .userInitiator(userID: "@bob:matrix.org"),
+                                                           userSession: UserSessionMock(.init()))
+        
+        let back = deferFulfillment(viewModel.context.$viewState, keyPath: \.verificationState, transitionValues: [.requestingVerification, .initial])
+        viewModel.context.send(viewAction: .requestVerification)
+        try await back.fulfill()
+        
+        #expect(!viewModel.context.viewState.isStoppedByOwnDevice)
+    }
+    
+    // AGENT-PLATFORM (1.0.5, Q9): Element X 26.12.3's account info card, always, as upstream and Android show it.
+    @Test("A request names the account it is for, and the name follows the profile")
+    func requestNamesTheAccount() async throws {
+        let clientProxy = ClientProxyMock(.init(userID: "@alice:spiral.md", displayName: "Alice"))
+        let profile = CurrentValueSubject<UserProfile, Never>(clientProxy.userProfilePublisher.value)
+        clientProxy.userProfilePublisher = profile.asCurrentValuePublisher()
+        let responder = SessionVerificationScreenViewModel(sessionVerificationControllerProxy: SessionVerificationControllerProxyMock.configureMock(),
+                                                           flow: .deviceResponder(requestDetails: SessionVerificationRequestDetailsView_Previews.details),
+                                                           userSession: UserSessionMock(.init(clientProxy: clientProxy)))
+        
+        #expect(responder.context.viewState.account == UserProfile(userID: "@alice:spiral.md", displayName: "Alice"))
+        
+        let deferred = deferFulfillment(responder.context.$viewState) { $0.account.displayName == "Alice Liddell" }
+        profile.send(UserProfile(userID: "@alice:spiral.md", displayName: "Alice Liddell"))
+        try await deferred.fulfill()
     }
     
     // MARK: - Private

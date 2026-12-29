@@ -16,6 +16,7 @@ struct AuthenticationStartScreenParameters {
     // AGENT-PLATFORM (Brief 0083 L1b): no appMediator or mediaProvider, only Element Classic's account used them.
     let appSettings: AppSettings
     let userIndicatorController: UserIndicatorControllerProtocol
+    var ageCheckService: AgeCheckService? // AGENT-PLATFORM (1.0.5)
 }
 
 enum AuthenticationStartScreenCoordinatorAction {
@@ -45,7 +46,8 @@ final class AuthenticationStartScreenCoordinator: CoordinatorProtocol {
         viewModel = AuthenticationStartScreenViewModel(authenticationService: parameters.authenticationService,
                                                        isAddingAccount: parameters.isAddingAccount,
                                                        appSettings: parameters.appSettings,
-                                                       userIndicatorController: parameters.userIndicatorController) // AGENT-PLATFORM (Brief 0083 L1b)
+                                                       userIndicatorController: parameters.userIndicatorController,
+                                                       ageCheckService: parameters.ageCheckService) // AGENT-PLATFORM (Brief 0083 L1b)
     }
     
     // MARK: - Public

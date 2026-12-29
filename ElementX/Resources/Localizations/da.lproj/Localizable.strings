@@ -25,6 +25,7 @@
 "a11y_jump_to_bottom" = "Hop til bunden";
 "a11y_jump_to_unread" = "Jump to unread";
 "a11y_jump_to_unread_messages" = "Jump to first unread message";
+"a11y_link" = "Link";
 "a11y_notifications_mentions_only" = "Kun omtaler";
 "a11y_notifications_muted" = "Lyd slået fra";
 "a11y_notifications_new_mentions" = "Nye omtaler";
@@ -38,7 +39,7 @@
 "a11y_pinned_location" = "Fastgjort placering";
 "a11y_play" = "Afspil";
 "a11y_playback_speed" = "Afspilningshastighed";
-"a11y_poll" = "Afstemning";
+"a11y_poll" = "Poll";
 "a11y_poll_end" = "Afsluttet afstemning";
 "a11y_polls_will_remove_selection" = "Fjerner tidligere valg";
 "a11y_polls_winning_answer" = "Dette er det vindende svar";
@@ -52,6 +53,7 @@
 "a11y_remove_reaction" = "Fjern reaktion med%1$@";
 "a11y_remove_reaction_with" = "Fjern reaktion med %1$@";
 "a11y_send_files" = "Send filer";
+"a11y_send_sticker" = "Send sticker: %1$@";
 "a11y_sender_location" = "Afsenderens placering";
 "a11y_session_verification_time_limited_action_required" = "Tidsbegrænset handling påkrævet, du har et minut til at bekræfte";
 "a11y_settings_with_required_action" = "Indstillinger, handling påkrævet";
@@ -62,6 +64,7 @@
 "a11y_state_collapsed" = "Collapsed";
 "a11y_state_expanded" = "Expanded";
 "a11y_status" = "Status";
+"a11y_timeline_jumped_to_bottom" = "Jumped to newest message";
 "a11y_tombstoned_room" = "Deaktiveret rum";
 "a11y_user_menu" = "Brugermenu";
 "a11y_video_preview" = "Video preview";
@@ -195,6 +198,7 @@
 "action_tap_for_options" = "Tryk for indstillinger";
 "action_translate" = "Oversæt";
 "action_try_again" = "Prøv igen";
+"action_undo" = "Undo";
 "action_unpin" = "Frigør";
 "action_video_call" = "Video call";
 "action_view" = "Vis";
@@ -269,6 +273,7 @@
 "common_file" = "Fil";
 "common_file_deleted" = "Fil slettet";
 "common_file_saved" = "Fil gemt";
+"common_forever" = "Forever";
 "common_forward_message" = "Videresend besked";
 "common_forward_to" = "Forward to";
 "common_frequently_used" = "Ofte brugt";
@@ -282,6 +287,7 @@
 "common_leaving_room" = "Forlader rummet";
 "common_leaving_space" = "Forlader klynge";
 "common_line_copied_to_clipboard" = "Linje kopieret til udklipsholder";
+"common_link" = "Link";
 "common_link_copied_to_clipboard" = "Linket er kopieret til udklipsholderen";
 "common_link_new_device" = "Forbind ny enhed";
 "common_live_location" = "Aktuel position";
@@ -378,6 +384,7 @@
 "common_spoiler" = "Spoiler";
 "common_starting_chat" = "Starter samtale...";
 "common_sticker" = "Klistermærke";
+"common_stickers" = "Stickers";
 "common_success" = "Succes";
 "common_suggested" = "Forslag";
 "common_suggestions" = "Forslag";
@@ -540,7 +547,7 @@
 "notification_mentioned_you_body" = "Nævnte dig: %1$@";
 "notification_reaction_body" = "Reagerede med%1$@";
 "notification_received_while_offline_ios" = "Du har modtaget en eller flere notifikationer, mens du var offline.";
-"notification_room_action_mark_as_read" = "Marker som læst";
+"notification_room_action_mark_as_read" = "Mark as read";
 "notification_room_action_quick_reply" = "Hurtigt svar";
 "notification_room_invite_body" = "Inviterede dig til at deltage i rummet";
 "notification_room_invite_body_with_sender" = "%1$@ inviterede dig til at deltage i rummet";
@@ -842,16 +849,15 @@
 "screen_encryption_reset_bullet_3" = "Du bliver nødt til at verificere alle dine eksisterende enheder og kontakter påny";
 "screen_encryption_reset_bullet_4" = "Any devices you’re signed in to will need to be reconfirmed";
 "screen_encryption_reset_footer" = "Nulstil kun din digitale identitet, hvis du ikke har adgang til en anden enhed, der er logget ind, og du har mistet din gendannelsesnøgle.";
-"screen_encryption_reset_no_chats_message" = "It looks like you don’t have any chats yet. If this is correct, you can safely proceed with resetting your digital identity";
+"screen_encryption_reset_no_chats_message" = "It looks like you don’t have any encrypted chats yet. If this is correct, you can safely proceed with resetting your digital identity.";
 "screen_encryption_reset_no_options_subtitle" = "You don’t have access to any other verified devices or a recovery key, so you’ll need to reset your digital identity to continue using the app.";
 "screen_encryption_reset_no_options_title" = "You need to reset your digital identity";
 "screen_encryption_reset_subtitle" = "If you don’t have access to any other verified devices and you don’t have your recovery key, then you’ll need to reset your digital identity to continue using the app.";
 "screen_encryption_reset_title" = "Kan du ikke bekræfte? Du er nødt til at nulstille din digitale identitet.";
-"screen_home_tab_chats" = "Samtaler";
+"screen_home_tab_chats" = "Chats";
 "screen_home_tab_search" = "Search";
 "screen_home_tab_spaces" = "Klynger";
 "screen_identity_confirmation_cannot_confirm" = "Kan ikke bekræfte?";
-"screen_identity_confirmation_create_new_recovery_key" = "Opret en ny gendannelsesnøgle";
 "screen_identity_confirmation_sign_out" = "Sign out";
 "screen_identity_confirmation_subtitle" = "Vælg, hvordan du vil verificere dig for at konfigurere sikre beskeder.";
 "screen_identity_confirmation_title" = "Bekræft din digitale identitet";
@@ -946,6 +952,8 @@
 "screen_labs_enable_gallery_description" = "Send multiple images or videos in one go. Stable on mobile, but not yet supported by web.";
 "screen_labs_enable_knocking" = "Ask to join";
 "screen_labs_enable_knocking_description" = "Users can request access to a room that is not open for anyone to join. Stable on mobile, web implementation exists but is experimental.";
+"screen_labs_enable_native_calls" = "Enable native Element Call";
+"screen_labs_enable_native_calls_description_ios" = "Get the latest calling features and an updated interface developed specifically for iOS.";
 "screen_labs_enable_threads" = "Aktivér svar-tråde";
 "screen_labs_enable_threads_description" = "Appen genstarter for at anvende denne ændring.";
 "screen_labs_header_description" = "Prøv vores nyeste idéer under udvikling. Disse funktioner er ikke færdige; de ​​kan være ustabile og kan ændre sig.";
@@ -1029,6 +1037,12 @@
 "screen_media_details_uploaded_on" = "Uploadet på";
 "screen_media_picker_error_failed_selection" = "Det lykkedes ikke at vælge medie. Prøv igen.";
 "screen_media_upload_preview_a11y_draw" = "Draw";
+"screen_media_upload_preview_a11y_markup_blur" = "Blur";
+"screen_media_upload_preview_a11y_markup_color" = "Pick a colour";
+"screen_media_upload_preview_a11y_markup_open" = "Draw on image";
+"screen_media_upload_preview_a11y_markup_pen_regular" = "Regular pen";
+"screen_media_upload_preview_a11y_markup_pen_thick" = "Thick pen";
+"screen_media_upload_preview_a11y_markup_pen_thin" = "Thin pen";
 "screen_media_upload_preview_caption_warning" = "Billedtekster er muligvis ikke synlige for personer, der bruger ældre apps.";
 "screen_media_upload_preview_change_video_quality_prompt" = "Tryk for at ændre videokvaliteten i uploadet";
 "screen_media_upload_preview_error_could_not_be_uploaded" = "Filen kunne ikke uploades.";
@@ -1048,7 +1062,7 @@
 "screen_missing_key_backup_step_4" = "Følg instruktionerne for at aktivere dit nøglelager";
 "screen_missing_key_backup_step_5" = "Gå tilbage til %1$@";
 "screen_missing_key_backup_title" = "Aktivér dit nøglelager, før du fortsætter til %1$@";
-"screen_moderation_and_safety_invites_heading" = "Invites";
+"screen_moderation_and_safety_invites_heading" = "Invitationer";
 "screen_moderation_and_safety_other_users_heading" = "Other users";
 "screen_moderation_and_safety_share_presence_heading" = "Your appearance";
 "screen_multi_account_announcement_action" = "Add account";
@@ -1198,7 +1212,6 @@
 "screen_recovery_key_check_subtitle" = "Enter the recovery key you’ve saved to make sure that it’s correct and active.";
 "screen_recovery_key_check_success_title" = "Your recovery key is active";
 "screen_recovery_key_check_title" = "Check your recovery key";
-"screen_recovery_key_confirm_create_new_recovery_key" = "Opret ny gendannelsesnøgle";
 "screen_recovery_key_confirm_description" = "Sørg for, at ingen kan se denne skærm!";
 "screen_recovery_key_confirm_error_content" = "Prøv igen for at bekræfte adgangen til dit nøglelager.";
 "screen_recovery_key_confirm_error_title" = "Forkert gendannelsesnøgle";
@@ -1254,7 +1267,7 @@
 "screen_room_attachment_source_files" = "Vedhæftning";
 "screen_room_attachment_source_gallery" = "Foto- og videobibliotek";
 "screen_room_attachment_source_location" = "Del placering";
-"screen_room_attachment_source_poll" = "Afstemning";
+"screen_room_attachment_source_poll" = "Poll";
 "screen_room_attachment_text_formatting" = "Tekstformatering";
 "screen_room_change_permissions_administrators" = "Administrator";
 "screen_room_change_permissions_ban_people" = "Spær brugere";
@@ -1299,9 +1312,6 @@
 "screen_room_confirm_removal_reason_supporting_text" = "(Optional)";
 "screen_room_confirm_removal_title" = "Remove message?";
 "screen_room_details_add_topic_title" = "Tilføj emne";
-"screen_room_details_audio_push_to_talk" = "Push to talk";
-"screen_room_details_audio_title" = "Room Audio";
-"screen_room_details_audio_video_calls" = "Video calls";
 "screen_room_details_badge_encrypted" = "Krypteret";
 "screen_room_details_badge_not_encrypted" = "Ikke krypteret";
 "screen_room_details_badge_public" = "Offentligt rum";
@@ -1320,6 +1330,7 @@
 "screen_room_details_leave_conversation_title" = "Forlad samtalen";
 "screen_room_details_leave_room_title" = "Forlad rum";
 "screen_room_details_media_gallery_title" = "Medier og filer";
+"screen_room_details_message_retention_title" = "Message retention";
 "screen_room_details_notification_mode_custom" = "Brugerdefineret";
 "screen_room_details_notification_mode_default" = "Standard";
 "screen_room_details_notification_title" = "Notifikationer";
@@ -1342,6 +1353,9 @@
 "screen_room_error_failed_retrieving_user_details" = "Kunne ikke hente brugeroplysninger";
 "screen_room_grouped_state_events_expand" = "Udvid";
 "screen_room_grouped_state_events_reduce" = "Reducér";
+"screen_room_image_packs_title" = "Emoji and stickers";
+"screen_room_image_packs_usage_emoji" = "Emoji";
+"screen_room_image_packs_usage_stickers" = "Stickers";
 "screen_room_invite_again_alert_message" = "Vil du invitere dem igen?";
 "screen_room_invite_again_alert_title" = "Du er alene i denne samtale";
 "screen_room_live_location_banner" = "Deler placering live";
@@ -1413,6 +1427,7 @@
 "screen_room_roles_and_permissions_space_details" = "Detaljer om klynge";
 "screen_room_roles_and_permissions_title" = "Roller og tilladelser";
 "screen_room_select_error_cannot_load_rooms" = "The room list associated with this account cannot be loaded.";
+"screen_room_select_search_placeholder" = "Search chats…";
 "screen_room_single_knock_request_accept_button_title" = "Accepter";
 "screen_room_single_knock_request_title" = "%1$@ ønsker at deltage i dette rum";
 "screen_room_single_knock_request_view_button_title" = "Vis";
@@ -1460,8 +1475,8 @@
 "screen_roomlist_filter_unreads" = "Ulæste";
 "screen_roomlist_filter_unreads_empty_state_title" = "Tillykke!\nDu har ingen ulæste beskeder!";
 "screen_roomlist_knock_event_sent_description" = "Anmodning om at deltage sendt";
-"screen_roomlist_main_space_title" = "Samtaler";
-"screen_roomlist_mark_as_read" = "Marker som læst";
+"screen_roomlist_main_space_title" = "Chats";
+"screen_roomlist_mark_as_read" = "Mark as read";
 "screen_roomlist_mark_as_unread" = "Marker som ulæst";
 "screen_roomlist_tombstoned_room_description" = "Dette rum er blevet opgraderet";
 "screen_roomlist_your_spaces" = "Dine klynger";
@@ -1549,10 +1564,13 @@
 "screen_session_verification_waiting_subtitle" = "Når du er blevet accepteret, kan du fortsætte med verifikationen.";
 "screen_session_verification_waiting_to_accept_title" = "Venter på at acceptere anmodningen";
 "screen_settings_add_account" = "Add account";
+"screen_settings_message_text_size_adjust_size" = "Adjust size";
+"screen_settings_message_text_size_default_description" = "Default text size is %1$d.";
+"screen_settings_message_text_size_title" = "Message text size";
 "screen_settings_user_status_away" = "Away";
 "screen_settings_user_status_be_right_back" = "Be right back";
 "screen_settings_user_status_custom" = "Custom…";
-"screen_settings_user_status_custom_hint" = "Custom status…";
+"screen_settings_user_status_custom_hint" = "Status (required)";
 "screen_settings_user_status_focus_time" = "Focus time";
 "screen_settings_user_status_in_a_meeting" = "In a meeting";
 "screen_settings_user_status_on_the_road" = "On the road";
@@ -1583,13 +1601,13 @@
 "screen_signout_key_backup_ongoing_subtitle" = "Vent venligst, indtil dette er færdigt, før du fjerner denne enhed.";
 "screen_signout_key_backup_ongoing_title" = "Dine nøgler bliver stadig sikkerhedskopieret";
 "screen_signout_other_verified_device_dialog_content" = "Make sure you always have access to another verified device or your recovery key to avoid losing your encrypted chat history.";
-"screen_signout_other_verified_device_dialog_title" = "Are you sure you want to remove this device?";
+"screen_signout_other_verified_device_dialog_title" = "Remove this device from your account?";
 "screen_signout_preference_item" = "Fjern denne enhed";
 "screen_signout_recovery_disabled_subtitle" = "Dette er din eneste enhed. Hvis du fjerner den, skal du bruge en gendannelsesnøgle for at bekræfte din digitale identitet og gendanne dine krypterede chats, næste gang du logger ind.";
 "screen_signout_recovery_disabled_title" = "Du er ved at miste adgangen til dine krypterede chats";
 "screen_signout_save_recovery_key_action_check" = "Check your recovery key";
 "screen_signout_save_recovery_key_action_continue" = "Continue to remove this device";
-"screen_signout_save_recovery_key_action_generate" = "Generate new recovery key";
+"screen_signout_save_recovery_key_action_generate" = "Create new recovery key";
 "screen_signout_save_recovery_key_subtitle" = "Dette er din eneste enhed. Hvis du fjerner den, skal du bruge en gendannelsesnøgle for at bekræfte din digitale identitet og gendanne dine krypterede chats, næste gang du logger ind.";
 "screen_signout_save_recovery_key_title" = "Sørg for, at du har adgang til din gendannelsesnøgle, før du fjerner denne enhed.";
 "screen_space_add_room_action" = "Rum";
@@ -1618,6 +1636,10 @@
 "screen_timeline_item_menu_send_failure_changed_identity" = "Beskeden blev ikke sendt fordi %1$@ s bekræftede digitale identitet blev nulstillet.";
 "screen_timeline_item_menu_send_failure_unsigned_device" = "Meddelelsen er ikke sendt, fordi %1$@ ikke har bekræftet alle enheder.";
 "screen_timeline_item_menu_send_failure_you_unsigned_device" = "Beskeden er ikke sendt, fordi du ikke har verificeret en eller flere af dine enheder.";
+"screen_timeline_sample_answer" = "That’s because I ate one 🍪";
+"screen_timeline_sample_question" = "I baked a dozen cookies, but there are only 11 here 👀";
+"screen_timeline_sample_recipient" = "Sally";
+"screen_timeline_sample_sender" = "Bob";
 "screen_view_location_title" = "Placering";
 "settings_rageshake" = "Ryst enheden i frustration";
 "settings_rageshake_detection_threshold" = "Tærskel for registrering";

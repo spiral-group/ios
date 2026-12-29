@@ -6,16 +6,20 @@
 // every Tool, and from the call. The language is concrete: resolved from "my language" when saved, and shown.
 
 import Foundation
+import MatrixRustSDK
 
 /// Where the screen reads and stores the tool, bound to one chat (and, from the chat's Tools, one assistant).
 @MainActor
 protocol CallTranslationToolServiceProtocol: AnyObject {
     /// The voice catalog (ADR-0094 A.8). Nil when it was never read.
-    func languages() async -> [VoiceControlsCatalogLanguage]?
+    func languages() async -> [SpiralCatalogLanguage]?
     /// `.success(nil)` when the chat has no such tool.
     func translationTool() async -> Result<NativeCallTranslationTool?, NativeCallTranslationPortError>
-    /// Stores the tool. With `consent`, an arm that needs AI asks the person first (operator, 2026-12-03).
-    func storeTranslationTool(_ tool: NativeCallTranslationTool, consent: ToolArmingConsent?) async -> NativeCallTranslationToolWrite
+    /// Stores the tool as `tool` says, for what the person changed. `consent` asks them about AI where Rust says they may
+    /// be asked; without it nobody can be.
+    func storeTranslationTool(_ tool: NativeCallTranslationTool,
+                              change: NativeCallTranslationToolChange,
+                              consent: CallTranslationAIConsent?) async -> NativeCallTranslationToolWrite
 }
 
 struct CallTranslationToolScreenViewState: BindableState {
@@ -26,11 +30,16 @@ struct CallTranslationToolScreenViewState: BindableState {
     /// The first read failed: nothing is known to change.
     var isLoadFailed = false
     var tool: NativeCallTranslationTool
-    var catalog: [VoiceControlsCatalogLanguage] = []
+    /// Why the person's assistant doesn't translate here, or its tool didn't take the last change: said at its row, which
+    /// can be tapped again. The read's own word, and after each store Rust's.
+    var blocked: SpiralCallTranslationBlock?
+    /// How many stores ended with a reason of their own: VoiceOver says each, the same one again too.
+    var reasonsGiven = 0
+    var catalog: [SpiralCatalogLanguage] = []
     /// "My language", a catalog code: what the tool's language starts as.
     var myLanguage: String
     var isSaving = false
-    /// The last change wasn't stored and was put back.
+    /// The last change failed and was put back.
     var isSaveFailed = false
     var bindings = CallTranslationToolScreenViewStateBindings()
 }
@@ -49,4 +58,16 @@ enum CallTranslationToolScreenViewAction {
     case retry
     /// The AI consent sheet with this id went away.
     case aiConsentPromptDismissed(id: UUID)
+}
+
+extension SpiralCallTranslationBlock {
+    /// The reason beside the assistant's row (operator, 2026-12-22).
+    var reason: String {
+        switch self {
+        case .aiNotAllowed: UntranslatedL10n.screenAgentActivityReasonAiConsentNeededNotice
+        case .noAssistant: UntranslatedL10n.screenNativeCallTranslationToolNoAssistant
+        case .capReached: UntranslatedL10n.screenArmToolErrorCapReached
+        case .notHere: UntranslatedL10n.screenArmToolErrorDoesNotFireHere
+        }
+    }
 }

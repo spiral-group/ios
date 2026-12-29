@@ -84,6 +84,8 @@ struct FeedScreenViewState: BindableState {
     var pendingPosts: [FeedPendingPost] = []
     /// "Updating…" or "No connection" at the top while the sync stream is not live.
     var syncStatus: PlatformSyncStatus?
+    /// The post open beside the list; none in one column.
+    var openPostID: String?
     /// Bumped to ask the list to scroll back to its top.
     var scrollToTopRequest = 0
     /// Reading on past empty pages stopped at its limit: the bottom row is a tap, not a sentinel.

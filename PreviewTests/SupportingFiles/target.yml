@@ -74,8 +74,6 @@ targets:
         # configuration) only; Release/archive builds stay uncached.
         Debug:
           COMPILATION_CACHE_ENABLE_CACHING: YES
-      debug:
-      release:
 
     sources:
     - path: ../Sources

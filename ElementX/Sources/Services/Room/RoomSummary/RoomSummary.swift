@@ -33,6 +33,8 @@ nonisolated struct RoomSummary {
     let isJoined: Bool
     
     let name: String
+    /// AGENT-PLATFORM (1.0.5): the ``name`` of a chat nobody else is in any more; nil for any other.
+    var emptyTitle: String?
     let isDirect: Bool
     let isSpace: Bool
     let avatarURL: URL?
@@ -42,10 +44,15 @@ nonisolated struct RoomSummary {
     /// AGENT-PLATFORM (1.0.4, lane AZ): the joined and invited members the room's member hint names (its agents),
     /// which the heroes already leave out; `roomListDescription`'s «others» leave them out too.
     var activeServiceMembersCount: UInt = 0
+    /// AGENT-PLATFORM (1.0.5): whether the person may invite here, as Rust's power levels answer; false when
+    /// the room's power levels aren't known.
+    var canOwnUserInvite = false
     
     let lastMessage: AttributedString?
     let lastMessageDate: Date?
     let lastMessageState: LastMessageState?
+    /// AGENT-PLATFORM (1.0.5): when the latest event is a call and Rust knows how it went, the line the row draws.
+    var lastCall: RoomListCallLine?
     let unreadMessagesCount: UInt
     let unreadMentionsCount: UInt
     let unreadNotificationsCount: UInt

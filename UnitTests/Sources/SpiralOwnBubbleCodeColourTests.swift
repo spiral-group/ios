@@ -5,14 +5,14 @@
 // background is drawn under it. A `<pre>` inside a quote has none, and dark text read 3.5:1 on the blue.
 //
 
-@testable import Spiral
 import Compound
+@testable import Spiral
 import SwiftUI
 import Testing
 
 @MainActor
 struct SpiralOwnBubbleCodeColourTests {
-    private let builder = AttributedStringBuilder(cacheKey: "SpiralOwnBubbleCodeColourTests", mentionBuilder: MentionBuilder())
+    private let builder = AttributedStringBuilder(cacheKey: "SpiralOwnBubbleCodeColourTests", mentionBuilder: MentionBuilder(), permalinkBuilder: .mock)
 
     @Test
     func codeOnItsOwnBackgroundTurnsDark() throws {

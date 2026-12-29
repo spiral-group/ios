@@ -828,7 +828,7 @@ final class TimelineTestChat {
          fullyReadEventID: String? = nil,
          focussedEventID: String? = nil,
          isSettled: Bool = true) {
-        let configuration = JoinedRoomProxyMockConfiguration(name: "", unreadMessagesCount: unreadMessagesCount, fullyReadEventID: fullyReadEventID)
+        let configuration = JoinedRoomProxyMockConfiguration(name: "", unreadMessagesCount: unreadMessagesCount)
         roomProxy = JoinedRoomProxyMock(configuration)
         roomInfo = .init(RoomInfoProxyMock(configuration))
         roomProxy.infoPublisher = roomInfo.asCurrentValuePublisher()
@@ -839,6 +839,7 @@ final class TimelineTestChat {
                                                           timelineKind: kind,
                                                           timelineItems: items,
                                                           paginationState: .init(backward: .idle, forward: .endReached)))
+        timelineController.fullyReadEventID = fullyReadEventID // Element X 26.12.3: the marker is the timeline's.
         viewModel = TimelineViewModel(roomProxy: roomProxy,
                                       focussedEventID: focussedEventID,
                                       timelineController: timelineController,
@@ -848,7 +849,7 @@ final class TimelineTestChat {
                                       appMediator: appMediator,
                                       analyticsService: AnalyticsServiceMock(.init()),
                                       emojiProvider: EmojiProvider(userSettings: .mock()),
-                                      linkMetadataProvider: LinkMetadataProvider(),
+                                      linkMetadataProvider: LinkMetadataProvider(userSession: UserSessionMock(.init())),
                                       timelineControllerFactory: TimelineControllerFactoryMock(.init()))
         if isSettled {
             viewModel.state.timelineState.opening = .settled

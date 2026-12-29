@@ -14,6 +14,8 @@ struct IdentityConfirmationScreenCoordinatorParameters {
     let userSettings: UserSettings
     /// AGENT-PLATFORM (1.0.4, SDK spiral.28): false over a room, where it offers «Close» instead of «Sign out».
     var canSignOut = true
+    /// AGENT-PLATFORM (1.0.5): asked when the person signs out: with several accounts on the phone the alert names this one.
+    var hasSeveralAccounts: @MainActor () -> Bool = { false }
 }
 
 enum IdentityConfirmationScreenCoordinatorAction {
@@ -38,7 +40,8 @@ final class IdentityConfirmationScreenCoordinator: CoordinatorProtocol {
     
     init(parameters: IdentityConfirmationScreenCoordinatorParameters) {
         viewModel = IdentityConfirmationScreenViewModel(userSession: parameters.userSession, userSettings: parameters.userSettings,
-                                                        canSignOut: parameters.canSignOut) // AGENT-PLATFORM (spiral.28)
+                                                        canSignOut: parameters.canSignOut, // AGENT-PLATFORM (spiral.28)
+                                                        hasSeveralAccounts: parameters.hasSeveralAccounts) // AGENT-PLATFORM (1.0.5)
     }
     
     func start() {

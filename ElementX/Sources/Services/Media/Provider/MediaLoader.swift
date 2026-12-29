@@ -32,15 +32,20 @@ actor MediaLoader: MediaLoaderProtocol {
     func loadMediaContentForSource(_ source: MediaSourceProxy) async throws -> Data {
         try await enqueueLoadMediaRequest(forSource: source) { [weak client] in
             guard let client else { throw MediaLoaderError.missingClient }
-            return try await client.getMediaContent(mediaSource: source.underlyingSource)
+            return try await client.getMediaContent(mediaSource: source.underlyingSource, progressWatcher: nil)
         }
     }
     
     func loadMediaThumbnailForSource(_ source: MediaSourceProxy, width: UInt, height: UInt) async throws -> Data {
         try await enqueueLoadMediaRequest(forSource: source) { [weak client] in
             guard let client else { throw MediaLoaderError.missingClient }
-            return try await client.getMediaThumbnail(mediaSource: source.underlyingSource, width: UInt64(width), height: UInt64(height))
+            return try await client.getMediaThumbnail(mediaSource: source.underlyingSource, width: UInt64(width), height: UInt64(height), animated: false)
         }
+    }
+    
+    func loadCachedMediaThumbnailForSource(_ source: MediaSourceProxy, width: UInt, height: UInt) async throws -> Data? {
+        guard let client else { throw MediaLoaderError.missingClient }
+        return try await client.getCachedMediaThumbnail(mediaSource: source.underlyingSource, width: UInt64(width), height: UInt64(height), animated: false)
     }
     
     func loadMediaFileForSource(_ source: MediaSourceProxy, filename: String?) async throws -> MediaFileHandleProxy {
@@ -49,7 +54,8 @@ actor MediaLoader: MediaLoaderProtocol {
                                                    filename: filename,
                                                    mimeType: source.mimeType ?? "application/octet-stream",
                                                    useCache: true,
-                                                   tempDir: nil)
+                                                   tempDir: nil,
+                                                   progressWatcher: nil)
         
         return MediaFileHandleProxy(handle: result)
     }

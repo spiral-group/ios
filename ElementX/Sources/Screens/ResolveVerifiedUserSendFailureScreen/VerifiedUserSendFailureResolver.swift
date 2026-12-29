@@ -37,6 +37,12 @@
 import Foundation
 
 struct VerifiedUserSendFailureResolver: Hashable {
+    /// AGENT-PLATFORM (1.0.5): drops what was refused, under `title`.
+    struct Discard {
+        let title: String
+        let action: () async -> Result<Void, Error>
+    }
+    
     /// The room whose members the screen names.
     let roomProxy: JoinedRoomProxyProtocol
     /// The user agreed for `current` — one user's part of `failure`.
@@ -51,6 +57,8 @@ struct VerifiedUserSendFailureResolver: Hashable {
     let resendTitle: String
     /// The sheet went away, however it went.
     let finished: () -> Void
+    /// AGENT-PLATFORM (1.0.5): a third way out, dropping what was refused, where there is one.
+    let discard: Discard?
     /// AGENT-PLATFORM (1.0.4): the sheet could not be shown at all; for a raw send that is a failure, not «Not now».
     let notShown: () -> Void
     /// AGENT-PLATFORM (1.0.4): how to take the sheet down if the question gives up on it (it never appeared).
@@ -67,6 +75,7 @@ struct VerifiedUserSendFailureResolver: Hashable {
          resolve: @escaping (TimelineItemSendFailure.VerifiedUser, TimelineItemSendFailure.VerifiedUser, Bool) async -> Result<Void, Error>,
          resend: @escaping () async -> Result<Void, Error>,
          resendTitle: String = L10n.actionRetry,
+         discard: Discard? = nil,
          finished: @escaping () -> Void = { },
          notShown: (() -> Void)? = nil,
          setTakeDown: @escaping (@escaping () -> Void) -> Void = { _ in },
@@ -76,6 +85,7 @@ struct VerifiedUserSendFailureResolver: Hashable {
         self.resolve = resolve
         self.resend = resend
         self.resendTitle = resendTitle
+        self.discard = discard
         self.finished = finished
         self.notShown = notShown ?? finished
         self.setTakeDown = setTakeDown
@@ -106,6 +116,29 @@ struct VerifiedUserSendFailureResolver: Hashable {
               resend: {
                   await sendHandle.resend().mapError { $0 }
               })
+    }
+    
+    /// AGENT-PLATFORM (1.0.5): a sent message's edit, removal or reaction that encryption refused, which has no send
+    /// handle. Each answer sets aside its own user's part, as a draft's does; the last answer sends it again with
+    /// `retry`, and so does «Retry». Until it goes or is discarded, it blocks everything sent after it in the room, so
+    /// the sheet also offers to discard it (`discardTitle`), for a person who won't lower anyone's trust.
+    static func pendingSend(roomProxy: JoinedRoomProxyProtocol,
+                            discardTitle: String,
+                            retry: @escaping () async -> Result<Void, Error>,
+                            discard: @escaping () async -> Result<Void, Error>) -> Self {
+        .init(roomProxy: roomProxy,
+              resolve: { current, _, isLast in
+                  let result = switch current {
+                  case .hasUnsignedDevice(let devices):
+                      await roomProxy.ignoreDeviceTrust(devices: devices)
+                  case .changedIdentity(let users):
+                      await roomProxy.withdrawVerification(userIDs: users)
+                  }
+                  if case .failure(let error) = result { return .failure(error) }
+                  return isLast ? await retry() : .success(())
+              },
+              resend: retry,
+              discard: .init(title: discardTitle, action: discard))
     }
     
     /// AGENT-PLATFORM (1.0.4, SDK spiral.28; docs DESIGNS/posts-moves-simplified.md): «Review» on the banner for a
@@ -229,7 +262,7 @@ final class RawSendResolution {
             }
             asks += 1
 
-            MXLog.info("[SpiralApp] a raw send was refused for \(failure.affectedUserIDs); asking the user")
+            MXLog.info("[SpiralApp] a raw send was refused for \(failure.logDescription); asking the user")
             let resolution = RawSendResolution(roomProxy: roomProxy)
             present(failure, resolution.resolver)
             resolution.giveUpUnlessShown(within: appearanceDeadline)

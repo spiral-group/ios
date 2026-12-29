@@ -93,7 +93,7 @@ struct SpiralPushReceiverTests {
         let base = UNMutableNotificationContent()
         base.userInfo = userInfo
 
-        let content = try #require(SpiralPushContentBuilder.build(kind: "verification", subjectID: "v1", baseContent: base, receiverID: receiverID))
+        let content = try #require(SpiralPushContentBuilder.build(kind: "approval", subjectID: "a1", baseContent: base, receiverID: receiverID))
 
         #expect(content.receiverID == Self.bob)
     }
@@ -176,7 +176,7 @@ struct SpiralPushReceiverTests {
     /// The shape sygnal delivers: the `spiral` object, and the account's `cs` at the top level (backend
     /// `adapters/spiral_push.rs`, `notify_body`).
     private static func payload(cs: String?) -> [AnyHashable: Any] {
-        var userInfo: [AnyHashable: Any] = ["spiral": ["kind": "verification", "id": "v1"],
+        var userInfo: [AnyHashable: Any] = ["spiral": ["kind": "approval", "id": "a1"],
                                             "aps": ["mutable-content": 1]]
         if let cs {
             userInfo["cs"] = cs
@@ -196,7 +196,7 @@ struct SpiralPushReceiverTests {
                               deviceId: "deviceID",
                               homeserverUrl: "https://example.com",
                               oauthData: nil,
-                              slidingSyncVersion: .native)
+                              slidingSyncVersion: .unstable)
         return KeychainCredentials(userID: userID,
                                    restorationToken: RestorationToken(session: session,
                                                                       sessionDirectories: .init(),

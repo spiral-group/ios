@@ -21,6 +21,7 @@ struct SpiralAppPostLifecycleTests {
     private typealias Counts = SpiralAppHostRegistryTests.Counts
     private typealias FakeHost = SpiralAppHostRegistryTests.FakeHost
     private typealias SpiralAppTestError = SpiralAppHostRegistryTests.SpiralAppTestError
+    private typealias Registry = SpiralAppHostRegistry
 
     // MARK: - Never hold the table
 
@@ -29,7 +30,7 @@ struct SpiralAppPostLifecycleTests {
         let world = try World()
         world.showInTable("$post")
 
-        await world.scrollTable(for: .milliseconds(700))
+        await world.scrollTable(for: .milliseconds(300))
 
         #expect(world.hostsMade == 0, "a web view was made under a moving table")
         #expect(world.mountAttempts == 0, "an app was mounted under a moving table")
@@ -90,8 +91,8 @@ struct SpiralAppPostLifecycleTests {
         let before = world.registry.watchdogTicks
 
         let end = Date().addingTimeInterval(1.2)
-        while Date() < end {
-            RunLoop.main.run(mode: .tracking, before: end)
+        while Date() < end, world.registry.watchdogTicks == before {
+            RunLoop.main.run(mode: .tracking, before: Date().addingTimeInterval(0.05))
         }
 
         #expect(world.registry.watchdogTicks > before)
@@ -119,17 +120,26 @@ struct SpiralAppPostLifecycleTests {
     /// starting then.
     @Test
     func theFirstPostRowWarmsAHostBeforeItsSettleIsOver() async throws {
-        let world = try World()
+        let clock = SteppedClock()
+        let world = try World(clock: clock, runsTheWatchItself: true)
         _ = world.registry.slot(for: "$post", post: world.post)
         world.show("$post")
+        try await world.untilWaiting([Registry.settleBeforeReturn, Registry.settleBeforeMount])
 
-        try await Task.sleep(for: .milliseconds(150))
+        clock.advance(by: Registry.settleBeforeReturn - .milliseconds(1))
+        #expect(world.hostsMade == 0, "a host warmed in the row's own frame")
+        try await world.untilWaiting([.milliseconds(1), Registry.settleBeforeMount - Registry.settleBeforeReturn + .milliseconds(1)])
+        clock.advance(by: .milliseconds(1))
+        try await world.until("a host warms during the settle") { world.hostsMade == 1 }
 
-        #expect(world.hostsMade == 1, "nothing was warming when the settle ended")
         #expect(world.registry.pool.parkedCount == 1)
-        #expect(world.mountAttempts == 0)
+        #expect(world.mountAttempts == 0, "the settle was over before the host warmed")
 
-        try await world.settle()
+        clock.advance(by: Registry.settleBeforeMount - Registry.settleBeforeReturn - .milliseconds(1))
+        try await world.untilWaiting([.milliseconds(1)])
+        #expect(world.mountAttempts == 0, "the post started before its settle was over")
+        try await world.pass(.milliseconds(1))
+        #expect(world.mountAttempts == 1)
         #expect(world.hostsMade == 1, "the post did not take the warm host")
         #expect(world.registry.pool.parkedCount == 0)
     }
@@ -139,15 +149,19 @@ struct SpiralAppPostLifecycleTests {
     @Test
     func aLaterRowWarmsItsHostDuringItsSettle() async throws {
         // Two, so that the idle refill stays out of this.
-        let world = try World(maxLiveHosts: 2)
+        let clock = SteppedClock()
+        let world = try World(maxLiveHosts: 2, clock: clock, runsTheWatchItself: true)
         world.show("$first")
-        try await world.settle()
+        try await world.untilWaiting([Registry.settleBeforeReturn, Registry.settleBeforeMount])
+        try await world.pass(Registry.settleBeforeMount)
         #expect(world.hostsMade == 1)
+        #expect(world.mountAttempts == 1)
 
         world.show("$second")
-        try await Task.sleep(for: .milliseconds(150))
+        try await world.untilWaiting([Registry.settleBeforeReturn, Registry.settleBeforeMount, Registry.pictureAfterReveal])
+        clock.advance(by: Registry.settleBeforeReturn)
 
-        #expect(world.hostsMade == 2, "the second post's shell only starts when its settle ends")
+        try await world.until("the second post's shell starts during its settle") { world.hostsMade == 2 }
         #expect(world.mountAttempts == 1, "the second post was already mounted, so this proves nothing")
     }
 
@@ -227,17 +241,18 @@ struct SpiralAppPostLifecycleTests {
     /// way to its first paint.
     @Test
     func aSpareHostIsMadeWhenIdleForAPostThatCouldUseIt() async throws {
-        let world = try World()
+        let world = try World(runsTheWatchItself: true)
         world.show("$first")
         _ = world.registry.slot(for: "$next", post: world.post)
         try await world.settle()
         #expect(world.hostsMade == 1)
 
-        try await Task.sleep(for: .milliseconds(700))
+        try await world.runInvariantWatch()
         #expect(world.hostsMade == 2, "nothing was made ready for the next post")
         #expect(world.registry.pool.parkedCount == 1)
 
-        try await Task.sleep(for: .milliseconds(1200))
+        try await world.runInvariantWatch()
+        try await world.runInvariantWatch()
         #expect(world.hostsMade == 2, "refilling did not stop at one")
     }
 
@@ -247,7 +262,7 @@ struct SpiralAppPostLifecycleTests {
         world.show("$only")
         try await world.settle()
 
-        try await Task.sleep(for: .milliseconds(1200))
+        try await world.untilBeats(2)
 
         #expect(world.hostsMade == 1, "a spare process for a room with nothing to run on it")
     }
@@ -258,11 +273,19 @@ struct SpiralAppPostLifecycleTests {
         world.showInTable("$first")
         _ = world.registry.slot(for: "$next", post: world.post)
         try await world.settle()
+        // The still table may have had its spare by now: without one, the next tick of the watchdog would make it.
+        world.registry.pool.drain()
         let made = world.hostsMade
+        let ticks = world.registry.watchdogTicks
 
-        await world.scrollTable(for: .milliseconds(1200))
-
+        for _ in 0..<300 where world.registry.watchdogTicks < ticks + 2 {
+            await world.scrollTable(for: .milliseconds(100))
+        }
+        #expect(world.registry.watchdogTicks >= ticks + 2, "the watchdog never ran under the moving table")
         #expect(world.hostsMade == made)
+
+        // Nothing but the moving table held it back.
+        try await syncEventually("the spare comes once the table is still", seconds: 30) { world.hostsMade == made + 1 }
     }
 
     /// Live and parked together stay within the cap: the spare is a slot's
@@ -275,7 +298,7 @@ struct SpiralAppPostLifecycleTests {
         _ = world.registry.slot(for: "$next", post: world.post)
         try await world.settle()
 
-        try await Task.sleep(for: .milliseconds(1200))
+        try await world.untilBeats(2)
 
         #expect(world.registry.liveHostCount == 2)
         #expect(world.registry.pool.parkedCount == 0)
@@ -283,15 +306,16 @@ struct SpiralAppPostLifecycleTests {
 
     @Test
     func aMemoryWarningPutsSpareHostsOff() async throws {
-        let world = try World()
+        let world = try World(runsTheWatchItself: true)
         world.show("$first")
         _ = world.registry.slot(for: "$next", post: world.post)
         try await world.settle()
-        try await Task.sleep(for: .milliseconds(700))
+        try await world.runInvariantWatch()
         #expect(world.registry.pool.parkedCount == 1)
 
         NotificationCenter.default.post(name: UIApplication.didReceiveMemoryWarningNotification, object: nil)
-        try await Task.sleep(for: .milliseconds(1200))
+        try await world.runInvariantWatch()
+        try await world.runInvariantWatch()
 
         #expect(world.registry.pool.parkedCount == 0, "the warning's process came straight back")
     }
@@ -312,10 +336,10 @@ struct SpiralAppPostLifecycleTests {
         }
 
         world.show("$post")
-        try await world.settle()
+        try await syncEventually("the app mounts without waiting for the read", seconds: 30) { world.mountAttempts == 1 }
+        try await Task.sleep(for: .milliseconds(150))
         let slot = world.registry.slot(for: "$post", post: world.post)
 
-        #expect(world.mountAttempts == 1, "the mount waited for the read")
         #expect(slot.phase == .loading, "the cover lifted off a state nobody had read")
 
         isReleased.withLock { $0 = true }
@@ -337,7 +361,8 @@ struct SpiralAppPostLifecycleTests {
         }
 
         world.show("$post")
-        try await world.settle()
+        try await syncEventually("the app mounts", seconds: 30) { world.mountAttempts == 1 }
+        try await Task.sleep(for: .milliseconds(150))
         let early = try #require(world.lastHost?.pushes.filter { $0["kind"] as? String == "state.changed" })
         #expect(early.isEmpty, "the app was pushed a state nobody had read: \(early)")
 
@@ -378,11 +403,11 @@ struct SpiralAppPostLifecycleTests {
         #expect(world.registry.liveHostCount == 0)
         let lostToTheFirstTry = world.room.loadSpiralAppRelationsForCallsCount
 
-        try await Task.sleep(for: .milliseconds(1200))
+        try await world.untilBeats(2)
         #expect(world.room.loadSpiralAppRelationsForCallsCount == lostToTheFirstTry, "the read was retried on the watchdog's beat")
 
         world.room.loadSpiralAppRelationsForReturnValue = .success([])
-        try await Task.sleep(for: .seconds(2))
+        try await world.until("the post tries again") { slot.phase == .ready }
         #expect(slot.phase == .ready, "the post never tried again")
         #expect(slot.failure == nil)
     }
@@ -437,8 +462,9 @@ struct SpiralAppPostLifecycleTests {
         NotificationCenter.default.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
         try await world.settleOnReturn()
 
-        #expect(world.registry.liveHostCount == 0, "a web view stayed up for iOS to kill")
+        #expect(world.registry.liveHostCount == 0)
         #expect(world.registry.pool.parkedCount == 0)
+        #expect(world.destroyed == world.hostsMade, "a web view stayed up for iOS to kill")
 
         NotificationCenter.default.post(name: UIApplication.willEnterForegroundNotification, object: nil)
         try await world.settle()
@@ -558,14 +584,22 @@ struct SpiralAppPostLifecycleTests {
     /// a reader who flicks away at once must not come back to the card.
     @Test
     func aStartLeavesAPictureForTheRowsReturn() async throws {
-        let world = try World()
+        let clock = SteppedClock()
+        let world = try World(clock: clock, runsTheWatchItself: true)
         world.show("$post")
-        try await world.settle()
+        try await world.untilWaiting([Registry.settleBeforeReturn, Registry.settleBeforeMount])
+        try await world.pass(Registry.settleBeforeMount)
         let slot = world.registry.slot(for: "$post", post: world.post)
+        #expect(slot.phase == .ready)
         #expect(world.snapshotsTaken == 0, "the picture was taken before the page could have drawn")
+        try await world.untilWaiting([Registry.pictureAfterReveal])
 
-        try await world.settle()
-        #expect(slot.standIn != nil, "nothing was kept to stand in for the app")
+        clock.advance(by: Registry.pictureAfterReveal - .milliseconds(1))
+        #expect(world.snapshotsTaken == 0, "the picture was taken before its time")
+        try await world.untilWaiting([.milliseconds(1)])
+
+        clock.advance(by: .milliseconds(1))
+        try await world.until("nothing was kept to stand in for the app") { slot.standIn != nil }
         #expect(world.snapshotsTaken == 1)
     }
 
@@ -599,10 +633,8 @@ struct SpiralAppPostLifecycleTests {
 
     @Test
     func aBlankPictureNeverReplacesAGoodOne() async throws {
-        let world = try World()
-        world.show("$post")
-        try await world.settle()
-        try await world.settle()
+        let world = try World(clock: SteppedClock(), runsTheWatchItself: true)
+        try await world.startWithPictures("$post")
         let slot = world.registry.slot(for: "$post", post: world.post)
         let good = try #require(slot.standIn)
 
@@ -621,7 +653,7 @@ struct SpiralAppPostLifecycleTests {
         let taken = world.snapshotsTaken
 
         world.moveOffScreen("$post")
-        try await Task.sleep(for: .milliseconds(700))
+        try await world.untilBeats(2)
         world.hide("$post")
 
         #expect(world.presented("$post") == nil, "the app out of sight was not paused")
@@ -637,7 +669,8 @@ struct SpiralAppPostLifecycleTests {
         world.showInTable("$gone", below: 300)
         try await world.settle()
         world.surface("$gone")?.frame.origin.y = 3000
-        try await Task.sleep(for: .milliseconds(700))
+        try await world.until("the start's picture is taken") { world.registry.slot(for: "$seen", post: world.post).standIn != nil }
+        try await world.untilBeats(1)
         #expect(world.presented("$gone") == nil)
         let taken = world.snapshotsTaken
 
@@ -651,16 +684,16 @@ struct SpiralAppPostLifecycleTests {
     /// picture-based registries lag.
     @Test
     func aStateChangeTakesNoPicture() async throws {
-        let world = try World()
-        world.show("$post")
-        try await world.settle()
-        try await world.settle()
+        let world = try World(clock: SteppedClock(), runsTheWatchItself: true)
+        try await world.startWithPictures("$post")
+        #expect(world.snapshotsTaken == 1)
 
         let taken = world.snapshotsTaken
         world.room.loadSpiralAppRelationsForReturnValue = .success([Self.action(on: "$post", seq: 1)])
         try await world.settle()
 
         #expect(world.snapshotsTaken == taken)
+        #expect(world.clock?.waiting == [], "a picture's timer was set by the state change")
     }
 
     /// Back in a window a page shows nothing until it has drawn, and that
@@ -769,17 +802,15 @@ struct SpiralAppPostLifecycleTests {
     /// pauses it. What runs is what is on screen, whatever is kept.
     @Test
     func anAppScrolledOutOfSightLeavesTheWindowAndStaysLive() async throws {
-        let world = try World()
-        world.show("$seen")
-        world.show("$gone")
-        try await world.settle()
-        try await world.settle()
+        let world = try World(clock: SteppedClock(), runsTheWatchItself: true)
+        world.registry.returnRule = .atOnce
+        try await world.startWithPictures("$seen", "$gone")
         let gone = world.registry.slot(for: "$gone", post: world.post)
         #expect(gone.phase == .ready)
 
         // Still in the window, as a timeline keeps rows past the viewport.
         world.surface("$gone")?.frame.origin.y = 2000
-        try await Task.sleep(for: .milliseconds(700))
+        try await world.runInvariantWatch()
 
         #expect(world.presented("$gone") == nil, "an app nobody can see stayed in the window")
         #expect(gone.phase == .away)
@@ -788,8 +819,11 @@ struct SpiralAppPostLifecycleTests {
         #expect(world.presented("$seen") != nil, "the post being read was paused")
         #expect(world.mountAttempts == 2)
 
+        // The watch asks for the app again; the row takes it back once it has settled.
         world.surface("$gone")?.frame.origin.y = 0
-        try await Task.sleep(for: .milliseconds(800))
+        world.registry.runInvariantWatchForTesting()
+        try await world.untilWaiting([Registry.settleBeforeReturn])
+        try await world.pass(Registry.settleBeforeReturn)
 
         #expect(world.presented("$gone") != nil, "the row never took its app back")
         #expect(gone.phase == .ready)
@@ -803,7 +837,7 @@ struct SpiralAppPostLifecycleTests {
         try await world.settle()
         world.surface("$post")?.frame.origin.y = 2000
 
-        await world.scrollTable(for: .milliseconds(700))
+        await world.scrollTable(for: .milliseconds(300))
 
         #expect(world.presented("$post") != nil, "a web view left its row under a moving table")
     }
@@ -822,7 +856,7 @@ struct SpiralAppPostLifecycleTests {
         #expect(world.registry.slot(for: "$post", post: world.post).phase == .waiting)
 
         world.surface("$post")?.frame.origin.y = 0
-        try await Task.sleep(for: .milliseconds(900))
+        try await world.untilPresented("$post")
         #expect(world.registry.liveHostCount == 1, "it never started once it could be seen")
     }
 
@@ -837,7 +871,7 @@ struct SpiralAppPostLifecycleTests {
         for index in 1..<4 {
             world.surface("$post\(index)")?.frame.origin.y = 2000
         }
-        try await Task.sleep(for: .milliseconds(700))
+        try await world.untilBeats(1)
 
         let running = (0..<4).count { world.presented("$post\($0)") != nil }
         #expect(running == 1)
@@ -859,10 +893,12 @@ struct SpiralAppPostLifecycleTests {
 
         world.showInTable("$post")
         await world.flingTable(for: .milliseconds(300))
+        // A fling that doesn't end, so that the app can only have come back under it.
+        world.holdTable()
 
+        try await syncEventually("the kept app comes back under the fling", seconds: 30) { slot.phase == .ready }
         #expect(world.registry.scrollWatch.isMoving)
         #expect(world.presented("$post") != nil, "the kept app waited for the table")
-        #expect(slot.phase == .ready)
         #expect(world.hostsMade == 1)
         #expect(world.mountAttempts == 1)
     }
@@ -891,7 +927,7 @@ struct SpiralAppPostLifecycleTests {
         world.hide("$post")
 
         world.showInTable("$post")
-        await world.flingTable(for: .milliseconds(400))
+        await world.flingTable(for: .milliseconds(200))
         #expect(world.presented("$post") == nil, "the app moved under a fling")
 
         try await world.settle()
@@ -918,6 +954,26 @@ struct SpiralAppPostLifecycleTests {
         #expect(world.presented("$post") != nil, "the row never took its app back")
     }
 
+    /// A row gone for longer than a bounce loses its wait, and not a moment before.
+    @Test
+    func aRowGoneForLongerThanABounceLosesItsReturnOnlyThen() async throws {
+        let clock = SteppedClock()
+        let world = try World(clock: clock, runsTheWatchItself: true)
+        world.registry.returnRule = .whenCalm
+        try await world.startWithPictures("$post")
+        world.hide("$post")
+        world.show("$post")
+        try await world.untilWaiting([Registry.settleBeforeReturn])
+
+        world.hide("$post")
+        try await world.untilWaiting([Registry.rowBounce, Registry.settleBeforeReturn])
+        clock.advance(by: Registry.rowBounce - .milliseconds(1))
+        try await world.untilWaiting([.milliseconds(1), Registry.settleBeforeReturn - Registry.rowBounce + .milliseconds(1)])
+
+        try await world.pass(.milliseconds(1))
+        #expect(clock.waiting.isEmpty, "the row's return outlived its bounce")
+    }
+
     @Test
     func aRowThatStaysGoneLosesItsReturn() async throws {
         let world = try World()
@@ -941,10 +997,8 @@ struct SpiralAppPostLifecycleTests {
     /// picture, not an empty grey frame under the viewer's animation.
     @Test
     func openingTheViewerCoversTheRowWithItsPicture() async throws {
-        let world = try World()
-        world.show("$post")
-        try await world.settle()
-        try await world.settle()
+        let world = try World(clock: SteppedClock(), runsTheWatchItself: true)
+        try await world.startWithPictures("$post")
         let slot = world.registry.slot(for: "$post", post: world.post)
 
         world.showViewer("$post")

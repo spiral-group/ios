@@ -36,7 +36,7 @@ extension RoomScreen_Previews {
                                                   appMediator: AppMediatorMock(.init()),
                                                   analyticsService: AnalyticsServiceMock(.init()),
                                                   emojiProvider: EmojiProvider(userSettings: userSession.userSettings),
-                                                  linkMetadataProvider: LinkMetadataProvider(),
+                                                  linkMetadataProvider: LinkMetadataProvider(userSession: userSession),
                                                   timelineControllerFactory: TimelineControllerFactoryMock(.init()))
         return .init(room: roomViewModel, timeline: timelineViewModel)
     }
@@ -73,7 +73,7 @@ extension RoomScreen_Previews {
                                                   appMediator: AppMediatorMock(.init()),
                                                   analyticsService: AnalyticsServiceMock(.init()),
                                                   emojiProvider: EmojiProvider(userSettings: userSession.userSettings),
-                                                  linkMetadataProvider: LinkMetadataProvider(),
+                                                  linkMetadataProvider: LinkMetadataProvider(userSession: userSession),
                                                   timelineControllerFactory: TimelineControllerFactoryMock(.init()))
         return .init(room: roomViewModel, timeline: timelineViewModel)
     }
@@ -97,7 +97,7 @@ extension RoomScreen_Previews {
                                                   appMediator: AppMediatorMock(.init()),
                                                   analyticsService: AnalyticsServiceMock(.init()),
                                                   emojiProvider: EmojiProvider(userSettings: .mock()),
-                                                  linkMetadataProvider: LinkMetadataProvider(),
+                                                  linkMetadataProvider: LinkMetadataProvider(userSession: userSession),
                                                   timelineControllerFactory: TimelineControllerFactoryMock(.init()))
         return .init(room: roomViewModel, timeline: timelineViewModel)
     }
@@ -190,7 +190,7 @@ extension RoomScreen_Previews {
                                  canBeRepliedTo: true,
                                  sender: .init(id: RoomMemberProxyMock.mockMe.userID, displayName: "App Review"),
                                  content: .init(body: "Marcus Lee here's the door code: Gate 4512, then the lift. The place: spiral.md/venue",
-                                                formattedBody: AttributedStringBuilder(mentionBuilder: MentionBuilder())
+                                                formattedBody: AttributedStringBuilder(mentionBuilder: MentionBuilder(), permalinkBuilder: .mock)
                                                     .fromHTML(doorCodeHTML))),
             failedFile
         ]

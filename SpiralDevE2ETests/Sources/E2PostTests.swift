@@ -36,9 +36,9 @@ final class E2PostTests: DevE2ETestCase {
         try require(homeAvatar, timeout: 60, "the Chats list after a relaunch")
         try await openLink("spiral:///catalog/dice")
         let room = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@ AND identifier CONTAINS %@",
-                                                                        A11yIdentifiers.roomSelectionScreen.room(""), person.displayName)).firstMatch
+                                                                        A11yIdentifiers.spiralChatPickerScreen.room(""), person.displayName)).firstMatch
         try tap(room, timeout: 30, "the chat picker's row '\(person.displayName)'")
-        try tap(element(A11yIdentifiers.roomSelectionScreen.confirm), "the chat picker's Continue")
+        try tap(element(A11yIdentifiers.spiralChatPickerScreen.confirm), "the chat picker's Continue")
         let title = element(A11yIdentifiers.interactivePostCatalogScreen.currentTitle)
         try require(title, timeout: 30, "the catalogue on Dice")
         XCTAssertTrue(title.label.contains("Dice"), "the page on Dice: the post names itself (question 412, A1)")

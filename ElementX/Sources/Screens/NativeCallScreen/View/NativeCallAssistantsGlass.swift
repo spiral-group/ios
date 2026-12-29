@@ -8,6 +8,7 @@
 // for the one main action; red only for stop or a problem (DESIGN.md). Nothing here is a white card or settings grey.
 
 import Compound
+import MatrixRustSDK
 import SpiralComponents
 import SpiralTokens
 import SwiftUI
@@ -15,18 +16,18 @@ import SwiftUI
 // MARK: - The four buttons
 
 struct NativeCallAssistantDockView: View {
-    let state: NativeCallAssistantDockState
+    let buttons: [SpiralDockButton]
     /// While the assistant is on its way, or on someone else's page, the buttons show and take no taps; unlike a
     /// disabled button they don't fade (1.2, 4.3).
     var isInteractive = true
     /// Question 404: the avatar of the assistant whose recording covers the call, on the covered «Записує».
     var coverBadge: NativeCallSheetAvatar?
-    let onTap: (NativeCallAssistantJob) -> Void
+    let onTap: (SpiralAssistantJob) -> Void
 
     var body: some View {
         SpiralGlassGroup(spacing: CompoundDesignTokens.space3X) {
             HStack(alignment: .top, spacing: 0) {
-                ForEach(state.buttons) { button in
+                ForEach(buttons) { button in
                     NativeCallAssistantJobButton(button: button, isInteractive: isInteractive) { onTap(button.job) }
                         .frame(maxWidth: .infinity)
                 }
@@ -34,9 +35,9 @@ struct NativeCallAssistantDockView: View {
         }
         // Over the glass group, not in it: the group draws its glass above anything its circles carry.
         .overlay(alignment: .topLeading) {
-            if let coverBadge, let column = state.buttons.firstIndex(where: \.isCovered) {
+            if let coverBadge, let column = buttons.firstIndex(where: \.isCovered) {
                 GeometryReader { proxy in
-                    let columnWidth = proxy.size.width / CGFloat(state.buttons.count)
+                    let columnWidth = proxy.size.width / CGFloat(buttons.count)
                     let radius = NativeCallRoundCircle.diameter / 2
                     coverBadge
                         .padding(2)
@@ -50,12 +51,12 @@ struct NativeCallAssistantDockView: View {
         }
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .accessibilityElement(children: .contain)
-        .animation(NativeCallAssistantsMotion.change, value: state)
+        .animation(NativeCallAssistantsMotion.change, value: buttons)
     }
 }
 
 private struct NativeCallAssistantJobButton: View {
-    let button: NativeCallAssistantDockState.Button
+    let button: SpiralDockButton
     let isInteractive: Bool
     let action: () -> Void
 

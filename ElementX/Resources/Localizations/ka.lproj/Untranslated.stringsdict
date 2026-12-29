@@ -446,7 +446,7 @@
 			<string>%1$d წევრი</string>
 		</dict>
 	</dict>
-	<key>screen_agent_detail_verification_banner</key>
+	<key>screen_calls_delete_several_title</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
 		<string>%#@COUNT@</string>
@@ -457,9 +457,25 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>d</string>
 			<key>one</key>
-			<string>%1$d ვერიფიკაციის მოთხოვნა გელოდებათ</string>
+			<string>წაიშალოს %1$d ზარი?</string>
 			<key>other</key>
-			<string>%1$d ვერიფიკაციის მოთხოვნა გელოდებათ</string>
+			<string>წაიშალოს ეს %1$d ზარი?</string>
+		</dict>
+	</dict>
+	<key>screen_invite_people_invited_total</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@COUNT@</string>
+		<key>COUNT</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>მოწვეულია %1$d ადამიანი</string>
+			<key>other</key>
+			<string>მოწვეულია %1$d ადამიანი</string>
 		</dict>
 	</dict>
 </dict>

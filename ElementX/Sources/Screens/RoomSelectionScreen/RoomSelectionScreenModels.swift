@@ -11,41 +11,58 @@ import MatrixRustSDK
 
 enum RoomSelectionScreenViewModelAction {
     case dismiss
-    case confirm(roomID: String)
-}
-
-/// AGENT-PLATFORM (Agents tab polish): why a filtered picker has nothing to
-/// offer, and what to do about it.
-struct RoomSelectionScreenEmptyState: Equatable {
-    let title: String
-    let message: String
+    /// Opens the account's room with the shared text in its composer.
+    case openRoomWithPayload(roomID: String, userID: String)
+    /// Previews the shared media with the chosen account, which the preview then sends to the picked rooms' timelines,
+    /// yielding how many rooms got at least one of the files.
+    case presentMediaUploadPreview(mediaURLs: [URL], mediaSenders: [MediaSenderProtocol], userSession: UserSessionProtocol, continuation: AsyncStream<Int>.Continuation)
+    /// Opens the account's only picked room once it got the shared media.
+    case openRoom(roomID: String, userID: String)
+    /// Shows the account's chats once a share to several rooms went out.
+    case openRoomList(userID: String)
 }
 
 struct RoomSelectionScreenViewState: BindableState {
-    /// AGENT-PLATFORM (decision 111): the confirm button's label.
-    let confirmTitle: String
-    /// AGENT-PLATFORM: shown when the loaded list offers no chat at all.
-    var emptyState: RoomSelectionScreenEmptyState?
+    /// The account the chats are listed from and the share goes out with.
+    var selectedAccount: UserSessionDetails
+    /// The other signed in accounts that can be chosen instead.
+    var otherAccounts: [UserSessionDetails] = []
+    /// Whether the chosen account's chats can't be listed, e.g. they never loaded while offline.
+    var hasRoomListError = false
     var rooms: [RoomSelectionRoom] = []
-    var selectedRoomID: String?
-    /// Whether the room list has been read, so an empty list means none.
-    var isListLoaded = false
+    /// The picked rooms, in the order they were picked.
+    var selectedRooms: [RoomSelectionRoom] = []
+    let maxRoomSelectionCount = 5
     var bindings = RoomSelectionScreenViewStateBindings()
     
-    /// A search that matches nothing keeps the usual blank list.
-    var showsEmptyState: Bool {
-        emptyState != nil && isListLoaded && rooms.isEmpty && bindings.searchQuery.isEmpty
+    var isAtRoomSelectionLimit: Bool {
+        selectedRooms.count >= maxRoomSelectionCount
+    }
+    
+    var isSearching: Bool {
+        !bindings.searchQuery.isEmpty
+    }
+    
+    var showsNoResults: Bool {
+        isSearching && rooms.isEmpty && !hasRoomListError
+    }
+    
+    var showsAccountPicker: Bool {
+        !otherAccounts.isEmpty && !isSearching
     }
 }
 
 struct RoomSelectionScreenViewStateBindings {
     var searchQuery = ""
+    var isAccountPickerExpanded = false
 }
 
 enum RoomSelectionScreenViewAction {
     case cancel
     case confirm
-    case selectRoom(roomID: String)
+    case selectAccount(userID: String)
+    case toggleRoom(roomID: String)
+    case removeRoom(roomID: String)
     case reachedTop
     case reachedBottom
 }

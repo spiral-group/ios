@@ -137,6 +137,8 @@ class QRCodeLoginScreenViewModel: QRCodeLoginScreenViewModelType, QRCodeLoginScr
                 case .finished: break
                 case .failure(.qrCodeError(let error)):
                     handleError(error)
+                case .failure(.accountAlreadyLoggedIn(let userID)):
+                    showAlert(.accountAlreadyLoggedIn(userID: userID))
                 case .failure:
                     handleError(.unknown)
                 }
@@ -352,6 +354,20 @@ class QRCodeLoginScreenViewModel: QRCodeLoginScreenViewModelType, QRCodeLoginScr
             state.state = .error(.deviceAlreadySignedIn)
         case .unknown:
             state.state = .error(.unknown)
+        }
+    }
+    
+    /// Shows an alert for an error common to all authentication flows, restarting the flow behind it.
+    /// QR specific errors are shown as a screen state using ``handleError(_:)`` instead.
+    private func showAlert(_ alertType: QRCodeLoginScreenAlertType) {
+        state.bindings.qrResult = nil
+        state.state = .loginInstructions
+        
+        switch alertType {
+        case .accountAlreadyLoggedIn(let userID):
+            state.bindings.alertInfo = AlertInfo(id: alertType,
+                                                 title: L10n.errorAccountAlreadyLoggedInTitle,
+                                                 message: L10n.Error.accountAlreadyLoggedIn(userID))
         }
     }
     

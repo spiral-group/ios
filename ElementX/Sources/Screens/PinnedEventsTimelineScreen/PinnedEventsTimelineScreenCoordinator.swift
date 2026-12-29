@@ -31,11 +31,13 @@ enum PinnedEventsTimelineScreenCoordinatorAction {
     case displayRoomScreenWithFocussedPin(eventID: String, threadRootEventID: String?)
     // AGENT-PLATFORM (1.0.4, SDK spiral.28): a post's move refused from the pins: the room's banner says so.
     case spiralMovesPaused(SpiralMovesPaused)
+    /// AGENT-PLATFORM (1.0.5): a pin's refused edit, removal or reaction, tapped: Element's resolve sheet.
+    case displayResolveSendFailure(failure: TimelineItemSendFailure.VerifiedUser, resolver: VerifiedUserSendFailureResolver)
 }
 
 final class PinnedEventsTimelineScreenCoordinator: CoordinatorProtocol {
     private let viewModel: PinnedEventsTimelineScreenViewModelProtocol
-    private let timelineViewModel: TimelineViewModelProtocol
+    let timelineViewModel: TimelineViewModelProtocol // AGENT-PLATFORM (1.0.5): was private; a test taps a pin's mark through it
     
     private var cancellables = Set<AnyCancellable>()
     
@@ -94,13 +96,15 @@ final class PinnedEventsTimelineScreenCoordinator: CoordinatorProtocol {
                 actionsSubject.send(.presentLiveLocationViewer(sender: sender, initialLiveLocationShare: initialLiveLocationShare))
             case .spiralMovesPaused(let paused): // AGENT-PLATFORM (1.0.4, SDK spiral.28)
                 actionsSubject.send(.spiralMovesPaused(paused))
+            case .displayResolveSendFailure(let failure, let resolver): // AGENT-PLATFORM (1.0.5): was ignored here
+                actionsSubject.send(.displayResolveSendFailure(failure: failure, resolver: resolver))
             case .viewInRoomTimeline(let eventID, let threadRootEventID):
                 actionsSubject.send(.displayRoomScreenWithFocussedPin(eventID: eventID, threadRootEventID: threadRootEventID))
             // These other actions will not be handled in this view
             // AGENT-PLATFORM (Brief 0066): + .interactivePostPublished, .editInteractivePost.
-            case .displayEmojiPicker, .displayReportContent, .displayCameraPicker, .displayMediaPicker,
+            case .displayExpressionPicker, .displayReportContent, .displayCameraPicker, .displayMediaPicker,
                  .displayDocumentPicker, .displayLocationPicker, .displayNewPollForm, .displayEditPollForm, .displayMediaUploadPreviewScreen,
-                 .displayResolveSendFailure, .displayThread, .composer, .hasScrolled, .displayRoom, .displayMediaDetails, .interactivePostPublished, .editInteractivePost,
+                 .displayThread, .composer, .hasScrolled, .displayRoom, .displayMediaDetails, .interactivePostPublished, .editInteractivePost,
                  .presentCallScreen, .displayAIConsentSettings: // AGENT-PLATFORM (decision 150)
                 // These actions are not handled in this coordinator
                 break

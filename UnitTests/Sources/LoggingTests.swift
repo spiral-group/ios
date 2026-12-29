@@ -165,8 +165,8 @@ final class LoggingTests {
                                                  sender: .init(id: "sender"),
                                                  content: .init(filename: "ImageString",
                                                                 caption: "ImageString",
-                                                                imageInfo: .mockImage,
-                                                                thumbnailInfo: nil))
+                                                                source: .mockImage,
+                                                                imageInfo: .mockImage(withThumbnail: false)))
         let videoMessage = VideoRoomTimelineItem(id: .randomEvent,
                                                  timestamp: .mock,
                                                  isOutgoing: false,
@@ -176,6 +176,7 @@ final class LoggingTests {
                                                  content: .init(filename: "VideoString",
                                                                 caption: "VideoString",
                                                                 videoInfo: .mockVideo,
+                                                                thumbnailSource: nil,
                                                                 thumbnailInfo: nil))
         let fileMessage = FileRoomTimelineItem(id: .randomEvent,
                                                timestamp: .mock,
@@ -341,6 +342,116 @@ final class LoggingTests {
              "console.2.log"])
     }
     
+    /// AGENT-PLATFORM (1.0.5): the files of the retired prefixes go at each start; the new ones and other files stay.
+    @Test
+    func retiredLogFilesAreDeleted() throws {
+        try setupTest(redirectTracingFileWriter: false)
+        let directory = Tracing.logsDirectory
+        let retired = ["console.log", "console.2026-12-20-09.log", "nse.log", "shareextension.1.log", "tests.log",
+                       "spiralapp.2026-12-21-10.log", "spiralnse.2026-12-23-08.log", "spiralshare.log", "spiraltests.log"]
+        // As this version names them, the extension's from before the app's first start too.
+        let kept = [Target.nse, .mainApp, .shareExtension, .tests].map { "\($0.logFilePrefix).2026-12-23-09.log" }
+        for name in retired + kept + ["console.txt"] {
+            try "line".write(to: directory.appending(path: name), atomically: true, encoding: .utf8)
+        }
+
+        #expect(Tracing.deleteRetiredLogFiles(in: directory) == retired.count)
+
+        #expect(Set(Tracing.logFiles.map(\.lastPathComponent)) == Set(kept))
+        #expect(FileManager.default.fileExists(atPath: directory.appending(path: "console.txt").path(percentEncoded: false)))
+        #expect(Tracing.deleteRetiredLogFiles(in: directory) == 0, "nothing is left for the next start")
+    }
+
+    /// AGENT-PLATFORM (1.0.5, SDK spiral.15): an old file that can't be deleted costs none of the new ones, however often the app starts,
+    /// and goes once it can be. There is no mark of a deletion that was done, so none can be missing.
+    @Test
+    func anOldLogFileThatRefusesCostsNoNewOne() throws {
+        try setupTest(redirectTracingFileWriter: false)
+        let directory = Tracing.logsDirectory
+        let refusing = directory.appending(path: "spiralapp.2026-12-22-10.log")
+        // The extension wrote before the app's first start.
+        var since = Set(["\(Target.nse.logFilePrefix).2026-12-23-08.log"])
+        func write(_ names: some Sequence<String>) throws {
+            for name in names {
+                try "line".write(to: directory.appending(path: name), atomically: true, encoding: .utf8)
+            }
+        }
+        try write(since.union([refusing.lastPathComponent, "spiralnse.2026-12-22-11.log", "spiralshare.2026-12-22-12.log"]))
+        try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: refusing.path(percentEncoded: false))
+        defer { try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: refusing.path(percentEncoded: false)) }
+        
+        for start in 9...11 {
+            #expect(Tracing.deleteRetiredLogFiles(in: directory) == (start == 9 ? 2 : 0), "what can go does, at the first start")
+            #expect(Set(Tracing.logFiles.map(\.lastPathComponent)) == since.union([refusing.lastPathComponent]))
+            #expect(Set(Tracing.logFilesToMail.map(\.lastPathComponent)) == since, "the one that stays is never mailed")
+            let new = "\(Target.mainApp.logFilePrefix).2026-12-23-\(start).log"
+            since.insert(new)
+            try write([new])
+        }
+        
+        try FileManager.default.setAttributes([.immutable: false], ofItemAtPath: refusing.path(percentEncoded: false))
+        #expect(Tracing.deleteRetiredLogFiles(in: directory) == 1)
+        #expect(Set(Tracing.logFiles.map(\.lastPathComponent)) == since)
+    }
+
+    /// AGENT-PLATFORM (1.0.5, SDK spiral.15): several at once over one folder, while the extension writes its own file there.
+    @Test
+    func deletingOldLogFilesFromSeveralProcessesAtOnceTakesOnlyThem() throws {
+        try setupTest(redirectTracingFileWriter: false)
+        let directory = Tracing.logsDirectory
+        for hour in 10..<40 {
+            try "line".write(to: directory.appending(path: "spiralapp.2026-12-22-\(hour).log"), atomically: true, encoding: .utf8)
+        }
+        let extensionLog = directory.appending(path: "\(Target.nse.logFilePrefix).2026-12-23-08.log")
+        try Data().write(to: extensionLog)
+        let writer = try FileHandle(forWritingTo: extensionLog)
+        
+        DispatchQueue.concurrentPerform(iterations: 8) { index in
+            if index == 0 {
+                for _ in 0..<200 {
+                    writer.write(Data("line\n".utf8))
+                }
+            } else {
+                Tracing.deleteRetiredLogFiles(in: directory)
+            }
+        }
+        try writer.close()
+        
+        #expect(Tracing.logFiles.map(\.lastPathComponent) == [extensionLog.lastPathComponent])
+        #expect(try String(contentsOf: extensionLog, encoding: .utf8).split(separator: "\n").count == 200)
+    }
+
+    /// AGENT-PLATFORM (1.0.5, SDK spiral.15): the app's own lines go through Rust's scrubber like the SDK's, so `MXLog` needs none.
+    @Test
+    func otherPeopleAreCodesInTheAppsLines() throws {
+        try setupTest()
+        let name = "ann-\(UUID().uuidString.lowercased())"
+        let userID = "@\(name):spiral.md"
+        
+        MXLog.info("Failed retrieving profile for \(userID)")
+        MXLog.error("no answer from https://spiral.md/_matrix/client/v3/profile/%40\(name)%3Aspiral.md/avatar: [\(Optional(userID) as Any)]")
+        MXLog.warning(["_\(userID)_DEVICE_m.call": userID])
+        MXLog.info("The last line")
+        
+        let logFile = try #require(Tracing.logFiles.first)
+        let content = try String(contentsOf: logFile, encoding: .utf8)
+        #expect(content.contains("The last line"))
+        #expect(!content.contains(name))
+        let codes = Set(content.matches(of: /@\[[0-9a-f]{8}\]/).map(\.output))
+        #expect(codes.count == 1, "one person, one code: \(codes)")
+    }
+
+    /// AGENT-PLATFORM (1.0.5): the SDK's writer trims only the files that begin with its prefix, so no new prefix may
+    /// begin with an old one, or with another new one.
+    @Test
+    func newLogFilePrefixesShareNoBeginning() {
+        let prefixes = [Target.mainApp, .nse, .shareExtension, .tests].map(\.logFilePrefix)
+        for prefix in prefixes {
+            #expect(!Tracing.retiredLogFilePrefixes.contains { prefix.hasPrefix($0) || $0.hasPrefix(prefix) }, "\(prefix)")
+            #expect(!prefixes.contains { $0 != prefix && $0.hasPrefix(prefix) }, "\(prefix)")
+        }
+    }
+
     // MARK: - Helpers
     
     /// There is something weird with Rust logging where the file writing handle won't notice that the file it is writing

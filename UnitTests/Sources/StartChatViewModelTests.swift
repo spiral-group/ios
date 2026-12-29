@@ -64,6 +64,23 @@ struct StartChatScreenViewModelTests {
         #expect(viewModel.context.viewState.usersSection.users.map(\.id) == [UserProfile.mockAlice.id, UserProfile.mockBob.id])
     }
     
+    /// A link without a limit has no seats, so nothing counts them under «Invite to Spiral».
+    @Test(arguments: [true, false])
+    func seatsLeft(isUnlimited: Bool) async throws {
+        let service = AgentPlatformServiceMock()
+        service.fetchMyInviteReturnValue = try .success(MyInvite(link: #require(SpiralInviteLink(token: "Qz8Hf72Kd91")), maxUses: 10, used: 3, expiresAt: nil, isUnlimited: isUnlimited))
+        let userSession = UserSessionMock(.init(clientProxy: clientProxy))
+        userSession.agentPlatformService = service
+        let viewModel = StartChatScreenViewModel(userSession: userSession,
+                                                 analytics: AnalyticsServiceMock(.init()),
+                                                 userIndicatorController: UserIndicatorControllerMock(),
+                                                 userDiscoveryService: userDiscoveryService)
+        let deferred = deferFulfillment(viewModel.context.$viewState) { $0.myInvite != nil }
+        try await deferred.fulfill()
+        
+        #expect(viewModel.context.viewState.myInvite?.seatsLeftText == (isUnlimited ? nil : UntranslatedL10n.screenInvitePeopleSeatsLeft(7, 10)))
+    }
+    
     @Test
     func joinRoomByAddress() async throws {
         clientProxy.resolveRoomAliasReturnValue = .success(.init(roomId: "id", servers: []))

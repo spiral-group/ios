@@ -112,7 +112,7 @@ struct SecureBackupLogoutConfirmationScreenViewModelTests {
     
     // AGENT-PLATFORM (decision 187): the button that goes on with the sign-out says «Sign out» in every mode, never
     // upstream's «Remove this device anyway» (no recovery) or «Continue to remove this device» (save the key).
-    @Test(arguments: [SecureBackupLogoutConfirmationScreenViewMode.saveRecoveryKey, .noRecovery,
+    @Test(arguments: [SecureBackupLogoutConfirmationScreenViewMode.confirmationOnly, .saveRecoveryKey, .noRecovery, // AGENT-PLATFORM (1.0.5, Q9)
                       .waitingToStart(hasStalled: false), .waitingToStart(hasStalled: true),
                       .backupOngoing(progress: 0.5), .offline])
     func signOutButtonSaysSignOutInEveryMode(mode: SecureBackupLogoutConfirmationScreenViewMode) {
@@ -121,6 +121,23 @@ struct SecureBackupLogoutConfirmationScreenViewModelTests {
         #expect(state.signOutButtonTitle == UntranslatedL10n.screenSignoutConfirmationDialogSubmitSpiral)
         #expect(state.signOutButtonTitle != L10n.actionSignoutAnyway)
         #expect(state.signOutButtonTitle != L10n.screenSignoutSaveRecoveryKeyActionContinue)
+    }
+    
+    // AGENT-PLATFORM (1.0.5)
+    @Test
+    func theAccountIsNamedAsItsProfileLoads() async throws {
+        #expect(context.viewState.account == nil, "one account on the phone has nothing to tell apart")
+        
+        let profile = CurrentValueSubject<UserProfile, Never>(.init(userID: "@alice:spiral.md"))
+        let viewModel = SecureBackupLogoutConfirmationScreenViewModel(secureBackupController: secureBackupController,
+                                                                      homeserverReachabilityPublisher: reachabilitySubject.asCurrentValuePublisher(),
+                                                                      learnMoreURL: "https://example.org/encryption",
+                                                                      accountPublisher: profile.asCurrentValuePublisher())
+        #expect(viewModel.context.viewState.account?.id == "@alice:spiral.md")
+        
+        let named = deferFulfillment(viewModel.context.observe(\.viewState.account)) { $0?.displayName == "Alice" }
+        profile.send(.init(userID: "@alice:spiral.md", displayName: "Alice"))
+        try await named.fulfill()
     }
     
     @Test
@@ -143,6 +160,36 @@ struct SecureBackupLogoutConfirmationScreenViewModelTests {
         
         // There are no keys to wait for without a recovery key, and the question stays as it is.
         #expect(viewModel.context.viewState.mode == .noRecovery)
+        #expect(secureBackupController.waitForKeyBackupUploadUploadStateSubjectCallsCount == 0)
+    }
+    
+    // AGENT-PLATFORM (1.0.5, Q9): upstream 26.12.3's mode with another verified device, in decision 187's words.
+    @Test
+    func confirmationOnlyLogsOutStraightAway() async throws {
+        let viewModel = SecureBackupLogoutConfirmationScreenViewModel(secureBackupController: secureBackupController,
+                                                                      homeserverReachabilityPublisher: reachabilitySubject.asCurrentValuePublisher(),
+                                                                      learnMoreURL: "https://example.org/encryption",
+                                                                      mode: .confirmationOnly)
+        let viewState = viewModel.context.viewState
+        #expect(viewState.title == UntranslatedL10n.screenSignoutConfirmationDialogTitleSpiral)
+        #expect(viewState.title != L10n.screenSignoutOtherVerifiedDeviceDialogTitle)
+        #expect(viewState.subtitle == UntranslatedL10n.screenSignoutConfirmationDialogContentSpiral)
+        #expect(viewState.icon.keyPath == \.info)
+        #expect(viewState.mode.isInitial)
+        #expect(!viewState.mode.showsCloseButton)
+        
+        let deferred = deferFulfillment(viewModel.actions) { action in
+            if case .logout = action {
+                true
+            } else {
+                false
+            }
+        }
+        viewModel.context.send(viewAction: .logout)
+        try await deferred.fulfill()
+        
+        // Another verified device holds the keys: nothing to wait for, and the question stays as it is.
+        #expect(viewModel.context.viewState.mode == .confirmationOnly)
         #expect(secureBackupController.waitForKeyBackupUploadUploadStateSubjectCallsCount == 0)
     }
     

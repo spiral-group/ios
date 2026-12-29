@@ -42,7 +42,14 @@ enum SecureBackupControllerError: Error {
     
     case failedGeneratingRecoveryKey
     case failedActivatingRecoveryKey
-    case failedConfirmingRecoveryKey
+    // AGENT-PLATFORM (1.0.5): Rust's three answers (`SpiralRecoveryError`) in place of upstream's one, which called a lost
+    // request a wrong key.
+    /// It isn't the account's recovery key.
+    case recoveryKeyRefused
+    /// Nothing is known against the key; the same one can be tried again.
+    case recoveryNotDone
+    /// The key is right, but a secret behind it is of no use here and this device isn't verified. Trying again mends nothing.
+    case recoveredWithoutVerification
     
     case failedUploadingForBackup
 }
@@ -53,6 +60,9 @@ protocol SecureBackupControllerProtocol {
     
     var keyBackupState: CurrentValuePublisher<SecureBackupKeyBackupState, Never> { get }
     
+    /// AGENT-PLATFORM (1.0.5): whether `confirmRecoveryKey` is under way; ``recoveryState`` stays incomplete until its end.
+    var isConfirmingRecoveryKey: CurrentValuePublisher<Bool, Never> { get }
+    
     func enable() async -> Result<Void, SecureBackupControllerError>
     func disable() async -> Result<Void, SecureBackupControllerError>
     
@@ -62,6 +72,7 @@ protocol SecureBackupControllerProtocol {
     func activateRecoveryKey() async -> Result<Void, SecureBackupControllerError>
     /// Generates a recovery key (from the passphrase if given) and activates it straight away.
     func generateRecoveryKey(withPassphrase passphrase: String?) async -> Result<String, SecureBackupControllerError>
+    /// Confirms this device with the account's recovery key, and mends the backup if its own key is of no use.
     func confirmRecoveryKey(_ key: String) async -> Result<Void, SecureBackupControllerError>
     
     /// Checks that the key unlocks the key storage, without otherwise changing the backup the way `confirmRecoveryKey` does.

@@ -116,6 +116,33 @@ nonisolated enum Tracing {
         }
     }
     
+    /// AGENT-PLATFORM (1.0.5): the prefixes of the log files written before (`Target.logFilePrefix`), so they are deleted,
+    /// never mailed. The first four may hold chats' names (SDK spiral.5 stopped that), the others name other people (spiral.15).
+    static let retiredLogFilePrefixes = ["console", "nse", "shareextension", "tests",
+                                         "spiralapp", "spiralnse", "spiralshare", "spiraltests"]
+    
+    /// AGENT-PLATFORM (1.0.5): whether a log file is from before, by its name.
+    static func isRetired(_ logFile: URL) -> Bool {
+        retiredLogFilePrefixes.contains { logFile.lastPathComponent.hasPrefix($0) }
+    }
+
+    /// AGENT-PLATFORM (1.0.5): deletes the `*.log` files whose names begin with a retired prefix, at each start of the
+    /// app. No process of this version writes to them, and nothing is noted down as done, so no new file ever goes with
+    /// them: one that can't be deleted is tried again at the next start. Returns how many were deleted.
+    @discardableResult
+    static func deleteRetiredLogFiles(in directory: URL = logsDirectory) -> Int {
+        let fileManager = FileManager.default
+        let retired = logFiles(in: directory).filter(isRetired)
+        var deleted = 0
+        for url in retired where (try? fileManager.removeItem(at: url)) != nil {
+            deleted += 1
+        }
+        if !retired.isEmpty {
+            MXLog.info("Deleted \(deleted) of \(retired.count) log files with a retired prefix")
+        }
+        return deleted
+    }
+
     /// Delete all log files.
     static func deleteLogFiles(in directory: URL) {
         let fileManager = FileManager.default

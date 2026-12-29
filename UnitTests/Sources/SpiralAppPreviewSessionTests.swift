@@ -145,10 +145,10 @@ struct SpiralAppPreviewSessionTests {
         let session = Self.session()
         let touched = SpiralAppActivation.touched()
 
-        let written = await session.answer(method: SpiralAppCapability.stateSharedWrite.rawValue,
+        let written = await session.answer(method: "state.shared.write",
                                            args: Data(#"{"op":{"incr":{"path":["n"],"by":4}}}"#.utf8),
                                            activation: touched)
-        let read = await session.answer(method: SpiralAppCapability.stateSharedRead.rawValue, args: Data(), activation: touched)
+        let read = await session.answer(method: "state.shared.read", args: Data(), activation: touched)
 
         #expect(written.contains("\"ok\""))
         #expect(read.contains("\"n\""))

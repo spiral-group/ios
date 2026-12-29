@@ -1,4 +1,5 @@
 "NSCameraUsageDescription" = "要進行視訊通話，或拍攝照片或影片並將其作為訊息傳送，Spiral 需要相機權限。";
+"NSContactsUsageDescription" = "Spiral 會顯示你的哪些聯絡人在這裡。它只傳送號碼的雜湊值，絕不會傳送姓名或號碼本身。";
 "NSFaceIDUsageDescription" = "Face ID 用來保護您帳號的存取權限。";
 "NSMicrophoneUsageDescription" = "要進行通話，或錄製並傳送包含音訊的訊息，Spiral 需要麥克風權限。";
 "NSPhotoLibraryUsageDescription" = "這讓您可以將圖片與影片儲存至媒體庫中。";

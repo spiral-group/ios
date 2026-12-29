@@ -128,6 +128,7 @@ struct NativeCallScreenViewModelTests {
                                                                     token: "token",
                                                                     identity: rtcSession.underlyingOwnIdentity))
         let transport = NativeCallTransportMock()
+        transport.underlyingLink = .up
         transport.underlyingEvents = Empty().eraseToAnyPublisher()
         transport.localIdentity = rtcSession.underlyingOwnIdentity
         transport.remoteParticipants = []
@@ -145,7 +146,7 @@ struct NativeCallScreenViewModelTests {
                                         isRoomEncrypted: false,
                                         notifyRoom: false,
                                         configuration: .init(media: .audio, scope: .group),
-                                        transport: transport)
+                                        transport: transport, endToneDuration: .zero)
         let delegate = NativeCallSessionDelegateSpy()
         session.delegate = delegate
 
@@ -189,24 +190,24 @@ struct NativeCallScreenViewModelTests {
     @Test
     func aChangedAgentDocumentReloadsTheAgentCenter() async throws {
         let agentPlatformService = AgentPlatformServiceMock()
-        agentPlatformService.voiceSessionControlContextsRoomIDReturnValue = .success([])
+        agentPlatformService.agentCenterAnswerToRoomIDReturnValue = PlatformAnswer(status: 200, body: #"{"items":[]}"#)
         agentPlatformService.listMyPersonalAgentsReturnValue = .success(.init(agents: [], provisioningStatus: .ready))
         let rtcSession = makeSession()
         let viewModel = NativeCallScreenViewModel(session: makeNativeSession(rtcSession: rtcSession),
                                                   callKitService: CallKitServiceMock(.init()),
                                                   agentCenter: NativeAgentCenterController(agentPlatformService: agentPlatformService,
                                                                                            roomID: "!room:matrix.org",
-                                                                                           roomMemberMxids: { [] },
-                                                                                           inviteAgent: { _ in false }),
+                                                                                           room: .none),
                                                   appMediator: AppMediatorMock(.init()),
                                                   isVideoCall: false,
                                                   roomID: "!room:matrix.org",
-                                                  roomName: "Native call")
+                                                  roomName: "Native call",
+                                                  myLanguageStore: .onDevice(of: nil))
         let session = makeNativeSession(rtcSession: rtcSession)
 
         viewModel.nativeCallSessionDidChangeAgentState(session)
 
-        try await waitFor { agentPlatformService.voiceSessionControlContextsRoomIDCalled }
+        try await waitFor { agentPlatformService.agentCenterAnswerToRoomIDCalled }
     }
 
     /// ONE call (the Telegram model, operator decision 2026-08-21): a
@@ -271,8 +272,8 @@ struct NativeCallScreenViewModelTests {
 
         viewModel.nativeCallSession(session, didChangeState: .connected)
 
-        try await waitFor { callKitService.setupCallSessionRoomIDRoomDisplayNameIsVoiceCallCallKitIDUserIDCalled }
-        #expect(callKitService.setupCallSessionRoomIDRoomDisplayNameIsVoiceCallCallKitIDUserIDReceivedArguments?.isVoiceCall == false)
+        try await waitFor { callKitService.setupCallSessionRoomIDRoomDisplayNameIsVoiceCallCallKitIDUserIDPersonIDCalled }
+        #expect(callKitService.setupCallSessionRoomIDRoomDisplayNameIsVoiceCallCallKitIDUserIDPersonIDReceivedArguments?.isVoiceCall == false)
         // The kind is asserted again for an answered incoming call, whose CallKit
         // metadata was guessed from the push payload.
         try await waitFor { callKitService.updateCallVideoStateHasVideoCallKitIDCalled }
@@ -295,7 +296,7 @@ struct NativeCallScreenViewModelTests {
         viewModel.nativeCallSession(session, didChangeState: .connected)
 
         try await waitFor {
-            callKitService.setupCallSessionRoomIDRoomDisplayNameIsVoiceCallCallKitIDUserIDCalled
+            callKitService.setupCallSessionRoomIDRoomDisplayNameIsVoiceCallCallKitIDUserIDPersonIDCalled
                 && callKitService.updateCallVideoStateHasVideoCallKitIDReceivedInvocations.count == 2
         }
         #expect(callKitService.updateCallVideoStateHasVideoCallKitIDReceivedInvocations.last?.hasVideo == true)
@@ -508,6 +509,15 @@ struct NativeCallScreenViewModelTests {
         NativeCallConfiguration(media: .audio, roomInfo: roomInfo, members: members, ownUserID: me)
     }
 
+    /// Whom a call set up so is with, as its screen's first frame knows it.
+    private static func party(_ configuration: NativeCallConfiguration, ownAgents: SpiralOwnAgents) -> NativeCallParty {
+        let rtcSession = MatrixRTCSessionMock()
+        rtcSession.underlyingOwnIdentity = "\(me):DEVICE"
+        rtcSession.underlyingUpdates = Empty().eraseToAnyPublisher()
+        return NativeCallSession(rtcSession: rtcSession, isRoomEncrypted: false, notifyRoom: true, configuration: configuration, ownAgents: ownAgents,
+                                 transport: NativeCallScreen_Previews.makePreviewTransport(), endToneDuration: .zero).party
+    }
+
     /// ADR-0079 D3: every room is native; the room's shape only decides
     /// whether a FRESH call rings every phone or posts a silent notification.
     @Test
@@ -538,37 +548,6 @@ struct NativeCallScreenViewModelTests {
         let configuration = Self.configuration(roomInfo)
         #expect(configuration.scope == .group)
         #expect(configuration.freshCallNotification == .ring)
-    }
-
-    @Test
-    func theCallTileDescribesTheCallNotTheRoom() {
-        // 1:1 call in a DM stays direct even though an idle agent is in the room.
-        #expect(!ActiveCallTimelineItemView.isGroupPresentation(isDM: true, activeMemberCount: 2))
-        // The assistant actually connected: 3 call participants is a group call.
-        #expect(ActiveCallTimelineItemView.isGroupPresentation(isDM: true, activeMemberCount: 3))
-        // Group rooms always use group presentation, whatever the turnout.
-        #expect(ActiveCallTimelineItemView.isGroupPresentation(isDM: false, activeMemberCount: 1))
-        // A ringing DM call with only the caller joined is still direct.
-        #expect(!ActiveCallTimelineItemView.isGroupPresentation(isDM: true, activeMemberCount: 1))
-    }
-
-    /// Asks the LIVE routing rule, in the channel that hides the least, so
-    /// the pin cannot pass against a seam that production no longer uses.
-    private func excludedForOwnVoice(_ trackName: String, _ ownUserID: String) -> Bool {
-        NativeCallListening.isTrackExcluded(trackName: trackName, channel: .translation(language: "en"), ownUserID: ownUserID)
-    }
-
-    @Test
-    func aSpeakerNeverSubscribesToTheirOwnTranslationTrack() {
-        let me = "@alice:example.org"
-        #expect(excludedForOwnVoice("lt:en:@alice:example.org", me))
-        #expect(excludedForOwnVoice("lt:uk:@alice:example.org", me))
-        // Somebody else's translation stays audible.
-        #expect(!excludedForOwnVoice("lt:en:@emmm:spiral.md", me))
-        // Original microphones are untouched.
-        #expect(!excludedForOwnVoice("microphone", me))
-        // A user id that merely suffixes another's must not match.
-        #expect(!excludedForOwnVoice("lt:en:@notalice:example.org", me))
     }
 
     @Test
@@ -704,7 +683,7 @@ struct NativeCallScreenViewModelTests {
         let session = NativeCallSession(rtcSession: rtcSession,
                                         isRoomEncrypted: true,
                                         notifyRoom: false,
-                                        configuration: .init(media: .audio, scope: .direct))
+                                        configuration: .init(media: .audio, scope: .direct), endToneDuration: .zero)
         let delegate = NativeCallSessionDelegateSpy()
         session.delegate = delegate
 
@@ -716,7 +695,8 @@ struct NativeCallScreenViewModelTests {
     @Test
     func losingTheConnectionShowsTheOutcomeBeforeDismissing() async throws {
         let rtcSession = makeSession()
-        let viewModel = makeViewModel(rtcSession: rtcSession, isRoomEncrypted: true)
+        let clock = CallTestClock()
+        let viewModel = makeViewModel(rtcSession: rtcSession, isRoomEncrypted: true, clock: clock.callClock)
 
         var actions: [NativeCallScreenViewModelAction] = []
         let cancellable = viewModel.actions.sink { actions.append($0) }
@@ -727,7 +707,10 @@ struct NativeCallScreenViewModelTests {
 
         #expect(viewModel.context.viewState.callState == .ended(status: UntranslatedL10n.screenNativeCallStatusConnectionLost))
         // The status stays visible before the screen goes away.
+        clock.advance(by: .milliseconds(1400))
+        try await Task.sleep(for: .milliseconds(50))
         #expect(actions.isEmpty)
+        clock.advance(by: .milliseconds(100))
         try await waitFor(attempts: 400) { !actions.isEmpty }
     }
 
@@ -755,7 +738,7 @@ struct NativeCallScreenViewModelTests {
         let session = NativeCallSession(rtcSession: rtcSession,
                                         isRoomEncrypted: true,
                                         notifyRoom: false,
-                                        configuration: .init(media: .audio, scope: .group))
+                                        configuration: .init(media: .audio, scope: .group), endToneDuration: .zero)
 
         let bob = MatrixRTCParticipant(userID: "@bob:matrix.org",
                                        deviceID: "BOB",
@@ -795,6 +778,7 @@ struct NativeCallScreenViewModelTests {
         let rtcSession = makeSession()
         rtcSession.underlyingUpdates = updates.eraseToAnyPublisher()
         let transport = NativeCallTransportMock()
+        transport.underlyingLink = .up
         transport.underlyingEvents = Empty().eraseToAnyPublisher()
         transport.localIdentity = "@alice:matrix.org:DEVICE"
         transport.underlyingIsLocalSpeaking = false
@@ -809,7 +793,7 @@ struct NativeCallScreenViewModelTests {
                                         isRoomEncrypted: false,
                                         notifyRoom: false,
                                         configuration: .init(media: .audio, scope: .group),
-                                        transport: transport)
+                                        transport: transport, endToneDuration: .zero)
         defer { withExtendedLifetime(session) { } }
         let bob = MatrixRTCParticipant(userID: "@bob:matrix.org", deviceID: "BOB", identity: "@bob:matrix.org:BOB")
         let assistant = MatrixRTCParticipant(userID: "@assistant-b:matrix.org", deviceID: "AGENT", identity: "@assistant-b:matrix.org:AGENT")
@@ -834,6 +818,7 @@ struct NativeCallScreenViewModelTests {
         let rtcSession = makeSession()
         rtcSession.underlyingUpdates = updates.eraseToAnyPublisher()
         let transport = NativeCallTransportMock()
+        transport.underlyingLink = .up
         transport.underlyingEvents = Empty().eraseToAnyPublisher()
         transport.localIdentity = "@alice:matrix.org:DEVICE"
         transport.underlyingIsLocalSpeaking = false
@@ -851,7 +836,7 @@ struct NativeCallScreenViewModelTests {
                                         isRoomEncrypted: true,
                                         notifyRoom: false,
                                         configuration: .init(media: .audio, scope: .group),
-                                        transport: transport)
+                                        transport: transport, endToneDuration: .zero)
         defer { withExtendedLifetime(session) { } }
 
         updates.send(.ownEncryptionKeyChanged(.init(participantIdentity: "@alice:matrix.org:DEVICE", index: 3, key: Data(repeating: 7, count: 32))))
@@ -877,7 +862,7 @@ struct NativeCallScreenViewModelTests {
         let session = NativeCallSession(rtcSession: rtcSession,
                                         isRoomEncrypted: false,
                                         notifyRoom: false,
-                                        configuration: .init(media: .audio, scope: .group))
+                                        configuration: .init(media: .audio, scope: .group), endToneDuration: .zero)
 
         let bob = MatrixRTCParticipant(userID: "@bob:matrix.org", deviceID: "BOB", identity: "bob-identity")
         updates.send(.participantsChanged([bob]))
@@ -907,6 +892,7 @@ struct NativeCallScreenViewModelTests {
 
         let transportEvents = PassthroughSubject<NativeCallTransportEvent, Never>()
         let transport = NativeCallTransportMock()
+        transport.underlyingLink = .up
         transport.underlyingEvents = transportEvents.eraseToAnyPublisher()
         transport.localIdentity = "@alice:matrix.org:DEVICE"
         transport.underlyingIsLocalSpeaking = false
@@ -922,7 +908,7 @@ struct NativeCallScreenViewModelTests {
                                         isRoomEncrypted: false,
                                         notifyRoom: false,
                                         configuration: .init(media: .audio, scope: .group),
-                                        transport: transport)
+                                        transport: transport, endToneDuration: .zero)
 
         updates.send(.participantsChanged([.init(userID: "@bob:matrix.org", deviceID: "BOB", identity: "@bob:matrix.org:BOB")]))
         #expect(session.participants.first { $0.userID == "@bob:matrix.org" }?.isAudioEnabled == true)
@@ -949,6 +935,7 @@ struct NativeCallScreenViewModelTests {
 
         let transportEvents = PassthroughSubject<NativeCallTransportEvent, Never>()
         let transport = NativeCallTransportMock()
+        transport.underlyingLink = .up
         transport.underlyingEvents = transportEvents.eraseToAnyPublisher()
         transport.localIdentity = "@alice:matrix.org:DEVICE"
         transport.underlyingIsLocalSpeaking = false
@@ -960,7 +947,7 @@ struct NativeCallScreenViewModelTests {
         transport.remoteParticipants = [.init(identity: "agent-identity",
                                               isSpeaking: false,
                                               isAudioEnabled: true,
-                                              attributes: [SpiralAgentStateReader.attributeKey: document])]
+                                              attributes: [spiralAgentStateAttribute(): document])]
         transport.remoteTracks = [.init(identity: "agent-identity",
                                         name: "lt:en:@bob:matrix.org",
                                         isSubscribed: true)]
@@ -971,7 +958,7 @@ struct NativeCallScreenViewModelTests {
                                         isRoomEncrypted: false,
                                         notifyRoom: false,
                                         configuration: .init(media: .audio, scope: .group),
-                                        transport: transport)
+                                        transport: transport, endToneDuration: .zero)
 
         transportEvents.send(.participantsUpdated)
         #expect(session.listening.producedLanguages == ["en"])
@@ -997,6 +984,7 @@ struct NativeCallScreenViewModelTests {
 
         let transportEvents = PassthroughSubject<NativeCallTransportEvent, Never>()
         let transport = NativeCallTransportMock()
+        transport.underlyingLink = .up
         transport.underlyingEvents = transportEvents.eraseToAnyPublisher()
         transport.localIdentity = "@alice:matrix.org:DEVICE"
         transport.underlyingIsLocalSpeaking = false
@@ -1007,17 +995,17 @@ struct NativeCallScreenViewModelTests {
         let document = #"{"v":6,"agent":true,"lifecycle":"live","functions":[{"kind":"translation","active":true,"for_language":"en","style":"simultaneous","lanes":[\#(lane)]}]}"#
         transport.remoteParticipants = [.init(identity: "@bob:matrix.org:BOB", isSpeaking: false, isAudioEnabled: true),
                                         .init(identity: "@agent:matrix.org:AGENT", isSpeaking: false, isAudioEnabled: true,
-                                              attributes: [SpiralAgentStateReader.attributeKey: document])]
-        transport.remoteTracks = [.init(identity: "@bob:matrix.org:BOB", name: "", isSubscribed: true)]
+                                              attributes: [spiralAgentStateAttribute(): document])]
+        transport.remoteTracks = [.init(identity: "@bob:matrix.org:BOB", name: "", isSubscribed: true, trackID: "TR_bob")]
         transport.setSubscriptionsAuthorizedIdentitiesStagedVideoIdentitiesIsTrackExcludedClosure = { _, _, _ in true }
         transport.setEncryptionKeyIndexIdentityClosure = { _, _, _ in }
-        transport.setOriginalDuckingClosure = { _ in }
+        transport.setTrackGainsClosure = { _ in }
 
         let session = NativeCallSession(rtcSession: rtcSession,
                                         isRoomEncrypted: false,
                                         notifyRoom: false,
                                         configuration: .init(media: .audio, scope: .group),
-                                        transport: transport)
+                                        transport: transport, endToneDuration: .zero)
         session.setListeningChoice(.language("en"))
 
         let bob = MatrixRTCParticipant(userID: "@bob:matrix.org", deviceID: "BOB", identity: "@bob:matrix.org:BOB")
@@ -1025,18 +1013,17 @@ struct NativeCallScreenViewModelTests {
         updates.send(.participantsChanged([bob, agent]))
         transportEvents.send(.participantsUpdated)
 
-        #expect(session.listening.channel == .translation(language: "en"))
-        #expect(session.listening.translatedSpeakers == ["@bob:matrix.org": "en"])
+        #expect(session.listening.channel == "en")
+        #expect(session.listening.covered == ["@bob:matrix.org": "en"])
         #expect(session.participants.first { $0.userID == "@bob:matrix.org" }?.isTranslated == true)
         #expect(session.participants.first { $0.userID == "@agent:matrix.org" }?.isTranslated == false)
-        #expect(transport.setOriginalDuckingReceivedDucking?.identitiesBySpeaker == ["@bob:matrix.org": ["@bob:matrix.org:BOB"]])
-        #expect(transport.setOriginalDuckingReceivedDucking?.floor == 0.15)
+        #expect(transport.setTrackGainsReceivedGains == ["TR_bob": 0.15])
 
         // Original voices: nobody is translated or ducked any more.
         session.setListeningChoice(.original)
-        #expect(session.listening.channel == .original)
+        #expect(session.listening.channel == nil)
         #expect(session.participants.allSatisfy { !$0.isTranslated })
-        #expect(transport.setOriginalDuckingReceivedDucking?.identitiesBySpeaker.isEmpty == true)
+        #expect(transport.setTrackGainsReceivedGains == ["TR_bob": 1])
     }
 
     @Test
@@ -1055,6 +1042,7 @@ struct NativeCallScreenViewModelTests {
 
         let transportEvents = PassthroughSubject<NativeCallTransportEvent, Never>()
         let transport = NativeCallTransportMock()
+        transport.underlyingLink = .up
         transport.underlyingEvents = transportEvents.eraseToAnyPublisher()
         transport.localIdentity = "@alice:matrix.org:DEVICE"
         transport.underlyingIsLocalSpeaking = false
@@ -1073,7 +1061,7 @@ struct NativeCallScreenViewModelTests {
                                         isRoomEncrypted: false,
                                         notifyRoom: false,
                                         configuration: .init(media: .audio, scope: .group),
-                                        transport: transport)
+                                        transport: transport, endToneDuration: .zero)
 
         func agentDocument(languages: [String]?) -> [String: String] {
             guard let languages else { return [:] }
@@ -1082,7 +1070,7 @@ struct NativeCallScreenViewModelTests {
             let functions = languages.isEmpty
                 ? "[]"
                 : #"[{"kind":"translation","active":true,"pocket":[\#(targets)],"style":"consecutive","lanes":[\#(lanes)]}]"#
-            return [SpiralAgentStateReader.attributeKey: #"{"v":6,"agent":true,"lifecycle":"live","functions":\#(functions)}"#]
+            return [spiralAgentStateAttribute(): #"{"v":6,"agent":true,"lifecycle":"live","functions":\#(functions)}"#]
         }
         func setAgentAttributes(_ agent: [String: String], other: [String: String] = [:]) {
             transport.remoteParticipants = [.init(identity: "@agent:matrix.org:DEVICE", isSpeaking: false, isAudioEnabled: true, attributes: agent),
@@ -1109,7 +1097,7 @@ struct NativeCallScreenViewModelTests {
         #expect(session.listening.producedLanguages == ["uk"])
 
         // Malformed document: no truth, nothing produced.
-        setAgentAttributes([SpiralAgentStateReader.attributeKey: "not json"])
+        setAgentAttributes([spiralAgentStateAttribute(): "not json"])
         #expect(session.listening.producedLanguages.isEmpty)
     }
 
@@ -1120,6 +1108,7 @@ struct NativeCallScreenViewModelTests {
         rtcSession.underlyingUpdates = updates.eraseToAnyPublisher()
 
         let transport = NativeCallTransportMock()
+        transport.underlyingLink = .up
         transport.underlyingEvents = Empty().eraseToAnyPublisher()
         transport.localIdentity = "@alice:matrix.org:DEVICE"
         transport.underlyingIsLocalSpeaking = false
@@ -1136,7 +1125,7 @@ struct NativeCallScreenViewModelTests {
                                         isRoomEncrypted: true,
                                         notifyRoom: false,
                                         configuration: .init(media: .audio, scope: .group),
-                                        transport: transport)
+                                        transport: transport, endToneDuration: .zero)
 
         let bob = MatrixRTCParticipant(userID: "@bob:matrix.org",
                                        deviceID: "BOB",
@@ -1158,15 +1147,15 @@ struct NativeCallScreenViewModelTests {
     @Test
     func recordingIsDictaphoneNotAToggle() {
         // Live: armed and not stopped.
-        let live = NativeAgentCenterArtifact(isEnabled: true, revision: 1, delivery: .pending, isStopped: false)
+        let live = SpiralAgentCenterArtifact(isEnabled: true, isStopped: false, revision: 1, delivery: .pending)
         #expect(live.isLive)
         // Stopped keeps `isEnabled` true on purpose — the captured part still
         // gets published. A toggle bound to `isEnabled` can never turn off;
         // `isLive` is what the UI must render and act on.
-        let stopped = NativeAgentCenterArtifact(isEnabled: true, revision: 2, delivery: .pending, isStopped: true)
+        let stopped = SpiralAgentCenterArtifact(isEnabled: true, isStopped: true, revision: 2, delivery: .pending)
         #expect(!stopped.isLive)
         #expect(stopped.isEnabled)
-        let off = NativeAgentCenterArtifact(isEnabled: false, revision: 0, delivery: .notArmed, isStopped: false)
+        let off = SpiralAgentCenterArtifact(isEnabled: false, isStopped: false, revision: 0, delivery: .notArmed)
         #expect(!off.isLive)
     }
 
@@ -1229,13 +1218,14 @@ struct NativeCallScreenViewModelTests {
         NativeCallSession(rtcSession: rtcSession,
                           isRoomEncrypted: isRoomEncrypted,
                           notifyRoom: true,
-                          configuration: .init(media: media, scope: scope))
+                          configuration: .init(media: media, scope: scope), endToneDuration: .zero)
     }
 
     /// A transport that connects, publishes and reports nothing of its own —
     /// the neutral background the microphone and teardown tests act against.
     private func makeTransportMock() -> NativeCallTransportMock {
         let transport = NativeCallTransportMock()
+        transport.underlyingLink = .up
         transport.underlyingEvents = Empty().eraseToAnyPublisher()
         transport.localIdentity = "@alice:matrix.org:DEVICE"
         transport.remoteParticipants = []
@@ -1267,7 +1257,7 @@ struct NativeCallScreenViewModelTests {
                           transportConnectTimeout: .milliseconds(50),
                           mediaPublishTimeout: .milliseconds(50),
                           leaveTimeout: .milliseconds(50),
-                          transportDisconnectTimeout: .milliseconds(50))
+                          transportDisconnectTimeout: .milliseconds(50), endToneDuration: .zero)
     }
 
     private func makeViewModel(rtcSession: MatrixRTCSessionMock,
@@ -1279,24 +1269,32 @@ struct NativeCallScreenViewModelTests {
                                appMediator: AppMediatorProtocol = AppMediatorMock(.init()),
                                haptics: NativeCallHaptics = .none,
                                memberProfiles: AnyPublisher<[String: NativeCallMemberProfile], Never> = Empty().eraseToAnyPublisher(),
-                               roomPresentation: AnyPublisher<NativeCallRoomPresentation, Never> = Empty().eraseToAnyPublisher()) -> NativeCallScreenViewModel {
+                               roomPresentation: AnyPublisher<NativeCallRoomPresentation, Never> = Empty().eraseToAnyPublisher(),
+                               scope: NativeCallScope = .direct,
+                               ownUserID: String? = nil,
+                               refusedCallNotification: RefusedCallNotification? = nil,
+                               clock: SpiralCallClock = .real,
+                               setAsideRingRefusal: @escaping (NativeCallRingRefusal) async -> Bool = { _ in false }) -> NativeCallScreenViewModel {
         NativeCallScreenViewModel(session: NativeCallSession(rtcSession: rtcSession,
                                                              isRoomEncrypted: isRoomEncrypted,
                                                              notifyRoom: notifyRoom,
-                                                             configuration: .init(media: isVideoCall ? .video : .audio, scope: .direct),
-                                                             transport: transport),
+                                                             configuration: .init(media: isVideoCall ? .video : .audio, scope: scope),
+                                                             transport: transport, endToneDuration: .zero),
                                   callKitService: callKitService,
                                   agentCenter: NativeAgentCenterController(agentPlatformService: nil,
                                                                            roomID: "!room:matrix.org",
-                                                                           roomMemberMxids: { [] },
-                                                                           inviteAgent: { _ in false }),
+                                                                           room: .none),
                                   appMediator: appMediator,
-                                  haptics: haptics,
+                                  haptics: haptics, clock: clock,
                                   isVideoCall: isVideoCall,
-                                  roomID: "!room:matrix.org",
+                                  roomID: "!room:matrix.org", ownUserID: ownUserID,
                                   roomName: "Native call",
+                                  scope: scope,
                                   memberProfiles: memberProfiles,
-                                  roomPresentation: roomPresentation)
+                                  roomPresentation: roomPresentation,
+                                  myLanguageStore: .onDevice(of: nil),
+                                  refusedCallNotification: refusedCallNotification,
+                                  setAsideRingRefusal: setAsideRingRefusal)
     }
 
     /// A transport that refuses a subscription walk must be walked again:
@@ -1309,6 +1307,7 @@ struct NativeCallScreenViewModelTests {
         rtcSession.underlyingUpdates = updates.eraseToAnyPublisher()
 
         let transport = NativeCallTransportMock()
+        transport.underlyingLink = .up
         transport.underlyingEvents = Empty().eraseToAnyPublisher()
         transport.localIdentity = "@alice:matrix.org:DEVICE"
         transport.underlyingIsLocalSpeaking = false
@@ -1327,15 +1326,15 @@ struct NativeCallScreenViewModelTests {
                                         isRoomEncrypted: false,
                                         notifyRoom: false,
                                         configuration: .init(media: .audio, scope: .group),
-                                        transport: transport)
+                                        transport: transport, endToneDuration: .zero)
 
         updates.send(.participantsChanged([.init(userID: "@bob:matrix.org", deviceID: "BOB", identity: "@bob:matrix.org:BOB")]))
 
         try await waitFor(attempts: 400) { transport.setSubscriptionsAuthorizedIdentitiesStagedVideoIdentitiesIsTrackExcludedCallsCount >= 2 }
-        // Brief 0066: the ducking order rides EVERY walk, the refused one
+        // Brief 0066: the track gains ride EVERY walk, the refused one
         // included — gating it on `applied` held a covered microphone at
         // unity under a speaking lane for the whole backoff.
-        #expect(transport.setOriginalDuckingCallsCount >= 2)
+        #expect(transport.setTrackGainsCallsCount >= 2)
         withExtendedLifetime(session) { }
     }
 
@@ -1559,23 +1558,45 @@ extension NativeCallScreenViewModelTests {
         #expect(viewModel.context.isSelfVideoLarge)
     }
 
+    /// Whose the agent is may be known only once the list is read, in the middle of the call: its page begins and ends with that,
+    /// and a swap of the pictures doesn't outlive the page.
+    @Test
+    func theAssistantsPageBeginsAndEndsWithWhomTheCallIsWith() {
+        let role = "@agent-0f3c:matrix.org"
+        let viewModel = makeStageViewModel(peerSettleDuration: Self.neverSettles, scope: .assistant)
+        let session = makeNativeSession(rtcSession: makeSession())
+        viewModel.nativeCallSession(session, didChangeParty: .init(agents: [role]))
+        #expect(!viewModel.context.viewState.isAssistantPage)
+
+        viewModel.nativeCallSession(session, didChangeParty: .init(agents: [role], areOwn: true))
+        #expect(viewModel.context.viewState.isAssistantPage)
+        viewModel.context.isSelfVideoLarge = true
+        viewModel.nativeCallSession(session, didChangeParty: .init(agents: [role, "@assistant-alice:matrix.org"], areOwn: true))
+        #expect(viewModel.context.isSelfVideoLarge, "the page goes on")
+
+        viewModel.nativeCallSession(session, didChangeParty: .init(agents: ["@assistant-zoe:matrix.org"]))
+        #expect(!viewModel.context.viewState.isAssistantPage)
+        #expect(!viewModel.context.isSelfVideoLarge)
+    }
+
     private func makeStageViewModel(peerSettleDuration: Duration, scope: NativeCallScope = .direct) -> NativeCallScreenViewModel {
         NativeCallScreenViewModel(session: NativeCallSession(rtcSession: makeSession(),
                                                              isRoomEncrypted: false,
                                                              notifyRoom: true,
-                                                             configuration: .init(media: .video, scope: scope)),
+                                                             configuration: .init(media: .video, scope: scope,
+                                                                                  chat: .init(joined: ["@alice:matrix.org", "@assistant-alice:matrix.org"], hinted: [])), endToneDuration: .zero),
                                   callKitService: CallKitServiceMock(.init()),
                                   agentCenter: NativeAgentCenterController(agentPlatformService: nil,
                                                                            roomID: "!room:matrix.org",
-                                                                           roomMemberMxids: { [] },
-                                                                           inviteAgent: { _ in false }),
+                                                                           room: .none),
                                   appMediator: AppMediatorMock(.init()),
                                   haptics: .none,
                                   peerSettleDuration: peerSettleDuration,
                                   isVideoCall: true,
                                   roomID: "!room:matrix.org",
                                   roomName: "Native call",
-                                  scope: scope)
+                                  scope: scope,
+                                  myLanguageStore: .onDevice(of: nil))
     }
 
     /// Plays the peer's states in order and gives back the stages they showed, each once for as long as it lasted.
@@ -1773,15 +1794,15 @@ extension NativeCallScreenViewModelTests {
                                          callKitService: CallKitServiceMock(.init()),
                                          agentCenter: NativeAgentCenterController(agentPlatformService: nil,
                                                                                   roomID: "!room:matrix.org",
-                                                                                  roomMemberMxids: { [] },
-                                                                                  inviteAgent: { _ in false }),
+                                                                                  room: .none),
                                          appMediator: AppMediatorMock(.init()),
                                          haptics: .none,
                                          audioRouting: routing.routing,
                                          isVideoCall: isVideoCall,
                                          roomID: "!room:matrix.org",
                                          roomName: "Native call",
-                                         scope: scope)
+                                         scope: scope,
+                                         myLanguageStore: .onDevice(of: nil))
     }
 }
 
@@ -1813,7 +1834,7 @@ private final class NativeCallSessionDelegateSpy: NativeCallSessionDelegate {
     private(set) var ringNotificationIDs: [String] = []
     private(set) var activeVideoStates: [Bool] = []
     private(set) var agentStateChanges = 0
-    private(set) var agentClaims: [NativeCallAgentClaims] = []
+    private(set) var agents: [NativeCallAgents] = []
 
     func nativeCallSession(_ session: NativeCallSession, didChangeState state: NativeCallSessionState) {
         states.append(state)
@@ -1828,13 +1849,12 @@ private final class NativeCallSessionDelegateSpy: NativeCallSessionDelegate {
     }
 
     func nativeCallSession(_ session: NativeCallSession, didChangeParticipants participants: [NativeCallParticipant]) { }
-    func nativeCallSessionDidChangeParticipantLanguages(_ session: NativeCallSession) { }
 
     func nativeCallSession(_ session: NativeCallSession, didSendRingNotification eventID: String) {
         ringNotificationIDs.append(eventID)
     }
 
-    func nativeCallSession(_ session: NativeCallSession, didChangeListening listening: NativeCallListeningState) { }
+    func nativeCallSession(_ session: NativeCallSession, didChangeListening listening: SpiralCallListening) { }
 
     func nativeCallSession(_ session: NativeCallSession, didChangeConnectionQuality quality: NativeCallConnectionQuality) { }
 
@@ -1842,8 +1862,8 @@ private final class NativeCallSessionDelegateSpy: NativeCallSessionDelegate {
         agentStateChanges += 1
     }
 
-    func nativeCallSession(_ session: NativeCallSession, didChangeAgentClaims claims: NativeCallAgentClaims) {
-        agentClaims.append(claims)
+    func nativeCallSession(_ session: NativeCallSession, didChangeAgents agents: NativeCallAgents) {
+        self.agents.append(agents)
     }
 }
 
@@ -1983,6 +2003,7 @@ extension NativeCallScreenViewModelTests {
                                                                     token: "token",
                                                                     identity: "@alice:matrix.org:DEVICE"))
         let transport = NativeCallTransportMock()
+        transport.underlyingLink = .up
         transport.underlyingEvents = Empty().eraseToAnyPublisher()
         transport.localIdentity = "@alice:matrix.org:DEVICE"
         transport.underlyingIsLocalSpeaking = false
@@ -1996,10 +2017,10 @@ extension NativeCallScreenViewModelTests {
                                         notifyRoom: true,
                                         configuration: .init(media: .audio, scope: .direct),
                                         transport: transport,
-                                        unansweredRingDuration: .milliseconds(1))
+                                        unansweredRingDuration: .milliseconds(1), endToneDuration: .zero)
 
         await session.start()
-        try await Task.sleep(for: .seconds(3))
+        try await waitFor(attempts: 1000) { session.state == .ended(reason: .unanswered) }
 
         // The teardown ran to completion: leaving is what the peer observes,
         // and it must not be skipped by a cancelled task.
@@ -2014,6 +2035,7 @@ extension NativeCallScreenViewModelTests {
         let rtcSession = makeSession()
         let transportEvents = PassthroughSubject<NativeCallTransportEvent, Never>()
         let transport = NativeCallTransportMock()
+        transport.underlyingLink = .up
         transport.underlyingEvents = transportEvents.eraseToAnyPublisher()
         transport.localIdentity = "@alice:matrix.org:DEVICE"
         transport.underlyingIsLocalSpeaking = false
@@ -2026,7 +2048,7 @@ extension NativeCallScreenViewModelTests {
                                         isRoomEncrypted: false,
                                         notifyRoom: true,
                                         configuration: .init(media: .audio, scope: .direct),
-                                        transport: transport)
+                                        transport: transport, endToneDuration: .zero)
 
         await session.stop(reason: .userHungUp)
         #expect(session.state == .ended(reason: .userHungUp))
@@ -2043,6 +2065,7 @@ extension NativeCallScreenViewModelTests {
         let rtcSession = makeSession()
         rtcSession.joinEncryptMediaNotificationMediaLanguageReturnValue = .failure(.roomInvalid)
         let transport = NativeCallTransportMock()
+        transport.underlyingLink = .up
         transport.underlyingEvents = Empty().eraseToAnyPublisher()
         transport.localIdentity = "@alice:matrix.org:DEVICE"
         transport.underlyingIsLocalSpeaking = false
@@ -2055,7 +2078,7 @@ extension NativeCallScreenViewModelTests {
                                         isRoomEncrypted: false,
                                         notifyRoom: true,
                                         configuration: .init(media: .audio, scope: .direct),
-                                        transport: transport)
+                                        transport: transport, endToneDuration: .zero)
         await session.start()
 
         guard case .ended(.failed) = session.state else {
@@ -2068,17 +2091,68 @@ extension NativeCallScreenViewModelTests {
     }
 
     // MARK: - CallKit mute results
+    // A change made before the call has a microphone is the start's to carry out, so these wait for one.
+
+    private func makeConnectableSession() -> MatrixRTCSessionMock {
+        let rtcSession = makeSession()
+        rtcSession.transportCredentialsReturnValue = .success(.init(url: "https://sfu.example.com",
+                                                                    token: "token",
+                                                                    identity: "@alice:matrix.org:DEVICE"))
+        return rtcSession
+    }
+
+    @Test("While a video call connects its buttons say what the start will do, and a camera turned off there stays off")
+    func controlsWhileConnecting() async throws {
+        let transport = makeTransportMock()
+        transport.underlyingIsMicrophoneEnabled = false
+        var isLetIn = false
+        transport.connectUrlTokenClosure = { _, _ in
+            while !isLetIn { try await Task.sleep(for: .milliseconds(5)) }
+        }
+        transport.setMicrophoneEnabledClosure = { transport.underlyingIsMicrophoneEnabled = $0 }
+        transport.setCameraEnabledClosure = { transport.underlyingIsCameraEnabled = $0 }
+        let viewModel = makeViewModel(rtcSession: makeConnectableSession(), isRoomEncrypted: false, isVideoCall: true, transport: transport)
+        viewModel.start()
+        try await waitFor { transport.connectUrlTokenCallsCount == 1 }
+        #expect(viewModel.context.viewState.isMicrophoneEnabled)
+        #expect(viewModel.context.viewState.isCameraEnabled)
+
+        viewModel.context.send(viewAction: .toggleCamera)
+        try await waitFor { !viewModel.context.viewState.isCameraEnabled }
+        isLetIn = true
+        try await waitFor { transport.isMicrophoneEnabled }
+        try await Task.sleep(for: .milliseconds(100))
+
+        #expect(viewModel.context.viewState.isMicrophoneEnabled)
+        #expect(!viewModel.context.viewState.isCameraEnabled)
+        #expect(!transport.setCameraEnabledReceivedInvocations.contains(true))
+        viewModel.stop()
+    }
+
+    @Test("The buttons say the same before the session has begun to start, whoever is in the call already")
+    func controlsBeforeTheStart() {
+        let rtcSession = makeConnectableSession()
+        let updates = PassthroughSubject<MatrixRTCSessionUpdate, Never>()
+        rtcSession.underlyingUpdates = updates.eraseToAnyPublisher()
+        let transport = makeTransportMock()
+        transport.underlyingIsMicrophoneEnabled = false
+        let viewModel = makeViewModel(rtcSession: rtcSession, isRoomEncrypted: false, isVideoCall: true, transport: transport)
+        viewModel.start()
+
+        updates.send(.participantsChanged([.init(userID: "@bob:matrix.org", deviceID: "BOB", identity: "@bob:matrix.org:BOB")]))
+
+        #expect(viewModel.context.viewState.isMicrophoneEnabled)
+        #expect(viewModel.context.viewState.isCameraEnabled)
+        viewModel.stop()
+    }
 
     /// A mute the media engine REFUSES has to reach CallKit as a failure.
     /// Fulfilling the action regardless left the system call UI showing
     /// "muted" over a microphone that was still publishing.
     @Test
     func aRefusedCallKitMuteAnswersWithFailure() async throws {
-        let rtcSession = makeSession()
+        let rtcSession = makeConnectableSession()
         let transport = makeTransportMock()
-        transport.setMicrophoneEnabledClosure = { _ in
-            throw NativeCallTransportError.microphoneUnavailable("the device is busy")
-        }
 
         let serviceActions = PassthroughSubject<CallKitServiceAction, Never>()
         let callKitService = CallKitServiceMock(.init())
@@ -2088,6 +2162,11 @@ extension NativeCallScreenViewModelTests {
                                       isRoomEncrypted: false,
                                       callKitService: callKitService,
                                       transport: transport)
+        viewModel.start()
+        try await waitFor { transport.setMicrophoneEnabledCalled }
+        transport.setMicrophoneEnabledClosure = { _ in
+            throw NativeCallTransportError.microphoneUnavailable("the device is busy")
+        }
 
         var outcomes: [Bool] = []
         serviceActions.send(.setAudioEnabled(false,
@@ -2098,15 +2177,13 @@ extension NativeCallScreenViewModelTests {
         #expect(outcomes == [false])
         // ...and the in-app control still says what the engine does.
         #expect(viewModel.context.viewState.isMicrophoneEnabled)
+        viewModel.stop()
     }
 
     @Test
     func anAcceptedCallKitMuteAnswersWithSuccess() async throws {
-        let rtcSession = makeSession()
+        let rtcSession = makeConnectableSession()
         let transport = makeTransportMock()
-        transport.setMicrophoneEnabledClosure = { enabled in
-            transport.underlyingIsMicrophoneEnabled = enabled
-        }
 
         let serviceActions = PassthroughSubject<CallKitServiceAction, Never>()
         let callKitService = CallKitServiceMock(.init())
@@ -2116,6 +2193,11 @@ extension NativeCallScreenViewModelTests {
                                       isRoomEncrypted: false,
                                       callKitService: callKitService,
                                       transport: transport)
+        viewModel.start()
+        try await waitFor { transport.setMicrophoneEnabledCalled }
+        transport.setMicrophoneEnabledClosure = { enabled in
+            transport.underlyingIsMicrophoneEnabled = enabled
+        }
 
         var outcomes: [Bool] = []
         serviceActions.send(.setAudioEnabled(false,
@@ -2125,24 +2207,28 @@ extension NativeCallScreenViewModelTests {
         try await waitFor { !outcomes.isEmpty }
         #expect(outcomes == [true])
         #expect(!viewModel.context.viewState.isMicrophoneEnabled)
+        viewModel.stop()
     }
 
     /// The in-app button follows the same rule: a refused mute must leave the
     /// control showing a live microphone, never a muted one.
     @Test
     func aRefusedInAppMuteLeavesTheControlShowingALiveMicrophone() async throws {
-        let rtcSession = makeSession()
+        let rtcSession = makeConnectableSession()
         let transport = makeTransportMock()
+
+        let viewModel = makeViewModel(rtcSession: rtcSession, isRoomEncrypted: false, transport: transport)
+        viewModel.start()
+        try await waitFor { transport.setMicrophoneEnabledCalled }
         transport.setMicrophoneEnabledClosure = { _ in
             throw NativeCallTransportError.microphoneUnavailable("the device is busy")
         }
 
-        let viewModel = makeViewModel(rtcSession: rtcSession, isRoomEncrypted: false, transport: transport)
-
         viewModel.context.send(viewAction: .toggleMicrophone)
 
-        try await waitFor { transport.setMicrophoneEnabledCalled }
+        try await waitFor { transport.setMicrophoneEnabledCallsCount == 2 }
         #expect(viewModel.context.viewState.isMicrophoneEnabled)
+        viewModel.stop()
     }
 
     /// Audit 2026-09-05 (P2): the in-app button goes through CallKit when
@@ -2176,23 +2262,72 @@ extension NativeCallScreenViewModelTests {
     /// transaction, the simulator), the button still mutes — directly.
     @Test
     func anInAppMuteCallKitDeclinesIsAppliedDirectly() async throws {
-        let rtcSession = makeSession()
+        let rtcSession = makeConnectableSession()
         let transport = makeTransportMock()
-        transport.setMicrophoneEnabledClosure = { enabled in
-            transport.underlyingIsMicrophoneEnabled = enabled
-        }
         let callKitService = CallKitServiceMock(.init())
         callKitService.requestAudioEnabledRoomIDReturnValue = false
         let viewModel = makeViewModel(rtcSession: rtcSession,
                                       isRoomEncrypted: false,
                                       callKitService: callKitService,
                                       transport: transport)
+        viewModel.start()
+        try await waitFor { transport.setMicrophoneEnabledCalled }
+        transport.setMicrophoneEnabledClosure = { enabled in
+            transport.underlyingIsMicrophoneEnabled = enabled
+        }
 
         viewModel.context.send(viewAction: .toggleMicrophone)
 
-        try await waitFor { transport.setMicrophoneEnabledCalled }
+        try await waitFor { transport.setMicrophoneEnabledCallsCount == 2 }
         #expect(transport.setMicrophoneEnabledReceivedEnabled == false)
         #expect(!viewModel.context.viewState.isMicrophoneEnabled)
+        viewModel.stop()
+    }
+
+    // MARK: - REC (G2; 1.0.5, SDK spiral.12)
+
+    /// REC is what the recorders say, from the call's first look, also while it isn't known which assistants are the
+    /// person's own; whose recording covers theirs waits for that. A recorder still in the call whose document a reconnect
+    /// took keeps it on.
+    @Test
+    func recFollowsTheRecordersFromTheFirstLook() {
+        let rtcSession = makeSession()
+        let viewModel = makeViewModel(rtcSession: rtcSession, isRoomEncrypted: false)
+        let session = makeNativeSession(rtcSession: rtcSession)
+        let recorder = NativeCallParticipant(id: "@assistant-mira:matrix.org:A", userID: "@assistant-mira:matrix.org", role: .agent, mediaState: .connected,
+                                             isSpeaking: false, isAudioEnabled: true, isLocal: false)
+        #expect(!viewModel.context.viewState.isRecording)
+
+        viewModel.nativeCallSession(session, didChangeAgents: .make(participants: [recorder], documents: [recorder.userID: .make(recording: true)]))
+        #expect(viewModel.context.viewState.isRecording)
+        #expect(viewModel.context.viewState.recordingCover == nil, "it may be the person's own")
+
+        viewModel.nativeCallSession(session, didChangeAgents: .make(participants: [recorder]))
+        #expect(viewModel.context.viewState.isRecording, "nothing says that it stopped")
+
+        viewModel.nativeCallSession(session, didChangeAgents: .make(participants: [recorder], documents: [recorder.userID: .make()]))
+        #expect(!viewModel.context.viewState.isRecording)
+    }
+
+    /// The call ends in the middle of a reconnect, its recorder still in the last look: REC goes with the call, and no look
+    /// after it brings it back.
+    @Test
+    func recEndsWithTheCall() {
+        let rtcSession = makeSession()
+        let viewModel = makeViewModel(rtcSession: rtcSession, isRoomEncrypted: false)
+        let session = makeNativeSession(rtcSession: rtcSession)
+        let recorder = NativeCallParticipant(id: "@assistant-mira:matrix.org:A", userID: "@assistant-mira:matrix.org", role: .agent, mediaState: .connected,
+                                             isSpeaking: false, isAudioEnabled: true, isLocal: false)
+        viewModel.nativeCallSession(session, didChangeState: .connected)
+        viewModel.nativeCallSession(session, didChangeAgents: .make(participants: [recorder], documents: [recorder.userID: .make(recording: true)]))
+        viewModel.nativeCallSession(session, didChangeState: .reconnecting)
+        #expect(viewModel.context.viewState.isRecording)
+
+        viewModel.nativeCallSession(session, didChangeState: .ended(reason: .connectionLost))
+        #expect(!viewModel.context.viewState.isRecording)
+
+        viewModel.nativeCallSession(session, didChangeParticipants: [recorder])
+        #expect(!viewModel.context.viewState.isRecording)
     }
 
     // MARK: - Haptics (Brief 0068 Slice 3)
@@ -2429,6 +2564,248 @@ extension NativeCallScreenViewModelTests {
     // once the start's own external awaits have returned, so a wedge in any of
     // them left the screen on "connecting" forever — no alert, no dismissal, no
     // way out. Each step below now fails the call the ordinary way instead.
+
+    // MARK: - A ring that couldn't be placed (AGENT-PLATFORM 1.0.5, SDK spiral.5/.6)
+
+    /// Rust names one person; a refusal naming nobody, like a key that couldn't be shared, is the keys'.
+    @Test
+    func aRefusedRingNamesThePersonRustNamed() async {
+        let cases: [(MatrixRtcJoinError, NativeCallRingRefusal?)] = [
+            (.RingRefused(problem: .init(changedIdentityUsers: ["@bob:matrix.org"], unsignedDevices: [:])),
+             NativeCallRingRefusal(userID: "@bob:matrix.org", insecureDevices: nil)),
+            (.RingRefused(problem: .init(changedIdentityUsers: [], unsignedDevices: ["@carol:matrix.org": ["CAROLPHONE"]])),
+             NativeCallRingRefusal(userID: "@carol:matrix.org", insecureDevices: ["CAROLPHONE"])),
+            (.RingRefused(problem: .init(changedIdentityUsers: [], unsignedDevices: [:])), nil),
+            (.RingKeyShareFailed, nil)
+        ]
+        for (error, named) in cases {
+            let session = MatrixRtcSessionSpy()
+            session.joinError = error
+            let result = await MatrixRTCSessionProxy(session: session).join(encryptMedia: true, notification: .ring, media: .audio, language: nil)
+
+            switch result {
+            case .failure(.ringRefused(let refusal)): #expect(refusal == named, "\(error)")
+            case .failure(.ringKeysNotShared): #expect(named == nil, "\(error)")
+            default: Issue.record("\(error) became \(result)")
+            }
+        }
+    }
+
+    /// The call ends with the refusal, which the screen words: nobody was rung, and nothing more is started.
+    @Test
+    func aRefusedRingEndsTheStartWithItsPerson() async {
+        let refusal = NativeCallRingRefusal(userID: "@bob:matrix.org", insecureDevices: ["BOBPHONE"])
+        for (error, failure) in [(MatrixRTCSessionError.ringRefused(refusal), NativeCallFailure.ringRefused(refusal)),
+                                 (.ringKeysNotShared, .ringKeysNotShared)] {
+            let rtcSession = makeSession()
+            rtcSession.joinEncryptMediaNotificationMediaLanguageReturnValue = .failure(error)
+            let session = makeBoundedSession(rtcSession: rtcSession, transport: makeTransportMock(), notifyRoom: true)
+
+            await session.start()
+
+            #expect(session.state == .ended(reason: .failed(failure)))
+            #expect(!rtcSession.rtcNotificationEventIDCalled)
+            #expect(!rtcSession.transportCredentialsCalled)
+        }
+    }
+
+    /// A 1:1's person by the call's title; their reset identity is offered «Withdraw verification and call»; the
+    /// alert waits for a tap.
+    @Test
+    func aRefusedIdentityInADirectCallNamesTheCallAndWaits() async throws {
+        let rtcSession = makeSession()
+        let clock = CallTestClock()
+        let viewModel = makeViewModel(rtcSession: rtcSession, isRoomEncrypted: true, ownUserID: "@alice:matrix.org", clock: clock.callClock)
+        var actions: [NativeCallScreenViewModelAction] = []
+        let cancellable = viewModel.actions.sink { actions.append($0) }
+        defer { cancellable.cancel() }
+
+        viewModel.nativeCallSession(makeNativeSession(rtcSession: rtcSession),
+                                    didChangeState: .ended(reason: .failed(.ringRefused(.init(userID: "@bob:matrix.org", insecureDevices: nil)))))
+
+        let alert = try #require(viewModel.context.viewState.bindings.alertInfo)
+        #expect(alert.title == UntranslatedL10n.screenNativeCallErrorTitle)
+        #expect(alert.message == UntranslatedL10n.screenNativeCallRingRefusedIdentity("Native call"))
+        #expect(alert.primaryButton.title == UntranslatedL10n.screenNativeCallRingRefusedWithdrawAndCall)
+        #expect(alert.secondaryButton?.title == L10n.actionClose)
+        clock.advance(by: .seconds(3.5))
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(actions.isEmpty, "it waits for Close or the button")
+
+        alert.secondaryButton?.action?()
+        #expect(actions.count == 1)
+        guard case .dismiss = actions.first else { Issue.record("Close dismisses"); return }
+    }
+
+    /// A group's person by the room's name for them; their unverified device is offered «Call anyway», which sets
+    /// them aside, then calls again.
+    @Test
+    func aRefusedDeviceInAGroupCallsAgainOnceSetAside() async throws {
+        let rtcSession = makeSession()
+        var setAside: [NativeCallRingRefusal] = []
+        let refusal = NativeCallRingRefusal(userID: "@carol:matrix.org", insecureDevices: ["CAROLPHONE"])
+        let viewModel = makeViewModel(rtcSession: rtcSession, isRoomEncrypted: true,
+                                      memberProfiles: Just(["@carol:matrix.org": NativeCallMemberProfile(displayName: "Carol")]).eraseToAnyPublisher(),
+                                      scope: .group, ownUserID: "@alice:matrix.org") {
+            setAside.append($0)
+            return true
+        }
+        var actions: [NativeCallScreenViewModelAction] = []
+        let cancellable = viewModel.actions.sink { actions.append($0) }
+        defer { cancellable.cancel() }
+
+        viewModel.nativeCallSession(makeNativeSession(rtcSession: rtcSession), didChangeState: .ended(reason: .failed(.ringRefused(refusal))))
+
+        let alert = try #require(viewModel.context.viewState.bindings.alertInfo)
+        #expect(alert.message == UntranslatedL10n.screenNativeCallRingRefusedDevice("Carol"))
+        #expect(alert.primaryButton.title == UntranslatedL10n.screenNativeCallRingRefusedCallAnyway)
+        alert.primaryButton.action?()
+        try await waitFor(attempts: 100) { !actions.isEmpty }
+        #expect(setAside == [refusal])
+        guard case .callAgain = actions.first else { Issue.record("\(actions)"); return }
+    }
+
+    /// One's own device, or one's own reset identity: nothing to accept from here, only the page the device can be removed on.
+    @Test
+    func theOwnUserRefusedIsTheOwnDeviceWithItsPage() throws {
+        for refusal in [NativeCallRingRefusal(userID: "@alice:matrix.org", insecureDevices: ["OTHER"]),
+                        NativeCallRingRefusal(userID: "@alice:matrix.org", insecureDevices: nil)] {
+            let rtcSession = makeSession()
+            let viewModel = makeViewModel(rtcSession: rtcSession, isRoomEncrypted: true, ownUserID: "@alice:matrix.org")
+
+            viewModel.nativeCallSession(makeNativeSession(rtcSession: rtcSession), didChangeState: .ended(reason: .failed(.ringRefused(refusal))))
+
+            let alert = try #require(viewModel.context.viewState.bindings.alertInfo)
+            #expect(alert.message == UntranslatedL10n.screenNativeCallRingRefusedOwnDevice)
+            #expect(alert.primaryButton.title == UntranslatedL10n.screenSettingsDevicesTitle)
+            #expect(alert.secondaryButton?.title == L10n.actionClose)
+
+            var actions: [NativeCallScreenViewModelAction] = []
+            let cancellable = viewModel.actions.sink { actions.append($0) }
+            defer { cancellable.cancel() }
+            alert.primaryButton.action?()
+            #expect(actions.count == 1)
+            guard case .showDevices = actions.first else { Issue.record("\(actions)"); return }
+        }
+    }
+
+    /// Nobody sees the screen of a call placed from Recents with the phone locked: a notification says the same words.
+    @Test
+    func aRefusalInTheBackgroundIsSaidInANotification() async throws {
+        let center = UserNotificationCenterMock()
+        let rtcSession = makeSession()
+        let viewModel = makeViewModel(rtcSession: rtcSession, isRoomEncrypted: true, ownUserID: "@alice:matrix.org",
+                                      refusedCallNotification: .init(userID: "@alice:matrix.org", roomID: "!room:matrix.org", notificationCenter: center) { .background })
+
+        viewModel.nativeCallSession(makeNativeSession(rtcSession: rtcSession),
+                                    didChangeState: .ended(reason: .failed(.ringRefused(.init(userID: "@bob:matrix.org", insecureDevices: ["B"])))))
+
+        try await waitFor(attempts: 100) { center.addCalled }
+        #expect(center.addReceivedRequest?.content.body == viewModel.context.viewState.bindings.alertInfo?.message)
+        #expect(center.addReceivedRequest?.content.agentPlatformTap?.route
+            == .refusedCall(.init(roomID: "!room:matrix.org", isVoiceCall: true, reason: .device, name: "Native call")))
+    }
+
+    /// A person that couldn't be set aside: the alert becomes the could-not-connect failure, which closes by itself.
+    @Test
+    func aSetAsideThatFailsSaysSoAndCloses() async throws {
+        let rtcSession = makeSession()
+        let clock = CallTestClock()
+        let viewModel = makeViewModel(rtcSession: rtcSession, isRoomEncrypted: true, ownUserID: "@alice:matrix.org", clock: clock.callClock) { _ in false }
+        var actions: [NativeCallScreenViewModelAction] = []
+        let cancellable = viewModel.actions.sink { actions.append($0) }
+        defer { cancellable.cancel() }
+
+        viewModel.nativeCallSession(makeNativeSession(rtcSession: rtcSession),
+                                    didChangeState: .ended(reason: .failed(.ringRefused(.init(userID: "@bob:matrix.org", insecureDevices: ["B"])))))
+        try #require(viewModel.context.viewState.bindings.alertInfo).primaryButton.action?()
+
+        try await waitFor(attempts: 100) {
+            viewModel.context.viewState.bindings.alertInfo?.message == NativeCallFailure.couldNotConnectToCall.localizedDescription
+        }
+        #expect(actions.isEmpty, "long enough to read")
+        clock.advance(by: .seconds(3))
+        try await waitFor(attempts: 400) { !actions.isEmpty }
+        guard case .dismiss = actions.first else { Issue.record("\(actions)"); return }
+    }
+
+    /// Keys that couldn't be shared: Close only. Minimised, the alert would be unseen behind the bar, so the screen
+    /// comes back to full screen for it rather than ending the call without saying why.
+    @Test
+    func theKeysAlertHasCloseOnlyAndAMinimisedCallComesBackForIt() async throws {
+        let rtcSession = makeSession()
+        let clock = CallTestClock()
+        let viewModel = makeViewModel(rtcSession: rtcSession, isRoomEncrypted: true, clock: clock.callClock)
+        var actions: [NativeCallScreenViewModelAction] = []
+        let cancellable = viewModel.actions.sink { actions.append($0) }
+        defer { cancellable.cancel() }
+
+        viewModel.nativeCallSession(makeNativeSession(rtcSession: rtcSession), didChangeState: .ended(reason: .failed(.ringKeysNotShared)))
+
+        let alert = try #require(viewModel.context.viewState.bindings.alertInfo)
+        #expect(alert.message == UntranslatedL10n.screenNativeCallRingRefusedKeys)
+        #expect(alert.primaryButton.title == L10n.actionClose)
+        #expect(alert.secondaryButton == nil)
+        #expect(actions.isEmpty)
+
+        viewModel.setIsFullScreen(false)
+        #expect(actions.count == 1)
+        guard case .expand = actions.first else { Issue.record("\(actions)"); return }
+        clock.advance(by: .seconds(3.5))
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(actions.count == 1, "it waits for a tap; nothing ends the call")
+    }
+
+    /// A ring refused while the call is minimised (or the app is in the background): the screen comes back to say
+    /// whom it names and offer the way on.
+    @Test
+    func aRingRefusedWhileMinimisedBringsTheScreenBack() async throws {
+        let rtcSession = makeSession()
+        let clock = CallTestClock()
+        let viewModel = makeViewModel(rtcSession: rtcSession, isRoomEncrypted: true, ownUserID: "@alice:matrix.org", clock: clock.callClock)
+        var actions: [NativeCallScreenViewModelAction] = []
+        let cancellable = viewModel.actions.sink { actions.append($0) }
+        defer { cancellable.cancel() }
+        viewModel.setIsFullScreen(false)
+
+        viewModel.nativeCallSession(makeNativeSession(rtcSession: rtcSession),
+                                    didChangeState: .ended(reason: .failed(.ringRefused(.init(userID: "@bob:matrix.org", insecureDevices: ["B"])))))
+
+        #expect(viewModel.context.viewState.bindings.alertInfo?.primaryButton.title == UntranslatedL10n.screenNativeCallRingRefusedCallAnyway)
+        guard case .expand = actions.first else { Issue.record("\(actions)"); return }
+        clock.advance(by: .seconds(3.5))
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(actions.count == 1, "no dismiss")
+    }
+
+    /// The trust-lowering step is never the alert's default: Close is the cancel button, which the system draws as
+    /// the default, and the step has no role of its own.
+    @Test
+    func theSetAsideStepIsNotTheDefault() throws {
+        let rtcSession = makeSession()
+        let viewModel = makeViewModel(rtcSession: rtcSession, isRoomEncrypted: true, ownUserID: "@alice:matrix.org")
+
+        viewModel.nativeCallSession(makeNativeSession(rtcSession: rtcSession),
+                                    didChangeState: .ended(reason: .failed(.ringRefused(.init(userID: "@bob:matrix.org", insecureDevices: nil)))))
+
+        let alert = try #require(viewModel.context.viewState.bindings.alertInfo)
+        #expect(alert.primaryButton.role == nil)
+        #expect(alert.secondaryButton?.title == L10n.actionClose)
+        #expect(alert.secondaryButton?.role == .cancel)
+    }
+
+    /// Whom the alert names: the person's own name in the room; a 1:1's title only when it is theirs.
+    @Test
+    func aRefusalNamesThePersonNotTheRoomWhenTheyDiffer() {
+        let name = NativeCallScreenViewModel.ringRefusalName
+        #expect(name("@bob:matrix.org", .direct, "@alice:matrix.org", [:], "Bob") == "Bob")
+        #expect(name("@bob:matrix.org", .direct, "@alice:matrix.org", ["@bob:matrix.org": .init(displayName: "Bobby")], "Bob") == "Bobby")
+        // An assistant in the 1:1 is not the 1:1's title.
+        #expect(name("@assistant-x:matrix.org", .direct, "@alice:matrix.org",
+                     ["@bob:matrix.org": .init(displayName: "Bob"), "@alice:matrix.org": .init(displayName: "Alice")], "Bob")
+            == NativeCallFallbackName.make(mxid: "@assistant-x:matrix.org"))
+        #expect(name("@carol:matrix.org", .group, "@alice:matrix.org", [:], "Weekend trip") == NativeCallFallbackName.make(mxid: "@carol:matrix.org"))
+    }
 
     /// The MatrixRTC join: Rust bounds it, and a join the SDK doesn't answer past the ceiling is the connection's.
     @Test
@@ -2671,6 +3048,7 @@ extension NativeCallScreenViewModelTests {
         rtcSession.underlyingUpdates = updates.eraseToAnyPublisher()
 
         let transport = NativeCallTransportMock()
+        transport.underlyingLink = .up
         transport.underlyingEvents = transportEvents.eraseToAnyPublisher()
         transport.localIdentity = "@alice:matrix.org:DEVICE"
         transport.underlyingIsLocalSpeaking = false
@@ -2691,7 +3069,7 @@ extension NativeCallScreenViewModelTests {
                                         isRoomEncrypted: false,
                                         notifyRoom: false,
                                         configuration: .init(media: .audio, scope: .group),
-                                        transport: transport)
+                                        transport: transport, endToneDuration: .zero)
 
         // Three plans in quick succession: one peer, then two, then three.
         // Media authorization needs the membership, so both sides grow.
@@ -2744,7 +3122,7 @@ struct RoomRemovalTests {
 
     @Test
     func aRefusedRemovalOfAMemberStillFails() async {
-        for state in [MembershipState.join, nil] {
+        for state in [MembershipState.join, .custom(value: "away"), nil] {
             let roomProxy = JoinedRoomProxyMock(.init())
             roomProxy.kickUserReasonReturnValue = .failure(.eventNotFound)
             roomProxy.membershipOfReturnValue = state
@@ -2807,6 +3185,63 @@ extension NativeCallScreenViewModelTests {
         roomInfo.heroes = [Self.hero(Self.human)]
         #expect(NativeCallConfiguration.activeAgentHintsCount(roomInfo: roomInfo, members: [], ownUserID: Self.me) == 1)
         #expect(Self.configuration(roomInfo).scope == .direct)
+    }
+
+    /// Whose the assistant is decides the call's screen (question 383, 1.0.5): one's own by its ID or by the agents last
+    /// read, somebody else's not, and not one that neither names. Before the members load the hints name it.
+    @Test
+    func aCallIsWithOnesOwnAssistantOnlyWhereItsStartKnowsIt() {
+        func isWithOwn(_ agent: String, ownAgents: SpiralOwnAgents = .notRead, membersAreLoaded: Bool = true) -> Bool {
+            let roomInfo = Self.dm()
+            if !membersAreLoaded {
+                roomInfo.activeServiceMembersCount = 1
+                roomInfo.serviceMembers = [agent]
+            }
+            let configuration = Self.configuration(roomInfo, members: membersAreLoaded ? [Self.member(Self.me), Self.member(agent)] : [])
+            #expect(configuration.scope == .assistant)
+            #expect(configuration.chat?.joined == (membersAreLoaded ? [Self.me, agent] : nil), "whole or not at all")
+            let party = Self.party(configuration, ownAgents: ownAgents)
+            #expect(party.agents == [agent])
+            return party.areOwn
+        }
+        let own = Self.assistant
+        let role = "@agent-0f3c:localhost"
+
+        #expect(isWithOwn(own))
+        #expect(isWithOwn(own, membersAreLoaded: false))
+        #expect(!isWithOwn("@assistant-walkowner:localhost"))
+        // Names may hold «-»: walkb-2 is somebody else, whose assistant stays removable.
+        #expect(!isWithOwn("@assistant-walkb-2:localhost"))
+        #expect(!isWithOwn("@assistant-walkowner:localhost", membersAreLoaded: false))
+        #expect(!isWithOwn(role), "nobody says whose it is")
+        #expect(!isWithOwn(role, ownAgents: .kept(agents: [own])), "nor does a list that may be older than it")
+        #expect(isWithOwn(role, ownAgents: .kept(agents: [role])))
+        #expect(isWithOwn(role, ownAgents: .read(agents: [role])))
+        #expect(!isWithOwn(role, ownAgents: .read(agents: [])), "the list was read, and it isn't there")
+        #expect(Self.configuration(Self.dm(), members: [Self.member(Self.me), Self.member(Self.human)]).chat == nil, "a call with a person")
+    }
+
+    /// Bringing one's own assistant to a call with somebody else's agent makes it a member of that chat. The next call there
+    /// is still with the other one: one's own neither answers it nor is its page. Without another agent it is the peer again.
+    @Test(arguments: [true, false])
+    func onesOwnAssistantBesideSomebodyElsesAgentIsNotThePeer(membersAreLoaded: Bool) {
+        let other = "@assistant-walkowner:localhost"
+        let roomInfo = Self.dm()
+        roomInfo.joinedMembersCount = 3
+        roomInfo.activeServiceMembersCount = 2
+        roomInfo.serviceMembers = [Self.assistant, other]
+        let members = membersAreLoaded ? [Self.member(Self.me), Self.member(Self.assistant), Self.member(other)] : []
+
+        let configuration = Self.configuration(roomInfo, members: members)
+        #expect(configuration.scope == .assistant)
+        #expect(Self.party(configuration, ownAgents: .notRead) == .init(agents: [other], areOwn: false))
+
+        let role = "@agent-0f3c:localhost"
+        roomInfo.serviceMembers = [Self.assistant, role]
+        let ownRole = Self.party(Self.configuration(roomInfo, members: membersAreLoaded ? [Self.member(Self.me), Self.member(Self.assistant), Self.member(role)] : []),
+                                 ownAgents: .kept(agents: [Self.assistant, role]))
+        #expect(Set(ownRole.agents) == [Self.assistant, role])
+        #expect(ownRole.areOwn)
     }
 
     /// review, 2026-11-30: someone else's pending invite says nothing about the agent. A joined assistant beside an

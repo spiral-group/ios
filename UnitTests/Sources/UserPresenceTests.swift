@@ -195,7 +195,7 @@ struct UserPresenceTests {
         for userID in ["@telegram_123456:spiral.md", "@whatsapp_380501234567:spiral.md", "@instagram_17841400:spiral.md",
                        "@telegrambot:spiral.md", "@whatsappbot:spiral.md", "@instagrambot:spiral.md", "@instagram-login-bot:spiral.md",
                        "not-a-user-id"] {
-            #expect(!SpiralPresencePolicy.hasPresence(userID), "\(userID)")
+            #expect(!SpiralPresencePolicy.hasPresence(userID, ownServerName: "spiral.md"), "\(userID)")
         }
     }
     
@@ -203,14 +203,14 @@ struct UserPresenceTests {
     @Test
     func agentsHavePresence() {
         for userID in ["@assistant-me:spiral.md", "@agent-legal-0a1b2c3d:spiral.md"] {
-            #expect(SpiralPresencePolicy.hasPresence(userID), "\(userID)")
+            #expect(SpiralPresencePolicy.hasPresence(userID, ownServerName: "spiral.md"), "\(userID)")
         }
     }
     
     @Test
     func peopleHavePresenceEvenWithABridgeLikeName() {
         for userID in [Self.alice, "@telegramfan:spiral.md", "@whatsapp:spiral.md", "@my_telegram_123:spiral.md"] {
-            #expect(SpiralPresencePolicy.hasPresence(userID), "\(userID)")
+            #expect(SpiralPresencePolicy.hasPresence(userID, ownServerName: "spiral.md"), "\(userID)")
         }
     }
 }

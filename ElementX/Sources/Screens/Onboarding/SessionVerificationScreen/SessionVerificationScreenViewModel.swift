@@ -36,8 +36,15 @@ class SessionVerificationScreenViewModel: SessionVerificationViewModelType, Sess
         
         super.init(initialViewState: .init(flow: flow,
                                            learnMoreURL: userSession.userSettings.app.encryptionURL,
+                                           account: userSession.clientProxy.userProfilePublisher.value, // AGENT-PLATFORM (1.0.5, Q9)
                                            verificationState: verificationState),
                    mediaProvider: userSession.mediaProvider)
+        
+        // AGENT-PLATFORM (1.0.5, Q9): the account's name and avatar as they load.
+        userSession.clientProxy.userProfilePublisher
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] in self?.state.account = $0 }
+            .store(in: &cancellables)
         
         setupStateMachine()
         
@@ -89,16 +96,20 @@ class SessionVerificationScreenViewModel: SessionVerificationViewModelType, Sess
         case .requestVerification:
             stateMachine.processEvent(.requestVerification)
         case .restart:
+            state.isStoppedByOwnDevice = false // AGENT-PLATFORM (1.0.5)
             stateMachine.processEvent(.restart)
         case .accept:
             stateMachine.processEvent(.acceptChallenge)
         case .decline:
             stateMachine.processEvent(.declineChallenge)
         case .cancel:
-            stateMachine.processEvent(.cancel)
+            // AGENT-PLATFORM (1.0.5): one stopped by an own device has ended, and its cancel would be refused as well.
+            if !state.isStoppedByOwnDevice { stateMachine.processEvent(.cancel) }
             actionsSubject.send(.finished)
         case .done:
             actionsSubject.send(.finished)
+        case .showDevices: // AGENT-PLATFORM (1.0.5)
+            actionsSubject.send(.showDevices)
         }
     }
     
@@ -128,8 +139,8 @@ class SessionVerificationScreenViewModel: SessionVerificationViewModelType, Sess
                     case .success:
                         // Need to wait for the callback from the remote
                         break
-                    case .failure:
-                        self.stateMachine.processEvent(.didFail)
+                    case .failure(let error):
+                        self.verificationFailed(error) // AGENT-PLATFORM (1.0.5)
                     }
                 }
             case (.acceptingVerificationRequest, .didAcceptVerificationRequest, .verificationRequestAccepted),
@@ -163,6 +174,21 @@ class SessionVerificationScreenViewModel: SessionVerificationViewModelType, Sess
         }
     }
     
+    /// AGENT-PLATFORM (1.0.5): one stopped by a device of the person's own ends here and says so, whatever step it was at: the
+    /// SDK doesn't pick it up where it was. Element's screen went back without a word, or named reasons that weren't it.
+    /// No cancel goes out: in the chat with that person it is refused by the same rule.
+    private func verificationFailed(_ error: SessionVerificationControllerProxyError) {
+        guard error == .ownDevicesUnconfirmed, state.isWaiting else {
+            stateMachine.processEvent(.didFail)
+            return
+        }
+        state.isStoppedByOwnDevice = true
+        // The person's own cancel is out already: it ends the screen.
+        if stateMachine.state != .cancelling {
+            stateMachine.processEvent(.didCancel)
+        }
+    }
+    
     private func acceptVerificationRequest() {
         Task {
             guard flow.isResponder else {
@@ -173,8 +199,8 @@ class SessionVerificationScreenViewModel: SessionVerificationViewModelType, Sess
             case .success:
                 // Need to wait for the callback from the remote
                 break
-            case .failure:
-                stateMachine.processEvent(.didFail)
+            case .failure(let error):
+                verificationFailed(error) // AGENT-PLATFORM (1.0.5)
             }
         }
     }
@@ -217,8 +243,8 @@ class SessionVerificationScreenViewModel: SessionVerificationViewModelType, Sess
             case .success:
                 // Need to wait for the callback from the remote
                 break
-            case .failure:
-                stateMachine.processEvent(.didFail)
+            case .failure(let error):
+                verificationFailed(error) // AGENT-PLATFORM (1.0.5)
             }
         }
     }
@@ -229,8 +255,8 @@ class SessionVerificationScreenViewModel: SessionVerificationViewModelType, Sess
             case .success:
                 // Need to wait for the callback from the remote
                 break
-            case .failure:
-                stateMachine.processEvent(.didFail)
+            case .failure(let error):
+                verificationFailed(error) // AGENT-PLATFORM (1.0.5)
             }
         }
     }

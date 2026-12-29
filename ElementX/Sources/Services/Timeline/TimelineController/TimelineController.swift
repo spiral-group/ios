@@ -34,6 +34,12 @@ class TimelineController: TimelineControllerProtocol {
     private(set) var notTranslatedEventIDs = Set<String>() // AGENT-PLATFORM (1.0.4, lane AU)
     /// AGENT-PLATFORM (1.0.4, lane AU): what the «Not translated» scans read from events' raw JSON so far, by event ID.
     private var knownSkippedEvents = [String: SpiralSkippedTranslation.KnownEvent]()
+    /// AGENT-PLATFORM (1.0.5, own ring): one timer per visible call tile whose answer turns when its ring stops,
+    /// with the window it waits for.
+    private var ringTimers = [TimelineItemIdentifier.UniqueID: (ringsUntil: Date, task: Task<Void, Never>)]()
+    private var visibleItemIDs = Set<TimelineItemIdentifier.UniqueID>()
+    private let ringStoppedSubject = PassthroughSubject<Void, Never>()
+    private let sleepUntil: (Date) async -> Void
     
     private(set) var paginationState: TimelinePaginationState = .initial {
         didSet {
@@ -57,8 +63,10 @@ class TimelineController: TimelineControllerProtocol {
          timelineItemFactory: RoomTimelineItemFactoryProtocol,
          mediaProvider: MediaProviderProtocol,
          userSettings: UserSettings,
-         allowedGalleryItemTypes: [TimelineAllowedGalleryItemType]? = nil) {
+         allowedGalleryItemTypes: [TimelineAllowedGalleryItemType]? = nil,
+         sleepUntil: @escaping (Date) async -> Void = TimelineController.sleep(until:)) { // AGENT-PLATFORM (1.0.5, own ring)
         self.allowedGalleryItemTypes = allowedGalleryItemTypes
+        self.sleepUntil = sleepUntil
         self.roomProxy = roomProxy
         liveTimeline = timelineProxy
         liveTimelineItemProvider = timelineProxy.timelineItemProvider
@@ -86,6 +94,10 @@ class TimelineController: TimelineControllerProtocol {
                 configureActiveTimelineItemProvider()
             }
         }
+    }
+    
+    isolated deinit {
+        cancelRingTimers() // AGENT-PLATFORM (1.0.5, own ring)
     }
     
     func focusOnEvent(_ eventID: String, timelineSize: UInt16) async -> Result<Void, TimelineControllerError> {
@@ -162,7 +174,14 @@ class TimelineController: TimelineControllerProtocol {
         return items.last { $0.id.eventID != nil }?.id == itemID
     }
     
+    var fullyReadEventID: String? {
+        activeTimeline.fullyReadEventID
+    }
+    
     func processItemAppearance(_ itemID: TimelineItemIdentifier) async {
+        visibleItemIDs.insert(itemID.uniqueID) // AGENT-PLATFORM (1.0.5, own ring)
+        refreshRingTimers()
+        
         guard let timelineItem = timelineItems.firstUsingStableID(itemID) else {
             return
         }
@@ -174,7 +193,42 @@ class TimelineController: TimelineControllerProtocol {
         }
     }
     
-    func processItemDisappearance(_ itemID: TimelineItemIdentifier) { }
+    func processItemDisappearance(_ itemID: TimelineItemIdentifier) {
+        visibleItemIDs.remove(itemID.uniqueID) // AGENT-PLATFORM (1.0.5, own ring)
+        ringTimers.removeValue(forKey: itemID.uniqueID)?.task.cancel()
+    }
+    
+    // AGENT-PLATFORM (1.0.5, own ring): my own ring reads as ringing until it stops, which no event says, so the
+    // timeline reads its tile again once then. Run when a tile appears and after every build: a visible tile can
+    // gain a window, or a later one (its remote echo's replaces its local echo's). Rust still rings in the window's
+    // last millisecond, so the read waits one more.
+    private func refreshRingTimers() {
+        let windows = timelineItems.reduce(into: [TimelineItemIdentifier.UniqueID: Date]()) { windows, item in
+            if let ringsUntil = (item as? CallNotificationRoomTimelineItem)?.ringsUntil {
+                windows[item.id.uniqueID] = ringsUntil
+            }
+        }
+        for (uniqueID, ringsUntil) in windows where visibleItemIDs.contains(uniqueID) && ringTimers[uniqueID]?.ringsUntil != ringsUntil {
+            ringTimers[uniqueID]?.task.cancel()
+            let task = Task { [weak self, sleepUntil] in
+                await sleepUntil(ringsUntil.addingTimeInterval(0.001))
+                guard !Task.isCancelled else { return }
+                self?.ringStoppedSubject.send()
+            }
+            ringTimers[uniqueID] = (ringsUntil, task)
+        }
+    }
+    
+    private func cancelRingTimers() {
+        ringTimers.values.forEach { $0.task.cancel() }
+        ringTimers.removeAll()
+    }
+    
+    nonisolated static func sleep(until date: Date) async {
+        let wait = date.timeIntervalSinceNow
+        guard wait > 0 else { return }
+        try? await Task.sleep(for: .seconds(wait))
+    }
     
     func toggleReaction(_ reaction: String, to eventOrTransactionID: TimelineItemIdentifier.EventOrTransactionID) async {
         MXLog.info("Toggle reaction \(reaction) to \(eventOrTransactionID)")
@@ -289,14 +343,14 @@ class TimelineController: TimelineControllerProtocol {
             switch timelineItemProxy {
             case .event(let item):
                 if item.id == itemID {
-                    return item.debugInfo
+                    return item.debugInfo(roomID: roomID)
                 }
             default:
                 continue
             }
         }
         
-        return .init(model: "Unknown item", originalJSON: nil, latestEditJSON: nil)
+        return .init(roomID: roomID, eventID: itemID.eventID, model: "Unknown item", originalJSON: nil, latestEditJSON: nil)
     }
     
     func sendHandle(for itemID: TimelineItemIdentifier) -> SendHandleProxy? {
@@ -329,10 +383,13 @@ class TimelineController: TimelineControllerProtocol {
         return nil
     }
     
-    func retrySend(_ itemID: TimelineItemIdentifier, target: SendTarget) async {
+    // AGENT-PLATFORM (1.0.5): answers whether there was something to send again, or why not (was no result), so the
+    // resolve sheet and the alert can say when a retry failed.
+    @discardableResult
+    func retrySend(_ itemID: TimelineItemIdentifier, target: SendTarget) async -> Result<Bool, TimelineControllerError> {
         guard let eventOrTransactionID = itemID.eventOrTransactionID else {
             MXLog.error("Cannot retry sending on \(itemID).")
-            return
+            return .failure(.eventNotFound) // AGENT-PLATFORM (1.0.5): was a bare return
         }
         
         MXLog.info("Retry \(target) send in \(roomID)")
@@ -340,15 +397,20 @@ class TimelineController: TimelineControllerProtocol {
         switch await activeTimeline.retrySend(eventOrTransactionID, target: target) {
         case .success(let hadPendingSend):
             MXLog.info("Finished retrying send, had one pending: \(hadPendingSend)")
+            return .success(hadPendingSend)
         case .failure(let error):
             MXLog.error("Failed retrying send with error: \(error)")
+            return .failure(.timelineProxyError(error))
         }
     }
     
-    func abortSend(_ itemID: TimelineItemIdentifier, target: SendTarget) async {
+    // AGENT-PLATFORM (1.0.5): answers whether there was something to remove, or why not (was no result), so Discard
+    // on the resolve sheet and Remove on the alert can say when it failed.
+    @discardableResult
+    func abortSend(_ itemID: TimelineItemIdentifier, target: SendTarget) async -> Result<Bool, TimelineControllerError> {
         guard let eventOrTransactionID = itemID.eventOrTransactionID else {
             MXLog.error("Cannot abort sending on \(itemID).")
-            return
+            return .failure(.eventNotFound) // AGENT-PLATFORM (1.0.5): was a bare return
         }
         
         MXLog.info("Abort \(target) send in \(roomID)")
@@ -356,8 +418,10 @@ class TimelineController: TimelineControllerProtocol {
         switch await activeTimeline.abortSend(eventOrTransactionID, target: target) {
         case .success(let hadPendingSend):
             MXLog.info("Finished aborting send, had one pending: \(hadPendingSend)")
+            return .success(hadPendingSend)
         case .failure(let error):
             MXLog.error("Failed aborting send with error: \(error)")
+            return .failure(.timelineProxyError(error))
         }
     }
     
@@ -382,72 +446,16 @@ class TimelineController: TimelineControllerProtocol {
         }
     }
     
-    func sendAudio(url: URL,
-                   audioInfo: MatrixRustSDK.AudioInfo,
+    func sendMedia(_ mediaInfos: [MediaInfo],
                    caption: String?,
-                   requestHandle: @MainActor (SendAttachmentJoinHandleProtocol) -> Void) async -> Result<Void, TimelineControllerError> {
-        switch await activeTimeline.sendAudio(url: url,
-                                              audioInfo: audioInfo,
-                                              caption: caption,
-                                              requestHandle: requestHandle).mapError(TimelineControllerError.timelineProxyError) {
-        case .success:
+                   galleryEnabled: Bool) async -> Result<Int, TimelineProxyError> {
+        let result = await activeTimeline.sendMedia(mediaInfos, caption: caption, galleryEnabled: galleryEnabled)
+        
+        if case .success = result {
             callbacks.send(.messageSentOrEdited)
-            return .success(())
-        case .failure(let error):
-            return .failure(error)
         }
-    }
-    
-    func sendFile(url: URL,
-                  fileInfo: MatrixRustSDK.FileInfo,
-                  caption: String?,
-                  requestHandle: @MainActor (SendAttachmentJoinHandleProtocol) -> Void) async -> Result<Void, TimelineControllerError> {
-        switch await activeTimeline.sendFile(url: url,
-                                             fileInfo: fileInfo,
-                                             caption: caption,
-                                             requestHandle: requestHandle).mapError(TimelineControllerError.timelineProxyError) {
-        case .success:
-            callbacks.send(.messageSentOrEdited)
-            return .success(())
-        case .failure(let error):
-            return .failure(error)
-        }
-    }
-    
-    func sendImage(url: URL,
-                   thumbnailURL: URL,
-                   imageInfo: MatrixRustSDK.ImageInfo,
-                   caption: String?,
-                   requestHandle: @MainActor (SendAttachmentJoinHandleProtocol) -> Void) async -> Result<Void, TimelineControllerError> {
-        switch await activeTimeline.sendImage(url: url,
-                                              thumbnailURL: thumbnailURL,
-                                              imageInfo: imageInfo,
-                                              caption: caption,
-                                              requestHandle: requestHandle).mapError(TimelineControllerError.timelineProxyError) {
-        case .success:
-            callbacks.send(.messageSentOrEdited)
-            return .success(())
-        case .failure(let error):
-            return .failure(error)
-        }
-    }
-    
-    func sendVideo(url: URL,
-                   thumbnailURL: URL,
-                   videoInfo: MatrixRustSDK.VideoInfo,
-                   caption: String?,
-                   requestHandle: @MainActor (SendAttachmentJoinHandleProtocol) -> Void) async -> Result<Void, TimelineControllerError> {
-        switch await activeTimeline.sendVideo(url: url,
-                                              thumbnailURL: thumbnailURL,
-                                              videoInfo: videoInfo,
-                                              caption: caption,
-                                              requestHandle: requestHandle).mapError(TimelineControllerError.timelineProxyError) {
-        case .success:
-            callbacks.send(.messageSentOrEdited)
-            return .success(())
-        case .failure(let error):
-            return .failure(error)
-        }
+        
+        return result
     }
     
     func sendLocation(body: String,
@@ -482,15 +490,17 @@ class TimelineController: TimelineControllerProtocol {
         }
     }
     
-    func sendGallery(itemInfos: [GalleryItemInfo],
-                     caption: String?,
-                     inReplyToEventID: String?) async -> Result<Void, TimelineControllerError> {
-        await activeTimeline.sendGallery(itemInfos: itemInfos,
-                                         caption: caption,
-                                         inReplyToEventID: inReplyToEventID).mapError(TimelineControllerError.timelineProxyError)
-    }
-    
     // MARK: - Polls
+    
+    func sendSticker(_ image: ImagePack.Image) async -> Result<Void, TimelineControllerError> {
+        switch await activeTimeline.sendSticker(image).mapError(TimelineControllerError.timelineProxyError) {
+        case .success:
+            callbacks.send(.messageSentOrEdited)
+            return .success(())
+        case .failure(let error):
+            return .failure(error)
+        }
+    }
     
     func createPoll(question: String, answers: [String], maxSelections: Int, pollKind: Poll.Kind) async -> Result<Void, TimelineControllerError> {
         switch await activeTimeline.createPoll(question: question, answers: answers, maxSelections: maxSelections, pollKind: pollKind).mapError(TimelineControllerError.timelineProxyError) {
@@ -506,18 +516,19 @@ class TimelineController: TimelineControllerProtocol {
         await activeTimeline.editPoll(original: eventID, question: question, answers: answers, maxSelections: maxSelections, pollKind: pollKind).mapError(TimelineControllerError.timelineProxyError)
     }
     
-    func sendPollResponse(pollStartID: String, answers: [String]) async -> Result<Void, TimelineControllerError> {
-        await activeTimeline.sendPollResponse(pollStartID: pollStartID, answers: answers).mapError(TimelineControllerError.timelineProxyError)
+    func sendPollResponse(pollStartID: String, answers: [String]) async -> Result<Void, SpiralDirectSendFailure> { // AGENT-PLATFORM (1.0.5)
+        await activeTimeline.sendPollResponse(pollStartID: pollStartID, answers: answers)
     }
     
-    func endPoll(pollStartID: String, text: String) async -> Result<Void, TimelineControllerError> {
-        await activeTimeline.endPoll(pollStartID: pollStartID, text: text).mapError(TimelineControllerError.timelineProxyError)
+    func endPoll(pollStartID: String, text: String) async -> Result<Void, SpiralDirectSendFailure> { // AGENT-PLATFORM (1.0.5)
+        await activeTimeline.endPoll(pollStartID: pollStartID, text: text)
     }
     
     // MARK: - Private
     
     /// The cancellable used to update the timeline items.
     private var updateTimelineItemsCancellable: AnyCancellable?
+    private var fullyReadEventIDCancellable: AnyCancellable?
     /// The controller is switching the `activeTimelineItemProvider`.
     private var isSwitchingTimelines = false
     /// How long after a rebuild the next one waits.
@@ -527,6 +538,14 @@ class TimelineController: TimelineControllerProtocol {
     /// - Parameter clearExistingItems: Whether or not to clear any existing items before loading the timeline's contents.
     private func configureActiveTimelineItemProvider() {
         updateTimelineItemsCancellable = nil
+        cancelRingTimers() // AGENT-PLATFORM (1.0.5, own ring): the new timeline's builds start their own.
+        
+        fullyReadEventIDCancellable = activeTimeline.fullyReadEventIDPublisher
+            .prepend(activeTimeline.fullyReadEventID)
+            .removeDuplicates()
+            .sink { [weak self] eventID in
+                self?.callbacks.send(.fullyReadEventID(eventID))
+            }
         
         isSwitchingTimelines = true
         
@@ -560,7 +579,7 @@ class TimelineController: TimelineControllerProtocol {
         let (rebuildRequests, rebuildContinuation) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
         let rebuildSubscription = provider.updatePublisher.map { _ in () }
             .merge(with: contentSizeChangePublisher.map { _ in () }, isDMChangePublisher.map { _ in () }, joinedAgentsChangePublisher.map { _ in () })
-            .merge(with: roomMarkersChangePublisher)
+            .merge(with: roomMarkersChangePublisher, ringStoppedSubject.eraseToAnyPublisher())
             .sink { rebuildContinuation.yield() }
 
         let updateTask = Task { [weak self] in
@@ -688,6 +707,7 @@ class TimelineController: TimelineControllerProtocol {
         }
         
         timelineItems = newTimelineItems
+        refreshRingTimers() // AGENT-PLATFORM (1.0.5, own ring)
         readProgress = built.readProgress
         notTranslatedEventIDs = built.notTranslatedEventIDs // AGENT-PLATFORM (1.0.4, lane AU)
         knownSkippedEvents.merge(built.learntSkippedEvents) { known, _ in known }
@@ -821,13 +841,22 @@ class TimelineController: TimelineControllerProtocol {
         
         let groupName = INSpeakableString(spokenPhrase: displayName)
         
+        // The sender tells a share made from this suggestion which account the room was used with.
+        let sender = INPerson(personHandle: INPersonHandle(value: roomProxy.ownUserID, type: .unknown),
+                              nameComponents: nil,
+                              displayName: nil,
+                              image: nil,
+                              contactIdentifier: nil,
+                              customIdentifier: nil,
+                              isMe: true)
+        
         let sendMessageIntent = INSendMessageIntent(recipients: nil,
                                                     outgoingMessageType: .outgoingMessageText,
                                                     content: nil,
                                                     speakableGroupName: groupName,
                                                     conversationIdentifier: roomProxy.id,
                                                     serviceName: nil,
-                                                    sender: nil,
+                                                    sender: sender,
                                                     attachments: nil)
         
         let avatarURL: URL? = switch roomProxy.details.avatar {

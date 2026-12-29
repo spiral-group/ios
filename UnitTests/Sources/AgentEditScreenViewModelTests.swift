@@ -65,7 +65,6 @@ struct AgentEditScreenViewModelTests {
                                store: AgentsStore? = nil,
                                clientProxy: ClientProxyMock? = nil) -> AgentEditScreenViewModel {
         service.fetchAgentRoomsAgentIDReturnValue = .success([])
-        service.listVerificationsForAgentAgentIDReturnValue = .success([])
         return AgentEditScreenViewModel(agent: card,
                                         agentPlatformService: service,
                                         store: store ?? AgentsStore.standalone(service: service),
@@ -78,7 +77,6 @@ struct AgentEditScreenViewModelTests {
         service.fetchAgentEditSchemaAgentIDReturnValue = .success(Self.paSchema)
         service.fetchAgentReadModelAgentIDReturnValue = .success(Self.readModel(for: Self.paCard, displayName: displayName))
         service.fetchAgentRoomsAgentIDReturnValue = .success([])
-        service.listVerificationsForAgentAgentIDReturnValue = .success([])
         let store = AgentsStore.standalone(service: service)
         await store.reread(.agent(agentID: Self.paCard.agentID))
         await store.reread(.editSchema(agentID: Self.paCard.agentID))
@@ -88,7 +86,7 @@ struct AgentEditScreenViewModelTests {
     private static func imageMediaInfo() -> MediaInfo {
         .image(imageURL: .picturesDirectory,
                thumbnailURL: .picturesDirectory,
-               imageInfo: .init(height: 1, width: 1, mimetype: "image/png", size: nil, thumbnailInfo: nil, thumbnailSource: nil, blurhash: nil, isAnimated: nil))
+               imageInfo: .init(width: 1, height: 1, mimeType: "image/png"))
     }
     
     @Test

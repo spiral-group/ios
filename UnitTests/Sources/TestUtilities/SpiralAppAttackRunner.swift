@@ -226,7 +226,7 @@ final class SpiralAppAttackRunner {
             MXLog.info("[corpus] \(attack.name): the content process died")
         }
         host.bind { [weak live, weak session = room.session, activation = room.activation] method, args, _ in
-            if method == SpiralAppCapability.spikeReport.rawValue {
+            if method == "spike.report" {
                 let body = (try? JSONSerialization.jsonObject(with: Data(args.utf8)) as? [String: Any]) ?? [:]
                 live?.report = (body["results"] as? [[String: Any]] ?? []).map { $0.mapValues { "\($0)" } }
                 return SpiralAppBridge.ok(nil)
@@ -246,9 +246,16 @@ final class SpiralAppAttackRunner {
         let frames = attack.hostActions.isEmpty ? nil : frameCatcher(for: host)
         frames?.postFrame = nil
         let mounting = ContinuousClock.now
-        outcome.mountError = await Self.mount(host, SpiralAppMount(instanceID: postID ?? "$post-\(attack.name)", artifact: artifact,
-                                                                   capabilities: SpiralAppCapability.production + [.spikeReport],
-                                                                   viewerID: room.session.context["userId"] as? String ?? Self.viewer))
+        // AGENT-PLATFORM (1.0.5): a runtime this build doesn't play is Rust's verdict before any mount, as in production
+        // (`SpiralAppInstance.start`); the harness grants its own channel, which the verdict would refuse.
+        if artifact.mountVerdict(.preview) == .needsNewerApp {
+            outcome.mountError = "Rust's verdict: needs a newer app"
+        } else {
+            outcome.mountError = await Self.mount(host, SpiralAppMount(instanceID: postID ?? "$post-\(attack.name)", artifact: artifact,
+                                                                       capabilities: SpiralAppArtifact.harnessCapabilities,
+                                                                       runtime: artifact.manifest.runtime ?? "1",
+                                                                       viewerID: room.session.context["userId"] as? String ?? Self.viewer))
+        }
         outcome.mountSeconds = Self.seconds(mounting.duration(to: .now))
         live.outcome = outcome
         if let frames {
@@ -592,7 +599,7 @@ final class SpiralAppAttackRunner {
 
     func pack(_ attack: Attack, markerInSource: Bool = true) -> SpiralAppArtifact? {
         var manifest: [String: Any] = ["app_id": attack.name, "runtime": "1", "entry": "app.jsx", "aspect": "3:4",
-                                       "capabilities": (SpiralAppCapability.production + [.spikeReport]).map(\.rawValue)]
+                                       "capabilities": SpiralAppArtifact.harnessCapabilities]
         for (key, value) in attack.manifestOverrides {
             manifest[key] = value
         }
@@ -606,7 +613,7 @@ final class SpiralAppAttackRunner {
         bytes.append(manifestData)
         bytes.append(Data("app.jsx\n\(sourceData.count)\n".utf8))
         bytes.append(sourceData)
-        return SpiralAppArtifact.verified(packed: bytes, claimedDigest: SpiralAppArtifact.digest(of: bytes))
+        return SpiralAppArtifact.opened(packed: bytes, claimedDigest: spiralPostDigest(packed: bytes))
     }
 
     // MARK: - Probes of the host
@@ -661,7 +668,7 @@ final class SpiralAppAttackRunner {
         host.containerView.frame = CGRect(x: 0, y: 0, width: 100, height: 100)
         parent.view.addSubview(host.containerView)
         host.bind { _, _, _ in SpiralAppBridge.ok(nil) }
-        try? await host.mount(SpiralAppMount(instanceID: "neighbour", artifact: artifact, capabilities: []))
+        try? await host.mount(SpiralAppMount(instanceID: "neighbour", artifact: artifact, capabilities: [], runtime: "1"))
         return host
     }
 
@@ -676,7 +683,7 @@ final class SpiralAppAttackRunner {
         let start = ContinuousClock.now
         defer { Task { [pool] in await pool.release(host) } }
         do {
-            try await host.mount(SpiralAppMount(instanceID: "recovery", artifact: artifact, capabilities: []))
+            try await host.mount(SpiralAppMount(instanceID: "recovery", artifact: artifact, capabilities: [], runtime: "1"))
             return (Self.seconds(start.duration(to: .now)), nil)
         } catch {
             return (Self.seconds(start.duration(to: .now)), String(describing: error).prefix(160).description)

@@ -74,7 +74,6 @@
 "screen_notifications_hub_empty_title" = "Sei in pari";
 "screen_notifications_hub_empty_subtitle" = "Le approvazioni, le richieste di consenso e l'attività dei tuoi agenti appariranno qui.";
 "screen_notifications_hub_kind_approval" = "Approvazione";
-"screen_notifications_hub_kind_verification" = "Verifica";
 "state_event_spiral_tools_updated" = "%1$@ ha aggiornato gli strumenti dell'agente";
 "state_event_spiral_tools_active" = "%1$@: %2$@";
 "state_event_spiral_tools_off" = "%1$@ ha disattivato tutti gli strumenti";
@@ -114,25 +113,6 @@
 "notification_approval_action_auth_required_title" = "Accesso richiesto";
 "notification_approval_action_auth_required_body" = "Apri Spiral per accedere e completare l'approvazione.";
 "notification_approval_body" = "Il tuo agente attende il tuo OK su un messaggio. Tocca per controllare.";
-"notification_verification_body" = "Qualcuno vuole verificare il tuo agente. Tocca per confrontare le emoji.";
-"screen_verification_detail_title" = "Verifica";
-"screen_verification_detail_loading_title" = "Caricamento della verifica";
-"screen_verification_detail_loading_subtitle" = "Recupero dello stato più recente dal tuo agente.";
-"screen_verification_detail_waiting_title" = "In attesa delle emoji";
-"screen_verification_detail_waiting_subtitle" = "Il tuo agente e il richiedente stanno ancora scambiando le chiavi. Trascina verso il basso per aggiornare quando saranno pronti.";
-"screen_verification_detail_compare_title" = "Confronta le emoji";
-"screen_verification_detail_compare_subtitle" = "Queste sette emoji devono corrispondere a quelle che vede il richiedente, nello stesso ordine.";
-"screen_verification_detail_warning" = "Non affidarti a Matrix per confermare la corrispondenza. Confronta con il richiedente tramite un altro canale fidato — telefono, di persona o Signal — prima di toccare Corrispondono. Confermare senza controllare vanifica lo scopo.";
-"screen_verification_detail_action_match" = "Corrispondono";
-"screen_verification_detail_action_mismatch" = "Non corrispondono";
-"screen_verification_detail_awaiting_title" = "Quasi fatto";
-"screen_verification_detail_awaiting_subtitle" = "Hai confermato. Ora si attende la conferma dell'altra parte.";
-"screen_verification_detail_confirmed_title" = "Verificato";
-"screen_verification_detail_confirmed_subtitle" = "Il tuo agente e il richiedente hanno completato la firma incrociata.";
-"screen_verification_detail_cancelled_title" = "Verifica annullata";
-"screen_verification_detail_cancelled_subtitle" = "Questa verifica è stata annullata. Puoi chiedere al richiedente di riprovare dal suo lato.";
-"screen_verification_detail_cancelled_remote_subtitle" = "L'altra parte ha annullato la verifica, oppure è scaduto il tempo prima che venisse presa una decisione.";
-"screen_verification_detail_rejected_subtitle" = "Hai rifiutato la verifica. Il richiedente è stato avvisato.";
 "screen_agent_activity_title" = "Attività";
 "screen_agent_activity_empty_title" = "Ancora niente";
 "screen_agent_activity_empty_subtitle" = "Il tuo agente non ha ancora eseguito azioni da registrare. Le nuove voci appariranno qui man mano che lavora.";
@@ -337,6 +317,8 @@
 "common_verification_failed_spiral" = "Impossibile confermare";
 "screen_session_verification_failed_subtitle_spiral" = "La richiesta è scaduta, è stata rifiutata o le emoji non corrispondevano.";
 "a11y_session_verification_time_limited_action_required_spiral" = "Hai un minuto per confermare.";
+/* AGENT-PLATFORM (1.0.5; EN and UK approved by the operator 2026-12-22): verifying somebody while one of your own devices isn't verified. The two sentences after the first are those of screen_native_call_ring_refused_own_device. Both have the button screen_settings_devices_title, and name that page's place. */
+"screen_session_verification_own_device_not_verified" = "Uno dei tuoi dispositivi non è verificato, quindi non puoi ancora verificare altre persone. Se è tuo, apri Spiral su quel dispositivo e verificalo lì. Se non lo è, rimuovilo in Impostazioni → Sicurezza → Dispositivi e sessioni.";
 "banner_set_up_recovery_title_spiral" = "Mantieni l’accesso ai tuoi messaggi";
 "banner_set_up_recovery_content_spiral" = "I tuoi messaggi vengono salvati automaticamente in un backup. Se perdi tutti i dispositivi, una chiave di recupero ti restituisce la cronologia dei messaggi, così non devi ricominciare da zero.";
 "banner_set_up_recovery_submit_spiral" = "Crea chiave di recupero";
@@ -347,7 +329,13 @@
 /* AGENT-PLATFORM (Brief 0083): Settings' sign-out alert, in the identity screen's words, and the profile, call and filter labels that fell back to English. */
 "screen_signout_confirmation_dialog_title_spiral" = "Vuoi uscire?";
 "screen_signout_confirmation_dialog_content_spiral" = "Questo dispositivo uscirà da Spiral. Dovrai accedere di nuovo per usare il tuo account qui.";
+"screen_signed_out_title_spiral" = "Sessione chiusa su questo dispositivo";
+"screen_signed_out_content_spiral" = "La sessione del tuo account è stata chiusa qui, da un altro dispositivo o dal web, oppure l'account è stato eliminato. Per continuare a usare Spiral, accedi o crea un account.";
 "screen_signout_confirmation_dialog_submit_spiral" = "Esci";
+"screen_signout_server_unreachable_title_spiral" = "Impossibile raggiungere il server";
+"screen_signout_server_unreachable_content_spiral" = "Se esci ora, questo dispositivo resterà nell'elenco dei dispositivi del tuo account. Potrai rimuoverlo da lì più tardi, oppure restare e riprovare quando sarai online.";
+"screen_signout_server_unreachable_only_device_spiral" = "Se questo è il tuo unico dispositivo, ti servirà la chiave di recupero per ripristinare le tue chat cifrate.";
+"screen_signout_server_unreachable_submit_spiral" = "Esci comunque";
 "screen_profile_action_call" = "Chiama";
 "screen_profile_action_more" = "Altro";
 "a11y_native_call_show_controls" = "Mostra i controlli";
@@ -419,6 +407,7 @@
 "screen_post_failed_to_start" = "Impossibile avviare questo post";
 "screen_post_tap_to_open" = "Tocca per aprire";
 "screen_post_try_again_later" = "Impossibile aprire il post in questo momento. Riprova";
+"screen_post_not_opened_unencrypted" = "Post non cifrato non aperto.";
 "screen_interactive_post_move_not_counted" = "Qualcuno ha mosso prima, quindi la tua mossa non è stata conteggiata.";
 "screen_interactive_catalog_all_count" = "Tutti (%1$d)";
 "screen_interactive_catalog_error_title" = "Impossibile caricare il catalogo";
@@ -516,7 +505,7 @@
 "screen_native_call_assistants_reason_consent_room_detail" = "Gli assistenti possono partecipare quando l'hanno consentita tutti";
 "screen_native_call_assistants_learn_more" = "Scopri di più";
 "screen_native_call_assistants_consent_room_explainer" = "L'IA in una chiamata si avvia solo quando tutti in questa chat l'hanno consentita. Ognuno decide per sé nelle Impostazioni, e puoi cambiare la tua scelta anche lì.";
-"screen_native_call_assistants_reason_ask_to_join" = "Solo gli amministratori possono aggiungere membri a questa chat";
+"screen_native_call_assistants_reason_cannot_add_members" = "Non puoi aggiungere membri a questa chat";
 "screen_native_call_assistants_reason_ask_to_join_detail" = "Chiedi a un amministratore di aggiungere il tuo assistente";
 "screen_native_call_assistants_copy_id" = "Copia ID dell'assistente";
 "screen_native_call_assistants_reason_budget" = "Limite settimanale raggiunto";
@@ -638,7 +627,8 @@
 "screen_native_call_capsule_stopped_owner_left" = "%1$@ · ha lasciato la chiamata";
 "screen_native_call_assistants_status_starting" = "Avvio della traduzione…";
 "screen_native_call_translation_tool_fallback_detail" = "Usa il tuo limite di IA";
-"screen_native_call_translation_tool_footer_shared" = "Senti le chiamate di questa chat nella lingua che scegli. Se traduce il tuo assistente, tutti nella chat vedono lo strumento.";
+"screen_native_call_translation_tool_no_assistant" = "Non hai un assistente in questa chat.";
+"screen_native_call_translation_tool_footer_shared" = "Quando questa opzione è attiva e l'assistente di qualcuno traduce una chiamata qui, la senti nella lingua che scegli. Se traduce il tuo assistente, tutti nella chat vedono lo strumento.";
 
 /* AGENT-PLATFORM (question 394): the weekly Limit page. Weekday phrases (on_/until_) carry their own preposition and case. Localazy: change %1$@ -> %1$s */
 "notice_ai_budget_reached_title" = "Limite settimanale dell'IA esaurito";
@@ -800,15 +790,16 @@
 "screen_feed_composer_error_not_accepted_message" = "Un post deve contenere del testo e al massimo 5.000 caratteri.";
 "screen_feed_composer_error_unsupported_message" = "Il feed non supporta ancora questo tipo di post.";
 "screen_feed_composer_error_server_message" = "Qualcosa è andato storto da parte di Spiral. Riprova; riprovando non verrà pubblicato due volte.";
-"screen_feed_rules_title" = "Poche semplici regole";
-"screen_feed_rules_intro" = "Il feed è per tutti su Spiral. Per mantenerlo un bel posto:";
-"screen_feed_rules_kind" = "Sii gentile. Niente odio, molestie o minacce.";
-"screen_feed_rules_no_harm" = "Niente che danneggi le persone e mai contenuti sessuali che coinvolgono minori.";
+"screen_feed_rules_title" = "Regole del feed";
+"screen_feed_rules_intro" = "Tutti su Spiral possono leggere il feed. Prima del tuo primo post o commento, leggi le sue regole.";
+"screen_feed_rules_kind" = "Sii gentile: niente odio, molestie o minacce.";
+"screen_feed_rules_no_harm" = "Niente contenuti sessuali e mai nulla che sessualizzi o metta in pericolo un minore.";
 "screen_feed_rules_privacy" = "Non condividere informazioni private di altre persone.";
-"screen_feed_rules_no_scams" = "Niente truffe, spam o link a siti dannosi.";
+"screen_feed_rules_law" = "Niente di illegale: niente vendita di droghe o armi e niente posizioni di truppe o luoghi di attacchi militari.";
+"screen_feed_rules_no_scams" = "Niente spam, truffe o link a siti dannosi.";
 "screen_feed_rules_own_content" = "Pubblica solo ciò che hai il diritto di condividere.";
-"screen_feed_rules_moderation" = "I post sono pubblici per tutti su Spiral. Un moderatore esamina le segnalazioni, di solito entro 24 ore, e può rimuovere post o sospendere la pubblicazione in caso di violazione di queste regole. Domande: support@spiral.md";
-"screen_feed_rules_agree" = "Ho capito, pubblica";
+"screen_feed_rules_moderation" = "I tuoi post e i tuoi commenti sono pubblici per tutti gli account Spiral. Alcuni vengono trattenuti per la revisione prima di comparire e un moderatore interviene sulle segnalazioni, di solito entro 24 ore. La violazione di queste regole può comportare la rimozione del tuo post o la sospensione della tua possibilità di pubblicare. Le regole complete sono nei Termini di utilizzo, sezione 6. Domande e ricorsi: support@spiral.md";
+"screen_feed_rules_agree" = "Accetta e pubblica";
 "screen_feed_rules_accept_failed" = "Impossibile salvare la tua risposta. Riprova.";
 "screen_feed_own_posts" = "I tuoi post";
 "screen_feed_post_delete" = "Elimina post";
@@ -883,7 +874,7 @@
 "screen_feed_comments_turned_off" = "Commenti disattivati";
 "screen_feed_comments_turned_on" = "Commenti attivati";
 "screen_feed_comments_toggle_failed" = "Impossibile modificare i commenti";
-"screen_feed_rules_agree_comment" = "Ho capito, commenta";
+"screen_feed_rules_agree_comment" = "Accetta e commenta";
 "screen_feed_comment_update_required_message" = "Le regole del feed sono cambiate. Aggiorna Spiral per leggere le nuove regole, poi commenta. Il tuo testo è conservato.";
 "screen_feed_comment_read_only_message" = "Puoi comunque leggere il feed. Riprova più tardi.";
 "screen_feed_comment_error_link_refused_message" = "Un link nel tuo commento porta a un sito bloccato su Spiral. Rimuovilo per inviare.";
@@ -1042,6 +1033,8 @@
 "screen_agent_activity_reason_capability_always_requires_consent" = "Chiede sempre prima a te";
 "screen_native_call_swap" = "Scambia";
 "screen_room_interactive_draft_bad_digest" = "Questa bozza non può essere pubblicata: il codice e la sua impronta non corrispondono.";
+"screen_room_interactive_draft_file_gone" = "Questa bozza non può più essere aperta";
+"screen_room_interactive_post_file_gone" = "Questo post non può essere aperto.";
 "screen_agent_blocked_empty" = "Nessuno è bloccato";
 "screen_ai_consent_prompt_content" = "Gli assistenti inviano i tuoi messaggi e la tua voce nelle conversazioni con loro a questi fornitori di IA per rispondere, riassumere e tradurre. Solo se lo consenti.";
 "screen_agent_activity_reason_ai_consent_needed_notice" = "L'IA non è ancora consentita";
@@ -1062,6 +1055,7 @@
 "a11y_message_read" = "Letto";
 "screen_legal_information_source_code_spiral" = "Codice sorgente";
 "screen_native_call_tile_not_joined" = "Non hai partecipato";
+"common_call_length_separator" = " · ";
 "screen_agent_settings_show_in_search_footer" = "Se le persone possono trovarlo nella ricerca. Chiunque abbia il suo indirizzo può comunque scrivergli.";
 "screen_agent_edit_tone_calm" = "Calmo";
 "screen_agent_activity_action_listed_members" = "Ha elencato le persone in una chat";
@@ -1178,7 +1172,7 @@
 "a11y_native_call_bar" = "Chiamata in corso con %1$@. Tocca per tornare.";
 "screen_agent_activity_action_read_call_summary" = "Ha letto un riepilogo di chiamata";
 "screen_ai_consent_prompt_title" = "Consentire l'IA di terze parti?";
-"screen_agent_edit_voice_language_footer" = "L'assistente risponde sempre nella lingua che parli. Questa impostazione stabilisce come sente le chiamate e la lingua dei riepiloghi delle chiamate.";
+"screen_agent_edit_voice_language_footer" = "L'assistente inizia le chiamate in questa lingua e cambia se glielo chiedi o inizi a parlarne un'altra. Anche i riepiloghi delle chiamate sono in questa lingua.";
 "screen_agent_activity_reason_blocked_visitor" = "Persona bloccata";
 "screen_deactivate_account_spiral_list_item_1_bold_part" = "Disattiva permanentemente";
 "screen_native_call_agent_center_recording_live" = "Registrazione…";
@@ -1282,6 +1276,12 @@
 "screen_legal_information_based_on_element_spiral" = "Basato su Element X, di Element. L'app e il server Matrix con cui comunica (Synapse) sono software libero sotto la GNU Affero General Public License.";
 "notice_recording_moved_title" = "Registrazione della chiamata";
 "screen_native_call_failure_disconnected" = "La chiamata si è disconnessa.";
+"screen_native_call_ring_refused_identity" = "L'identità digitale verificata di %1$@ è stata reimpostata, quindi la chiamata non è partita. Se chiami, la verifica di questa persona verrà ritirata in tutte le chat.";
+"screen_native_call_ring_refused_device" = "%1$@ ha un dispositivo non verificato, quindi la chiamata non è partita. Se chiami, da ora in poi accetterai quel dispositivo in tutte le chat.";
+"screen_native_call_ring_refused_own_device" = "Uno dei tuoi dispositivi non è verificato, quindi la chiamata non è partita. Se è tuo, apri Spiral su quel dispositivo e verificalo lì. Se non lo è, rimuovilo in Impostazioni → Sicurezza → Dispositivi e sessioni.";
+"screen_native_call_ring_refused_keys" = "Impossibile proteggere la chiamata. Riprova e controlla che questo dispositivo sia verificato.";
+"screen_native_call_ring_refused_withdraw_and_call" = "Ritira la verifica e chiama";
+"screen_native_call_ring_refused_call_anyway" = "Chiama comunque";
 "screen_room_member_details_agent_block_footer" = "Il tuo agente ha chiesto di bloccare questa persona. Sbloccarla qui non modifica Blocca utente, che vale per tutti i tuoi agenti.";
 "screen_agent_activity_reason_no_contact_relationship" = "Non è tra i tuoi contatti";
 "screen_room_alias_link_not_found" = "Questo link non porta a nessuna chat.";
@@ -1293,6 +1293,9 @@
 "screen_invite_people_seat_taken" = "Occupato";
 "screen_invite_people_chain_footer" = "Un link per %1$d persone, e non si rinnova. Tocca una persona per aprire il suo profilo.";
 "screen_invite_people_all_used" = "Tutti gli inviti sono stati usati";
+"screen_invite_people_nobody_yet" = "Ancora nessun invitato";
+"screen_invite_people_everyone" = "Tutte le persone invitate";
+"screen_invite_people_unlimited_footer" = "Un link per quante persone vuoi. Tocca una persona per aprire il suo profilo.";
 "screen_approval_detail_escalation_cold_outreach" = "Il tuo agente vuole scrivere a qualcuno per la prima volta.";
 "screen_start_invited_by" = "%1$@ ti ha invitato su Spiral";
 "screen_agent_spaces_section_retry" = "Tocca per riprovare.";
@@ -1313,6 +1316,7 @@
 "screen_settings_devices_title" = "Dispositivi e sessioni";
 "screen_agent_activity_action_worked_on_post" = "Ha lavorato a un post con te";
 "screen_native_call_tile_missed" = "Chiamata persa";
+"screen_native_call_tile_missed_group" = "Chiamata di gruppo persa";
 "screen_native_call_camera_denied_message" = "Attiva l'accesso alla fotocamera per Spiral nelle Impostazioni per condividere il tuo video.";
 "notice_ai_consent_needed_body" = "%1$@ funziona con l'IA. Per ricevere risposte, consenti l'IA nelle Impostazioni.";
 "screen_agent_tools_list_needs_update_message" = "Questa versione dell'app non può mostrare quando viene eseguito lo strumento. Puoi comunque disattivarlo.";
@@ -1341,6 +1345,8 @@
 "screen_native_call_agent_center_talking" = "L'assistente sta parlando";
 "screen_native_call_tile_call_back" = "Tocca per richiamare";
 "notice_reply_failed_body" = "Qualcosa è andato storto da parte mia. Invialo di nuovo.";
+"notice_action_done_reply_failed_title" = "Fatto, nessuna risposta";
+"notice_action_done_reply_failed_body" = "Fatto, ma non ho potuto rispondere. Non serve inviarlo di nuovo.";
 "screen_native_call_status_connecting_detail" = "Configurazione della crittografia";
 "screen_edit_profile_bio_too_long" = "La bio può avere al massimo %1$d caratteri. Accorciala per salvarla.";
 "a11y_native_call_agent_block_role" = "%1$@, %2$@";
@@ -1402,6 +1408,7 @@
 "screen_account_route_end_call_to_switch" = "Termina la chiamata per cambiare account.";
 "screen_call_back_sign_in_to_account" = "Accedi a quell'account per richiamare.";
 "screen_call_back_open_chat" = "Apri la chat per richiamare.";
+"screen_call_back_person_not_found_ios" = "Spiral non trova questa persona tramite il suo numero.";
 "screen_account_route_not_opened" = "Passa a quell'account per vederlo.";
 "screen_account_route_still_loading" = "Quell'account si sta ancora caricando. Riprova tra un momento.";
 "screen_account_switcher_title" = "Account";
@@ -1468,6 +1475,9 @@
 "screen_native_call_held_call_pill" = "%@ in attesa";
 "screen_native_call_status_ended" = "Chiamata terminata";
 "screen_start_invited_hint" = "Crea un account per unirti.";
+"screen_start_invitation_expired" = "Questo invito non è più valido. Chiedine uno nuovo.";
+"screen_start_invitation_used_up" = "Tutte le persone ammesse da questo invito sono già entrate. Chiedi un invito a un’altra persona in Spiral.";
+"screen_start_invitation_unknown" = "Questo invito non esiste.";
 "screen_agent_room_tool_audience_others" = "per tutti tranne me";
 "screen_room_interactive_post_marker_updated" = "«%1$@» aggiornato in «%2$@»";
 "screen_approval_detail_block_room_title" = "Dove ha scritto";
@@ -1543,6 +1553,7 @@
 "screen_room_member_details_erase_assistant_memory_nothing" = "I tuoi assistenti non avevano nulla su %1$@";
 "screen_room_interactive_draft_code" = "Codice";
 "screen_agent_detail_add_to_chat_empty_message" = "Un agente entra in una chat di gruppo di cui fai parte. Non può essere aggiunto a una chat con una sola altra persona, né a una chat in cui è già. Avvia una chat di gruppo, poi torna qui.";
+"screen_agent_detail_add_to_chat_empty_no_invite_message" = "Le tue chat di gruppo non ti permettono di invitare persone. Chiedi a un amministratore della chat di consentirtelo, oppure avvia una tua chat di gruppo.";
 "screen_room_details_agents" = "Agenti";
 "state_event_spiral_tool_off_by_you" = "Hai disattivato %1$@";
 "screen_agent_detail_control_section" = "Controllo";
@@ -1577,7 +1588,7 @@
 
 // AGENT-PLATFORM (1.0.3 onboarding): the start screen's stories, the notifications prompt and the invited welcome.
 "screen_start_slide_privacy_title" = "Le tue conversazioni sono tue";
-"screen_start_slide_privacy_subtitle" = "Crittografia end-to-end. Nessun numero di telefono, e l’assistente solo con il tuo permesso";
+"screen_start_slide_privacy_subtitle" = "Crittografia end-to-end. Non serve il numero di telefono, e l’assistente solo con il tuo permesso";
 "screen_start_slide_calls_title" = "Chiamate con traduzione";
 "screen_start_slide_calls_subtitle" = "Il tuo assistente si unisce e traduce in tempo reale";
 "screen_start_slide_assistant_title" = "Il tuo assistente, a portata di mano";
@@ -1613,6 +1624,107 @@
 "screen_room_agents_cancel_invite_message" = "Annulla l'invito a %1$@. Il suo proprietario può invitarlo di nuovo.";
 "screen_room_agents_remove_from_chat_message" = "Rimuove %1$@ da questa chat. I suoi strumenti in questa chat si fermano. Il suo proprietario può aggiungerlo di nuovo.";
 "screen_room_timeline_not_translated" = "Non tradotto";
+"screen_room_timeline_ai_notice" = "Questa è un'IA, non una persona";
 "crypto_identity_change_pin_violation_got_it_spiral" = "Ho capito";
-"screen_room_interactive_post_accept_invite_first" = "Accetta l’invito del tuo assistente, poi crea di nuovo il post.";
 "screen_room_header_connecting" = "Connessione…";
+"screen_age_check_closed_title" = "Qui Spiral è solo per adulti";
+"screen_age_check_closed_message" = "Per te vale una legge sugli app store e, in base a questa legge, Spiral è solo per persone dai 18 anni in su. L'App Store indica che hai meno di 18 anni.";
+"screen_age_check_again" = "Controlla di nuovo";
+"screen_age_check_source_title" = "Da dove arriva questo dato";
+"screen_age_check_source_message" = "L'App Store fornisce la fascia d'età in base al tuo Apple Account. Spiral non può modificarla. Se pensi che si tratti di un errore, contatta Apple o scrivi a Spiral Support.";
+"screen_age_check_delete_account" = "Elimina account";
+"screen_age_check_account_kept" = "Il tuo account non è stato eliminato.";
+"screen_age_check_sign_in" = "Accedi per esportare o eliminare i dati";
+"screen_age_check_share_title" = "Condividi la tua fascia d'età";
+"screen_age_check_share_message" = "Una legge sugli app store richiede a Spiral di verificare che tu abbia almeno 18 anni. Spiral non vede la tua data di nascita, solo la fascia d'età, e non la conserva.";
+"screen_age_check_data_and_account" = "Dati e account";
+"screen_age_check_failed" = "Impossibile verificare la tua età. Controlla la connessione e riprova.";
+"screen_age_check_try_again" = "Riprova";
+"screen_report_problem_mail_subject" = "Spiral: segnalazione di un problema";
+"screen_report_problem_mail_body" = "Descrivi cosa è successo e cosa ti aspettavi. I log dell'app sono allegati.";
+"screen_search_people_title" = "Persone su Spiral";
+"screen_search_people_has_chat" = "hai una chat";
+"screen_search_people_new_chat" = "Nuova chat";
+
+/* AGENT-PLATFORM (1.0.5, Q9 group 5): upstream's gesture banner teaches Spiral's long press on the Settings tab. EN and UK approved by the operator 2026-12-21. */
+"banner_swipe_avatar_title" = "Tieni premuto il tuo avatar per cambiare account";
+"banner_swipe_avatar_content" = "Tieni premuto il tuo avatar nella scheda Impostazioni per passare da un account all'altro senza aprire le impostazioni.";
+
+/* AGENT-PLATFORM (1.0.5, the Calls tab, Contacts and the phone number; EN and UK approved by the operator 2026-12-22). The Calls tab. «Calls» is also the screen's title and its first part. The two «history» texts belong to deleting one row and a row «(2)». */
+"screen_home_tab_calls" = "Chiamate";
+"screen_calls_filter_all" = "Tutte le chiamate";
+"screen_calls_filter_missed" = "Perse";
+"screen_calls_delete_title" = "Eliminare questa chiamata?";
+"screen_calls_delete_message" = "Sparisce dalla cronologia su tutti i tuoi dispositivi. La chat mostra ancora la chiamata.";
+"screen_calls_delete_several_message" = "Spariscono dalla cronologia su tutti i tuoi dispositivi. La chat le mostra ancora.";
+"screen_calls_delete_failed" = "Impossibile eliminare. Riprova.";
+"screen_calls_loading_older" = "Caricamento delle chiamate precedenti…";
+"screen_calls_empty_title" = "Ancora nessuna chiamata";
+"screen_calls_empty_message" = "Qui appariranno le chiamate di tutte le tue chat.";
+"screen_calls_empty_action" = "Trova qualcuno da chiamare";
+"screen_calls_empty_missed_title" = "Nessuna chiamata persa";
+
+/* AGENT-PLATFORM (1.0.5): a call started while the person is in another one asks first. %1$@: whom or which chat they call. EN and UK approved by the operator 2026-12-23. */
+"screen_calls_end_current_title" = "Terminare la chiamata in corso?";
+"screen_calls_end_current_message" = "Se chiami %1$@, la chiamata in cui sei termina.";
+"screen_calls_end_current_action" = "Termina e chiama";
+"notification_call_not_started_title" = "Chiamata non avviata";
+"notification_call_not_started_message" = "Sei già in una chiamata. Terminala per chiamare %1$@.";
+
+/* The Calls tab's second part, Contacts. «Only codes…» is a privacy promise: a translation says no more and no less. `_android`: Android's Contacts app; `_ios`: iOS's limited access. */
+"screen_contacts_title" = "Contatti";
+"screen_contacts_section_on_spiral" = "Già su Spiral";
+"screen_contacts_section_chats" = "Persone con cui hai una chat";
+"screen_contacts_section_assistants" = "Assistenti";
+"screen_contacts_add_number_title" = "Guarda chi conosci qui";
+"screen_contacts_add_number_message" = "Aggiungi il tuo numero di telefono per vedere chi dei tuoi contatti è su Spiral.";
+"screen_contacts_find_title" = "Trova le persone che conosci";
+"screen_contacts_find_message" = "Ti mostreremo chi dei tuoi contatti è già su Spiral. Inviamo solo codici dei numeri (hash), senza nomi.";
+"screen_contacts_find_privacy" = "Vengono inviati solo codici creati dai numeri (hash). Nomi e numeri restano sul tuo telefono e il server non conserva i codici.";
+"screen_contacts_find_buttons_android" = "Spiral aggiunge anche i suoi pulsanti di chiamata e messaggio a queste persone nella tua app Contatti.";
+"screen_contacts_denied_title" = "Nessun accesso ai tuoi contatti";
+"screen_contacts_denied_message" = "Per vedere chi è su Spiral, consenti l'accesso ai contatti nelle Impostazioni.";
+"screen_contacts_limited_title_ios" = "Spiral vede solo i contatti che hai scelto";
+"screen_contacts_limited_message_ios" = "Per aggiungerne altri, tocca Contatti nelle Impostazioni.";
+"screen_contacts_limited_action_ios" = "Scegli altri contatti";
+"screen_contacts_nobody_found_title" = "Ancora nessuno dei tuoi contatti";
+"screen_contacts_nobody_found_message" = "Alcune persone potrebbero aver scelto di non farsi trovare tramite il numero.";
+"screen_contacts_check_failed_title" = "Impossibile controllare i tuoi contatti";
+"screen_contacts_check_failed_message" = "Controlla la connessione e riprova.";
+"screen_contacts_limit_reached" = "Gli altri tuoi contatti verranno controllati domani.";
+"screen_contacts_empty_title" = "Ancora nessun contatto";
+"screen_contacts_empty_message" = "Qui appariranno le persone che conosci e quelle con cui hai una chat.";
+"screen_contacts_call_after_invite" = "Potrai chiamare quando avrà accettato l'invito.";
+
+/* Settings → Phone number. The title is the Settings row's too, and the number's words are those of the page on id.spiral.md. «Spiral doesn't keep…» is a privacy promise. */
+"screen_phone_number_title" = "Numero di telefono";
+"screen_phone_number_add" = "Aggiungi il tuo numero di telefono";
+"screen_phone_number_empty_title" = "Così gli amici ti trovano";
+"screen_phone_number_empty_message" = "Gli amici che hanno il tuo numero possono trovarti su Spiral e tu puoi vedere chi dei tuoi contatti è qui.";
+"screen_phone_number_empty_footer" = "Il codice arriva via Telegram, quindi usa un numero che ha Telegram.";
+"screen_phone_number_confirmed" = "Confermato su Telegram";
+"screen_phone_number_footer" = "Spiral non conserva il numero intero: solo un codice creato da esso (un hash), il paese, le ultime due cifre e quante cifre ha.";
+"screen_phone_number_findable_title" = "Mi si può trovare tramite il mio numero";
+"screen_phone_number_findable_on_footer" = "Chi ha il tuo numero nei contatti può trovarti su Spiral.";
+"screen_phone_number_findable_off_footer" = "Non ti si può trovare tramite il tuo numero. Tu vedi ancora chi dei tuoi contatti è qui.";
+"screen_phone_number_change" = "Cambia numero";
+"screen_phone_number_remove" = "Rimuovi numero";
+"screen_phone_number_remove_title" = "Rimuovere il tuo numero di telefono?";
+"screen_phone_number_remove_message" = "Non ti troveranno più tramite il numero e non vedrai chi dei tuoi contatti è su Spiral. Potrai aggiungerlo di nuovo più tardi.";
+"screen_phone_number_save_failed" = "Impossibile salvare. Riprova.";
+"screen_phone_number_link_other_account" = "Questo link è stato avviato da un altro account, quindi il tuo numero non è stato aggiunto. Ricomincia da Impostazioni → Numero di telefono.";
+"screen_phone_number_link_expired" = "Il link è scaduto. Ricomincia.";
+"screen_phone_number_taken" = "Questo numero è stato aggiunto a un altro account Spiral meno di 7 giorni fa, quindi non può ancora passare qui. Riprova più tardi.";
+
+/* The assistant's card when the person's number was confirmed on another account (`phone_number_moved`, ADR-0100). The body names the Settings row above. */
+"notice_phone_number_moved_title" = "Il tuo numero è passato a un altro account";
+"notice_phone_number_moved_body" = "Il tuo numero di telefono è stato confermato su un altro account Spiral, quindi è stato rimosso dal tuo. Non ti troveranno più tramite il numero. Se è ancora tuo, tra 7 giorni potrai aggiungerlo di nuovo in Impostazioni → Numero di telefono.";
+
+/* A chat that nobody else is in: whoever left or never came, whatever their gender (approved 2026-12-23). */
+"common_empty_chat" = "Chat vuota";
+"common_empty_chat_was" = "%1$@ (non in chat)";
+
+/* Upstream dropped these words though their English is the same (lost-translations.py). */
+"rich_text_editor_url_placeholder" = "Collegamento";
+"screen_home_tab_chats" = "Conversazioni";
+"screen_roomlist_main_space_title" = "Conversazioni";

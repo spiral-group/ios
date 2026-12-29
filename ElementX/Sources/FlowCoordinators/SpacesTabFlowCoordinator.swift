@@ -16,6 +16,7 @@ enum SpacesTabFlowCoordinatorAction {
     case presentAIConsentSettings // AGENT-PLATFORM (decision 150)
     /// The Agents tab, where the person's agent is or will be (question 412).
     case presentAgentsTab
+    case switchAccount(userID: String)
     case verifyUser(userID: String)
 }
 
@@ -150,6 +151,7 @@ class SpacesTabFlowCoordinator: FlowCoordinatorProtocol {
     
     private func presentSpacesScreen() {
         let parameters = SpacesScreenCoordinatorParameters(userSession: userSession,
+                                                           availableSessionsPublisher: flowParameters.availableSessionsPublisher,
                                                            selectedSpacePublisher: selectedSpaceSubject.asCurrentValuePublisher(),
                                                            userIndicatorController: flowParameters.userIndicatorController)
         let coordinator = SpacesScreenCoordinator(parameters: parameters)
@@ -161,6 +163,8 @@ class SpacesTabFlowCoordinator: FlowCoordinatorProtocol {
                     stateMachine.tryEvent(.selectSpace, userInfo: spaceRoomListProxy)
                 case .showSettings:
                     actionsSubject.send(.showSettings)
+                case .switchAccount(let userID):
+                    actionsSubject.send(.switchAccount(userID: userID))
                 case .showCreateSpace:
                     stateMachine.tryEvent(.startCreateSpaceFlow)
                 }
@@ -228,7 +232,7 @@ class SpacesTabFlowCoordinator: FlowCoordinatorProtocol {
                     navigationSplitCoordinator.setSheetCoordinator(nil)
                 case .showRoomDirectory:
                     fatalError("Not handled here")
-                case .showUserProfile: // AGENT-PLATFORM (Brief 0073): the space picker has no invite row.
+                case .showUserProfile, .fromProfile: // AGENT-PLATFORM (Brief 0073): the space picker has no invite row.
                     navigationSplitCoordinator.setSheetCoordinator(nil)
                 }
             }

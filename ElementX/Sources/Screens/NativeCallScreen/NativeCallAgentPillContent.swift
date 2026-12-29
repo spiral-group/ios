@@ -8,45 +8,36 @@
 // connecting or on hold is the header's status.
 
 import Foundation
+import MatrixRustSDK
 
 struct NativeCallAgentPillContent: Equatable {
-    /// What the round slot at the leading end holds.
-    enum Slot: Equatable {
-        /// The agent's avatar, its Halo bending with its voice; dimmed while it leaves.
-        case avatar(isDimmed: Bool)
-        case failure
-        case paused
-    }
-
-    /// The one glyph beside the line, never a second surface.
-    enum Chip: Equatable {
-        case listening
-        /// At most two language codes; `more` counts the rest.
-        case translation(codes: [String], more: Int)
-        case originalVoice
-        case notes
-    }
-
-    let slot: Slot
+    /// What the round slot at the leading end holds: the agent's avatar, its Halo bending with its voice, dimmed while it
+    /// leaves; or a glyph.
+    let slot: SpiralPillSlot
     let line: String
-    /// The line in the critical ink (a delivery failed), never by colour alone: the slot carries the glyph too.
-    let isCritical: Bool
-    let chip: Chip?
+    /// The one glyph beside the line, never a second surface.
+    let chip: SpiralPillChip?
     /// The name always, then what it does in words, then how many other agents are here.
     let accessibilityLabel: String
 
     init(_ state: NativeCallAgentBlockState) {
         let identity = state.isOwn ? UntranslatedL10n.screenNativeCallAgentPillYourAssistant : NativeCallAssistantTitle(displayName: state.name).name
-        let function = Self.function(state)
+        // What it says, in Rust's priority, one for both apps: on its way while the call rings, leaving, failure,
+        // translation, listening, notes, then who it is.
+        let pill = spiralCallAgentPill(facts: .init(event: state.event,
+                                                    isLeaving: state.isLeaving,
+                                                    isTakingNotes: state.isTakingNotes,
+                                                    failedDelivery: state.failedDelivery,
+                                                    joinsWhenAnswered: state.joinsWhenAnswered))
+        let words = Self.words(pill.line)
 
-        slot = function.slot
-        line = function.line ?? identity
-        isCritical = function.isCritical
-        chip = function.chip
+        slot = pill.slot
+        line = words ?? identity
+        chip = pill.chip
 
-        let spoken = if let languages = function.spokenLanguages {
+        let spoken = if let languages = pill.spokenLanguages {
             UntranslatedL10n.a11yNativeCallAgentBlockAiring(identity, NativeCallAgentStatusCopy.spokenLanguages(languages))
-        } else if let words = function.spoken {
+        } else if let words {
             UntranslatedL10n.a11yNativeCallAgentBlockRole(identity, words)
         } else {
             UntranslatedL10n.a11yNativeCallAgentPillInCall(identity)
@@ -56,67 +47,19 @@ struct NativeCallAgentPillContent: Equatable {
             : spoken
     }
 
-    /// A language as the chip shows it: its code in capitals, except Ukrainian, whose code `UK` reads as the United
-    /// Kingdom; the country's `UA` is what people read as Ukrainian.
-    static func code(_ language: String) -> String {
-        let base = Locale.Language(identifier: language).languageCode?.identifier ?? language
-        return base == "uk" ? "UA" : base.uppercased()
-    }
-
-    // MARK: - Private
-
-    private struct Function {
-        var slot = Slot.avatar(isDimmed: false)
-        /// Nil: the line is who the agent is.
-        var line: String?
-        var isCritical = false
-        var chip: Chip?
-        /// What VoiceOver says after the name; nil says it is in the call.
-        var spoken: String?
-        /// Translating: VoiceOver names every language in full, with the verb.
-        var spokenLanguages: [String]?
-    }
-
-    /// Priority: on its way while the call rings, leaving, failure, translation, listening, notes, then who it is.
-    private static func function(_ state: NativeCallAgentBlockState) -> Function {
-        if state.joinsWhenAnswered {
-            let line = UntranslatedL10n.screenNativeCallAssistantsJoinsWhenAnswered
-            return Function(slot: .avatar(isDimmed: true), line: line, spoken: line)
+    /// Nil: the line is who the agent is.
+    private static func words(_ line: SpiralPillLine) -> String? {
+        switch line {
+        case .joinsWhenAnswered: UntranslatedL10n.screenNativeCallAssistantsJoinsWhenAnswered
+        case .leaving: UntranslatedL10n.screenNativeCallAgentCenterLeaving
+        case .summaryNotSent: UntranslatedL10n.screenNativeCallAgentPillSummaryNotSent
+        case .recordingNotSaved: UntranslatedL10n.screenNativeCallAgentPillRecordingNotSaved
+        case .translating: UntranslatedL10n.screenNativeCallAgentPillTranslating
+        case .translationPaused: UntranslatedL10n.screenNativeCallAgentPillTranslationPaused
+        case .originalVoice: UntranslatedL10n.screenNativeCallAgentPillOriginalVoice
+        case .listening: UntranslatedL10n.screenNativeCallAgentPillListening
+        case .takingNotes: UntranslatedL10n.screenNativeCallAgentPillTakingNotes
+        case .identity: nil
         }
-        if state.isLeaving {
-            let leaving = UntranslatedL10n.screenNativeCallAgentCenterLeaving
-            return Function(slot: .avatar(isDimmed: true), line: leaving, spoken: leaving)
-        }
-
-        switch state.event {
-        case .failure:
-            let line = state.failedDelivery == .summary
-                ? UntranslatedL10n.screenNativeCallAgentPillSummaryNotSent
-                : UntranslatedL10n.screenNativeCallAgentPillRecordingNotSaved
-            return Function(slot: .failure, line: line, isCritical: true, spoken: line)
-        case .airing(.translation(let languages)), .idle(nil, let languages) where !languages.isEmpty:
-            return translating(languages)
-        case .paused:
-            let line = UntranslatedL10n.screenNativeCallAgentPillTranslationPaused
-            return Function(slot: .paused, line: line, spoken: line)
-        case .original:
-            let line = UntranslatedL10n.screenNativeCallAgentPillOriginalVoice
-            return Function(line: line, chip: .originalVoice, spoken: line)
-        case .idle(.conversation, _):
-            let line = UntranslatedL10n.screenNativeCallAgentPillListening
-            return Function(line: line, chip: .listening, spoken: line)
-        case .airing(.conversation), .idle:
-            // Speaking is the Halo's; recording the header's REC; waiting the header's status. A summary armed under a
-            // recording still shows: notes have no other mark on screen.
-            guard state.isTakingNotes else { return Function() }
-            let line = UntranslatedL10n.screenNativeCallAgentPillTakingNotes
-            return Function(line: line, chip: .notes, spoken: line)
-        }
-    }
-
-    private static func translating(_ languages: [String]) -> Function {
-        Function(line: UntranslatedL10n.screenNativeCallAgentPillTranslating,
-                 chip: .translation(codes: languages.prefix(2).map(code), more: max(0, languages.count - 2)),
-                 spokenLanguages: languages)
     }
 }

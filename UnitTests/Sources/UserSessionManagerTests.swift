@@ -13,7 +13,6 @@ import Synchronization
 import Testing
 import UIKit
 
-@MainActor
 struct UserSessionManagerTests {
     let userSessionStore = UserSessionStoreMock()
     let userSessionMigrator = UserSessionMigratorMock(.init())
@@ -129,6 +128,28 @@ struct UserSessionManagerTests {
         #expect((alice.clientProxy as? ClientProxyMock)?.configurePresenceSendImmediatelyCalled == false)
     }
     
+    @Test("A background refresh makes every sync say offline; in the foreground the hidden account's says away again")
+    func hiddenAccountSyncsAsAwayAfterABackgroundRefresh() async {
+        let manager = makeManager(userIDs: ["@alice:matrix.org", "@bob:matrix.org"])
+        let alice = makeUserSession(userID: "@alice:matrix.org")
+        let bob = makeUserSession(userID: "@bob:matrix.org")
+        let sessions = ["@alice:matrix.org": alice, "@bob:matrix.org": bob]
+        userSessionStore.restoreUserSessionUserIDClosure = { userID in sessions[userID].map { .success($0) } ?? .failure(.failedRestoringLogin) }
+        await manager.restoreSessions()
+        await bob.presenceLane.waitForQueuedSends()
+        
+        await manager.configurePresence(.offline, sendImmediately: false) // The refresh.
+        manager.restoreHiddenAccountsSyncPresence()
+        await alice.presenceLane.waitForQueuedSends()
+        await bob.presenceLane.waitForQueuedSends()
+        
+        let bobSends = (bob.clientProxy as? ClientProxyMock)?.configurePresenceSendImmediatelyReceivedInvocations ?? []
+        #expect(bobSends.map(\.presence) == [.unavailable, .offline, .unavailable])
+        #expect(bobSends.map(\.sendImmediately) == [true, false, false], "no second PUT")
+        #expect((alice.clientProxy as? ClientProxyMock)?.configurePresenceSendImmediatelyReceivedInvocations.map(\.presence) == [.offline],
+                "the shown account's own service says online")
+    }
+    
     @Test("An account restored behind the shown one that doesn't share presence reports offline")
     func restoredHiddenAccountNotSharingReportsOffline() async {
         let manager = makeManager(userIDs: ["@alice:matrix.org", "@bob:matrix.org"])
@@ -153,7 +174,7 @@ struct UserSessionManagerTests {
         userSessionStore.restoreUserSessionUserIDClosure = { userID in sessions[userID].map { .success($0) } ?? .failure(.failedRestoringLogin) }
         
         await manager.restoreSessions()
-        manager.selectAccount(userID: "@bob:matrix.org")
+        manager.selectAccount(userID: "@bob:matrix.org", animated: false)
         // The presence service of the flow shown for Bob, on his lane, as `UserSessionFlowCoordinator` makes it.
         let presenceService = PresenceService(presenceLane: bob.presenceLane, userSettings: bob.userSettings,
                                               notificationCenter: NotificationCenter(), initialApplicationState: .active)
@@ -420,8 +441,8 @@ struct UserSessionManagerTests {
         #expect((manager.activeSession as? UserSessionMock) === alice)
         #expect(bob.userSettings.account.lastSelectedDate == nil)
         
-        let deferred = deferFulfillment(manager.callbacksPublisher) { $0 == .didSelectAccount(userID: "@bob:matrix.org") }
-        manager.selectAccount(userID: "@bob:matrix.org")
+        let deferred = deferFulfillment(manager.callbacksPublisher) { $0 == .didSelectAccount(userID: "@bob:matrix.org", animated: true) }
+        manager.selectAccount(userID: "@bob:matrix.org", animated: true)
         try await deferred.fulfill()
         
         #expect(manager.userIDs == ["@bob:matrix.org", "@alice:matrix.org"])
@@ -439,27 +460,28 @@ struct UserSessionManagerTests {
         #expect(alice.userSettings.account.lastSelectedDate == nil)
         
         let deferred = deferFailure(manager.callbacksPublisher, timeout: .seconds(1)) { _ in true }
-        manager.selectAccount(userID: "@alice:matrix.org")
+        manager.selectAccount(userID: "@alice:matrix.org", animated: true)
         try await deferred.fulfill()
         
         #expect(alice.userSettings.account.lastSelectedDate != nil)
         #expect(manager.userIDs == ["@alice:matrix.org", "@bob:matrix.org"])
     }
     
-    @Test("Removing an account deletes it")
-    func removeAccount() {
+    @Test("Logging out the only account leaves no accounts and no active session")
+    func logoutLastAccount() async {
         let manager = makeManager(userIDs: ["@alice:matrix.org"])
-        let alice = makeUserSession(userID: "@alice:matrix.org")
-        manager.addNewSession(alice)
+        manager.addNewSession(makeUserSession(userID: "@alice:matrix.org"))
+        #expect(manager.userIDs == ["@alice:matrix.org"])
+        #expect(manager.activeSession != nil)
         
-        manager.remove(userID: "@alice:matrix.org")
+        await manager.logout(userID: "@alice:matrix.org")
         
         #expect(userSessionStore.logoutUserIDReceivedUserID == "@alice:matrix.org")
         #expect(manager.userIDs.isEmpty)
         #expect(manager.activeSession == nil)
     }
     
-    @Test("Logging out tears down and removes only the given account")
+    @Test("Logging out tears down, disconnects and removes only the given account")
     func logoutOneAccount() async throws {
         let manager = makeManager(userIDs: ["@alice:matrix.org", "@bob:matrix.org"])
         let aliceClientProxy = ClientProxyMock(.init(userID: "@alice:matrix.org"))
@@ -487,6 +509,8 @@ struct UserSessionManagerTests {
         #expect(aliceClientProxy.logoutCalled)
         #expect(userSessionStore.logoutUserIDReceivedUserID == "@alice:matrix.org")
         #expect(manager.userIDs == ["@bob:matrix.org"])
+        #expect(notificationManager.removeUserIDReceivedInvocations == ["@alice:matrix.org"])
+        #expect(liveLocationManager.removeUserIDReceivedInvocations == ["@alice:matrix.org"])
         
         #expect(!bobClientProxy.pauseServicesCalled)
         #expect(!bobNotificationService.tearDownCalled)
@@ -579,13 +603,14 @@ struct UserSessionManagerTests {
         aliceClientProxy.pauseServicesClosure = { callbacksWhenPaused = callbacks }
         
         // The server logs Alice out.
-        let deferred = deferFulfillment(manager.callbacksPublisher) { $0 == .didRemoveAccount(userID: "@alice:matrix.org", error: .remoteLogout) }
+        let deferred = deferFulfillment(manager.callbacksPublisher) { $0.isRemoteLogout(of: "@alice:matrix.org") }
         alice.callbacks.send(.didReceiveAuthError)
         try await deferred.fulfill()
         
         #expect(callbacksWhenPaused == [.willRemoveAccount(userID: "@alice:matrix.org")])
-        #expect(callbacks == [.willRemoveAccount(userID: "@alice:matrix.org"),
-                              .didRemoveAccount(userID: "@alice:matrix.org", error: .remoteLogout)])
+        #expect(callbacks.count == 2)
+        #expect(callbacks.first == .willRemoveAccount(userID: "@alice:matrix.org"))
+        #expect(callbacks.last?.isRemoteLogout(of: "@alice:matrix.org") == true)
         cancellable.cancel()
     }
     
@@ -634,11 +659,62 @@ struct UserSessionManagerTests {
         let alice = UserSessionMock(.init(clientProxy: ClientProxyMock(.init(userID: "@alice:matrix.org"))))
         manager.addNewSession(alice)
         
-        let deferred = deferFulfillment(manager.callbacksPublisher) { $0 == .didRemoveAccount(userID: "@alice:matrix.org", error: .remoteLogout) }
+        let deferred = deferFulfillment(manager.callbacksPublisher) { $0.isRemoteLogout(of: "@alice:matrix.org") }
         alice.callbacks.send(.didReceiveAuthError)
         try await deferred.fulfill()
         
         #expect(waits == 0)
+    }
+    
+    // AGENT-PLATFORM (1.0.5, Q9 review): the server ends the session of an account being deleted before it answers
+    // `DELETE /me`, and the Matrix sync keeps running meanwhile: its auth error is the deletion, not «Device removed».
+    @Test("An auth error while the account's deletion is out removes it as asked for, with no remote logout")
+    func authErrorDuringADeletionIsNotARemoteLogout() async throws {
+        let manager = makeManager(userIDs: [])
+        let alice = UserSessionMock(.init(clientProxy: ClientProxyMock(.init(userID: "@alice:matrix.org"))))
+        manager.addNewSession(alice)
+        
+        manager.setRemovalExpected(true, userID: "@alice:matrix.org") // The deletion's request goes out.
+        let deferred = deferFulfillment(manager.callbacksPublisher) {
+            if case .didRemoveAccount(userID: "@alice:matrix.org", _) = $0 { true } else { false }
+        }
+        alice.callbacks.send(.didReceiveAuthError)
+        let removal = try await deferred.fulfill()
+        
+        #expect(removal == .didRemoveAccount(userID: "@alice:matrix.org", error: nil))
+        #expect(manager.userIDs.isEmpty)
+    }
+    
+    @Test("A failed deletion clears the mark: a later auth error is a remote logout again")
+    func failedDeletionClearsTheMark() async throws {
+        let manager = makeManager(userIDs: [])
+        let alice = UserSessionMock(.init(clientProxy: ClientProxyMock(.init(userID: "@alice:matrix.org"))))
+        manager.addNewSession(alice)
+        
+        manager.setRemovalExpected(true, userID: "@alice:matrix.org")
+        manager.setRemovalExpected(false, userID: "@alice:matrix.org") // The request failed.
+        let deferred = deferFulfillment(manager.callbacksPublisher) { $0.isRemoteLogout(of: "@alice:matrix.org") }
+        alice.callbacks.send(.didReceiveAuthError)
+        try await deferred.fulfill()
+    }
+    
+    /// The teardown already running takes the auth error's logout in (`logoutTasks`); kept so it stays so.
+    @Test("An auth error during a sign-out the person asked for removes the account once, with no remote logout")
+    func authErrorDuringAnAskedForLogoutIsNotARemoteLogout() async throws {
+        let manager = makeManager(userIDs: [])
+        let aliceClientProxy = ClientProxyMock(.init(userID: "@alice:matrix.org"))
+        let alice = UserSessionMock(.init(clientProxy: aliceClientProxy))
+        manager.addNewSession(alice)
+        var removals: [UserSessionManagerCallback] = []
+        let cancellable = manager.callbacksPublisher.sink { if case .didRemoveAccount = $0 { removals.append($0) } }
+        // The token goes while the sign-out is out, and the sync reports it.
+        aliceClientProxy.pauseServicesClosure = { alice.callbacks.send(.didReceiveAuthError) }
+        
+        await manager.logout(userID: "@alice:matrix.org")
+        try await Task.sleep(for: .milliseconds(300)) // The auth error's own logout, had it gone on.
+        
+        #expect(removals == [.didRemoveAccount(userID: "@alice:matrix.org", error: nil)])
+        cancellable.cancel()
     }
     
     // AGENT-PLATFORM (1.0.4, multi-account row 9): the flow only pauses the presence poll, since the session outlives
@@ -765,7 +841,7 @@ struct UserSessionManagerTests {
         let alice = UserSessionMock(.init(clientProxy: aliceClientProxy))
         manager.addNewSession(alice)
         
-        let deferred = deferFulfillment(manager.callbacksPublisher) { $0 == .didRemoveAccount(userID: "@alice:matrix.org", error: .remoteLogout) }
+        let deferred = deferFulfillment(manager.callbacksPublisher) { $0.isRemoteLogout(of: "@alice:matrix.org") }
         alice.callbacks.send(.didReceiveAuthError)
         try await deferred.fulfill()
         
@@ -1001,7 +1077,8 @@ struct UserSessionManagerTests {
         manager.addNewSession(UserSessionMock(.init(clientProxy: aliceClientProxy)))
         manager.addNewSession(bob)
         
-        let deferred = deferFulfillment(manager.callbacksPublisher) { $0 == .didRemoveAccount(userID: "@bob:matrix.org", error: .remoteLogout) }
+        let bobDetails = await UserSessionDetails(remoteLogoutClientProxy: bobClientProxy)
+        let deferred = deferFulfillment(manager.callbacksPublisher) { $0 == .didRemoveAccount(userID: "@bob:matrix.org", error: .remoteLogout(bobDetails)) }
         bob.callbacks.send(.didReceiveAuthError)
         try await deferred.fulfill()
         
@@ -1028,7 +1105,7 @@ struct UserSessionManagerTests {
     }
     
     @Test("The sessions are republished when one of their profiles or unread counts changes")
-    func sessionDetailsChanges() async throws {
+    func availableSessionsChanges() async throws {
         let manager = makeManager(userIDs: [])
         let aliceClientProxy = ClientProxyMock(.init(userID: "@alice:matrix.org"))
         let aliceProfile = CurrentValueSubject<UserProfile, Never>(.init(userID: "@alice:matrix.org", displayName: "Alice"))
@@ -1038,13 +1115,13 @@ struct UserSessionManagerTests {
         bobNotificationService.badgeCountPublisher = bobUnreadCount.asCurrentValuePublisher()
         manager.addNewSession(UserSessionMock(.init(clientProxy: aliceClientProxy)))
         manager.addNewSession(UserSessionMock(.init(clientProxy: ClientProxyMock(.init(userID: "@bob:matrix.org")), notificationService: bobNotificationService)))
-        let sessionDetails = manager.sessionsPublisher.map { $0.map(UserSessionDetails.init) }
+        let availableSessions = manager.sessionsPublisher.map { $0.map(UserSessionDetails.init) }
         
-        let profileUpdated = deferFulfillment(sessionDetails) { $0.last?.userProfile.displayName == "Alice Liddell" }
+        let profileUpdated = deferFulfillment(availableSessions) { $0.last?.userProfile.displayName == "Alice Liddell" }
         aliceProfile.send(.init(userID: "@alice:matrix.org", displayName: "Alice Liddell"))
         try await profileUpdated.fulfill()
         
-        let unreadCountUpdated = deferFulfillment(sessionDetails) { $0.first?.unreadCount == 3 }
+        let unreadCountUpdated = deferFulfillment(availableSessions) { $0.first?.unreadCount == 3 }
         bobUnreadCount.send(3)
         try await unreadCountUpdated.fulfill()
     }
@@ -1074,7 +1151,9 @@ struct UserSessionManagerTests {
     private func makeManager(userIDs: [String],
                              spiralAppPrivateStore: SpiralAppPrivateStore = SpiralAppPrivateStore(directory: UserSessionManagerTests.privateStoreDirectory()),
                              beforeRevokingToken: @escaping () async -> Void = { },
-                             presenceSendTimeout: Duration = .seconds(2)) -> UserSessionManager {
+                             presenceSendTimeout: Duration = .seconds(2),
+                             waitsForCachedRooms: Bool = false, // AGENT-PLATFORM (1.0.5)
+                             cachedRoomsTimeout: Duration = .seconds(10)) -> UserSessionManager {
         userSessionStore.userIDs = userIDs
         return UserSessionManager(userSessionStore: userSessionStore,
                                   appSettings: appSettings,
@@ -1085,7 +1164,9 @@ struct UserSessionManagerTests {
                                   spiralAppPrivateStore: spiralAppPrivateStore,
                                   beforeRevokingToken: beforeRevokingToken,
                                   callKitRoomRouting: callKitRoomRouting,
-                                  presenceSendTimeout: presenceSendTimeout)
+                                  presenceSendTimeout: presenceSendTimeout,
+                                  waitsForCachedRooms: { waitsForCachedRooms },
+                                  cachedRoomsTimeout: cachedRoomsTimeout)
     }
     
     /// AGENT-PLATFORM (1.0.4, lane U): Alice restored and shown, with the services running.
@@ -1118,6 +1199,65 @@ struct UserSessionManagerTests {
     }
 }
 
+// MARK: - The cached rooms on a cold launch (AGENT-PLATFORM, 1.0.5)
+
+extension UserSessionManagerTests {
+    /// Alice, whose store holds `count` rooms that are still to be read: `read` publishes the first reading.
+    private func makeAlice(storedRooms count: UInt?) -> (rooms: CurrentValueSubject<[RoomSummary], Never>, provider: RoomSummaryProviderMock) {
+        let rooms = CurrentValueSubject<[RoomSummary], Never>([])
+        let provider = RoomSummaryProviderMock(.init(state: .loading))
+        provider.roomListPublisher = rooms.asCurrentValuePublisher()
+        provider.statePublisher = .init(count.map { .loaded(totalNumberOfRooms: $0) } ?? .notLoaded)
+        provider.hasReadRooms = false
+        let session = UserSessionMock(.init(clientProxy: ClientProxyMock(.init(userID: "@alice:matrix.org", roomSummaryProvider: provider))))
+        userSessionStore.restoreUserSessionUserIDReturnValue = .success(session)
+        return (rooms, provider)
+    }
+    
+    @Test(arguments: [true, false])
+    func theFirstAccountShowsOnceItsCachedRoomsAreRead(readsRooms: Bool) async throws {
+        let (rooms, provider) = makeAlice(storedRooms: 2)
+        let manager = makeManager(userIDs: ["@alice:matrix.org"], waitsForCachedRooms: true)
+        let restore = Task { await manager.restoreSessions() }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(manager.activeSession == nil, "shown before its rooms, the chats are drawn twice")
+        
+        // An empty reading (only spaces, only rooms it left) is the chats too: no waiting for the time limit.
+        let start = ContinuousClock.now
+        provider.hasReadRooms = true
+        rooms.send(readsRooms ? .mockRooms : [])
+        await restore.value
+        #expect(manager.activeSession != nil)
+        #expect(ContinuousClock.now - start < .seconds(5))
+    }
+    
+    @Test
+    func cachedRoomsThatDoNotComeHoldTheAccountBackOnlyBriefly() async {
+        _ = makeAlice(storedRooms: 2)
+        let manager = makeManager(userIDs: ["@alice:matrix.org"], waitsForCachedRooms: true, cachedRoomsTimeout: .milliseconds(200))
+        let start = ContinuousClock.now
+        
+        await manager.restoreSessions()
+        
+        #expect(manager.activeSession != nil)
+        #expect(ContinuousClock.now - start >= .milliseconds(200))
+        #expect(ContinuousClock.now - start < .seconds(5))
+    }
+    
+    /// Nothing cached or no rooms at all, and a launch that mustn't wait (a call, the background).
+    @Test(arguments: [(nil, true), (0, true), (2, false)] as [(UInt?, Bool)])
+    func nothingToWaitForShowsTheAccountAtOnce(storedRooms: UInt?, waits: Bool) async {
+        _ = makeAlice(storedRooms: storedRooms)
+        let manager = makeManager(userIDs: ["@alice:matrix.org"], waitsForCachedRooms: waits)
+        let start = ContinuousClock.now
+        
+        await manager.restoreSessions()
+        
+        #expect(manager.activeSession != nil)
+        #expect(ContinuousClock.now - start < .seconds(5), "the wait's limit here is 10 s")
+    }
+}
+
 // AGENT-PLATFORM (1.0.4, lane U): in an extension, so the suite's body stays within SwiftLint's length.
 extension UserSessionManagerTests {
     // MARK: - A sign-in flow's account (AGENT-PLATFORM, 1.0.4, lane BU round 4)
@@ -1138,11 +1278,11 @@ extension UserSessionManagerTests {
         #expect(!aliceFlow.isGone)
         #expect(bobFlow.isGone)
         
-        manager.selectAccount(userID: "@bob:matrix.org")
+        manager.selectAccount(userID: "@bob:matrix.org", animated: false)
         #expect(aliceFlow.isGone, "a switch to Bob: Alice's words would land over Bob")
         #expect(!bobFlow.isGone)
         
-        manager.selectAccount(userID: "@alice:matrix.org")
+        manager.selectAccount(userID: "@alice:matrix.org", animated: false)
         #expect(!aliceFlow.isGone)
         #expect(bobFlow.isGone)
     }
@@ -1343,7 +1483,7 @@ private final class SelectionRecorder {
     
     init(_ manager: UserSessionManagerProtocol) {
         cancellable = manager.callbacksPublisher.sink { [weak self] callback in
-            guard case .didSelectAccount(let userID) = callback else { return }
+            guard case .didSelectAccount(let userID, _) = callback else { return }
             self?.selectedUserIDs.append(userID)
         }
     }
@@ -1449,6 +1589,46 @@ extension UserSessionManagerTests {
     }
 
     /// The deletion screen of Alice's flow, whose `DELETE /me` waits for `answer`, signing out as the root does.
+    // AGENT-PLATFORM (1.0.5, Q9 review): the backend erases the person in MAS before it answers, and the Matrix sync
+    // runs on: its auth error while the request is out is the deletion, not «Device removed».
+    @Test
+    func anAuthErrorWhileTheDeletionIsOutIsNoRemoteLogout() async throws {
+        let manager = makeManager(userIDs: [])
+        let alice = UserSessionMock(.init(clientProxy: ClientProxyMock(.init(userID: "@alice:matrix.org"))))
+        manager.addNewSession(alice)
+        let answer = DeletionAnswer()
+        let (viewModel, deletion, service) = makeDeletion(signingOutThrough: manager, platformSync: nil, answer: answer)
+        let removals = RemovalRecorder(manager)
+        var errors: [UserSessionManagerError?] = []
+        let cancellable = manager.callbacksPublisher.sink { if case .didRemoveAccount(_, let error) = $0 { errors.append(error) } }
+        let request = Task { await viewModel.deleteSpiralAccount(deletion) }
+        try await eventually { service.deleteAccountCallsCount == 1 }
+        
+        alice.callbacks.send(.didReceiveAuthError) // MAS ended the session; the request isn't answered yet.
+        try await eventually { !errors.isEmpty }
+        answer.open()
+        await request.value
+        try await Task.sleep(for: .milliseconds(200))
+        
+        #expect(errors == [nil], "the deletion was told as a remote logout")
+        #expect(removals.removed == ["@alice:matrix.org"], "one logout")
+        cancellable.cancel()
+    }
+    
+    @Test
+    func aFailedDeletionLeavesTheNextAuthErrorARemoteLogout() async throws {
+        let manager = makeManager(userIDs: [])
+        let alice = UserSessionMock(.init(clientProxy: ClientProxyMock(.init(userID: "@alice:matrix.org"))))
+        manager.addNewSession(alice)
+        let (viewModel, deletion, service) = makeDeletion(signingOutThrough: manager, platformSync: nil, answer: DeletionAnswer())
+        service.deleteAccountClosure = { .failure(.forbidden) }
+        
+        await viewModel.deleteSpiralAccount(deletion)
+        let deferred = deferFulfillment(manager.callbacksPublisher) { $0.isRemoteLogout(of: "@alice:matrix.org") }
+        alice.callbacks.send(.didReceiveAuthError) // Later, from another device.
+        try await deferred.fulfill()
+    }
+    
     private func makeDeletion(signingOutThrough manager: UserSessionManager,
                               platformSync: PlatformSync?,
                               answer: DeletionAnswer) -> (DeactivateAccountScreenViewModel, SpiralAccountDeletion, AgentPlatformServiceMock) {
@@ -1468,7 +1648,11 @@ extension UserSessionManagerTests {
         // Nobody listens to the screen's actions: a deletion sends none.
         let viewModel = DeactivateAccountScreenViewModel(clientProxy: ClientProxyMock(.init(userID: "@alice:matrix.org")),
                                                          userIndicatorController: UserIndicatorControllerMock(),
-                                                         spiralDeletion: deletion)
+                                                         spiralDeletion: deletion,
+                                                         // As `RootFlowCoordinator` wires it (1.0.5, Q9 review).
+                                                         setRemovalExpected: { [weak manager] expected in
+                                                             manager?.setRemovalExpected(expected, userID: "@alice:matrix.org")
+                                                         })
         return (viewModel, deletion, service)
     }
 }
@@ -1502,5 +1686,12 @@ private final class DeletionAnswer {
         isOpen = true
         continuation?.resume()
         continuation = nil
+    }
+}
+
+private extension UserSessionManagerCallback {
+    /// Whether this says the server logged `userID` out (Element X 26.12.3: the error carries the account's details).
+    func isRemoteLogout(of userID: String) -> Bool {
+        if case let .didRemoveAccount(removedUserID, error?) = self { removedUserID == userID && error.isRemoteLogout } else { false }
     }
 }

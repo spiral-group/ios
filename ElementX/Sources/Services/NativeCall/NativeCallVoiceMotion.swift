@@ -127,6 +127,7 @@ final class NativeCallVoiceMotion {
 
     @ObservationIgnored private var spring: NativeCallVoiceSpring
     @ObservationIgnored private var loudness = NativeCallVoiceLoudness()
+    /// The last frame's time; nil while the drawing sleeps, so the time it slept is no frame's.
     @ObservationIgnored private var lastTime: Double?
     @ObservationIgnored private var travel = 0.0
     @ObservationIgnored private var silentSince: Double?
@@ -134,6 +135,9 @@ final class NativeCallVoiceMotion {
     @ObservationIgnored private let restDelay: Double
     /// The rest flag a frame has asked for and not yet seen land: one hop to the main actor per change, not per frame.
     @ObservationIgnored private var pendingRest: Bool?
+
+    /// A longer gap between frames is no hitch: the drawing was stopped, in the background or off the screen.
+    private static let longestHitch = 0.5
 
     /// - Parameters:
     ///   - speechSpeed: How fast the pattern travels at full voice, per second.
@@ -147,8 +151,10 @@ final class NativeCallVoiceMotion {
 
     /// Advances to `time` toward the SFU's `amplitude`, or toward plain on/off with `speakingOnly` (Reduce Motion).
     func frame(at time: Double, amplitude: Double, speakingOnly: Bool = false) -> Frame {
-        // A gap longer than a few frames (a hitch, the app coming back) moves the spring, never the pattern by a leap.
-        let elapsed = lastTime.map { min(max(time - $0, 0), 0.5) } ?? 0
+        // A hitch moves the spring, never the pattern by a leap. A drawing that comes back goes on from the picture it
+        // stopped on: counted as one frame, the gap would throw the spring onto the voice.
+        let gap = lastTime.map { max(time - $0, 0) } ?? 0
+        let elapsed = gap > Self.longestHitch ? 0 : gap
         lastTime = time
 
         let target = speakingOnly ? (amplitude > 0 ? 1 : 0) : loudness.perceived(amplitude, after: elapsed)
@@ -165,6 +171,7 @@ final class NativeCallVoiceMotion {
                 guard let self, let pendingRest else { return }
                 isAtRest = pendingRest
                 self.pendingRest = nil
+                lastTime = nil
             }
         }
         return Frame(energy: energy, time: time, travel: travel)
@@ -182,8 +189,9 @@ final class NativeCallVoiceMotion {
         }
     }
 
-    /// The voice is back: draw again. The spring carries on from where it rested.
+    /// The voice is back: draw again. The spring carries on from where it rested, and the clock starts anew.
     func wake() {
+        lastTime = nil
         pendingRest = nil
         silentSince = nil
         isAtRest = false

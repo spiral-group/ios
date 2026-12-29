@@ -12,6 +12,7 @@ enum TimelineCaches {
         SpiralAgentMarkdown.purge()
         TimelineTimes.purge()
         TrailingReservedSizes.purge()
+        SpiralAINotice.purge()
         MessageTextView.pool.purge()
     }
 }

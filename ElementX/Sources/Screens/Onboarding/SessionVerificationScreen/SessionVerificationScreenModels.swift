@@ -11,6 +11,7 @@ import SwiftUI
 
 enum SessionVerificationScreenViewModelAction {
     case finished
+    case showDevices // AGENT-PLATFORM (1.0.5)
 }
 
 enum SessionVerificationScreenViewAction {
@@ -22,13 +23,19 @@ enum SessionVerificationScreenViewAction {
     case decline
     case cancel
     case done
+    case showDevices // AGENT-PLATFORM (1.0.5)
 }
 
 struct SessionVerificationScreenViewState: BindableState {
     let flow: SessionVerificationScreenFlow
     let learnMoreURL: URL
+    /// AGENT-PLATFORM (1.0.5, Q9): the account a request is for, always shown, as Element X 26.12.3's account info card
+    /// is (drawn as Spiral's account row).
+    var account: UserProfile
     
     var verificationState: SessionVerificationScreenStateMachine.State
+    /// AGENT-PLATFORM (1.0.5): why it ended, when a device of the person's own that isn't confirmed stopped it.
+    var isStoppedByOwnDevice = false
     
     var headerIcon: (keyPath: KeyPath<CompoundIcons, Image>, style: BigIcon.Style) {
         switch verificationState {
@@ -42,11 +49,7 @@ struct SessionVerificationScreenViewState: BindableState {
                 return (\.userProfileSolid, .defaultSolid)
             }
         // AGENT-PLATFORM (Brief 0083, decision 323): the solid face; the outline one draws filled in dark.
-        case .showingChallenge:
-            return (\.reactionSolid, .defaultSolid)
-        case .acceptingChallenge:
-            return (\.reactionSolid, .defaultSolid)
-        case .decliningChallenge:
+        case .showingChallenge, .acceptingChallenge, .decliningChallenge:
             return (\.reactionSolid, .defaultSolid)
         case .verified:
             return (\.checkCircleSolid, .successSolid)
@@ -125,6 +128,8 @@ struct SessionVerificationScreenViewState: BindableState {
                 return UntranslatedL10n.screenSessionVerificationCompleteUserSubtitleSpiral
             }
             
+        case .cancelled where isStoppedByOwnDevice: // AGENT-PLATFORM (1.0.5)
+            return UntranslatedL10n.screenSessionVerificationOwnDeviceNotVerified
         case .cancelled:
             return UntranslatedL10n.screenSessionVerificationFailedSubtitleSpiral
         }
@@ -133,7 +138,7 @@ struct SessionVerificationScreenViewState: BindableState {
     var isWaiting: Bool {
         switch verificationState {
         case .acceptingVerificationRequest, .requestingVerification, .verificationRequestAccepted,
-             .startingSasVerification, .sasVerificationStarted, .cancelling:
+             .startingSasVerification, .sasVerificationStarted, .acceptingChallenge, .decliningChallenge, .cancelling:
             true
         default:
             false

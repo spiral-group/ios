@@ -86,8 +86,8 @@ class EncryptionSettingsFlowCoordinator: FlowCoordinatorProtocol {
              .event, .eventOnRoomAlias, .childEvent, .childEventOnRoomAlias,
              .call, .settings, .share, .transferOwnership,
              .search,
-             .approvalDetail, .verificationDetail, .publicProfile,
-             .catalogTemplate, .aiConsentSettings, // AGENT-PLATFORM: not handled here.
+             .approvalDetail, .publicProfile,
+             .catalogTemplate, .aiConsentSettings, .phoneNumberSettings, .refusedCall, // AGENT-PLATFORM: not handled here.
              .feedPost, .feedNotices: // AGENT-PLATFORM: feed (Brief 0082)
             // These routes aren't in this flow so clear the entire stack.
             clearRoute(animated: animated)

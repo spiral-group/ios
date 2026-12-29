@@ -13,7 +13,9 @@ import Version
 struct UpstreamMigrationBaselineTests {
     private let expireSyncSessions = Version(25, 9, 2)
     private let showNewSoundBanner = Version(25, 10, 0)
-    private let appThresholds = [Version(1, 6, 7), Version(25, 7, 4), Version(26, 10, 2)]
+    /// Element X 26.12.3 added 26.11.3: the old link previews toggle carried over, a Spiral developer option off by default.
+    private let linkPreviewsCarriedOver = Version(26, 11, 3)
+    private let appThresholds = [Version(1, 6, 7), Version(25, 7, 4), Version(26, 10, 2), Version(26, 11, 3)]
     private let accountThresholds = [Version(1, 6, 0), Version(25, 6, 0), Version(25, 9, 2), Version(25, 10, 0),
                                      Version(26, 10, 1), Version(26, 10, 2), Version(26, 10, 3), Version(26, 10, 4)]
     private let accountThresholds2610 = [Version(26, 10, 1), Version(26, 10, 2), Version(26, 10, 3), Version(26, 10, 4)]
@@ -26,7 +28,7 @@ struct UpstreamMigrationBaselineTests {
         #expect(!account.runs(expireSyncSessions), "every account's sync would be reset")
         #expect(!account.runs(showNewSoundBanner), "the new sound banner would come back")
         #expect(accountThresholds.filter(account.runs).isEmpty)
-        #expect(appThresholds.filter(launch.runs).isEmpty)
+        #expect(appThresholds.filter(launch.runs) == [linkPreviewsCarriedOver], "1.0.2 was merged from 26.10.8")
         #expect(launch.needsMigrations, "the per-update housekeeping still runs")
     }
 
@@ -36,7 +38,7 @@ struct UpstreamMigrationBaselineTests {
         let account = UpstreamMigrationBaseline.Account(marker: nil, fallback: launch.accountFallbackAfterLaunch)
 
         #expect(launch.appliedRelease == Version(26, 8, 1))
-        #expect(appThresholds.filter(launch.runs) == [Version(26, 10, 2)])
+        #expect(appThresholds.filter(launch.runs) == [Version(26, 10, 2), linkPreviewsCarriedOver])
         #expect(accountThresholds.filter(account.runs) == accountThresholds2610)
     }
 
@@ -88,9 +90,23 @@ struct UpstreamMigrationBaselineTests {
         let launch = UpstreamMigrationBaseline(marker: "26.10.8", accountFallback: "26.8.1", previousAppVersion: Version(1, 0, 1), appVersion: Version(1, 0, 4))
         let account = UpstreamMigrationBaseline.Account(marker: "26.10.8", fallback: launch.accountFallbackAfterLaunch)
 
-        #expect(appThresholds.filter(launch.runs).isEmpty)
+        #expect(appThresholds.filter(launch.runs) == [linkPreviewsCarriedOver], "added after 26.10.8")
         #expect(accountThresholds.filter(account.runs).isEmpty)
         #expect(launch.accountFallbackAfterLaunch == "26.8.1", "the fallback is kept once set")
+    }
+    
+    /// 1.0.3 and 1.0.4 were merged from 26.11.3, so their installs carry that marker: upstream's 26.11.3 migration is
+    /// for installs older than it, and theirs runs nothing.
+    @Test
+    func anInstallCarryingThe26113MarkerRunsNothing() {
+        let launch = UpstreamMigrationBaseline(marker: "26.11.3", accountFallback: "26.10.8", previousAppVersion: Version(1, 0, 4), appVersion: Version(1, 0, 5))
+        let account = UpstreamMigrationBaseline.Account(marker: "26.11.3", fallback: launch.accountFallbackAfterLaunch)
+
+        #expect(!launch.runs(linkPreviewsCarriedOver))
+        #expect(appThresholds.filter(launch.runs).isEmpty)
+        #expect(accountThresholds.filter(account.runs).isEmpty)
+        #expect(launch.needsMigrations, "the per-update housekeeping still runs")
+        #expect(launch.markerAfterLaunch == "26.12.3")
     }
 
     @Test
@@ -129,8 +145,8 @@ struct UpstreamMigrationBaselineTests {
         let launch = UpstreamMigrationBaseline(marker: nil, accountFallback: nil, previousAppVersion: Version(1, 0, 2), appVersion: Version(1, 0, 3))
         let account = UpstreamMigrationBaseline.Account(marker: nil, fallback: launch.accountFallbackAfterLaunch)
 
-        #expect(launch.markerAfterLaunch == "26.11.3")
-        #expect(account.markerAfterMigrations == "26.11.3")
+        #expect(launch.markerAfterLaunch == "26.12.3")
+        #expect(account.markerAfterMigrations == "26.12.3")
         #expect((appThresholds + accountThresholds).allSatisfy { $0 <= UpstreamMigrationBaseline.syncedRelease })
     }
 }

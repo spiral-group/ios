@@ -17,6 +17,7 @@ struct StateRoomTimelineView: View {
             .multilineTextAlignment(.center)
             .foregroundColor(.compound.textSecondary)
             .chatBackgroundChip() // AGENT-PLATFORM (Brief 0083, question 357)
+            .accessibilityElement(children: .combine) // AGENT-PLATFORM (1.0.5): the element is the chip, as the day line's.
             .frame(maxWidth: .infinity, alignment: .center)
             .padding(.horizontal, 36.0)
             .padding(.vertical, 8.0)

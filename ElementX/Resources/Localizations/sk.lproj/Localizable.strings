@@ -25,6 +25,7 @@
 "a11y_jump_to_bottom" = "Prejsť na spodok";
 "a11y_jump_to_unread" = "Jump to unread";
 "a11y_jump_to_unread_messages" = "Jump to first unread message";
+"a11y_link" = "Link";
 "a11y_notifications_mentions_only" = "Iba zmienky";
 "a11y_notifications_muted" = "Stlmené";
 "a11y_notifications_new_mentions" = "Nové zmienky";
@@ -52,6 +53,7 @@
 "a11y_remove_reaction" = "Odstrániť reakciu s %1$@";
 "a11y_remove_reaction_with" = "Odstrániť reakciu s %1$@";
 "a11y_send_files" = "Odoslať súbory";
+"a11y_send_sticker" = "Send sticker: %1$@";
 "a11y_sender_location" = "Sender location";
 "a11y_session_verification_time_limited_action_required" = "Vyžaduje sa časovo obmedzená akcia, na overenie máte jednu minútu";
 "a11y_settings_with_required_action" = "Settings, action required";
@@ -62,6 +64,7 @@
 "a11y_state_collapsed" = "Collapsed";
 "a11y_state_expanded" = "Expanded";
 "a11y_status" = "Stav";
+"a11y_timeline_jumped_to_bottom" = "Jumped to newest message";
 "a11y_tombstoned_room" = "Opustená miestnosť";
 "a11y_user_menu" = "Používateľské menu";
 "a11y_video_preview" = "Video preview";
@@ -151,7 +154,7 @@
 "action_not_now" = "Teraz nie";
 "action_ok" = "OK";
 "action_open_context_menu" = "Otvoriť kontextovú ponuku";
-"action_open_settings" = "Otvoriť nastavenia";
+"action_open_settings" = "Nastavenia";
 "action_open_with" = "Otvoriť pomocou";
 "action_pin" = "Pripnúť";
 "action_quick_reply" = "Rýchla odpoveď";
@@ -195,6 +198,7 @@
 "action_tap_for_options" = "Klepnutím získate možnosti";
 "action_translate" = "Preložiť";
 "action_try_again" = "Skúste to znova";
+"action_undo" = "Undo";
 "action_unpin" = "Odopnúť";
 "action_video_call" = "Video call";
 "action_view" = "Zobraziť";
@@ -269,6 +273,7 @@
 "common_file" = "Súbor";
 "common_file_deleted" = "Súbor bol vymazaný";
 "common_file_saved" = "Súbor bol uložený";
+"common_forever" = "Forever";
 "common_forward_message" = "Preposlať správu";
 "common_forward_to" = "Forward to";
 "common_frequently_used" = "Často používané";
@@ -282,6 +287,7 @@
 "common_leaving_room" = "Opustenie miestnosti";
 "common_leaving_space" = "Opúšťanie priestoru";
 "common_line_copied_to_clipboard" = "Riadok skopírovaný do schránky";
+"common_link" = "Link";
 "common_link_copied_to_clipboard" = "Odkaz bol skopírovaný do schránky";
 "common_link_new_device" = "Prepojiť nové zariadenie";
 "common_live_location" = "Live location";
@@ -320,7 +326,7 @@
 "common_please_wait" = "Prosím, počkajte...";
 "common_poll_end_confirmation" = "Ste si istí, že chcete ukončiť túto anketu?";
 "common_poll_summary" = "Anketa: %1$@";
-"common_poll_summary_prefix" = "Poll";
+"common_poll_summary_prefix" = "Anketa";
 "common_poll_total_votes" = "Celkový počet hlasov: %1$@";
 "common_poll_undisclosed_text" = "Výsledky sa zobrazia po ukončení ankety";
 "common_preparing" = "Pripravuje sa…";
@@ -378,6 +384,7 @@
 "common_spoiler" = "Spoiler";
 "common_starting_chat" = "Spustenie konverzácie...";
 "common_sticker" = "Nálepka";
+"common_stickers" = "Stickers";
 "common_success" = "Úspech";
 "common_suggested" = "Navrhované";
 "common_suggestions" = "Návrhy";
@@ -540,7 +547,7 @@
 "notification_mentioned_you_body" = "Spomenul/a vás: %1$@";
 "notification_reaction_body" = "Reagoval/a s %1$@";
 "notification_received_while_offline_ios" = "You received one or more notifications while offline.";
-"notification_room_action_mark_as_read" = "Označiť ako prečítané";
+"notification_room_action_mark_as_read" = "Mark as read";
 "notification_room_action_quick_reply" = "Rýchla odpoveď";
 "notification_room_invite_body" = "Vás pozval do miestnosti";
 "notification_room_invite_body_with_sender" = "%1$@ vás pozval/a, aby ste sa pripojili k miestnosti";
@@ -585,7 +592,7 @@
 "rich_text_editor_quote" = "Prepnúť citáciu";
 "rich_text_editor_remove_link" = "Odstrániť odkaz";
 "rich_text_editor_unindent" = "Zrušiť odsadenie";
-"rich_text_editor_url_placeholder" = "Odkaz";
+"rich_text_editor_url_placeholder" = "Link";
 "screen_account_provider_signin_title" = "Chystáte sa prihlásiť do %@";
 "screen_advanced_settings_element_call_base_url" = "Vlastná Element Call základná URL adresa";
 "screen_advanced_settings_element_call_base_url_description" = "Nastaviť vlastnú základnú URL adresu pre Element Call.";
@@ -842,16 +849,15 @@
 "screen_encryption_reset_bullet_3" = "Budete musieť znova overiť všetky existujúce zariadenia a kontakty";
 "screen_encryption_reset_bullet_4" = "Any devices you’re signed in to will need to be reconfirmed";
 "screen_encryption_reset_footer" = "Obnovte svoju totožnosť iba vtedy, ak nemáte prístup k inému prihlásenému zariadeniu a stratili ste kľúč na obnovenie.";
-"screen_encryption_reset_no_chats_message" = "It looks like you don’t have any chats yet. If this is correct, you can safely proceed with resetting your digital identity";
+"screen_encryption_reset_no_chats_message" = "It looks like you don’t have any encrypted chats yet. If this is correct, you can safely proceed with resetting your digital identity.";
 "screen_encryption_reset_no_options_subtitle" = "You don’t have access to any other verified devices or a recovery key, so you’ll need to reset your digital identity to continue using the app.";
 "screen_encryption_reset_no_options_title" = "You need to reset your digital identity";
 "screen_encryption_reset_subtitle" = "If you don’t have access to any other verified devices and you don’t have your recovery key, then you’ll need to reset your digital identity to continue using the app.";
 "screen_encryption_reset_title" = "Znovu nastavte svoju totožnosť v prípade, že ju nemôžete potvrdiť iným spôsobom";
-"screen_home_tab_chats" = "Všetky konverzácie";
+"screen_home_tab_chats" = "Chats";
 "screen_home_tab_search" = "Search";
 "screen_home_tab_spaces" = "Priestory";
 "screen_identity_confirmation_cannot_confirm" = "Nemôžete potvrdiť?";
-"screen_identity_confirmation_create_new_recovery_key" = "Vytvoriť nový kľúč na obnovenie";
 "screen_identity_confirmation_sign_out" = "Sign out";
 "screen_identity_confirmation_subtitle" = "Ak chcete nastaviť zabezpečené správy, overte toto zariadenie.";
 "screen_identity_confirmation_title" = "Potvrďte, že ste to vy";
@@ -910,7 +916,7 @@
 "screen_join_room_subtitle_no_preview" = "Ak chcete zobraziť históriu správ, musíte byť členom tejto miestnosti.";
 "screen_join_room_title_knock" = "Chcete sa pripojiť do tejto miestnosti?";
 "screen_join_room_title_no_preview" = "Náhľad nie je k dispozícii";
-"screen_key_backup_disable_confirmation_action_turn_off" = "Odstrániť";
+"screen_key_backup_disable_confirmation_action_turn_off" = "Delete";
 "screen_key_backup_disable_confirmation_description" = "Ak odstránite všetky svoje zariadenia, stratíte svoju zašifrovanú históriu správ a budete si musieť obnoviť svoju digitálnu identitu.";
 "screen_key_backup_disable_confirmation_title" = "Naozaj chcete odstrániť úložisko kľúčov?";
 "screen_key_backup_disable_description" = "Odstránením úložiska kľúčov sa zo servera odstránia vaše kľúče digitálnej identity a správ a vypnú sa nasledujúce bezpečnostné funkcie:";
@@ -946,6 +952,8 @@
 "screen_labs_enable_gallery_description" = "Send multiple images or videos in one go. Stable on mobile, but not yet supported by web.";
 "screen_labs_enable_knocking" = "Ask to join";
 "screen_labs_enable_knocking_description" = "Users can request access to a room that is not open for anyone to join. Stable on mobile, web implementation exists but is experimental.";
+"screen_labs_enable_native_calls" = "Enable native Element Call";
+"screen_labs_enable_native_calls_description_ios" = "Get the latest calling features and an updated interface developed specifically for iOS.";
 "screen_labs_enable_threads" = "Povoliť odpovede vo vlákne";
 "screen_labs_enable_threads_description" = "Aplikácia sa reštartuje, aby sa táto zmena prejavila.";
 "screen_labs_header_description" = "Vyskúšajte naše najnovšie nápady vo vývoji. Tieto funkcie nie sú finalizované; môžu byť nestabilné a môžu sa zmeniť.";
@@ -1029,6 +1037,12 @@
 "screen_media_details_uploaded_on" = "Nahrané dňa";
 "screen_media_picker_error_failed_selection" = "Nepodarilo sa vybrať médium, skúste to prosím znova.";
 "screen_media_upload_preview_a11y_draw" = "Draw";
+"screen_media_upload_preview_a11y_markup_blur" = "Blur";
+"screen_media_upload_preview_a11y_markup_color" = "Pick a colour";
+"screen_media_upload_preview_a11y_markup_open" = "Draw on image";
+"screen_media_upload_preview_a11y_markup_pen_regular" = "Regular pen";
+"screen_media_upload_preview_a11y_markup_pen_thick" = "Thick pen";
+"screen_media_upload_preview_a11y_markup_pen_thin" = "Thin pen";
 "screen_media_upload_preview_caption_warning" = "Titulky nemusia byť viditeľné pre ľudí používajúcich staršie aplikácie.";
 "screen_media_upload_preview_change_video_quality_prompt" = "Ťuknutím zmeníte kvalitu nahratého videa";
 "screen_media_upload_preview_error_could_not_be_uploaded" = "Súbor sa nepodarilo nahrať.";
@@ -1048,7 +1062,7 @@
 "screen_missing_key_backup_step_4" = "Follow the instructions to enable your key storage";
 "screen_missing_key_backup_step_5" = "Come back to %1$@";
 "screen_missing_key_backup_title" = "Enable your key storage before proceeding to %1$@";
-"screen_moderation_and_safety_invites_heading" = "Invites";
+"screen_moderation_and_safety_invites_heading" = "Pozvánky";
 "screen_moderation_and_safety_other_users_heading" = "Other users";
 "screen_moderation_and_safety_share_presence_heading" = "Your appearance";
 "screen_multi_account_announcement_action" = "Add account";
@@ -1198,7 +1212,6 @@
 "screen_recovery_key_check_subtitle" = "Enter the recovery key you’ve saved to make sure that it’s correct and active.";
 "screen_recovery_key_check_success_title" = "Your recovery key is active";
 "screen_recovery_key_check_title" = "Check your recovery key";
-"screen_recovery_key_confirm_create_new_recovery_key" = "Vytvoriť nový kľúč na obnovenie";
 "screen_recovery_key_confirm_description" = "Uistite sa, že túto obrazovku nikto nevidí!";
 "screen_recovery_key_confirm_error_content" = "Skúste prosím znova potvrdiť prístup k úložisku kľúčov.";
 "screen_recovery_key_confirm_error_title" = "Nesprávny kľúč na obnovenie";
@@ -1299,9 +1312,6 @@
 "screen_room_confirm_removal_reason_supporting_text" = "(Optional)";
 "screen_room_confirm_removal_title" = "Remove message?";
 "screen_room_details_add_topic_title" = "Pridať tému";
-"screen_room_details_audio_push_to_talk" = "Push to talk";
-"screen_room_details_audio_title" = "Room Audio";
-"screen_room_details_audio_video_calls" = "Video calls";
 "screen_room_details_badge_encrypted" = "Zašifrované";
 "screen_room_details_badge_not_encrypted" = "Nešifrované";
 "screen_room_details_badge_public" = "Verejná miestnosť";
@@ -1320,6 +1330,7 @@
 "screen_room_details_leave_conversation_title" = "Opustiť konverzáciu";
 "screen_room_details_leave_room_title" = "Opustiť miestnosť";
 "screen_room_details_media_gallery_title" = "Médiá a súbory";
+"screen_room_details_message_retention_title" = "Message retention";
 "screen_room_details_notification_mode_custom" = "Vlastné";
 "screen_room_details_notification_mode_default" = "Predvolené";
 "screen_room_details_notification_title" = "Oznámenia";
@@ -1342,6 +1353,9 @@
 "screen_room_error_failed_retrieving_user_details" = "Nepodarilo sa získať údaje o používateľovi";
 "screen_room_grouped_state_events_expand" = "Rozbaliť";
 "screen_room_grouped_state_events_reduce" = "Zmenšiť";
+"screen_room_image_packs_title" = "Emoji and stickers";
+"screen_room_image_packs_usage_emoji" = "Emoji";
+"screen_room_image_packs_usage_stickers" = "Stickers";
 "screen_room_invite_again_alert_message" = "Chceli by ste ich pozvať späť?";
 "screen_room_invite_again_alert_title" = "V tomto rozhovore ste sami";
 "screen_room_live_location_banner" = "Sharing live location";
@@ -1413,6 +1427,7 @@
 "screen_room_roles_and_permissions_space_details" = "Podrobnosti o priestore";
 "screen_room_roles_and_permissions_title" = "Roly a povolenia";
 "screen_room_select_error_cannot_load_rooms" = "The room list associated with this account cannot be loaded.";
+"screen_room_select_search_placeholder" = "Search chats…";
 "screen_room_single_knock_request_accept_button_title" = "Prijať";
 "screen_room_single_knock_request_title" = "%1$@ chce vstúpiť do tejto miestnosti";
 "screen_room_single_knock_request_view_button_title" = "Zobraziť";
@@ -1460,8 +1475,8 @@
 "screen_roomlist_filter_unreads" = "Neprečítané";
 "screen_roomlist_filter_unreads_empty_state_title" = "Gratulujeme!\nNemáte žiadne neprečítané správy!";
 "screen_roomlist_knock_event_sent_description" = "Žiadosť o pripojenie bola odoslaná";
-"screen_roomlist_main_space_title" = "Všetky konverzácie";
-"screen_roomlist_mark_as_read" = "Označiť ako prečítané";
+"screen_roomlist_main_space_title" = "Chats";
+"screen_roomlist_mark_as_read" = "Mark as read";
 "screen_roomlist_mark_as_unread" = "Označiť ako neprečítané";
 "screen_roomlist_tombstoned_room_description" = "Táto miestnosť bola aktualizovaná";
 "screen_roomlist_your_spaces" = "Vaše priestory";
@@ -1549,10 +1564,13 @@
 "screen_session_verification_waiting_subtitle" = "Po prijatí budete môcť pokračovať v overovaní.";
 "screen_session_verification_waiting_to_accept_title" = "Čaká sa na prijatie žiadosti";
 "screen_settings_add_account" = "Add account";
+"screen_settings_message_text_size_adjust_size" = "Adjust size";
+"screen_settings_message_text_size_default_description" = "Default text size is %1$d.";
+"screen_settings_message_text_size_title" = "Message text size";
 "screen_settings_user_status_away" = "Away";
 "screen_settings_user_status_be_right_back" = "Be right back";
 "screen_settings_user_status_custom" = "Custom…";
-"screen_settings_user_status_custom_hint" = "Custom status…";
+"screen_settings_user_status_custom_hint" = "Status (required)";
 "screen_settings_user_status_focus_time" = "Focus time";
 "screen_settings_user_status_in_a_meeting" = "In a meeting";
 "screen_settings_user_status_on_the_road" = "On the road";
@@ -1583,13 +1601,13 @@
 "screen_signout_key_backup_ongoing_subtitle" = "Pred odhlásením počkajte, kým sa to dokončí.";
 "screen_signout_key_backup_ongoing_title" = "Vaše kľúče sa ešte stále zálohujú";
 "screen_signout_other_verified_device_dialog_content" = "Make sure you always have access to another verified device or your recovery key to avoid losing your encrypted chat history.";
-"screen_signout_other_verified_device_dialog_title" = "Are you sure you want to remove this device?";
+"screen_signout_other_verified_device_dialog_title" = "Remove this device from your account?";
 "screen_signout_preference_item" = "Odstrániť toto zariadenie";
 "screen_signout_recovery_disabled_subtitle" = "Chystáte sa odhlásiť z vašej poslednej relácie. Ak sa teraz odhlásite, stratíte prístup k svojim šifrovaným správam.";
 "screen_signout_recovery_disabled_title" = "Čoskoro stratíte prístup k svojim zašifrovaným konverzáciám";
 "screen_signout_save_recovery_key_action_check" = "Check your recovery key";
 "screen_signout_save_recovery_key_action_continue" = "Continue to remove this device";
-"screen_signout_save_recovery_key_action_generate" = "Generate new recovery key";
+"screen_signout_save_recovery_key_action_generate" = "Create new recovery key";
 "screen_signout_save_recovery_key_subtitle" = "Chystáte sa odhlásiť z vašej poslednej relácie. Ak sa teraz odhlásite, môžete stratiť prístup k svojim šifrovaným správam.";
 "screen_signout_save_recovery_key_title" = "Uložili ste si kľúč na obnovenie?";
 "screen_space_add_room_action" = "Miestnosť";
@@ -1618,6 +1636,10 @@
 "screen_timeline_item_menu_send_failure_changed_identity" = "Správa nebola odoslaná, pretože sa zmenila overená totožnosť používateľa %1$@.";
 "screen_timeline_item_menu_send_failure_unsigned_device" = "Správa nebola odoslaná, pretože %1$@ neoveril/a všetky zariadenia.";
 "screen_timeline_item_menu_send_failure_you_unsigned_device" = "Správa nebola odoslaná, pretože ste neoverili jedno alebo viac svojich zariadení.";
+"screen_timeline_sample_answer" = "That’s because I ate one 🍪";
+"screen_timeline_sample_question" = "I baked a dozen cookies, but there are only 11 here 👀";
+"screen_timeline_sample_recipient" = "Sally";
+"screen_timeline_sample_sender" = "Bob";
 "screen_view_location_title" = "Poloha";
 "settings_rageshake" = "Zúrivé potrasenie";
 "settings_rageshake_detection_threshold" = "Prahová hodnota detekcie";

@@ -93,9 +93,9 @@ struct FeedTabFlowCoordinatorNavigationTests {
 
         latest.context.send(viewAction: .card(postID: post.id, .openPost))
         latest.context.send(viewAction: .card(postID: post.id, .openPost)) // A double tap.
-        #expect(stack.stackCoordinators.count == 1)
+        #expect(splitCoordinator.compactLayoutStackCoordinators.count == 1)
 
-        let postScreen = try #require((stack.stackCoordinators.last as? FeedPostScreenCoordinator)?.viewModel as? FeedPostScreenViewModel)
+        let postScreen = try #require((splitCoordinator.compactLayoutStackCoordinators.last as? FeedPostScreenCoordinator)?.viewModel as? FeedPostScreenViewModel)
         postScreen.context.send(viewAction: .card(.openAuthor))
         let sheet = try #require(splitCoordinator.sheetCoordinator as? NavigationStackCoordinator)
         let author = try #require((sheet.rootCoordinator as? FeedAuthorScreenCoordinator)?.viewModel as? FeedAuthorScreenViewModel)
@@ -105,7 +105,7 @@ struct FeedTabFlowCoordinatorNavigationTests {
         try await authorLoaded.fulfill()
         author.context.send(viewAction: .card(postID: post.id, .openPost))
         #expect(splitCoordinator.sheetCoordinator == nil)
-        #expect(stack.stackCoordinators.count == 1, "the post was already on top: it isn't stacked twice")
+        #expect(splitCoordinator.compactLayoutStackCoordinators.count == 1, "the post was already on top: it isn't stacked twice")
 
         // Back on Latest, an author tap opens the sheet again: the dismissal was routed.
         latest.context.send(viewAction: .card(postID: post.id, .openAuthor))
@@ -146,12 +146,11 @@ struct FeedTabFlowCoordinatorNavigationTests {
         let splitCoordinator = NavigationSplitCoordinator(placeholderCoordinator: PlaceholderScreenCoordinator(hideBrandChrome: false))
         let flowCoordinator = FeedTabFlowCoordinator(navigationSplitCoordinator: splitCoordinator, flowParameters: Self.flowParameters(feed: feed))
         flowCoordinator.start(animated: false)
-        let stack = try #require(splitCoordinator.sidebarCoordinator as? NavigationStackCoordinator)
 
         flowCoordinator.handleAppRoute(.feedPost(postID: post.id, commentID: commentID), animated: false)
 
-        #expect(stack.stackCoordinators.count == 1)
-        let postScreen = try #require((stack.stackCoordinators.last as? FeedPostScreenCoordinator)?.viewModel as? FeedPostScreenViewModel)
+        #expect(splitCoordinator.compactLayoutStackCoordinators.count == 1)
+        let postScreen = try #require((splitCoordinator.compactLayoutStackCoordinators.last as? FeedPostScreenCoordinator)?.viewModel as? FeedPostScreenViewModel)
         #expect(postScreen.context.viewState.postID == post.id)
         #expect(postScreen.context.viewState.focusedCommentID == commentID)
         withExtendedLifetime(flowCoordinator) { }
@@ -220,7 +219,7 @@ struct FeedTabFlowCoordinatorNavigationTests {
                                     callKitService: CallKitServiceMock(.init()),
                                     timelineControllerFactory: TimelineControllerFactoryMock(.init()),
                                     emojiProvider: EmojiProvider(userSettings: userSession.userSettings),
-                                    linkMetadataProvider: LinkMetadataProvider(),
+                                    linkMetadataProvider: LinkMetadataProvider(userSession: userSession),
                                     appMediator: AppMediatorMock(.init()),
                                     analytics: AnalyticsServiceMock(.init()),
                                     userIndicatorController: UserIndicatorControllerMock(),

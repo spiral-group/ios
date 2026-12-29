@@ -14,6 +14,7 @@ import Foundation
 import Testing
 
 @MainActor
+@Suite(.streamedStores)
 struct AgentActivityScreenViewModelTests {
     // MARK: - Relative times
 

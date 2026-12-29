@@ -1,7 +1,7 @@
 //
 // Copyright 2026 the Spiral authors. AGPL-3.0-or-later.
 //
-// AGENT-PLATFORM (Brief 0066, question 412): `SpiralAppPost.supportedRuntimes`
+// AGENT-PLATFORM (Brief 0066, question 412): Rust's supported runtimes (`spiralPostRuntimeSupported`)
 // is the app's promise that a post on that level links. The names a level
 // added live in the bundled shell, pinned separately in `project.yml`, so a
 // shell tag older than the level would list and mount posts that then fail
@@ -10,6 +10,7 @@
 //
 
 import Foundation
+import MatrixRustSDK
 @testable import Spiral
 import SpiralAppShell
 import Testing
@@ -23,9 +24,12 @@ struct SpiralAppRuntimeLevelTests {
         "1.3": ["/runtime/v1/ui.js": ["Picker"]]
     ]
 
+    private static let candidateLevels = ["1"] + (1...20).map { "1.\($0)" } + ["2", "3"]
+
     @Test
     func theBundledShellExportsEveryClaimedLevelsNames() throws {
-        for level in SpiralAppPost.supportedRuntimes.sorted() {
+        // Every level Rust says this build plays, from the first to any a later SDK could add.
+        for level in Self.candidateLevels.filter({ spiralPostRuntimeSupported(runtime: $0) }) {
             // Levels before this check carry no entry; a new one must add its names.
             #expect(["1", "1.1"].contains(level) || Self.namesAddedByLevel[level] != nil, "Runtime \(level) lists no names to check")
             for (path, names) in Self.namesAddedByLevel[level] ?? [:] {

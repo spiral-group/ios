@@ -13,6 +13,8 @@
 		<string>applinks:$(SPIRAL_ASSOCIATED_DOMAIN)</string>
 		<string>webcredentials:$(SPIRAL_ASSOCIATED_DOMAIN)</string>
 	</array>
+	<key>com.apple.developer.declared-age-range</key>
+	<true/>
 	<key>com.apple.developer.usernotifications.communication</key>
 	<true/>
 	<key>com.apple.security.app-sandbox</key>

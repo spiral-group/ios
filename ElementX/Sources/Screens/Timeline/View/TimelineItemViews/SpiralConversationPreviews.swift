@@ -188,7 +188,7 @@ enum SpiralConversation {
             call("missedVideo", from: Room.helena, minute: 34, isVoiceCall: false, .tombstoned(outcome: .missed)),
             call("declined", from: Room.helena, minute: 36, .tombstoned(outcome: .declined(byMe: true))),
             call("theyDeclined", from: Room.me, minute: 37, .tombstoned(outcome: .declined(byMe: false))),
-            call("live", from: Room.helena, minute: 38, .active(activeMembers: [Room.helena.id], isJoined: false, callStartTimestamp: Room.time(minute: 38))),
+            call("live", from: Room.helena, minute: 38, .active(activeMembers: [Room.helena.id], callStartTimestamp: Room.time(minute: 38), isGroup: false, isCallerAlone: true, canJoin: true)),
             Room.text("thanks", "Thanks, we talked", from: Room.me, minute: 39)
         ]
     }
@@ -202,9 +202,9 @@ enum SpiralConversation {
             call("agent", from: agent, minute: 24, isDM: false, .tombstoned(outcome: .groupCall(duration: 61, ownUserJoined: true))),
             call("bridged", from: bridged, minute: 26, isDM: false, .tombstoned(outcome: .unclassified)),
             call("ownLive", from: Room.me, minute: 30, isDM: false,
-                 .active(activeMembers: [Room.helena.id, Room.marcus.id], isJoined: false, callStartTimestamp: Room.time(minute: 30))),
+                 .active(activeMembers: [Room.helena.id, Room.marcus.id], callStartTimestamp: Room.time(minute: 30), isGroup: true, isCallerAlone: false, canJoin: true)),
             call("live", from: Room.jacob, minute: 33, isDM: false, isVoiceCall: false,
-                 .active(activeMembers: [Room.jacob.id, Room.helena.id, Room.marcus.id], isJoined: false, callStartTimestamp: Room.time(minute: 33)))
+                 .active(activeMembers: [Room.jacob.id, Room.helena.id, Room.marcus.id], callStartTimestamp: Room.time(minute: 33), isGroup: true, isCallerAlone: false, canJoin: true))
         ]
     }
     
@@ -249,9 +249,7 @@ enum SpiralConversation {
                                              draft: SpiralAppDraft(InteractiveDraftContent(body: "Where do we eat?",
                                                                                            title: "Where do we eat?",
                                                                                            aspect: "16:9",
-                                                                                           manifestJson: "{}",
-                                                                                           source: "",
-                                                                                           sha256: String(repeating: "0", count: 64),
+                                                                                           source: .inline(manifestJson: "{}", source: "", sha256: String(repeating: "0", count: 64)),
                                                                                            version: 1,
                                                                                            generatedByAgentId: nil,
                                                                                            targetRoomId: nil)))
@@ -296,7 +294,8 @@ enum SpiralConversation {
                                          isDM: isDM,
                                          isVoiceCall: isVoiceCall,
                                          callState: state,
-                                         isOutgoing: sender.id == Room.me.id)
+                                         isOutgoing: sender.id == Room.me.id,
+                                         isMissed: state == .tombstoned(outcome: .missed))
     }
     
     private static func stateItem(_ id: String, _ body: String) -> StateRoomTimelineItem {

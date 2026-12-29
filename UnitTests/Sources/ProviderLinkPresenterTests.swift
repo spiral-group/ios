@@ -115,6 +115,11 @@ struct ProviderLinkPresenterTests {
         #expect(IdentityPageSession.outcome(forSessionError: other, pageOpened: false) == .failed)
         #expect(IdentityPageSession.outcome(forSessionError: other, pageOpened: true) == .interrupted)
         #expect(IdentityPageSession.outcome(forSessionError: URLError(.networkConnectionLost), pageOpened: true) == .interrupted)
+        
+        // iOS's own refusal has the cancel's code: said as a cancel, the button would seem to do nothing.
+        let refusal = ASWebAuthenticationSessionError(.canceledLogin, userInfo: [NSLocalizedFailureReasonErrorKey: "Not associated with the domain"])
+        #expect(IdentityPageSession.outcome(forSessionError: refusal, pageOpened: false) == .failed)
+        #expect(IdentityPageSession.outcome(forSessionError: refusal, pageOpened: true) == .interrupted)
     }
     
     // MARK: - The deep-link entry (1.0.4 hardening, lane AR)

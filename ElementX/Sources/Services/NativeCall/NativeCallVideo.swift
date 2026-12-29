@@ -91,7 +91,9 @@ protocol NativeCallVideoRendering: AnyObject {
     /// once the app leaves the foreground — which is exactly when PiP
     /// exists. `AVSampleBufferDisplayLayer` keeps drawing, and system PiP
     /// requires a plain `UIView` tree anyway.
-    func pictureInPictureVideoView(for source: NativeCallVideoSource) -> UIView?
+    ///
+    /// AGENT-PLATFORM (1.0.5): `onDrawingChange` says when its frames begin and when they stop, until it is torn down.
+    func pictureInPictureVideoView(for source: NativeCallVideoSource, onDrawingChange: @escaping (Bool) -> Void) -> UIView?
 
     /// Releases the renderer registration behind a view built by
     /// `pictureInPictureVideoView(for:)`. Without this the track keeps

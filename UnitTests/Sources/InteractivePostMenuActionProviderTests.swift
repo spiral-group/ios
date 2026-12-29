@@ -11,6 +11,7 @@
 // is exactly what happened to replies.
 //
 
+import MatrixRustSDK
 @testable import Spiral
 import Testing
 
@@ -57,13 +58,59 @@ struct InteractivePostMenuActionProviderTests {
         #expect(actions.actions.contains(.reply(isThread: true)))
     }
 
+    /// AGENT-PLATFORM (1.0.5, posts in clear): a post that isn't opened isn't forwarded either: forwarded, it would
+    /// arrive encrypted, as genuine. Rust's answer decides, by how it came and the room's encryption.
+    @Test(arguments: [(false, EncryptionState.encrypted, true), (false, .unknown, true),
+                      (true, .notEncrypted, true), (true, .encrypted, false), (true, .unknown, false)])
+    func aPostIsForwardedOnlyWhenItOpens(cameInClear: Bool, encryption: EncryptionState, isForwarded: Bool) throws {
+        var post = Self.post(isThreaded: false)
+        post.cameInClear = cameInClear
+        var provider = Self.provider(for: post)
+        provider.roomEncryption = encryption
+
+        let actions = try #require(provider.makeActions())
+
+        #expect(actions.actions.contains(.forward(itemID: post.id)) == isForwarded)
+    }
+
+    /// A draft is asked the same: sent in the clear, it is forwarded only where it opens.
+    @Test(arguments: [(EncryptionState.notEncrypted, true), (.encrypted, false), (.unknown, false)])
+    func aDraftSentInTheClearIsForwardedOnlyWhenItOpens(encryption: EncryptionState, isForwarded: Bool) throws {
+        let content = InteractiveDraftContent(body: "a counter", title: "a counter", aspect: "1:1",
+                                              source: .inline(manifestJson: #"{"app_id":"gen-abc","runtime":"1","entry":"app.jsx","capabilities":[]}"#, source: "export default () => null;", sha256: String(repeating: "a", count: 64)),
+                                              version: 1, generatedByAgentId: nil, targetRoomId: nil)
+        var draft = InteractiveDraftRoomTimelineItem(id: .randomEvent, body: "a counter", timestamp: .mock, isOutgoing: false,
+                                                     isEditable: false, canBeRepliedTo: false,
+                                                     sender: .init(id: "@assistant-aria:spiral.md"), draft: SpiralAppDraft(content))
+        draft.cameInClear = true
+        var provider = Self.provider(for: draft)
+        provider.roomEncryption = encryption
+
+        let actions = try #require(provider.makeActions())
+
+        #expect(actions.actions.contains(.forward(itemID: draft.id)) == isForwarded)
+    }
+
+    /// B3a: a post that doesn't open isn't changed from its menu either; one that opens is.
+    @Test(arguments: [(EncryptionState.notEncrypted, true), (.encrypted, false), (.unknown, false)])
+    func aPostIsChangedOnlyWhenItOpens(encryption: EncryptionState, isOffered: Bool) throws {
+        var post = Self.post(isThreaded: false, isOutgoing: true)
+        post.cameInClear = true
+        var provider = Self.provider(for: post)
+        provider.roomEncryption = encryption
+
+        let actions = try #require(provider.makeActions())
+
+        #expect(actions.actions.contains(.editInteractivePost) == isOffered)
+    }
+
     // MARK: - Helpers
 
-    private static func post(isThreaded: Bool) -> InteractivePostRoomTimelineItem {
+    private static func post(isThreaded: Bool, isOutgoing: Bool = false) -> InteractivePostRoomTimelineItem {
         var item = InteractivePostRoomTimelineItem(id: .randomEvent,
                                                    body: "a counter",
                                                    timestamp: .mock,
-                                                   isOutgoing: false,
+                                                   isOutgoing: isOutgoing,
                                                    isEditable: false,
                                                    canBeRepliedTo: true,
                                                    sender: .init(id: "@a:spiral.md"),

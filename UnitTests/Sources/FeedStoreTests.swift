@@ -13,6 +13,7 @@ import Foundation
 import Testing
 
 @MainActor
+@Suite(.streamedStores)
 struct FeedStoreTests {
     private let service = FeedServiceMock()
     private let store: FeedStore
@@ -692,14 +693,14 @@ struct FeedStoreTests {
             store.setList(.latest, FeedStoreList(ids: [landed.id, post.id, mine.id], nextCursor: nil))
             return true
         }
-        await store.settle()
+        try await syncEventually("Latest is read", seconds: 30) { store.list(.latest) != nil }
         #expect(store.list(.latest)?.ids.contains(landed.id) == false)
 
         let revised = store.revisePendingPost(key, text: edit)
         service.saveDraft(FeedDraft(text: edit, idempotencyKey: revised))
-        await store.settle()
 
-        #expect(store.list(.latest)?.ids.first == landed.id, "The post the old key made shows, so it can be deleted")
+        // The draft's change reaches the core, which then asks for Latest again: no quiet moment says that it has.
+        try await syncEventually("the post the old key made shows, so it can be deleted", seconds: 30) { store.list(.latest)?.ids.first == landed.id }
         #expect(store.pendingPosts.map(\.text) == [edit])
     }
 

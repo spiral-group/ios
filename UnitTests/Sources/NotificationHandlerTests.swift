@@ -13,7 +13,9 @@
 import MatrixRustSDK
 import MatrixRustSDKMocks
 @testable import Spiral
+import Synchronization
 import Testing
+import UserNotifications
 
 struct NotificationHandlerTests {
     /// The badge is the rooms this phone has a notification for, this one
@@ -50,12 +52,37 @@ struct NotificationHandlerTests {
 
     /// Decision 371: the summary was an `m.text` with a push of its own, and its card's msgtype must not take that away.
     @Test
-    func aCallSummaryIsPushedAndANoticeIsNot() {
-        let summary = #"{"com.spiral.notice":{"kind":"call_summary","summary":"We agreed.","decisions":[],"action_items":[]}}"#
-        #expect(NotificationHandler.isPushedAsAMessage(.other(msgtype: "com.spiral.notice", body: "We agreed.", data: summary)))
-        
-        let notice = #"{"com.spiral.notice":{"kind":"reply_failed"}}"#
-        #expect(!NotificationHandler.isPushedAsAMessage(.other(msgtype: "com.spiral.notice", body: "Failed", data: notice)))
+    func aCallSummaryIsPushed() {
+        #expect(isPushed(#"{"kind":"call_summary","summary":"We agreed.","decisions":[],"action_items":[]}"#))
+    }
+    
+    /// The operator, 2026-12-27: somebody's words the assistant passes on, and a change to the account.
+    @Test(arguments: [#"{"kind":"relayed_to_owner","note":"Olena will be an hour late.","from_user_id":"@olena:spiral.md","room_id":"!dm:spiral.md"}"#,
+                      #"{"kind":"phrase_changed","device_name":"iPhone"}"#,
+                      #"{"kind":"apple_linked"}"#,
+                      #"{"kind":"google_linked"}"#,
+                      #"{"kind":"phone_number_moved"}"#])
+    func aPassedOnNoteAndAChangeToTheAccountArePushed(facts: String) {
+        #expect(isPushed(facts))
+        #expect(!isPushed(facts, from: "@mallory:spiral.md"), "anybody can send the msgtype")
+        #expect(!isPushed(facts, from: "@assistant-bob:other.org"), "nor is another server's agent ours")
+    }
+    
+    @Test(arguments: [#"{"kind":"reply_failed"}"#,
+                      #"{"kind":"action_done_reply_failed"}"#,
+                      #"{"kind":"welcome","owner_display_name":"Olena","agent_display_name":"Peek"}"#,
+                      #"{"kind":"message_passed_to_owner","owner_display_name":"Olena"}"#,
+                      #"{"kind":"ai_consent_needed","agent_display_name":"Peek"}"#,
+                      #"{"kind":"relayed_to_owner"}"#,
+                      #"{"kind":"of_a_newer_server"}"#])
+    func theOtherNoticesStayQuiet(facts: String) {
+        #expect(!isPushed(facts))
+    }
+    
+    private func isPushed(_ facts: String, from senderID: String = "@assistant-olena:spiral.md") -> Bool {
+        NotificationHandler.isPushedAsAMessage(.other(msgtype: SpiralNotice.msgtype, body: "fallback", data: #"{"com.spiral.notice":\#(facts)}"#),
+                                               senderID: senderID,
+                                               ownUserID: "@olena:spiral.md")
     }
 
     /// AGENT-PLATFORM (1.0.4, lane AU): the «Not translated» marker is silent on the NSE's client
@@ -68,6 +95,69 @@ struct NotificationHandlerTests {
         #expect(SpiralActionNotification(rawEvent: marker, receiverID: "@bob:spiral.md") == nil)
     }
     
+    // MARK: - A call's push (1.0.5)
+
+    /// The caller hung up and their assistant stayed in the call: the room still has a call by its flag, and nobody is behind the ring.
+    @Test("A ring that Rust says is over is a missed call, whatever the room's call flag says")
+    func aRingWhoseCallIsOverIsAMissedCall() async throws {
+        let room = RoomSDKMock()
+        room.hasActiveRoomCallReturnValue = true
+        room.subscribeToRoomInfoUpdatesListenerReturnValue = TaskHandleSDKMock()
+        room.spiralRingStateCallerUserIdRingTsRingEventIdReturnValue = .ended
+
+        let body = try await body(ofARingIn: room)
+
+        #expect(body == UntranslatedL10n.notificationMissedCall)
+        let asked = try #require(room.spiralRingStateCallerUserIdRingTsRingEventIdReceivedArguments)
+        #expect(asked.callerUserId == "@alice:spiral.md" && asked.ringTs == 1_765_000_000_000 && asked.ringEventId == "$ring")
+    }
+
+    /// What the extension shows for a ring of `room`, from its push on.
+    private func body(ofARingIn room: RoomSDKMock) async throws -> String {
+        let ring = TimelineEventSDKMock()
+        ring.eventIdReturnValue = "$ring"
+        ring.senderIdReturnValue = "@alice:spiral.md"
+        ring.timestampReturnValue = 1_765_000_000_000
+        ring.contentReturnValue = .messageLike(content: .rtcNotification(notificationType: .ring,
+                                                                         expirationTs: 1_765_000_030_000,
+                                                                         callIntent: .audio))
+        let notificationClient = NotificationClientSDKMock()
+        notificationClient.getRoomRoomIdReturnValue = room
+        notificationClient.getNotificationRoomIdEventIdReturnValue = .event(item: .init(event: .timeline(event: ring),
+                                                                                        rawEvent: "{}",
+                                                                                        senderInfo: .init(displayName: "Alice", avatarUrl: nil, isNameAmbiguous: false),
+                                                                                        roomInfo: .init(displayName: "Alice", avatarUrl: nil, canonicalAlias: nil, topic: nil,
+                                                                                                        joinRule: .invite, joinedMembersCount: 2, activeServiceMembersCount: 0,
+                                                                                                        serviceMembers: [], isEncrypted: true, isDirect: true, isSpace: false,
+                                                                                                        isDm: true, canSendMessage: true),
+                                                                                        isNoisy: true, hasMention: false, threadId: nil, actions: nil))
+        let client = ClientSDKMock(.init(userID: "@bob:spiral.md"))
+        client.notificationClientProcessSetupReturnValue = notificationClient
+        let clientFactory = ClientFactoryMock()
+        clientFactory.makeNSEClientCredentialsRoomIDClientSessionDelegateUserSettingsAppHooksLockHolderReturnValue = client
+        let session = Session(accessToken: "", refreshToken: nil, userId: "@bob:spiral.md", deviceId: "BOB", homeserverUrl: "https://spiral.md",
+                              oauthData: nil, slidingSyncVersion: .unstable)
+        let userSession = try await NSEUserSession(credentials: .init(userID: "@bob:spiral.md",
+                                                                      restorationToken: .init(session: session,
+                                                                                              sessionDirectories: .init(),
+                                                                                              passphrase: RestorationTokenFixtures.passphrase,
+                                                                                              pusherNotificationClientIdentifier: nil)),
+                                                   roomID: "!room:spiral.md",
+                                                   clientSessionDelegate: NoKeychain(),
+                                                   clientFactory: clientFactory,
+                                                   appSettings: AppSettings.volatile(),
+                                                   appHooks: AppHooks())
+        let shown = Mutex<String?>(nil)
+        let handler = NotificationHandler(userSession: userSession,
+                                          contentHandler: { content in shown.withLock { $0 = content.body } },
+                                          notificationContent: UNMutableNotificationContent(),
+                                          isRoomJoinedByOtherAccounts: false,
+                                          otherAccountNames: [],
+                                          tag: "test")
+        await handler.processEvent("$ring", roomID: "!room:spiral.md")
+        return try #require(shown.withLock { $0 })
+    }
+
     private enum NotificationTestError: Error { case customEvent }
 
     private func proxy(_ event: NotificationEvent) -> NotificationItemProxyMock {
@@ -81,4 +171,12 @@ struct NotificationHandlerTests {
                                         isRoomPrivate: true,
                                         isNoisy: true))
     }
+}
+
+private final class NoKeychain: ClientSessionDelegate {
+    func retrieveSessionFromKeychain(userId: String) throws -> Session {
+        throw ClientError.Generic(msg: "no session", details: nil)
+    }
+
+    func saveSessionInKeychain(session: Session) { }
 }

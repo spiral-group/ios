@@ -29,6 +29,8 @@ class JoinedRoomProxy: JoinedRoomProxyProtocol {
     private var identityStatusChangesObservationToken: TaskHandle?
     // periphery:ignore - required for instance retention in the rust codebase
     private var knockRequestsChangesObservationToken: TaskHandle?
+    // periphery:ignore - required for instance retention in the rust codebase
+    private var effectiveRetentionObservationToken: TaskHandle?
     
     private var innerPinnedEventsTimeline: TimelineProxyProtocol?
     private var innerPinnedEventsTimelineTask: Task<Result<TimelineProxyProtocol, RoomProxyError>, Never>?
@@ -75,6 +77,11 @@ class JoinedRoomProxy: JoinedRoomProxyProtocol {
     private let knockRequestsStateSubject = CurrentValueSubject<KnockRequestsState, Never>(.loading)
     var knockRequestsStatePublisher: CurrentValuePublisher<KnockRequestsState, Never> {
         knockRequestsStateSubject.asCurrentValuePublisher()
+    }
+    
+    private let effectiveRetentionMaxLifetimeSubject = CurrentValueSubject<Duration?, Never>(nil)
+    var effectiveRetentionMaxLifetimePublisher: CurrentValuePublisher<Duration?, Never> {
+        effectiveRetentionMaxLifetimeSubject.asCurrentValuePublisher()
     }
     
     init(roomListService: RoomListServiceProtocol,
@@ -136,6 +143,8 @@ class JoinedRoomProxy: JoinedRoomProxyProtocol {
             
             subscribeToTypingNotifications()
             
+            subscribeToEffectiveRetention()
+            
             await subscribeToKnockRequests()
             
             if infoPublisher.value.isEncrypted {
@@ -175,7 +184,7 @@ class JoinedRoomProxy: JoinedRoomProxyProtocol {
                                                                                             filter: .all,
                                                                                             internalIdPrefix: UUID().uuidString,
                                                                                             dateDividerMode: .daily,
-                                                                                            trackReadReceipts: .disabled,
+                                                                                            trackReadReceipts: .messageLikeEvents,
                                                                                             reportUtds: true))
             openRoomSpan?.finish()
             
@@ -272,8 +281,17 @@ class JoinedRoomProxy: JoinedRoomProxyProtocol {
 
     // AGENT-PLATFORM (1.0.4, SDK spiral.29): a post's edit, built in Rust for a raw send.
     func spiralPostEditContent(post: InteractivePostContent, fileJSON: String, eventID: String) async -> Result<String, SpiralPostEditRefusal> {
+        await spiralPostEdit(of: eventID) { try await room.spiralPostEditContent(post: post, fileJson: fileJSON, eventId: eventID) }
+    }
+
+    // AGENT-PLATFORM (1.0.5, SDK spiral.34): the same refusals, before the upload.
+    func spiralPostEditCheck(post: InteractivePostContent, eventID: String) async -> Result<Void, SpiralPostEditRefusal> {
+        await spiralPostEdit(of: eventID) { try await room.spiralPostEditCheck(post: post, eventId: eventID) }
+    }
+
+    private func spiralPostEdit<Value>(of eventID: String, _ body: () async throws -> Value) async -> Result<Value, SpiralPostEditRefusal> {
         do {
-            return try await .success(room.spiralPostEditContent(post: post, fileJson: fileJSON, eventId: eventID))
+            return try await .success(body())
         } catch let refusal as SpiralPostEditRefusal {
             MXLog.error("Refused building an edit of the post \(eventID): \(refusal)")
             return .failure(refusal)
@@ -297,12 +315,15 @@ class JoinedRoomProxy: JoinedRoomProxyProtocol {
             // § 5.87: the refusals a send-queue item would wedge on, typed by
             // the SDK, so the user can be asked rather than told «error».
             switch error {
+            // AGENT-PLATFORM (1.0.5): by kind and count only, never the users or devices the refusal names.
             case .InsecureDevices(let userDeviceMap):
-                MXLog.warning("A \(type) event was refused: unsigned devices of verified users \(userDeviceMap)")
-                return .failure(.verifiedUser(.hasUnsignedDevice(devices: userDeviceMap)))
+                let failure = TimelineItemSendFailure.VerifiedUser.hasUnsignedDevice(devices: userDeviceMap)
+                MXLog.warning("A \(type) event was refused: \(failure.logDescription)")
+                return .failure(.verifiedUser(failure))
             case .IdentityViolations(let users):
-                MXLog.warning("A \(type) event was refused: verified users with a new identity \(users)")
-                return .failure(.verifiedUser(.changedIdentity(users: users)))
+                let failure = TimelineItemSendFailure.VerifiedUser.changedIdentity(users: users)
+                MXLog.warning("A \(type) event was refused: \(failure.logDescription)")
+                return .failure(.verifiedUser(failure))
             case .MaybeSent:
                 MXLog.warning("A \(type) event may have been sent")
                 return .failure(.spiralMaybeSent)
@@ -359,13 +380,25 @@ class JoinedRoomProxy: JoinedRoomProxyProtocol {
         }
     }
 
+    func resolveEncryptionState() async -> EncryptionState {
+        let known = room.encryptionState()
+        guard known == .unknown else { return known }
+        do {
+            return try await room.latestEncryptionState()
+        } catch {
+            MXLog.error("Failed resolving the room's encryption state: \(error)")
+            return .unknown
+        }
+    }
+
     // AGENT-PLATFORM (§ 5.87): a refused raw send's answers, without the queue's resend.
     func ignoreDeviceTrust(devices: [String: [String]]) async -> Result<Void, RoomProxyError> {
         do {
             try await room.ignoreDeviceTrust(devices: devices)
             return .success(())
         } catch {
-            MXLog.error("Failed ignoring the trust of \(devices) with error: \(error)")
+            // AGENT-PLATFORM (1.0.5): counts only, never the users or devices.
+            MXLog.error("Failed ignoring the trust of \(devices.values.map(\.count).reduce(0, +)) devices of \(devices.count) users with error: \(error)")
             return .failure(.sdkError(error))
         }
     }
@@ -375,7 +408,8 @@ class JoinedRoomProxy: JoinedRoomProxyProtocol {
             try await room.withdrawVerification(userIds: userIDs)
             return .success(())
         } catch {
-            MXLog.error("Failed withdrawing the verification of \(userIDs) with error: \(error)")
+            // AGENT-PLATFORM (1.0.5): a count only, never the users.
+            MXLog.error("Failed withdrawing the verification of \(userIDs.count) users with error: \(error)")
             return .failure(.sdkError(error))
         }
     }
@@ -517,6 +551,18 @@ class JoinedRoomProxy: JoinedRoomProxyProtocol {
         }
     }
     
+    // AGENT-PLATFORM (1.0.5): the store as last synced (a one-time members sync, then the store), as Android's
+    // `getUpdatedMember`.
+    func getUpdatedMember(userID: String) async -> Result<RoomMemberProxyProtocol, RoomProxyError> {
+        do {
+            let member = try await room.member(userId: userID)
+            return .success(RoomMemberProxy(member: member))
+        } catch {
+            MXLog.error("Failed retrieving member \(userID) with error: \(error)")
+            return .failure(.sdkError(error))
+        }
+    }
+    
     func leaveRoom() async -> Result<Void, RoomProxyError> {
         do {
             try await room.leave()
@@ -533,7 +579,8 @@ class JoinedRoomProxy: JoinedRoomProxyProtocol {
         // than by the platform acting as the room's admin later. Before the
         // invite: the agent joins at once and writes its hint a single time,
         // so a grant that lands after the join leaves a DM reading as a group.
-        // A grant that failed stops the invite: the agent writes that hint only once.
+        // A grant that failed stops the invite: the agent writes that hint only once. Its own error (1.0.5), so adding
+        // the agent stops too rather than accept an invite already standing without the grant.
         if SpiralAgentRoomGrants.isLocalAgent(userID, ownUserID: ownUserID),
            case .failure(let error) = await grantAgentStateTypes(to: userID) {
             return .failure(error)
@@ -562,7 +609,7 @@ class JoinedRoomProxy: JoinedRoomProxyProtocol {
             return .success(())
         } catch {
             MXLog.error("[SpiralAgent] granting \(agentID) its state rows in \(id) failed: \(error)")
-            return .failure(.sdkError(error))
+            return .failure(.spiralAgentGrantFailed(error))
         }
     }
     
@@ -785,7 +832,7 @@ class JoinedRoomProxy: JoinedRoomProxyProtocol {
             try await room.kickUser(userId: userID, reason: reason)
             return .success(())
         } catch {
-            MXLog.error("Failed kicking \(userID) with error: \(error)")
+            MXLog.error("Failed kicking a member with error: \(error)") // AGENT-PLATFORM (1.0.5): no MXID in the log
             return .failure(.sdkError(error))
         }
     }
@@ -795,7 +842,7 @@ class JoinedRoomProxy: JoinedRoomProxyProtocol {
         do {
             return try await room.member(userId: userID).membership
         } catch {
-            MXLog.error("Failed reading the membership of \(userID) with error: \(error)")
+            MXLog.error("Failed reading a membership with error: \(error)")
             return nil
         }
     }
@@ -837,13 +884,17 @@ class JoinedRoomProxy: JoinedRoomProxyProtocol {
         }
     }
     
-    func declineCall(notificationID: String) async -> Result<Void, RoomProxyError> {
+    // AGENT-PLATFORM (1.0.5): Spiral's direct send. Element's queued decline, refused by encryption, wedged at the head
+    // of the room's send queue and held every later message.
+    func declineCall(notificationID: String) async -> Result<Void, SpiralDirectSendFailure> {
         do {
-            try await room.declineCall(rtcNotificationEventId: notificationID)
+            try await room.spiralDeclineCall(rtcNotificationEventId: notificationID)
             return .success(())
         } catch {
-            MXLog.error("Failed to decline rtc notification \(notificationID) with error: \(error)")
-            return .failure(.sdkError(error))
+            // AGENT-PLATFORM (1.0.5): by kind only, the SDK's error names users and devices.
+            let failure = SpiralDirectSendFailure(sdkError: error)
+            MXLog.error("Failed to decline rtc notification \(notificationID): \(failure.logDescription)")
+            return .failure(failure)
         }
     }
     
@@ -858,11 +909,20 @@ class JoinedRoomProxy: JoinedRoomProxyProtocol {
         }
     }
     
+    // AGENT-PLATFORM (1.0.5, ring end): Rust's one rule, shared with Android (`Room::spiral_ring_state`).
+    func ringCallState(callerID: String, ringTimestamp: UInt64, ringEventID: String?) async -> RingCallState {
+        await RingCallState(room.spiralRingState(callerUserId: callerID, ringTs: ringTimestamp, ringEventId: ringEventID))
+    }
+    
     // MARK: - Permalinks
     
-    func matrixToPermalink() async -> Result<URL, RoomProxyError> {
+    func permalink() async -> Result<URL, RoomProxyError> {
         do {
-            let urlString = try await room.matrixToPermalink()
+            let permalinkType = userSettings.app.permalinkType ?? userSettings.app.defaultPermalinkType
+            let urlString = switch permalinkType {
+            case .matrixTo: try await room.matrixToPermalink()
+            case .uri: try await room.matrixPermalink(join: false)
+            }
             
             guard let url = URL(string: urlString) else {
                 MXLog.error("Failed creating permalink for roomID: \(id), invalid permalink URL string: \(urlString)")
@@ -876,9 +936,13 @@ class JoinedRoomProxy: JoinedRoomProxyProtocol {
         }
     }
     
-    func matrixToEventPermalink(_ eventID: String) async -> Result<URL, RoomProxyError> {
+    func eventPermalink(_ eventID: String) async -> Result<URL, RoomProxyError> {
         do {
-            let urlString = try await room.matrixToEventPermalink(eventId: eventID)
+            let permalinkType = userSettings.app.permalinkType ?? userSettings.app.defaultPermalinkType
+            let urlString = switch permalinkType {
+            case .matrixTo: try await room.matrixToEventPermalink(eventId: eventID)
+            case .uri: try await room.matrixEventPermalink(eventId: eventID)
+            }
             
             guard let url = URL(string: urlString) else {
                 MXLog.error("Failed creating permalink for eventID: \(eventID), invalid permalink URL string: \(urlString)")
@@ -965,7 +1029,7 @@ class JoinedRoomProxy: JoinedRoomProxyProtocol {
     // MARK: - Private
     
     private func subscribeToMemberChanges() {
-        memberChangesObservationToken = room.subscribeToStateEvents(eventType: .roomMember, listener: SDKListener.onMainActor { [weak self] _ in
+        memberChangesObservationToken = room.subscribeToMembersUpdates(listener: SDKListener.onMainActor { [weak self] in
             guard let self else { return }
             
             MXLog.info("Received room member changes")
@@ -977,7 +1041,8 @@ class JoinedRoomProxy: JoinedRoomProxyProtocol {
             reloadMembersTask = Task { [weak self] in
                 while let self, needsMembersReload {
                     needsMembersReload = false
-                    await updateMembers()
+                    // The changes are already in the store, no need to fetch the members from the server.
+                    await reloadMembersFromStore()
                 }
                 self?.reloadMembersTask = nil
             }
@@ -1025,6 +1090,14 @@ class JoinedRoomProxy: JoinedRoomProxyProtocol {
         })
     }
     
+    private func subscribeToEffectiveRetention() {
+        effectiveRetentionObservationToken = room.subscribeToEffectiveRetention(listener: SDKListener.onMainActor { [weak self] policy in
+            guard let self else { return }
+            
+            effectiveRetentionMaxLifetimeSubject.send(policy?.maxLifetime.flatMap(Self.duration(seconds:)))
+        })
+    }
+    
     private func subscribeToIdentityStatusChanges() async {
         do {
             identityStatusChangesObservationToken = try await room.subscribeToIdentityStatusChanges(listener: SDKListener.onMainActor { [weak self] changes in
@@ -1068,4 +1141,30 @@ class JoinedRoomProxy: JoinedRoomProxyProtocol {
                                                       .policyRuleUser]
         return .exclude(stateEventFilters.map { TimelineEventCondition.eventType($0) })
     }()
+    
+    private static func duration(seconds: TimeInterval) -> Duration? {
+        guard seconds.isFinite else { return nil }
+        // Server values are unvalidated, so keep them well within the Int64 whole seconds a Duration's components hold.
+        let maximumSeconds = 1e18
+        return .seconds(min(max(seconds, -maximumSeconds), maximumSeconds))
+    }
+}
+
+/// AGENT-PLATFORM (1.0.5, ring end): what the call a ring rang for amounts to now, as Rust decides it
+/// (`SpiralRingState`).
+nonisolated enum RingCallState: Equatable {
+    /// The room has a call.
+    case live
+    /// The caller left the call or the room at or after the ring, and no call is left: the call it rang for is over.
+    case ended
+    /// No call, and nothing says the caller left since the ring: the call hasn't synced to this device yet.
+    case notSyncedYet
+
+    init(_ state: SpiralRingState) {
+        switch state {
+        case .live: self = .live
+        case .ended: self = .ended
+        case .notSyncedYet: self = .notSyncedYet
+        }
+    }
 }

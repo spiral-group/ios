@@ -30,6 +30,8 @@ struct InvitePeopleScreen: View {
     /// their middles at every text size. 1.0.4: fixed offsets put it beside them at the accessibility sizes.
     @ScaledMetric private var ownAvatarScaledSize = Self.ownAvatarSize - 6
     @ScaledMetric private var inviterAvatarScaledSize = SpiralAvatarSize.small
+    /// 1.0.5: too low for the whole page with Spark, as an iPhone SE is.
+    @State private var isLow = false
     
     /// The width of the caller's avatar with its ring: the scaled avatar, 3 pt of padding each side.
     private var ownNodeWidth: CGFloat {
@@ -52,7 +54,8 @@ struct InvitePeopleScreen: View {
             }
             if !state.seats.isEmpty {
                 Section {
-                    ListRow(kind: .custom { seatsGrid })
+                    ListRow(kind: .custom { seatsGrid.modifier(SeatsGridInsets(hasRow: state.hasEveryoneRow)) })
+                    everyoneRow
                 } footer: {
                     footerText
                 }
@@ -63,6 +66,13 @@ struct InvitePeopleScreen: View {
         .navigationTitle(UntranslatedL10n.screenInvitePeopleTitle)
         .navigationBarTitleDisplayMode(.large)
         .safeAreaInset(edge: .bottom) { dock }
+        .background {
+            // Read for an unlimited link only: a page with seats is laid out once, as before.
+            if state.invite?.isUnlimited == true {
+                Color.clear
+                    .onGeometryChange(for: Bool.self) { $0.size.height + $0.safeAreaInsets.top + $0.safeAreaInsets.bottom < Self.sparkMinHeight } action: { isLow = $0 }
+            }
+        }
         .alert(item: $context.alertInfo)
     }
     
@@ -73,12 +83,15 @@ struct InvitePeopleScreen: View {
     }
     
     private var footer: String {
-        if let invite = state.invite {
+        if state.isLoadingInvite {
+            UntranslatedL10n.screenInvitePeopleChainFooter(InvitePeopleScreenViewState.seatsWhileLoading)
+        } else if let everyone = state.everyone {
+            // 1.0.5: without its people the card says so, under its own Retry.
+            everyone.isRead || everyone.isWaiting ? UntranslatedL10n.screenInvitePeopleUnlimitedFooter : L10n.errorUnknown
+        } else if let invite = state.invite {
             invite.isExhausted
                 ? UntranslatedL10n.screenInvitePeopleExhausted(invite.maxUses)
                 : UntranslatedL10n.screenInvitePeopleChainFooter(invite.maxUses)
-        } else if state.isLoadingInvite {
-            UntranslatedL10n.screenInvitePeopleChainFooter(InvitePeopleScreenViewState.seatsWhileLoading)
         } else {
             // The link's read failed: say so above Retry.
             L10n.errorUnknown
@@ -134,6 +147,8 @@ struct InvitePeopleScreen: View {
                     Spacer(minLength: 0)
                     CompoundIcon(\.chevronRight, size: .small, relativeTo: .compound.bodyLG)
                         .foregroundStyle(.compound.iconTertiary)
+                        .flipsForRightToLeftLayoutDirection(true)
+                        .accessibilityHidden(true)
                 }
             }
             .contentShape(Rectangle())
@@ -157,12 +172,15 @@ struct InvitePeopleScreen: View {
                 Text(UntranslatedL10n.screenInvitePeopleYou)
                     .font(.compound.headingSMSemibold)
                     .foregroundStyle(.compound.textPrimary)
-                if let invite = state.invite {
-                    Text(UntranslatedL10n.screenInvitePeopleInvitedCount(invite.used, invite.maxUses))
+                if let invitedText = state.invitedText {
+                    Text(invitedText)
                         .font(.compound.bodySM)
                         .foregroundStyle(.compound.textSecondary)
-                } else if state.isLoadingInvite {
-                    Text(UntranslatedL10n.screenInvitePeopleInvitedCount(0, InvitePeopleScreenViewState.seatsWhileLoading))
+                } else if state.isLoadingInvite || state.isLoadingEveryone {
+                    // Under the bar, about as long as what comes.
+                    Text(state.isLoadingEveryone
+                        ? UntranslatedL10n.screenInvitePeopleInvitedTotal(100)
+                        : UntranslatedL10n.screenInvitePeopleInvitedCount(0, InvitePeopleScreenViewState.seatsWhileLoading))
                         .font(.compound.bodySM)
                         .spiralLoadingSlot(true, label: L10n.commonLoading)
                 }
@@ -172,26 +190,58 @@ struct InvitePeopleScreen: View {
         }
         .accessibilityElement(children: .combine)
         // AGENT-PLATFORM (decision 148): «Invited N of M» — only once the link is read, so the E2E walk waits for it.
-        .accessibilityIdentifier(state.invite == nil ? "" : A11yIdentifiers.invitePeopleScreen.seats)
+        .accessibilityIdentifier(state.invitedText == nil ? "" : A11yIdentifiers.invitePeopleScreen.seats)
     }
     
+    /// 1.0.5, an unlimited link: the way to everyone who came, with their number, from the first of them; or to ask for them
+    /// again.
+    @ViewBuilder
+    private var everyoneRow: some View {
+        if state.hasEveryoneRow, let everyone = state.everyone {
+            if everyone.isWaiting {
+                // The row that comes, with a bar for its number. It leads nowhere yet: there may be nobody.
+                ListRow(label: .plain(title: UntranslatedL10n.screenInvitePeopleEveryone),
+                        details: .icon(Text(verbatim: "000")
+                            .font(.compound.bodyLG)
+                            .spiralLoadingSlot(true, label: L10n.commonLoading)),
+                        kind: .navigationLink { })
+                    .allowsHitTesting(false)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("\(UntranslatedL10n.screenInvitePeopleEveryone), \(L10n.commonLoading)")
+            } else if !everyone.isRead {
+                ListRow(label: .action(title: L10n.actionRetry, icon: \.restart),
+                        details: .isWaiting(everyone.isLoading),
+                        kind: .button { context.send(viewAction: .retryEveryone) })
+                    .disabled(everyone.isLoading)
+                    .accessibilityIdentifier(A11yIdentifiers.invitePeopleScreen.retry)
+            } else {
+                ListRow(label: .plain(title: UntranslatedL10n.screenInvitePeopleEveryone),
+                        details: .title(everyone.total.formatted()),
+                        kind: .navigationLink { context.send(viewAction: .showEveryone) })
+                    .accessibilityIdentifier(A11yIdentifiers.invitePeopleScreen.everyone)
+            }
+        }
+    }
+    
+    /// 1.0.5: one grid through every state. The share sheet hangs on the disc it was opened from and closes if that disc is
+    /// built anew, as another branch's would be when the people come.
     private var seatsGrid: some View {
+        SeatsGridLayout(startsAtLeadingEdge: state.everyone != nil && state.seats.count <= 2, columns: seatColumns, seatSize: seatSize) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: SeatsGridLayout.spacing, alignment: .top), count: seatColumns), spacing: 14) {
+                ForEach(state.seats) { seat in
+                    seatView(seat)
+                }
+            }
+        }
+        // On a wide card the disc is at its new place at once, it doesn't slide there.
+        .transaction(value: state.seats.count) { $0.animation = nil }
+    }
+    
+    private var seatColumns: Int {
         // Five to a row as the board drew it; three at the first accessibility sizes, where five discs no longer fit, and
         // two from AX3, where three overlap (1.0.4). On a wide screen the row keeps a phone's width instead of spreading
         // the seats apart.
-        let columns = dynamicTypeSize >= .accessibility3 ? 2 : dynamicTypeSize.isAccessibilitySize ? 3 : 5
-        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6, alignment: .top), count: columns), spacing: 14) {
-            ForEach(state.seats) { seat in
-                seatView(seat)
-            }
-        }
-        .frame(maxWidth: Self.seatsMaxWidth)
-        .frame(maxWidth: .infinity)
-        // A free seat keeps an empty name line, so the card doesn't shrink when the names land; the bottom is shorter
-        // by about that line.
-        .padding(.top, 18)
-        .padding(.horizontal, 18)
-        .padding(.bottom, 8)
+        dynamicTypeSize >= .accessibility3 ? 2 : dynamicTypeSize.isAccessibilitySize ? 3 : 5
     }
     
     @ViewBuilder
@@ -282,8 +332,9 @@ struct InvitePeopleScreen: View {
         Group {
             if state.invite != nil || state.isLoadingInvite {
                 VStack(spacing: 10) {
-                    if let invite = state.invite, !invite.isExhausted, !dynamicTypeSize.isAccessibilitySize {
-                        Image(asset: Asset.Images.sparkPoint)
+                    // 1.0.5: on a low screen it would push an unlimited link's row to everyone out of sight.
+                    if let invite = state.invite, !invite.isExhausted, !dynamicTypeSize.isAccessibilitySize, !(isLow && invite.isUnlimited) {
+                        Image(asset: Asset.Images.sparkInvite)
                             .resizable()
                             .scaledToFit()
                             .frame(width: 84, height: 84)
@@ -365,7 +416,8 @@ struct InvitePeopleScreen: View {
     
     private static let ownAvatarSize = SpiralAvatarSize.medium
     private static let seatBaseSize: CGFloat = 48
-    private static let seatsMaxWidth: CGFloat = 360
+    /// With Spark the page of an unlimited link needs about 760 pt.
+    private static let sparkMinHeight: CGFloat = 760
     
     /// `@alice:spiral.md` → `alice`, for a person whose name hasn't landed.
     private static func localpart(_ userID: String) -> String {
@@ -379,6 +431,58 @@ struct InvitePeopleScreen: View {
     /// The link without its scheme, as people say it.
     private static func shortLink(_ url: URL) -> String {
         url.absoluteString.replacingOccurrences(of: "https://", with: "")
+    }
+}
+
+/// Where the grid of seats is in its card: in the middle, no wider than on a phone. 1.0.5: one or two discs in the middle of a
+/// wide card stand alone, away from the row under them, so there they start where its title does. Only an unlimited link has so
+/// few.
+private struct SeatsGridLayout: Layout {
+    static let spacing: CGFloat = 6
+    private static let maxWidth: CGFloat = 360
+    private static let margin: CGFloat = 18
+    /// Wider than the card of any iPhone held upright.
+    private static let wideCardWidth: CGFloat = 440
+    
+    let startsAtLeadingEdge: Bool
+    let columns: Int
+    let seatSize: CGFloat
+    
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.replacingUnspecifiedDimensions(by: CGSize(width: Self.maxWidth + 2 * Self.margin, height: 0)).width
+        guard let grid = subviews.first, width.isFinite else { return .zero }
+        return CGSize(width: width, height: grid.sizeThatFits(.init(width: frame(in: width).width, height: nil)).height)
+    }
+    
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let frame = frame(in: bounds.width)
+        subviews.first?.place(at: CGPoint(x: bounds.minX + frame.x, y: bounds.minY), proposal: .init(width: frame.width, height: bounds.height))
+    }
+    
+    private func frame(in cardWidth: CGFloat) -> (x: CGFloat, width: CGFloat) {
+        guard startsAtLeadingEdge, cardWidth >= Self.wideCardWidth else {
+            let width = max(0, min(Self.maxWidth, cardWidth - 2 * Self.margin))
+            return ((cardWidth - width) / 2, width)
+        }
+        let spacing = CGFloat(columns - 1) * Self.spacing
+        // Not wider than leaves the first disc at the title's edge without a name cut off.
+        let column = min((Self.maxWidth - spacing) / CGFloat(columns), seatSize + 2 * CompoundDesignTokens.space4X)
+        return (CompoundDesignTokens.space4X - (column - seatSize) / 2, CGFloat(columns) * column + spacing)
+    }
+}
+
+/// The air over and under the seats.
+private struct SeatsGridInsets: ViewModifier {
+    let hasRow: Bool
+    
+    func body(content: Content) -> some View {
+        content
+            .padding(.top, 18)
+            // A free seat keeps an empty name line, so the card doesn't shrink when the names land; the bottom is shorter
+            // by about that line. 1.0.5: over the row to everyone, whose line would touch the names, it isn't.
+            .padding(.bottom, hasRow ? CompoundDesignTokens.space4X : 8)
+            // 1.0.5: that line starts with the row's title.
+            .alignmentGuide(.listRowSeparatorLeading) { _ in CompoundDesignTokens.space4X }
     }
 }
 

@@ -42,7 +42,7 @@ final class InteractivePostCatalogLiveCard {
     let preview: DraftPreview
 
     private let viewerID: String
-    private let loadMembers: () async -> [String: Any]
+    private let people: SpiralAppPreviewPeople?
     private var request: Request?
     private var isSettling = false
     private var handOvers = 0
@@ -51,10 +51,10 @@ final class InteractivePostCatalogLiveCard {
     private var failuresAtStart = 0
     private var cancellables = Set<AnyCancellable>()
 
-    init(preview: DraftPreview, viewerID: String, loadMembers: @escaping () async -> [String: Any]) {
+    init(preview: DraftPreview, viewerID: String, people: SpiralAppPreviewPeople?) {
         self.preview = preview
         self.viewerID = viewerID
-        self.loadMembers = loadMembers
+        self.people = people
 
         // A start that failed, or a content process the system killed, leaves
         // the card a picture; a card still wanted tries again, a few times.
@@ -109,7 +109,7 @@ final class InteractivePostCatalogLiveCard {
             }
             if let next = request {
                 MXLog.info("[SpiralApp] catalogue: run \(next.templateID)")
-                preview.start(next.artifact, viewerID: viewerID, title: next.title, members: loadMembers)
+                preview.start(next.artifact, viewerID: viewerID, title: next.title, people: people)
                 runningTemplateID = next.templateID
             }
         }

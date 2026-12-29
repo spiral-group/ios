@@ -118,17 +118,18 @@ struct YourDataScreen: View {
         }
     }
 
-    /// «9 Oct, 14:23 · 25 min», or «Ongoing» for a call that has not ended.
+    /// «9 Oct, 14:23 · 25 min», or «Ongoing» for a call that has not ended; joined by the language's call separator.
     static func callDescription(_ session: VoiceSessionRecord) -> String {
         let date = session.date.formatted(.dateTime.day().month(.abbreviated).hour().minute())
         guard let endedAt = session.endedAt else {
-            return "\(date) · \(UntranslatedL10n.screenYourDataCallOngoing)"
+            return date + String.listSeparator + UntranslatedL10n.screenYourDataCallOngoing
         }
         guard let startedAt = session.startedAt else {
             return date
         }
         let duration = Duration.seconds(max(0, endedAt.timeIntervalSince(startedAt).rounded()))
-        return "\(date) · \(duration.formatted(.units(allowed: [.hours, .minutes, .seconds], width: .abbreviated, maximumUnitCount: 2)))"
+        return date + String.listSeparator
+            + duration.formatted(.units(allowed: [.hours, .minutes, .seconds], width: .abbreviated, maximumUnitCount: 2))
     }
 }
 

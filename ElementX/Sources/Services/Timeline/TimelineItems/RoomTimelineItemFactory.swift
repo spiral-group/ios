@@ -84,16 +84,11 @@ nonisolated struct RoomTimelineItemFactory: RoomTimelineItemFactoryProtocol {
                                                        isOutgoing: isOutgoing)
         case .callInvite:
             return buildCallInviteTimelineItem(for: eventItemProxy)
-        case .rtcNotification(let callIntent, let declinedBy, let activeMembers, _, let isJoined,
-                              let notificationType, _, let outcome):
+        case .rtcNotification(let callIntent, _, let activeMembers, _, _, _, _, _):
             return buildCallNotificationTimelineItem(for: eventItemProxy,
                                                      isDM: isDM,
                                                      callIntent: callIntent,
-                                                     declinedBy: declinedBy,
-                                                     activeMembers: activeMembers,
-                                                     isJoined: isJoined,
-                                                     notificationType: notificationType,
-                                                     outcome: outcome)
+                                                     activeMembers: activeMembers)
         }
     }
     
@@ -297,6 +292,7 @@ nonisolated struct RoomTimelineItemFactory: RoomTimelineItemFactoryProtocol {
                                                 canBeRepliedTo: eventItemProxy.canBeRepliedTo,
                                                 sender: eventItemProxy.sender,
                                                 draft: draft,
+                                                cameInClear: eventItemProxy.cameInClear, // AGENT-PLATFORM (1.0.5)
                                                 properties: .init(replyDetails: buildTimelineItemReplyDetails(messageLikeContent.inReplyTo),
                                                                   isThreaded: messageLikeContent.threadRoot != nil,
                                                                   threadSummary: buildTimelineItemThreadSummary(messageLikeContent.threadSummary),
@@ -327,7 +323,8 @@ nonisolated struct RoomTimelineItemFactory: RoomTimelineItemFactoryProtocol {
                                                reactions: buildAggregatedReactions(eventItemProxy.reactions),
                                                deliveryStatus: eventItemProxy.deliveryStatus,
                                                encryptionAuthenticity: buildEncryptionAuthenticity(eventItemProxy.shieldState),
-                                               encryptionForwarder: eventItemProxy.forwarder))
+                                               encryptionForwarder: eventItemProxy.forwarder,
+                                               hasAINotice: SpiralAINotice.isShown(on: eventItemProxy, ownUserID: userID))) // AGENT-PLATFORM (1.0.5)
     }
     
     // AGENT-PLATFORM (decision 371)
@@ -630,24 +627,22 @@ nonisolated struct RoomTimelineItemFactory: RoomTimelineItemFactoryProtocol {
                                           _ info: MatrixRustSDK.ImageInfo,
                                           _ mediaSource: MediaSource,
                                           _ isOutgoing: Bool) -> RoomTimelineItemProtocol {
-        let imageInfo = ImageInfoProxy(source: mediaSource, width: info.width, height: info.height, mimeType: info.mimetype, fileSize: info.size.map(UInt.init))
-        
-        return StickerRoomTimelineItem(id: eventItemProxy.id,
-                                       body: body,
-                                       timestamp: eventItemProxy.timestamp,
-                                       isOutgoing: isOutgoing,
-                                       isEditable: eventItemProxy.isEditable,
-                                       canBeRepliedTo: eventItemProxy.canBeRepliedTo,
-                                       sender: eventItemProxy.sender,
-                                       imageInfo: imageInfo,
-                                       blurhash: info.blurhash,
-                                       properties: .init(replyDetails: buildTimelineItemReplyDetails(messageLikeContent.inReplyTo),
-                                                         isThreaded: messageLikeContent.threadRoot != nil,
-                                                         threadSummary: buildTimelineItemThreadSummary(messageLikeContent.threadSummary),
-                                                         reactions: buildAggregatedReactions(eventItemProxy.reactions),
-                                                         deliveryStatus: eventItemProxy.deliveryStatus,
-                                                         encryptionAuthenticity: buildEncryptionAuthenticity(eventItemProxy.shieldState),
-                                                         encryptionForwarder: eventItemProxy.forwarder))
+        StickerRoomTimelineItem(id: eventItemProxy.id,
+                                body: body,
+                                timestamp: eventItemProxy.timestamp,
+                                isOutgoing: isOutgoing,
+                                isEditable: eventItemProxy.isEditable,
+                                canBeRepliedTo: eventItemProxy.canBeRepliedTo,
+                                sender: eventItemProxy.sender,
+                                source: MediaSourceProxy(source: mediaSource, mimeType: info.mimetype),
+                                imageInfo: ImageInfo(rustValue: info),
+                                properties: .init(replyDetails: buildTimelineItemReplyDetails(messageLikeContent.inReplyTo),
+                                                  isThreaded: messageLikeContent.threadRoot != nil,
+                                                  threadSummary: buildTimelineItemThreadSummary(messageLikeContent.threadSummary),
+                                                  reactions: buildAggregatedReactions(eventItemProxy.reactions),
+                                                  deliveryStatus: eventItemProxy.deliveryStatus,
+                                                  encryptionAuthenticity: buildEncryptionAuthenticity(eventItemProxy.shieldState),
+                                                  encryptionForwarder: eventItemProxy.forwarder))
     }
     
     private func buildPollTimelineItem(_ eventItemProxy: EventTimelineItemProxy,
@@ -837,25 +832,12 @@ nonisolated struct RoomTimelineItemFactory: RoomTimelineItemFactoryProtocol {
         let htmlCaption = messageContent.formattedCaption?.format == .html ? messageContent.formattedCaption?.body : nil
         let formattedCaption = htmlCaption != nil ? attributedStringBuilder.fromHTML(htmlCaption) : attributedStringBuilder.fromPlain(messageContent.caption)
         
-        let thumbnailInfo = ImageInfoProxy(source: messageContent.info?.thumbnailSource,
-                                           width: messageContent.info?.thumbnailInfo?.width,
-                                           height: messageContent.info?.thumbnailInfo?.height,
-                                           mimeType: messageContent.info?.thumbnailInfo?.mimetype,
-                                           fileSize: messageContent.info?.size.map(UInt.init))
-        
-        let imageInfo = ImageInfoProxy(source: messageContent.source,
-                                       width: messageContent.info?.width,
-                                       height: messageContent.info?.height,
-                                       mimeType: messageContent.info?.mimetype,
-                                       fileSize: messageContent.info?.size.map(UInt.init))
-        
         return .init(filename: messageContent.filename,
                      caption: messageContent.caption,
                      formattedCaption: formattedCaption,
                      formattedCaptionHTMLString: htmlCaption,
-                     imageInfo: imageInfo,
-                     thumbnailInfo: thumbnailInfo,
-                     blurhash: messageContent.info?.blurhash,
+                     source: MediaSourceProxy(source: messageContent.source, mimeType: messageContent.info?.mimetype),
+                     imageInfo: messageContent.info.map(ImageInfo.init) ?? ImageInfo(),
                      contentType: UTType(mimeType: messageContent.info?.mimetype, fallbackFilename: messageContent.filename))
     }
     
@@ -863,25 +845,20 @@ nonisolated struct RoomTimelineItemFactory: RoomTimelineItemFactoryProtocol {
         let htmlCaption = messageContent.formattedCaption?.format == .html ? messageContent.formattedCaption?.body : nil
         let formattedCaption = htmlCaption != nil ? attributedStringBuilder.fromHTML(htmlCaption) : attributedStringBuilder.fromPlain(messageContent.caption)
         
-        let thumbnailInfo = ImageInfoProxy(source: messageContent.info?.thumbnailSource,
-                                           width: messageContent.info?.thumbnailInfo?.width,
-                                           height: messageContent.info?.thumbnailInfo?.height,
-                                           mimeType: messageContent.info?.thumbnailInfo?.mimetype,
-                                           fileSize: messageContent.info?.size.map(UInt.init))
-        
-        let videoInfo = VideoInfoProxy(source: messageContent.source,
-                                       duration: messageContent.info?.duration ?? 0,
-                                       width: messageContent.info?.width,
-                                       height: messageContent.info?.height,
-                                       mimeType: messageContent.info?.mimetype,
-                                       fileSize: messageContent.info?.size.map(UInt.init))
+        let videoInfo = TimelineVideoInfo(source: messageContent.source,
+                                          duration: messageContent.info?.duration ?? 0,
+                                          width: messageContent.info?.width,
+                                          height: messageContent.info?.height,
+                                          mimeType: messageContent.info?.mimetype,
+                                          fileSize: messageContent.info?.size.map(UInt.init))
         
         return .init(filename: messageContent.filename,
                      caption: messageContent.caption,
                      formattedCaption: formattedCaption,
                      formattedCaptionHTMLString: htmlCaption,
                      videoInfo: videoInfo,
-                     thumbnailInfo: thumbnailInfo,
+                     thumbnailSource: messageContent.info?.thumbnailSource.map { MediaSourceProxy(source: $0, mimeType: messageContent.info?.thumbnailInfo?.mimetype) },
+                     thumbnailInfo: messageContent.info?.thumbnailInfo.map(ThumbnailInfo.init),
                      blurhash: messageContent.info?.blurhash,
                      contentType: UTType(mimeType: messageContent.info?.mimetype, fallbackFilename: messageContent.filename))
     }
@@ -1044,42 +1021,31 @@ nonisolated struct RoomTimelineItemFactory: RoomTimelineItemFactoryProtocol {
                                    sender: eventItemProxy.sender)
     }
     
-    // AGENT-PLATFORM (Brief 0063 G11/G12; decisions 171/172): a tombstoned
-    // ring classifies from the SDK's `RtcCallOutcome`, which it computes from
-    // every call membership by server time, whatever order the timeline
-    // loaded in. The app applies no ring window of its own.
+    // AGENT-PLATFORM (1.0.5): Rust decides what the call amounts to (`spiralCallOfContent`), as it does for the
+    // room list's row; the tile only draws it. `isDM` is the room's now: an assistant that joined a DM makes it a
+    // group, and the tile re-resolves. My own ring rings for its window, from its own timestamp (a local echo's
+    // by this device's clock), unless the send queue gave up on it.
     private func buildCallNotificationTimelineItem(for eventItemProxy: EventTimelineItemProxy,
                                                    isDM: Bool,
                                                    callIntent: String?,
-                                                   declinedBy: [String],
-                                                   activeMembers: [String],
-                                                   isJoined: Bool,
-                                                   notificationType: String?,
-                                                   outcome: RtcCallOutcome) -> RoomTimelineItemProtocol {
-        let isVoiceCall = callIntent == CallIntent.audio.rawValue
-        let isOutgoing = eventItemProxy.sender.id == userID
-
-        let callState: CallNotificationRoomTimelineItem.CallState
-        if activeMembers.count > 0 {
-            callState = .active(activeMembers: activeMembers,
-                                isJoined: isJoined,
-                                callStartTimestamp: Self.activeCallStart(outcome, isDM: isDM))
-        } else if isDM {
-            callState = .tombstoned(outcome: dmCallOutcome(outcome,
-                                                           isOutgoing: isOutgoing,
-                                                           declinedBy: declinedBy,
-                                                           isRing: notificationType == "ring"))
-        } else {
-            callState = .tombstoned(outcome: groupCallOutcome(outcome, isOutgoing: isOutgoing, declinedBy: declinedBy))
-        }
-
+                                                   activeMembers: [String]) -> RoomTimelineItemProtocol {
+        let sendFailed = if case .sendingFailed(_, isRecoverable: false) = eventItemProxy.item.localSendState { true } else { false }
+        let call = spiralCallOfContent(sender: eventItemProxy.sender.id,
+                                       ownUserId: userID,
+                                       isDm: isDM,
+                                       ringTsMillis: eventItemProxy.item.timestamp,
+                                       sendFailed: sendFailed,
+                                       content: eventItemProxy.content)
+        // Rust has no answer only for an ID that isn't one: the plain ended tile.
         return CallNotificationRoomTimelineItem(id: eventItemProxy.id,
                                                 timestamp: eventItemProxy.timestamp,
                                                 sender: eventItemProxy.sender,
                                                 isDM: isDM,
-                                                isVoiceCall: isVoiceCall,
-                                                callState: callState,
-                                                isOutgoing: isOutgoing)
+                                                isVoiceCall: call.map { $0.kind == .voice } ?? (callIntent == CallIntent.audio.rawValue),
+                                                callState: call.map { .init($0, activeMembers: activeMembers) } ?? .tombstoned(outcome: .unclassified),
+                                                isOutgoing: call.map { $0.direction == .outgoing } ?? (eventItemProxy.sender.id == userID),
+                                                isMissed: call?.isMissed ?? false,
+                                                ringsUntil: call?.ringsUntilTsMillis.map { Date(timeIntervalSince1970: TimeInterval($0) / 1000) })
     }
 
     // MARK: - State Events
@@ -1190,73 +1156,11 @@ private nonisolated extension Receipt {
     }
 }
 
-// AGENT-PLATFORM (decisions 171/172): how an ended call tile resolves.
-nonisolated extension RoomTimelineItemFactory {
-    /// A DM call is answered when the callee joined before it ended. That
-    /// includes a join after the SDK's answer window: a CallKit answer
-    /// tapped at the end of the app's 30 s ring publishes its membership a
-    /// second or two later, and the call really happened.
-    private func dmCallOutcome(_ outcome: RtcCallOutcome,
-                               isOutgoing: Bool,
-                               declinedBy: [String],
-                               isRing: Bool) -> CallNotificationRoomTimelineItem.TombstonedOutcome {
-        if !declinedBy.isEmpty {
-            return .declined(byMe: declinedBy.contains(userID))
-        }
-
-        // `firstJoinedTsMillis` is only ever someone other than the sender.
-        let calleeJoinedBeforeEnd = switch (outcome.firstJoinedTsMillis, outcome.endedTsMillis) {
-        case let (joined?, ended?): joined < ended
-        case (.some, nil): true
-        case (nil, _): false
-        }
-        if !outcome.answeredBy.isEmpty || calleeJoinedBeforeEnd {
-            return .answered(duration: Self.callLength(from: outcome.answeredTsMillis ?? outcome.firstJoinedTsMillis,
-                                                       to: outcome.endedTsMillis))
-        }
-
-        guard isRing else { return .unclassified }
-        // The caller missed nothing: their own unanswered ring was cancelled.
-        return isOutgoing ? .cancelled : .missed
-    }
-
-    /// A group call describes the call, not an answer: no ring window, no
-    /// direction. Its length runs from the first join by someone other than
-    /// the starter. A call nobody else joined keeps the decline or the plain
-    /// ended tile.
-    private func groupCallOutcome(_ outcome: RtcCallOutcome,
-                                  isOutgoing: Bool,
-                                  declinedBy: [String]) -> CallNotificationRoomTimelineItem.TombstonedOutcome {
-        if let firstJoined = outcome.firstJoinedTsMillis {
-            // The SDK sees only loaded joins; the starter's membership, sent
-            // just before the ring, may not be loaded, yet they were in it.
-            return .groupCall(duration: Self.callLength(from: firstJoined, to: outcome.endedTsMillis),
-                              ownUserJoined: outcome.ownUserJoined || isOutgoing)
-        }
-        return declinedBy.isEmpty ? .unclassified : .declined(byMe: declinedBy.contains(userID))
-    }
-
-    /// A running call's timer starts at the answer, as the call bar's does,
-    /// and the same way the ended tile measures its length: in a DM the
-    /// answer (or the callee's join), in a group the first join by someone
-    /// other than the starter. A call still ringing has no timer.
-    private static func activeCallStart(_ outcome: RtcCallOutcome, isDM: Bool) -> Date? {
-        let startMillis = isDM ? outcome.answeredTsMillis ?? outcome.firstJoinedTsMillis : outcome.firstJoinedTsMillis
-        return startMillis.map { Date(timeIntervalSince1970: TimeInterval($0) / 1000) }
-    }
-
-    /// No length when either end is unknown; the ring time never counts.
-    private static func callLength(from startMillis: UInt64?, to endMillis: UInt64?) -> TimeInterval? {
-        guard let startMillis, let endMillis else { return nil }
-        return TimeInterval(endMillis > startMillis ? endMillis - startMillis : 0) / 1000
-    }
-}
-
 // AGENT-PLATFORM: the agent-tools and Interactive Post rows, kept apart from upstream's body.
 private extension RoomTimelineItemFactory {
     // AGENT-PLATFORM (Brief 0043/0044; W6 § 8): a `com.spiral.tools` state event's row. A fold names a run of them.
     func buildSpiralToolsStateTimelineItem(for eventItemProxy: EventTimelineItemProxy, stateKey: String, isOutgoing: Bool) -> RoomTimelineItemProtocol? {
-        guard let row = spiralToolsStateRow(rawJson: eventItemProxy.debugInfo.originalJSON,
+        guard let row = spiralToolsStateRow(rawJson: eventItemProxy.item.lazyProvider.debugInfo().originalJson,
                                             sender: eventItemProxy.sender.id,
                                             stateKey: stateKey,
                                             ownUserId: userID) else {
@@ -1272,7 +1176,7 @@ private extension RoomTimelineItemFactory {
     // AGENT-PLATFORM (Brief 0066 § 5.89): the fallback the platform sends when the room refused the state row reads as
     // the row it stands in for; every other custom message-like event stays hidden, as upstream has it.
     func buildSpiralToolsFallbackTimelineItem(for eventItemProxy: EventTimelineItemProxy, isOutgoing: Bool) -> RoomTimelineItemProtocol? {
-        guard let row = spiralToolsFallbackRow(rawJson: eventItemProxy.debugInfo.originalJSON,
+        guard let row = spiralToolsFallbackRow(rawJson: eventItemProxy.item.lazyProvider.debugInfo().originalJson,
                                                sender: eventItemProxy.sender.id,
                                                ownUserId: userID) else {
             return nil
@@ -1312,6 +1216,7 @@ private extension RoomTimelineItemFactory {
                                                canBeRepliedTo: eventItemProxy.canBeRepliedTo,
                                                sender: eventItemProxy.sender,
                                                post: post,
+                                               cameInClear: eventItemProxy.cameInClear, // AGENT-PLATFORM (1.0.5)
                                                properties: .init(replyDetails: buildTimelineItemReplyDetails(messageLikeContent.inReplyTo),
                                                                  isThreaded: messageLikeContent.threadRoot != nil,
                                                                  threadSummary: buildTimelineItemThreadSummary(messageLikeContent.threadSummary),

@@ -301,7 +301,8 @@ final class AgentToolsFlowCoordinator: FlowCoordinatorProtocol {
                                                                                      agentID: agent.agentID,
                                                                                      agentDisplayName: agent.displayName,
                                                                                      agentPlatformService: agentPlatformService,
-                                                                                     agentsStore: agentsStore))
+                                                                                     agentsStore: agentsStore,
+                                                                                     accountSettings: flowParameters.userSession.userSettings.account))
             pushScreen(coordinator, onDismissed: .dismissedArmTool)
             return
         }

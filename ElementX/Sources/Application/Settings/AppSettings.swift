@@ -129,6 +129,10 @@ final nonisolated class AppSettings: @unchecked Sendable {
     @UserPreference
     var pendingInvite: PendingInvite?
     
+    /// AGENT-PLATFORM (1.0.5): the last link's invitation when it can't be used: said on the start screen while the app runs.
+    @UserPreference(volatile: true)
+    var deadInvitation: DeadInvitation?
+    
     /// Defaults to `true` so new users never see it.
     /// AGENT-PLATFORM (1.0.4, multi-account Q7, Q9): Spiral never shows the announcement, and no developer option arms it.
     @UserPreference(defaultValue: true)
@@ -137,6 +141,9 @@ final nonisolated class AppSettings: @unchecked Sendable {
     /// AGENT-PLATFORM (question 412): the posts catalogue's introduction shows once, on first opening.
     @UserPreference(key: "spiralHasSeenInteractivePostIntroduction", defaultValue: false)
     var hasSeenInteractivePostIntroduction: Bool
+    /// Whether the banner explaining how to swipe the avatar to switch accounts has been dismissed.
+    @UserPreference(defaultValue: false)
+    var hasSeenMultiAccountGestureBanner: Bool
     
     /// Whether Settings lists the other accounts, rather than only showing their avatars.
     @UserPreference(defaultValue: true)
@@ -237,6 +244,11 @@ final nonisolated class AppSettings: @unchecked Sendable {
         }
     }
     
+    /// The type of permalinks the app generates, both internally and externally.
+    ///
+    /// Can be overridden by the ``permalinkType`` feature flag.
+    private(set) var defaultPermalinkType = PermalinkType.matrixTo
+    
     // MARK: - Security
     
     /// The app must be locked with a PIN code as part of the authentication flow.
@@ -287,6 +299,8 @@ final nonisolated class AppSettings: @unchecked Sendable {
     // and the scan ends in an error.
     @UserPreference(defaultValue: false)
     var qrCodeLoginEnabled: Bool
+    /// The maximum number of simultaneous user sessions that the app allows.
+    let multiAccountUserSessionLimit = 5
     
     // MARK: - Notifications
     
@@ -335,6 +349,13 @@ final nonisolated class AppSettings: @unchecked Sendable {
     /// The app icon badge value the app last computed from the SDK's unread notification counts.
     @UserPreference(defaultValue: 0)
     var lastKnownBadgeCount: Int
+    
+    /// AGENT-PLATFORM (1.0.5): this phone's taker of its push key on each Spiral push registry, by the registry's URL:
+    /// the account whose registration last took the key, or refreshed it as its taker. A round starts with it
+    /// refreshing the key, so a launch takes the key from none of the phone's other accounts
+    /// (`NotificationManager.runSpiralPushRound`). An account leaves it when it signs out.
+    @UserPreference(key: "spiralPushTakers", defaultValue: [String: SpiralPushTaker]())
+    var spiralPushTakers: [String: SpiralPushTaker]
     
     // MARK: - Logging
     
@@ -464,18 +485,15 @@ final nonisolated class AppSettings: @unchecked Sendable {
     @UserPreference(defaultValue: false)
     var focusEventOnNotificationTap: Bool
     
+    /// Link previews in unencrypted rooms, which always come from the homeserver.
     @UserPreference(defaultValue: false)
-    var linkPreviewsEnabled: Bool
+    var unencryptedRoomsLinkPreviewsEnabled: Bool
     
-    /// Adds a pencil next to crop in the media upload preview, to draw on pictures before sending them.
-    @UserPreference(defaultValue: false)
-    var imageDrawingEnabled: Bool
-    
-    @UserPreference(defaultValue: false)
-    var jumpToReadMarkerEnabled: Bool
+    @UserPreference(defaultValue: LinkPreviewMode.off)
+    var encryptedRoomsLinkPreviewsMode: LinkPreviewMode
     
     @UserPreference(defaultValue: AppBuildType.current != .release)
-    var reactionCelebrationsEnabled: Bool
+    var jumpToReadMarkerEnabled: Bool
     
     @UserPreference(defaultValue: false)
     var linkNewDeviceEnabled: Bool
@@ -496,6 +514,10 @@ final nonisolated class AppSettings: @unchecked Sendable {
     @UserPreference(defaultValue: false)
     var snowEnabled: Bool
     
+    /// A feature flag that overrides ``defaultPermalinkType`` when set.
+    @UserPreference
+    var permalinkType: PermalinkType?
+    
     init(store: UserDefaultsProtocol) {
         self.store = store
     }
@@ -507,7 +529,24 @@ final nonisolated class AppSettings: @unchecked Sendable {
                                                                bundledBugReportRageshakeConfiguration: bundledBugReportRageshakeConfiguration))
     }
     
+    /// Carries the old link previews toggle over to the per room type settings.
+    func migrateLinkPreviewsSetting() {
+        let linkPreviewsEnabled: Bool? = store["linkPreviewsEnabled"]
+        guard linkPreviewsEnabled == true else { return }
+        
+        // The old toggle used Apple everywhere, unencrypted rooms now only use the homeserver.
+        unencryptedRoomsLinkPreviewsEnabled = true
+        encryptedRoomsLinkPreviewsMode = .apple
+    }
+    
     static func volatile() -> AppSettings {
         AppSettings(store: VolatileUserDefaults())
     }
+}
+
+/// AGENT-PLATFORM (1.0.5): the account that took a push key on a Spiral push registry, see `AppSettings.spiralPushTakers`.
+nonisolated struct SpiralPushTaker: Codable, Hashable {
+    let userID: String
+    /// The APNs key it took: a new token has no taker until a round takes it.
+    let pushkey: String
 }

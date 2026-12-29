@@ -16,7 +16,7 @@ import OrderedCollections
 /// to its callbacks, rather than changing accounts themselves. Flows only receive the `UserSessionDetails` of its sessions.
 final class UserSessionManager: UserSessionManagerProtocol {
     private let userSessionStore: UserSessionStoreProtocol
-    private let appSettings: AppSettings
+    private let appSettings: AppSettings // AGENT-PLATFORM (Brief 0073): the pending invitation goes with a logout.
     private let notificationManager: NotificationManagerProtocol
     private let liveLocationManager: LiveLocationManagerProtocol
     // AGENT-PLATFORM (Brief 0067): no ElementCallManager, calls are CallKit + native MatrixRTC (ADR-0079).
@@ -27,11 +27,19 @@ final class UserSessionManager: UserSessionManagerProtocol {
     private let beforeRevokingToken: () async -> Void
     /// AGENT-PLATFORM (1.0.4): the posts' private objects, a file per account, deleted with the account.
     private let spiralAppPrivateStore: SpiralAppPrivateStore
+    /// AGENT-PLATFORM (1.0.5, Brief 0088): who of the phone book is on Spiral, a sealed file per account, deleted with it.
+    private let contactMatchFiles: ContactMatchFiles
     /// AGENT-PLATFORM (1.0.4): the CallKit Recents routing, kept per account and removed with it.
     private let callKitRoomRouting: CallKitRoomRouting
     /// AGENT-PLATFORM (1.0.4, multi-account iOS-6): how long a sign-out waits for its offline, and a hidden account's
     /// first sync for its away, before going on without them.
     private let presenceSendTimeout: Duration
+    /// AGENT-PLATFORM (1.0.5): whether the first account restored is shown once its cached rooms are in (`LaunchRestorePolicy`).
+    private let waitsForCachedRooms: () -> Bool
+    /// AGENT-PLATFORM (1.0.5): a page slower than this comes after the tabs, as before 1.0.5.
+    private let cachedRoomsTimeout: Duration
+    /// AGENT-PLATFORM (1.0.5): how long a sign-out the person asked for waits for the server before asking them.
+    private let signOutAnswerTimeout: Duration
     
     private let sessionsSubject = CurrentValueSubject<[UserSessionProtocol], Never>([])
     private let callbacksSubject = PassthroughSubject<UserSessionManagerCallback, Never>()
@@ -52,6 +60,11 @@ final class UserSessionManager: UserSessionManagerProtocol {
     /// AGENT-PLATFORM (1.0.4, lane U): the accounts whose sign-in passed the already-signed-in check and isn't
     /// registered yet (`reserveSignIn`).
     private var signInsInProgress: Set<String> = []
+    /// AGENT-PLATFORM (1.0.5, Q9 review): the accounts whose removal the person asked for and is on its way
+    /// (`setRemovalExpected`, an asked-for `logout`): an auth error meanwhile isn't a remote logout.
+    private var expectedRemovals: Set<String> = []
+    /// AGENT-PLATFORM (1.0.5): the accounts in `signOut`, the server or the person still being asked.
+    private var signOutsBeingAsked: Set<String> = []
     /// Finishes the `upToDateRoomList` transaction once the active session's room list is up to date.
     private var loadingStateCancellable: AnyCancellable?
     
@@ -93,9 +106,13 @@ final class UserSessionManager: UserSessionManagerProtocol {
          userSessionMigrator: UserSessionMigratorProtocol,
          signposter: Signposter,
          spiralAppPrivateStore: SpiralAppPrivateStore = .shared, // AGENT-PLATFORM (1.0.4)
+         contactMatchFiles: ContactMatchFiles = .shared, // AGENT-PLATFORM (1.0.5, Brief 0088)
          beforeRevokingToken: @escaping () async -> Void = { }, // AGENT-PLATFORM (1.0.4)
          callKitRoomRouting: CallKitRoomRouting = .standard, // AGENT-PLATFORM (1.0.4)
-         presenceSendTimeout: Duration = .seconds(2)) { // AGENT-PLATFORM (1.0.4, multi-account iOS-6)
+         presenceSendTimeout: Duration = .seconds(2), // AGENT-PLATFORM (1.0.4, multi-account iOS-6)
+         waitsForCachedRooms: @escaping () -> Bool = { false }, // AGENT-PLATFORM (1.0.5)
+         cachedRoomsTimeout: Duration = .milliseconds(250), // AGENT-PLATFORM (1.0.5)
+         signOutAnswerTimeout: Duration = .seconds(10)) { // AGENT-PLATFORM (1.0.5)
         self.userSessionStore = userSessionStore
         self.appSettings = appSettings
         self.notificationManager = notificationManager
@@ -104,8 +121,12 @@ final class UserSessionManager: UserSessionManagerProtocol {
         self.signposter = signposter
         self.beforeRevokingToken = beforeRevokingToken
         self.spiralAppPrivateStore = spiralAppPrivateStore
+        self.contactMatchFiles = contactMatchFiles // AGENT-PLATFORM (1.0.5, Brief 0088)
         self.callKitRoomRouting = callKitRoomRouting
         self.presenceSendTimeout = presenceSendTimeout
+        self.waitsForCachedRooms = waitsForCachedRooms // AGENT-PLATFORM (1.0.5)
+        self.cachedRoomsTimeout = cachedRoomsTimeout // AGENT-PLATFORM (1.0.5)
+        self.signOutAnswerTimeout = signOutAnswerTimeout // AGENT-PLATFORM (1.0.5)
         
         #warning("We shouldn't call appSettings.userSettings(for:), they must only come from a user session.")
         let datedUserIDs = userSessionStore.userIDs
@@ -123,23 +144,35 @@ final class UserSessionManager: UserSessionManagerProtocol {
         accounts = OrderedDictionary(uniqueKeysWithValues: userIDs.map { ($0, UserSessionProtocol?.none) })
         // AGENT-PLATFORM (1.0.4): before any restore, the Recents table 1.0.3 kept is given to the account that wrote it.
         callKitRoomRouting.assignUnownedEntries(toWriter: Self.accountLiveBeforeAccounts(datedUserIDs))
+        contactMatchFiles.retainOnly(userIDs: userIDs) // AGENT-PLATFORM (1.0.5, Brief 0088): what a sign-out cut short left.
         
         authErrorsCancellable = sessionsSubject
             .map { userSessions in
                 Publishers.MergeMany(userSessions.map { userSession in
-                    let userID = userSession.clientProxy.userID
-                    return userSession.callbacks.map { callback in
+                    userSession.callbacks.map { callback in
                         switch callback {
-                        case .didReceiveAuthError: userID
+                        case .didReceiveAuthError: userSession
                         }
                     }
                 })
             }
             .switchToLatest()
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] userID in
+            .sink { [weak self] userSession in
                 guard let self else { return }
-                Task { await self.logout(userID: userID, error: .remoteLogout) }
+                
+                Task {
+                    let userID = userSession.clientProxy.userID
+                    // Load the account details before deleting the cache.
+                    let details = await UserSessionDetails(remoteLogoutClientProxy: userSession.clientProxy)
+                    // AGENT-PLATFORM (1.0.5, Q9 review): the person's own deletion or sign-out ends the session on the
+                    // server before the app removes the account; its auth error is that removal, not a remote logout.
+                    let isExpected = self.expectedRemovals.contains(userID)
+                    if isExpected {
+                        MXLog.info("Auth error during an asked-for removal of \(userID).")
+                    }
+                    await self.logout(userID: userID, error: isExpected ? nil : .remoteLogout(details))
+                }
             }
     }
     
@@ -168,6 +201,9 @@ final class UserSessionManager: UserSessionManagerProtocol {
         // AGENT-PLATFORM (1.0.4): restoring replaces the session.
         userSession.presenceObserverService?.stop()
         userSession.presenceLane.close()
+        userSession.contacts?.clearCache() // AGENT-PLATFORM (1.0.5, Brief 0088)
+        userSession.callHistory?.end() // AGENT-PLATFORM (1.0.5)
+        userSession.owedAssistantRemovals?.close() // AGENT-PLATFORM (1.0.5): the new session carries on.
         await userSession.clientProxy.pauseServices()
         clearedUserIDs.insert(userID) // Marked before clearing, so it is ready to restore after clearing is done.
         await userSession.clientProxy.clearCaches()
@@ -182,6 +218,9 @@ final class UserSessionManager: UserSessionManagerProtocol {
             guard accounts.keys.contains(userID), let userSession = await restoreUserSession(userID: userID) else { continue }
             
             await userSessionMigrator.migrate(userSession)
+            if activeSession == nil, waitsForCachedRooms() { // AGENT-PLATFORM (1.0.5)
+                await waitForCachedRooms(of: userSession)
+            }
             // The account may have been removed while it was restoring.
             guard accounts.keys.contains(userID) else { continue }
             
@@ -196,6 +235,16 @@ final class UserSessionManager: UserSessionManagerProtocol {
             // Lets the work queued for this session (e.g. its first sync) start before the next account's restore.
             await Task.yield()
         }
+    }
+    
+    /// AGENT-PLATFORM (1.0.5): the chats' first page from the store comes some 60 ms after the session. An account shown
+    /// before it draws its tabs without rooms, and the main thread is busy with that for longer than the page takes, so
+    /// the rooms came only with a second drawing. The launch logo covers the wait. Nothing to wait for without a cache;
+    /// a reading that finds no room to show (only spaces, say) ends the wait too.
+    private func waitForCachedRooms(of userSession: UserSessionProtocol) async {
+        let roomSummaryProvider = userSession.clientProxy.roomSummaryProvider
+        guard let count = roomSummaryProvider.statePublisher.value.totalNumberOfRooms, count > 0 else { return }
+        _ = await roomSummaryProvider.waitForFirstReading(atMost: cachedRoomsTimeout)
     }
     
     func userSession(for client: ClientProtocol, sessionDirectories: SessionDirectories, passphrase: Data) async -> Result<UserSessionProtocol, UserSessionStoreError> {
@@ -262,7 +311,7 @@ final class UserSessionManager: UserSessionManagerProtocol {
         userSessionStore.logout(userID: userID)
     }
     
-    func selectAccount(userID: String) {
+    func selectAccount(userID: String, animated: Bool) {
         guard let userSession = session(for: userID) else {
             fatalError("Tried to select \(userID), which doesn't have a live session.")
         }
@@ -277,11 +326,41 @@ final class UserSessionManager: UserSessionManagerProtocol {
         accounts.updateValue(userSession, forKey: userID, insertingAt: 0)
         self.accounts = accounts
         
-        callbacksSubject.send(.didSelectAccount(userID: userID))
+        callbacksSubject.send(.didSelectAccount(userID: userID, animated: animated))
     }
     
     func logout(userID: String) async {
+        expectedRemovals.insert(userID) // AGENT-PLATFORM (1.0.5, Q9 review)
         await logout(userID: userID, error: nil)
+        expectedRemovals.remove(userID) // Also when there was no live session to log out.
+    }
+    
+    func signOut(userID: String, leavesAnyway: @escaping @MainActor @Sendable () async -> Bool) async {
+        guard let userSession = session(for: userID), signOutsBeingAsked.insert(userID).inserted else {
+            MXLog.error("Not signing out \(userID): it has no live session, or its sign-out is being asked about.")
+            return
+        }
+        defer { signOutsBeingAsked.remove(userID) }
+        
+        // Before anything stops, so a person who stays loses nothing. It also refreshes an expired token, which the
+        // server's sign-out needs. A session the server ends meanwhile goes as asked for.
+        expectedRemovals.insert(userID)
+        let isServerReachable = await userSession.clientProxy.canReachServer(atMost: signOutAnswerTimeout)
+        // Nothing to ask once something else removes it, or has.
+        if !isServerReachable, logoutTasks[userID] == nil, session(for: userID) != nil {
+            MXLog.info("The server can't be told that \(userID) signs out, asking.")
+            expectedRemovals.remove(userID) // Not decided: a session the server ends now is told as any.
+            guard await leavesAnyway() else { return }
+        }
+        await logout(userID: userID)
+    }
+    
+    func setRemovalExpected(_ expected: Bool, userID: String) {
+        if expected {
+            expectedRemovals.insert(userID)
+        } else {
+            expectedRemovals.remove(userID)
+        }
     }
     
     private func logout(userID: String, error: UserSessionManagerError?) async {
@@ -304,6 +383,10 @@ final class UserSessionManager: UserSessionManagerProtocol {
             // AGENT-PLATFORM (1.0.4 R1, review N2): the platform sync ends from the teardown's first step, so a failed
             // request's restart (the Spiral account's deletion) arriving before the logout opens no stream.
             userSession.platformSync?.end()
+            // AGENT-PLATFORM (1.0.5, Brief 0088): before anything is waited for, a refused token's sign-out included.
+            userSession.contacts?.signOut()
+            userSession.callHistory?.end() // AGENT-PLATFORM (1.0.5): who called whom goes at once too.
+            userSession.owedAssistantRemovals?.signOut() // AGENT-PLATFORM (1.0.5): nothing is owed past a sign-out.
             // AGENT-PLATFORM (1.0.4, spiral.25): a post's writes on the way, and their resends, end with the session.
             SpiralAppPostWriteOwners.shared.signedOut(userID: userID)
             callbacksSubject.send(.willRemoveAccount(userID: userID))
@@ -311,7 +394,7 @@ final class UserSessionManager: UserSessionManagerProtocol {
             // an away still waiting would go out with a token about to be revoked, or already.
             userSession.presenceObserverService?.stop()
             // AGENT-PLATFORM (1.0.4): a logout the user or a forgotten PIN asked for still has a live token.
-            if error != .remoteLogout {
+            if !(error?.isRemoteLogout ?? false) {
                 // AGENT-PLATFORM (1.0.4, multi-account iOS-6): others saw the account online until Synapse timed it
                 // out, about 50 s, as the next account took over.
                 await reportOffline(userSession)
@@ -359,6 +442,8 @@ final class UserSessionManager: UserSessionManagerProtocol {
         }
     }
     
+    /// Deletes an account's credentials and data, and forgets its session.
+    /// AGENT-PLATFORM (1.0.4): internal, for `UserSessionManagerTests`.
     func remove(userID: String) {
         guard accounts.keys.contains(userID) else {
             MXLog.error("Tried to remove \(userID), which isn't signed in.")
@@ -367,6 +452,7 @@ final class UserSessionManager: UserSessionManagerProtocol {
         
         userSessionStore.logout(userID: userID)
         clearedUserIDs.remove(userID)
+        expectedRemovals.remove(userID) // AGENT-PLATFORM (1.0.5, Q9 review)
         awaysBeforeFirstSync[userID] = nil // AGENT-PLATFORM (1.0.4, multi-account iOS-6)
         sessionChangeCancellables[userID] = nil
         accounts.removeValue(forKey: userID)
@@ -376,6 +462,7 @@ final class UserSessionManager: UserSessionManagerProtocol {
         // accounts keep theirs.
         callKitRoomRouting.clear(userID: userID)
         spiralAppPrivateStore.removeState(of: userID) // AGENT-PLATFORM (1.0.4)
+        contactMatchFiles.remove(userID: userID) // AGENT-PLATFORM (1.0.5, Brief 0088): also of an account without a live session.
     }
     
     func reset() {
@@ -384,6 +471,10 @@ final class UserSessionManager: UserSessionManagerProtocol {
             notificationManager.remove(userID: userID)
             liveLocationManager.remove(userID: userID)
         }
+        sessionsSubject.value.forEach { $0.contacts?.signOut() } // AGENT-PLATFORM (1.0.5, Brief 0088)
+        sessionsSubject.value.forEach { $0.callHistory?.end() } // AGENT-PLATFORM (1.0.5)
+        sessionsSubject.value.forEach { $0.owedAssistantRemovals?.signOut() } // AGENT-PLATFORM (1.0.5)
+        contactMatchFiles.removeAll()
         spiralAppPrivateStore.removeAllState(of: removedUserIDs) // AGENT-PLATFORM (1.0.4): also of accounts no longer listed.
         userSessionStore.reset()
         callKitRoomRouting.clearAll() // AGENT-PLATFORM (1.0.4): every account's Recents routing goes with them.
@@ -480,6 +571,7 @@ final class UserSessionManager: UserSessionManagerProtocol {
             // store deleted its token, so it never restores to adopt it, and no other account may.
             callKitRoomRouting.clear(userID: userID)
             spiralAppPrivateStore.removeState(of: userID) // AGENT-PLATFORM (1.0.4): the store deleted the rest of its data.
+            contactMatchFiles.remove(userID: userID) // AGENT-PLATFORM (1.0.5, Brief 0088)
             callbacksSubject.send(.didRemoveAccount(userID: userID, error: .failedRestoringSession))
             return nil
         }
@@ -522,7 +614,7 @@ final class UserSessionManager: UserSessionManagerProtocol {
     
     /// AGENT-PLATFORM (1.0.4, multi-account iOS-6): waits for `task` for at most `timeout`, returning whether it finished.
     /// The task carries on.
-    private static func wait(for task: Task<Void, Never>, atMost timeout: Duration) async -> Bool {
+    static func wait(for task: Task<Void, Never>, atMost timeout: Duration) async -> Bool {
         let (outcomes, continuation) = AsyncStream<Bool>.makeStream()
         Task {
             await task.value

@@ -152,6 +152,7 @@ extension PlatformSync {
     static func overRecordedSync(_ sync: SpiralPlatformSyncSDKMock,
                                  reachability: AnyPublisher<HomeserverReachability, Never>? = nil,
                                  appMoves: AnyPublisher<Bool, Never> = Empty().eraseToAnyPublisher(),
+                                 networkInterfaces: AnyPublisher<String?, Never> = Empty().eraseToAnyPublisher(),
                                  isSessionLive: @escaping () -> Bool) -> PlatformSync? {
         PlatformSync(feedService: FeedServiceMock.empty(),
                      agentsService: AgentPlatformServiceMock(),
@@ -159,6 +160,7 @@ extension PlatformSync {
                      reachability: reachability,
                      isApplicationInBackground: { false },
                      isSessionLive: isSessionLive,
-                     appMoves: appMoves) { _ in sync }
+                     appMoves: appMoves,
+                     networkInterfaces: networkInterfaces) { _ in sync }
     }
 }

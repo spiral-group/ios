@@ -51,7 +51,33 @@ struct NativeCallDraggableTile<Content: View>: View {
     }
 }
 
-extension NativeCallDraggableTile where Content == NativeCallVideoTileView {
+/// The corner's video tile, a picture or the avatar of a camera that is off, its edge bending while its person speaks:
+/// the Aura edge of a group's tiles (the operator, 2026-12-24), kept inside the tile's rounded corner.
+struct NativeCallCornerVideoTile: View {
+    let tile: NativeCallVideoTile
+    let renderer: NativeCallVideoRendering?
+    let displayName: String?
+    let profile: NativeCallMemberProfile?
+    let mediaProvider: MediaProviderProtocol?
+
+    var body: some View {
+        NativeCallVideoTileView(tile: tile,
+                                renderer: renderer,
+                                displayName: displayName,
+                                profile: profile,
+                                mediaProvider: mediaProvider,
+                                avatarSize: SpiralAvatarSize.medium,
+                                cornerRadius: SpiralRadius.bubble)
+            .overlay {
+                NativeCallTileAuraEdge(userID: tile.participant.userID, cornerRadius: SpiralRadius.bubble)
+                    // A swap puts another person here: their edge starts at rest, on a scale of its own.
+                    .id(tile.participant.userID)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: SpiralRadius.bubble, style: .continuous))
+    }
+}
+
+extension NativeCallDraggableTile where Content == NativeCallCornerVideoTile {
     /// A video tile in the corner.
     init(tile: NativeCallVideoTile,
          renderer: NativeCallVideoRendering?,
@@ -62,13 +88,11 @@ extension NativeCallDraggableTile where Content == NativeCallVideoTileView {
          onSwap: (() -> Void)?) {
         _corner = corner
         self.onSwap = onSwap
-        content = NativeCallVideoTileView(tile: tile,
-                                          renderer: renderer,
-                                          displayName: displayName,
-                                          profile: profile,
-                                          mediaProvider: mediaProvider,
-                                          avatarSize: SpiralAvatarSize.medium,
-                                          cornerRadius: SpiralRadius.bubble)
+        content = NativeCallCornerVideoTile(tile: tile,
+                                            renderer: renderer,
+                                            displayName: displayName,
+                                            profile: profile,
+                                            mediaProvider: mediaProvider)
     }
 }
 

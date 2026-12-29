@@ -83,6 +83,8 @@ class FeedPostScreenViewModel: FeedPostScreenViewModelType, FeedPostScreenViewMo
     var pendingAlert: AlertInfo<FeedPostScreenAlertType>?
     /// The rules were accepted here: a further `409` must not show them again.
     var hasAcceptedRules = false
+    /// The comment begun as this page last took or kept it: a page that is behind doesn't write over the kept one.
+    var knownUnsentComment = FeedUnsentComment()
 
     var commentsListID: FeedListID {
         .comments(postID: storeID)
@@ -144,6 +146,7 @@ class FeedPostScreenViewModel: FeedPostScreenViewModelType, FeedPostScreenViewMo
             return self != nil
         }
         rebuild()
+        takeUnsentComment()
 
         Task { await load() }
     }
@@ -160,6 +163,7 @@ class FeedPostScreenViewModel: FeedPostScreenViewModelType, FeedPostScreenViewMo
         case .appeared:
             isShown = true
             showInStore()
+            keepUnsentComment()
             isFocusedCommentSearchPaused = false
             continueFocusedCommentSearch()
         case .disappeared:
@@ -195,6 +199,8 @@ class FeedPostScreenViewModel: FeedPostScreenViewModelType, FeedPostScreenViewMo
             loadMoreComments()
         case .retryComments:
             Task { await loadFirstCommentsPage(isManual: true) }
+        case .unsentCommentChanged:
+            keepUnsentComment()
         case .sendComment:
             Task { await sendComment() }
         case .reply(let commentID):
@@ -537,4 +543,3 @@ class FeedPostScreenViewModel: FeedPostScreenViewModelType, FeedPostScreenViewMo
         }
     }
 }
-

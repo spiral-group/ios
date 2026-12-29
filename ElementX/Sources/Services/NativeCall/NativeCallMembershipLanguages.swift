@@ -6,22 +6,17 @@
 // them, and one's own is published with the join and republished when it changes (`update_language`).
 
 import Foundation
+import MatrixRustSDK
 
-/// Every participant's published language, and one's own, through the call's memberships.
+/// One's own language on the call's membership. What the others publish comes with the call's roster
+/// (`SpiralCallRoster.languages`).
 @MainActor
 protocol NativeCallMembershipLanguagesProtocol: AnyObject {
-    /// Each person's published language by MXID. Nil when the memberships couldn't be read; a person with no language
-    /// is simply absent.
-    func languages() async -> [String: String]?
     /// Publishes `language` with this device's membership. False when it didn't land.
     func publish(_ language: String) async -> Bool
 }
 
 extension NativeCallSession: NativeCallMembershipLanguagesProtocol {
-    func languages() async -> [String: String]? {
-        membershipLanguages
-    }
-
     func publish(_ language: String) async -> Bool {
         await setLanguage(language)
     }

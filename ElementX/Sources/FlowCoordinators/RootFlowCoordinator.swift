@@ -21,7 +21,7 @@ enum RootFlowCoordinatorAction {
 /// flow over its tab bar (ADR-0079), so upstream's call screen state machine and Element Call presentation are left out.
 class RootFlowCoordinator: FlowCoordinatorProtocol {
     private let navigationRootCoordinator: NavigationRootCoordinator
-    private let userSessionManager: UserSessionManagerProtocol
+    let userSessionManager: UserSessionManagerProtocol // AGENT-PLATFORM (1.0.5): not private, for `RootFlowCoordinator+PhoneBook`.
     private let callKitService: CallKitServiceProtocol // AGENT-PLATFORM (Brief 0067)
     private let appLockService: AppLockServiceProtocol
     private let bugReportService: BugReportServiceProtocol
@@ -33,9 +33,31 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
     private let targetContext: Target.Context
     private let authenticationServiceFactory: AuthenticationServiceFactoryProtocol
     private let notificationCenter: NotificationCenter // AGENT-PLATFORM (1.0.4, multi-account iOS-3)
+    private let ageCheckService: AgeCheckService? // AGENT-PLATFORM (1.0.5)
     
     private(set) var authenticationFlowCoordinator: AuthenticationFlowCoordinator? // AGENT-PLATFORM (1.0.4, lane U): readable by tests.
     private(set) var userSessionFlowCoordinator: UserSessionFlowCoordinator? // AGENT-PLATFORM (1.0.4): readable by tests.
+    /// The share sheet picking the rooms a share without one goes to, above the shown account. Readable by tests.
+    private(set) var shareSheetFlowCoordinator: ShareSheetFlowCoordinator?
+    /// AGENT-PLATFORM (1.0.5): the newest share without a room, waiting for a modal the route leaves up (a recovery
+    /// key, a PIN being set) to close: the share sheet on the root would close it.
+    private var shareWaitingForKeptModal: ShareExtensionPayload?
+    private var keptModalWatch: UUID? // AGENT-PLATFORM (1.0.5): the one watch that may show it; older ones do nothing.
+    private(set) var noticeFlowCoordinator: SpiralNoticeFlowCoordinator? // AGENT-PLATFORM (1.0.5): readable by tests.
+    /// AGENT-PLATFORM (1.0.5, Q9): upstream's screen for the accounts the server signed out, in a cover over the root.
+    /// Readable by tests.
+    private(set) var remoteLogoutFlowCoordinator: RemoteLogoutFlowCoordinator?
+    /// AGENT-PLATFORM (1.0.5, Q9 review): accounts the server signed out, not told yet: they wait while anything is
+    /// presented above the root (`isAnythingPresentedAboveTheRoot`). Readable by tests.
+    private(set) var remoteLogoutsWaiting: [UserSessionDetails] = []
+    private var remoteLogoutWatch: UUID? // AGENT-PLATFORM (1.0.5, Q9 review): the one watch that may show them.
+    /// AGENT-PLATFORM (1.0.5, hardening): holds the notice while the root's own sheet that a sign-out closed is still
+    /// going (`holdRemoteLogoutsForTheDismissal`).
+    private var remoteLogoutDismissalHold: UUID?
+    private var remoteLogoutCancellable: AnyCancellable? // AGENT-PLATFORM (1.0.5, Q9 review): the shown flow's actions.
+    
+    /// AGENT-PLATFORM (1.0.5, Q9): a link from outside finding its account, or asking which (`PermalinkChoice`).
+    fileprivate var permalinkChoice = PermalinkChoice()
     
     enum State: StateType {
         /// The state machine hasn't started.
@@ -48,6 +70,8 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
         case clearingCache(userID: String)
         /// A placeholder is being shown while the active account logs out.
         case loggingOut(userID: String)
+        /// AGENT-PLATFORM (1.0.5): the closed app's screen is the root, with no account's flow behind it.
+        case notice
     }
     
     enum Event: EventType {
@@ -64,6 +88,8 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
         /// AGENT-PLATFORM (1.0.4): leave Add account for the placeholder of the account in front, which is signing out,
         /// while the other accounts restore.
         case waitForAccountSigningOut(userID: String)
+        /// AGENT-PLATFORM (1.0.5): leave whatever is shown for the closed app's screen.
+        case showNotice
     }
     
     private let stateMachine: StateMachine<State, Event>
@@ -78,6 +104,10 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
         var callBack: CallBackPresence?
     }
     
+    /// AGENT-PLATFORM (1.0.5): the account the sign-out question is up for.
+    private var signOutQuestionUserID: String?
+    /// AGENT-PLATFORM (1.0.5): the shown account's sign-out is asked about or running.
+    private var isSignOutOnItsWay = false
     /// AGENT-PLATFORM (1.0.3): the account whose logout the manager began itself (a remote or forced one), so the
     /// `loggingOut` transition only stops the flow and doesn't ask the manager to log it out a second time.
     private var logoutStartedByManagerUserID: String?
@@ -103,7 +133,7 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
     var waitForAccountRestore: () async -> Void = { try? await Task.sleep(for: .seconds(10)) }
     /// AGENT-PLATFORM (1.0.4): the accounts logging out, from `willRemoveAccount` to `didRemoveAccount`, whose routes
     /// are dropped rather than switched to.
-    private var accountsBeingRemoved: Set<String> = []
+    private(set) var accountsBeingRemoved: Set<String> = []
     /// AGENT-PLATFORM (1.0.4, multi-account iOS-3): the room of the call answered for the account being switched to,
     /// which the stop of the flow left behind must not end. Set only around that switch's `selectAccount`.
     private var callKeptAcrossSwitch: String?
@@ -126,6 +156,13 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
     /// Internal, for tests.
     var callBackRoomCheckTimeout = Duration.seconds(5)
     
+    /// AGENT-PLATFORM (1.0.5): see `isOnlyDevice(_:)`. Internal, for tests.
+    var recoveryStateWait = Duration.seconds(5)
+    
+    /// AGENT-PLATFORM (1.0.5): how long a dismissal over the tabs is given to end before the root presents. Internal, for
+    /// tests.
+    var keptModalDismissalDelay = Duration.milliseconds(500)
+    
     /// AGENT-PLATFORM (1.0.4): the account whose flow is shown. Internal, for tests.
     var shownUserID: String? {
         guard case .userSessionFlow(let userID) = stateMachine.state else { return nil }
@@ -140,6 +177,17 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
     }
     
     private var cancellables = Set<AnyCancellable>()
+    
+    /// AGENT-PLATFORM (1.0.5): whether to sign out although the server can't be told, for this flow and the notice's.
+    private let signOutQuestion: SignOutQuestionProtocol
+    
+    /// AGENT-PLATFORM (1.0.5, Brief 0088): the way back from the page that confirms a phone number, a link's from outside too.
+    private(set) lazy var phoneLinkReturns = PhoneLinkReturns(userSessionManager: userSessionManager,
+                                                              isAppLockEnabled: { [appLockService] in appLockService.isEnabled },
+                                                              isAppClosed: { [weak self] in self?.isClosed ?? false },
+                                                              showNumber: { [weak self] in self?.showPhoneNumber(userID: $0) },
+                                                              sayRefusal: { [weak self] in self?.showPhoneLinkRefusal($0) })
+    private var phoneLinkRefusal: Task<Void, Never>?
     
     private let actionsSubject: PassthroughSubject<RootFlowCoordinatorAction, Never> = .init()
     var actionsPublisher: AnyPublisher<RootFlowCoordinatorAction, Never> {
@@ -158,7 +206,9 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
          userIndicatorController: UserIndicatorControllerProtocol,
          targetContext: Target.Context,
          authenticationServiceFactory: AuthenticationServiceFactoryProtocol = AuthenticationServiceFactory(),
-         notificationCenter: NotificationCenter = .default) { // AGENT-PLATFORM (1.0.4, multi-account iOS-3)
+         notificationCenter: NotificationCenter = .default, // AGENT-PLATFORM (1.0.4, multi-account iOS-3)
+         ageCheckService: AgeCheckService? = nil, // AGENT-PLATFORM (1.0.5)
+         signOutQuestion: SignOutQuestionProtocol? = nil) { // AGENT-PLATFORM (1.0.5)
         self.navigationRootCoordinator = navigationRootCoordinator
         self.userSessionManager = userSessionManager
         self.callKitService = callKitService
@@ -172,11 +222,14 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
         self.targetContext = targetContext
         self.authenticationServiceFactory = authenticationServiceFactory
         self.notificationCenter = notificationCenter
+        self.ageCheckService = ageCheckService // AGENT-PLATFORM (1.0.5)
+        self.signOutQuestion = signOutQuestion ?? SignOutQuestion { appMediator.windowManager.mainWindow } // AGENT-PLATFORM (1.0.5)
         
         stateMachine = .init(state: .initial)
         configureStateMachine()
         
         setupSubscriptions()
+        observeClosedApp() // AGENT-PLATFORM (1.0.5): last, so a launch that finds the app closed shows nothing else first.
     }
     
     func start(animated: Bool) {
@@ -193,14 +246,18 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
     
     /// AGENT-PLATFORM (1.0.4, multi-account iOS-3): `callBack` marks a call back, however the route is kept.
     private func handleAppRoute(_ appRoute: AppRoute, userID: String?, awaitsRoom: Bool, animated: Bool, callBack: CallBackPresence?) {
+        guard !isDropped(appRoute) else { return } // AGENT-PLATFORM (1.0.5)
         cancelCallBackResolution() // AGENT-PLATFORM (1.0.4, multi-account iOS-3): a newer route wins.
+        dropPermalink() // AGENT-PLATFORM (1.0.5, Q9): over a link still finding its account, or asking which, too.
         switch appRoute {
         case .authentication:
+            // AGENT-PLATFORM (1.0.5): an app that opened again before its start has shown the sign-in already.
+            if case .authenticationFlow(isAddingAccount: false) = stateMachine.state { break }
             stateMachine.tryEvent(.startAuthentication(isAddingAccount: false))
         case .inviteLink: // AGENT-PLATFORM (Brief 0073): Spiral's invitation, where upstream has `.accountProvisioningLink`
             cancelRouteAwaitingAccount() // AGENT-PLATFORM (1.0.4): the newest route wins.
             switch stateMachine.state {
-            case .initial:
+            case .initial, .notice: // AGENT-PLATFORM (1.0.5): open again, the notice waits for an account to restore.
                 pendingAppRoute = .init(appRoute: appRoute, userID: userID, awaitsRoom: awaitsRoom)
             case .authenticationFlow:
                 authenticationFlowCoordinator?.handleAppRoute(appRoute, animated: animated)
@@ -218,6 +275,7 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
             }
         case .roomList:
             cancelRouteAwaitingAccount() // AGENT-PLATFORM (1.0.4): the newest route wins.
+            dropShareWaitingForKeptModal() // AGENT-PLATFORM (1.0.5): as every route does.
             if case .userSessionFlow = stateMachine.state {
                 userSessionFlowCoordinator?.handleAppRoute(appRoute, animated: animated)
             } else if let userID = userSessionManager.activeSession?.clientProxy.userID {
@@ -230,11 +288,17 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
              // AGENT-PLATFORM (Brief 0067): a call is the user session flow's, like any other route.
              .call,
              // AGENT-PLATFORM: Spiral's own routes.
-             .approvalDetail, .verificationDetail, .publicProfile, .catalogTemplate, .aiConsentSettings, .feedPost, .feedNotices:
+             .approvalDetail, .publicProfile, .catalogTemplate, .aiConsentSettings, .phoneNumberSettings, .refusedCall, .feedPost, .feedNotices:
+            if case .share(let payload) = appRoute, let userID, !userSessionManager.userIDs.contains(userID) {
+                // The suggested room can't be used, so ask where to share with an account that's signed in.
+                MXLog.info("Received a share suggested for an unknown user: \(userID), asking where to share instead.")
+                handleAppRoute(.share(payload.withoutDestination()), userID: nil, awaitsRoom: false, animated: animated, callBack: callBack)
+                return
+            }
             // AGENT-PLATFORM (1.0.4): the newest route wins over one still waiting for its account, however it is kept.
             cancelRouteAwaitingAccount()
             switch stateMachine.state {
-            case .initial:
+            case .initial, .notice: // AGENT-PLATFORM (1.0.5)
                 pendingAppRoute = .init(appRoute: appRoute, userID: userID, awaitsRoom: awaitsRoom, callBack: callBack)
             case .authenticationFlow(isAddingAccount: true) where isSignedInOnThisPhone(userID):
                 // AGENT-PLATFORM (1.0.4, lane U): Add account keeps the other accounts signed in, so a route of one of
@@ -263,7 +327,7 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
     
     func clearRoute(animated: Bool) {
         switch stateMachine.state {
-        case .initial, .clearingCache, .loggingOut:
+        case .initial, .clearingCache, .loggingOut, .notice: // AGENT-PLATFORM (1.0.5)
             break
         case .authenticationFlow:
             authenticationFlowCoordinator?.clearRoute(animated: animated)
@@ -274,14 +338,16 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
         navigationRootCoordinator.setRootCoordinator(nil, animated: animated)
     }
     
-    func isDisplayingRoomScreen(withRoomID roomID: String) -> Bool {
+    /// AGENT-PLATFORM (1.0.5): `threadRootEventID` is the thread the message is in, if it is in one.
+    func isDisplayingRoomScreen(withRoomID roomID: String, threadRootEventID: String?) -> Bool {
         guard case .userSessionFlow = stateMachine.state else { return false }
         
-        return userSessionFlowCoordinator?.isDisplayingRoomScreen(withRoomID: roomID) ?? false
+        return userSessionFlowCoordinator?.isDisplayingRoomScreen(withRoomID: roomID, threadRootEventID: threadRootEventID) ?? false
     }
     
     // MARK: - Private
     
+    // swiftlint:disable:next function_body_length - AGENT-PLATFORM (1.0.5): the notice's transitions.
     private func configureStateMachine() {
         stateMachine.addRouteMapping { event, fromState, _ in
             switch (fromState, event) {
@@ -318,6 +384,13 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
             case (.loggingOut, .startUserSession(let userID)):
                 .userSessionFlow(userID: userID)
                 
+            case (_, .showNotice): // AGENT-PLATFORM (1.0.5)
+                .notice
+            case (.notice, .startAuthentication(let isAddingAccount)): // AGENT-PLATFORM (1.0.5)
+                .authenticationFlow(isAddingAccount: isAddingAccount)
+            case (.notice, .startUserSession(let userID)): // AGENT-PLATFORM (1.0.5)
+                .userSessionFlow(userID: userID)
+                
             default:
                 nil
             }
@@ -332,6 +405,7 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
             case (.initial, .startAuthentication(let isAddingAccount), .authenticationFlow):
                 startAuthenticationFlow(isAddingAccount: isAddingAccount)
             case (.userSessionFlow, .startAuthentication(let isAddingAccount), .authenticationFlow):
+                closeShareSheet() // AGENT-PLATFORM (Element X 26.12.3 sync)
                 stopUserSessionFlow(isAccountStillSignedIn: true) // AGENT-PLATFORM (1.0.4)
                 startAuthenticationFlow(isAddingAccount: isAddingAccount)
             case (.initial, .startUserSession, .userSessionFlow):
@@ -385,6 +459,15 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
                  (.loggingOut, .startUserSession, .userSessionFlow):
                 hideLoadingIndicator()
                 startUserSessionFlow(isNewLogin: false)
+            case (let fromState, .showNotice, .notice): // AGENT-PLATFORM (1.0.5)
+                leave(fromState)
+                startNoticeFlow()
+            case (.notice, .startAuthentication(let isAddingAccount), .authenticationFlow): // AGENT-PLATFORM (1.0.5)
+                noticeFlowCoordinator = nil
+                startAuthenticationFlow(isAddingAccount: isAddingAccount)
+            case (.notice, .startUserSession, .userSessionFlow): // AGENT-PLATFORM (1.0.5)
+                noticeFlowCoordinator = nil
+                startUserSessionFlow(isNewLogin: false)
             default:
                 fatalError("Unhandled transition: \(context)")
             }
@@ -403,7 +486,7 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
                 switch callback {
                 case .didRestoreSession(let userID):
                     handleRestoredSession(userID: userID)
-                case .didSelectAccount(let userID):
+                case .didSelectAccount(let userID, _): // AGENT-PLATFORM (1.0.4): each account's flow starts as Spiral's root does.
                     handleSelectedAccount(userID: userID)
                 case .willRemoveAccount(let userID): // AGENT-PLATFORM (1.0.3)
                     handleAccountWillBeRemoved(userID: userID)
@@ -412,6 +495,7 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
                 }
             }
             .store(in: &cancellables)
+        observeCallsCoveringTheApp() // AGENT-PLATFORM (1.0.5)
     }
     
     private func handleRestoredSession(userID: String) {
@@ -446,12 +530,18 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
             // AGENT-PLATFORM (1.0.4): the placeholder of an account signing out, or gone, waited for the other accounts
             // to restore; the first one that does is shown, where upstream kept waiting. Nobody picked it, so a route
             // still waiting for another account (an answered call) keeps waiting across the selection.
+            // AGENT-PLATFORM (1.0.5): so does a call back to a bare room still being resolved, which goes on waiting for
+            // every account to restore; the selection's `handleSelectedAccount` dropped it silently.
             if userID != userSessionManager.activeSession?.clientProxy.userID {
                 let stillWaiting = routeAwaitingAccount.take()
-                userSessionManager.selectAccount(userID: userID)
+                let stillResolving = callBackResolution.take()
+                userSessionManager.selectAccount(userID: userID, animated: true)
                 routeAwaitingAccount = stillWaiting
+                callBackResolution = stillResolving
             }
             stateMachine.tryEvent(.startUserSession(userID: userID))
+        case .notice: // AGENT-PLATFORM (1.0.5)
+            leaveNoticeIfOpen()
         default:
             break
         }
@@ -461,6 +551,7 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
         // AGENT-PLATFORM (1.0.4): the account the person picked wins over a tapped push still waiting for its own.
         cancelRouteAwaitingAccount()
         cancelCallBackResolution()
+        dropPermalink() // AGENT-PLATFORM (1.0.5, Q9)
         
         guard case .userSessionFlow = stateMachine.state else {
             return // Wait for the next user session flow, which will show the selected account.
@@ -474,10 +565,24 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
     // platform sync and presence, which would otherwise keep using the revoked token. The manager's teardown is
     // already running, so the `loggingOut` state this starts doesn't ask the manager to log out again.
     private func handleAccountWillBeRemoved(userID: String) {
+        // AGENT-PLATFORM (1.0.5): going some other way than by its answer (the server ended the session, a forgotten PIN).
+        if signOutQuestionUserID == userID {
+            signOutQuestion.withdraw()
+        }
+        // AGENT-PLATFORM (1.0.5, hardening): the root's sheet this closes, unanimated (the link's «Choose account», the
+        // share sheet), is still going when `didRemoveAccount` comes, maybe at once: the notice waits for it, as for any.
+        let rootSheet = navigationRootCoordinator.sheetCoordinator
+        defer {
+            if rootSheet != nil, navigationRootCoordinator.sheetCoordinator == nil {
+                holdRemoteLogoutsForTheDismissal()
+            }
+        }
         // AGENT-PLATFORM (1.0.4): its routes are dropped from now on, a waiting one too.
         accountsBeingRemoved.insert(userID)
         dropRouteAwaitingAccount(userID: userID)
         cancelCallBackResolution()
+        dropPermalink(boundTo: userID) // AGENT-PLATFORM (1.0.5, Q9; hardening: only a link that needs that account)
+        refreshPermalinkSheetSessions() // AGENT-PLATFORM (1.0.5, hardening): a sheet kept stops offering it.
         
         guard case .userSessionFlow(userID) = stateMachine.state else { return }
         logoutStartedByManagerUserID = userID
@@ -512,14 +617,16 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
             // AGENT-PLATFORM (1.0.4): the placeholder of an account already gone waited for the others, and the last of
             // them failed to restore: nothing is left to show but the sign-in.
             stateMachine.tryEvent(.startAuthentication(isAddingAccount: false))
+        case .notice: // AGENT-PLATFORM (1.0.5)
+            leaveNoticeIfOpen()
         default:
             break
         }
         
         // Shown after the transition, as stopping a user session flow retracts every indicator.
         switch error {
-        case .remoteLogout:
-            break // Show the Device Removed Remotely screen.
+        case .remoteLogout(let userSessionDetails):
+            showRemoteLogout(userSessionDetails) // AGENT-PLATFORM (1.0.5, Q9): upstream 26.12.3's screen, wired.
         case .failedRestoringSession:
             showLoginErrorToast()
         case .none:
@@ -529,6 +636,7 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
     
     private func startAuthenticationFlow(isAddingAccount: Bool) {
         targetContext.startAuthentication()
+        appHooks.rootFlowHook.configure(for: .authentication)
         
         let navigationStackCoordinator = NavigationStackCoordinator()
         // AGENT-PLATFORM (Brief 0083 L1b): no Element Classic app manager or account check.
@@ -545,7 +653,8 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
                                                         appMediator: appMediator,
                                                         appSettings: appSettings,
                                                         appHooks: appHooks,
-                                                        userIndicatorController: userIndicatorController)
+                                                        userIndicatorController: userIndicatorController,
+                                                        ageCheckService: ageCheckService) // AGENT-PLATFORM (1.0.5)
         coordinator.actionsPublisher
             .sink { [weak self, weak coordinator] action in
                 guard let self else { return }
@@ -583,6 +692,7 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
         // AGENT-PLATFORM (1.0.4, lane U): an account a left flow signed in behind is new here the first time it is shown.
         let isNewLogin = accountsSignedInBehind.remove(userSession.clientProxy.userID) != nil || isNewLogin
         isShownFlowANewLogin = isNewLogin
+        appHooks.rootFlowHook.configure(for: .userSession(userSession))
         
         // AGENT-PLATFORM (Brief 0078): the hashed homeserver tag was for Sentry.
         if isAppLaunch {
@@ -595,14 +705,21 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
                                                   callKitService: callKitService, // AGENT-PLATFORM (Brief 0067)
                                                   timelineControllerFactory: TimelineControllerFactory(userSettings: userSession.userSettings),
                                                   emojiProvider: EmojiProvider(userSettings: userSession.userSettings),
-                                                  linkMetadataProvider: LinkMetadataProvider(),
+                                                  linkMetadataProvider: LinkMetadataProvider(userSession: userSession),
                                                   appMediator: appMediator,
                                                   analytics: analyticsService,
                                                   userIndicatorController: userIndicatorController,
                                                   stateMachineFactory: StateMachineFactory(),
-                                                  signOutDeletedAccount: { [weak self] userID in self?.signOutDeletedAccount(userID: userID) }) // AGENT-PLATFORM (1.0.4 R1)
+                                                  signOutDeletedAccount: { [weak self] userID in self?.signOutDeletedAccount(userID: userID) }, // AGENT-PLATFORM (1.0.4 R1)
+                                                  setRemovalExpected: { [weak self] expected, userID in // AGENT-PLATFORM (1.0.5, Q9 review)
+                                                      self?.userSessionManager.setRemovalExpected(expected, userID: userID)
+                                                  },
+                                                  hasSeveralAccounts: { [weak self] in (self?.userSessionManager.userIDs.count ?? 0) > 1 }, // AGENT-PLATFORM (1.0.5)
+                                                  phoneLinkReturned: { [weak self] in self?.phoneLinkReturns.receive($0, isPageShown: true) }) // AGENT-PLATFORM (1.0.5)
         
+        let tabsStep = Signposter.beginLaunchStep(.tabs) // AGENT-PLATFORM (1.0.5)
         let coordinator = UserSessionFlowCoordinator(isNewLogin: isNewLogin,
+                                                     startsChatsFirst: isAppLaunch, // AGENT-PLATFORM (1.0.5)
                                                      navigationRootCoordinator: navigationRootCoordinator,
                                                      appLockService: appLockService,
                                                      flowParameters: flowParameters)
@@ -621,6 +738,7 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
 
         userSessionFlowCoordinator = coordinator
         coordinator.start()
+        tabsStep.end() // AGENT-PLATFORM (1.0.5)
         
         // AGENT-PLATFORM (1.0.4, multi-account iOS-2): a stored route of another account is replayed last, as it may
         // switch to that account, starting its flow from within this one's start.
@@ -657,11 +775,25 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
         switch action {
         case .signInComplete(let userSession):
             userSessionManager.addNewSession(userSession)
+            if isClosed { // AGENT-PLATFORM (1.0.5): signed in to export or delete: back to the card, never to the chats.
+                accountsSignedInBehind.insert(userSession.clientProxy.userID) // A new login once the app opens.
+                authenticationFlowCoordinator = nil
+                showNotice()
+                return
+            }
             stateMachine.tryEvent(.startUserSession(userID: userSession.clientProxy.userID))
+        case .cancelAddingAccount where isClosed: // AGENT-PLATFORM (1.0.5)
+            authenticationFlowCoordinator = nil
+            showNotice()
         case .cancelAddingAccount:
             if let userID = accountToReturnToFromAddingAccount() { // AGENT-PLATFORM (1.0.4)
                 if userID != userSessionManager.activeSession?.clientProxy.userID {
-                    userSessionManager.selectAccount(userID: userID)
+                    // AGENT-PLATFORM (1.0.5): Back skipping the account signing out picks the next one for the person, not
+                    // over a call answered for an account still restoring: the waiting route outlives the selection's
+                    // `handleSelectedAccount`, and the Cancel below keeps it if it is a call, as a plain Back does.
+                    let stillWaiting = routeAwaitingAccount.take()
+                    userSessionManager.selectAccount(userID: userID, animated: true)
+                    routeAwaitingAccount = stillWaiting
                 }
                 stateMachine.tryEvent(.cancelAddingAccount(userID: userID))
             } else if !userSessionManager.userIDs.isEmpty, userSessionManager.userIDs.allSatisfy(accountsBeingRemoved.contains) {
@@ -671,8 +803,8 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
             } else if let userID = userSessionManager.activeSession?.clientProxy.userID, accountsBeingRemoved.contains(userID) {
                 // AGENT-PLATFORM (1.0.4): the account in front signs out while the others restore. Its placeholder is
                 // shown, not its flow, until the first of them restores (`handleRestoredSession`); a call waiting for one
-                // is placed there then. A Back that switches to a live account instead cancels that waiting call
-                // (`handleSelectedAccount`), a known difference.
+                // is placed there then. AGENT-PLATFORM (1.0.5): a Back that switches to a live account keeps it waiting
+                // too (above).
                 MXLog.info("Cancelled adding account while \(userID) signs out and the other accounts restore.")
                 stateMachine.tryEvent(.waitForAccountSigningOut(userID: userID))
             } else {
@@ -708,8 +840,12 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
             // and says nothing of a call it couldn't be switched to anyway.
             guard userID == userSessionManager.activeSession?.clientProxy.userID
                 || (canSwitch(toAccount: userID) && !refusesToLeaveTheCall()) else { return }
-            userSessionManager.selectAccount(userID: userID)
-        case .logout, .accountDeactivated:
+            userSessionManager.selectAccount(userID: userID, animated: true)
+        case .logout:
+            signOutShownAccount() // AGENT-PLATFORM (1.0.5): the person asked, so they hear when the server can't be told.
+        case .logoutWithNoServer: // AGENT-PLATFORM (1.0.5)
+            signOutShownAccountWithNoServer()
+        case .accountDeactivated:
             stateMachine.tryEvent(.logout)
         case .clearCache:
             stateMachine.tryEvent(.clearCache)
@@ -742,7 +878,7 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
     // settled, so a failed request is retried; once shown, the platform records
     // it, so no later sign-in, second device or reinstall shows it again.
     private func offerInviteWelcome() {
-        appSettings.pendingInvite = nil
+        (appSettings.pendingInvite, appSettings.deadInvitation) = (nil, nil)
         guard let userSession = userSessionManager.activeSession, let service = userSession.agentPlatformService else { return }
         let account = userSession.userSettings.account
         let ownUserID = userSession.clientProxy.userID
@@ -802,7 +938,7 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
             return
         }
         abandonAddingAccount(for: route)
-        userSessionManager.selectAccount(userID: userID)
+        userSessionManager.selectAccount(userID: userID, animated: true)
         stateMachine.tryEvent(.cancelAddingAccount(userID: userID), userInfo: route)
     }
     
@@ -858,6 +994,14 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
         
         // AGENT-PLATFORM (1.0.4, multi-account iOS-2): the newest route wins over one still waiting for its account.
         cancelRouteAwaitingAccount()
+        dropPermalink() // AGENT-PLATFORM (1.0.5, Q9): and over a link still finding its account, or asking which.
+        
+        // AGENT-PLATFORM (1.0.5, Q9, Element X 26.12.3): a link from outside that names no account, with several signed
+        // in, opens in the most recently shown one that has its room (or a chat with its person), or asks which.
+        if userID == nil, needsAccountChoice(appRoute) {
+            chooseAccount(forPermalink: appRoute, animated: animated)
+            return
+        }
         
         // AGENT-PLATFORM (1.0.4, multi-account iOS-3): a call back is placed here, however long it was kept, unless the
         // person has left the app since it came (`CallBackPresence`). An answered call is never dropped.
@@ -878,7 +1022,139 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
             userSession.clientProxy.roomsToAwait.insert(roomID)
         }
         
+        // Element X 26.12.3: a share without a room picks its rooms (and account) in the root's share sheet.
+        if case .share(let payload) = appRoute, payload.roomID == nil {
+            startShareSheetFlow(for: payload, animated: animated)
+            return
+        }
+
+        if case .call(let roomID, _) = appRoute {
+            // AGENT-PLATFORM (1.0.5): a call doesn't replace a share, which waits for it. One that asks first comes later or
+            // never: its screen closes the share then (`observeCallsCoveringTheApp`).
+            if userSessionFlowCoordinator?.asksBeforeCalling(in: roomID) != true { yieldShareSheetToCall() }
+        } else {
+            if shareSheetFlowCoordinator != nil {
+                navigationRootCoordinator.setSheetCoordinator(nil) // The route replaces it.
+            }
+            dropShareWaitingForKeptModal() // AGENT-PLATFORM (1.0.5): so does a share still waiting.
+        }
+
         userSessionFlowCoordinator?.handleAppRoute(appRoute, animated: animated)
+    }
+    
+    // MARK: - Sharing
+    
+    /// Shows the share sheet above the shown account's screens, to pick the rooms the payload is shared to.
+    private func startShareSheetFlow(for payload: ShareExtensionPayload, animated: Bool) {
+        // AGENT-PLATFORM (1.0.5): a modal the route leaves up stays, and the share waits for it, as before the sync.
+        // AGENT-PLATFORM (1.0.5, Q9 review): and for the remote logout notice, the root's own cover.
+        if let userSessionFlowCoordinator, userSessionFlowCoordinator.keepsAModalAboveTheTabs || isRemoteLogoutShown {
+            MXLog.info("A share waits for the modal over the tabs to close.")
+            shareWaitingForKeptModal = payload
+            watchKeptModal(of: userSessionFlowCoordinator)
+            return
+        }
+        dropShareWaitingForKeptModal() // AGENT-PLATFORM (1.0.5): this newer share shows instead.
+        
+        userSessionFlowCoordinator?.clearRoute(animated: animated)
+        
+        guard let userSession = userSessionManager.activeSession else {
+            MXLog.error("Cannot present the share sheet without an active session.")
+            return
+        }
+        
+        forgetPermalinkSheet() // AGENT-PLATFORM (1.0.5, Q9): the share sheet takes its place.
+        let stackCoordinator = NavigationStackCoordinator()
+        let coordinator = ShareSheetFlowCoordinator(payload: payload,
+                                                    userSession: userSession,
+                                                    sessionsPublisher: userSessionManager.sessionsPublisher,
+                                                    navigationStackCoordinator: stackCoordinator,
+                                                    appMediator: appMediator,
+                                                    userIndicatorController: userIndicatorController)
+        coordinator.actionsPublisher
+            .sink { [weak self] action in
+                guard let self else { return }
+                
+                switch action {
+                case .finished(let result):
+                    navigationRootCoordinator.setSheetCoordinator(nil)
+                    
+                    switch result {
+                    case .dismissed:
+                        break
+                    case .roomWithPayload(let roomID, let userID):
+                        handleUserSessionRoute(.share(payload.withRoomID(roomID)), userID: userID, awaitsRoom: false, animated: animated)
+                    case .room(let roomID, let userID):
+                        handleUserSessionRoute(.room(roomID: roomID, via: []), userID: userID, awaitsRoom: false, animated: animated)
+                    case .roomList(let userID):
+                        handleUserSessionRoute(.roomList, userID: userID, awaitsRoom: false, animated: animated)
+                    }
+                }
+            }
+            .store(in: &cancellables)
+        
+        shareSheetFlowCoordinator = coordinator
+        coordinator.start(animated: animated)
+        
+        navigationRootCoordinator.setSheetCoordinator(stackCoordinator, animated: animated) { [weak self, weak coordinator] in
+            // AGENT-PLATFORM (Element X 26.12.3 sync): only this sheet's own end forgets it, not a newer share's.
+            guard let self, shareSheetFlowCoordinator === coordinator else { return }
+            shareSheetFlowCoordinator = nil
+        }
+    }
+    
+    /// AGENT-PLATFORM (1.0.5): watches `flow`'s modals while a share waits for them. A newer watch, or a drop, ends
+    /// this one. Returns the watch, which stays the current one until something it reads changes.
+    @discardableResult
+    private func watchKeptModal(of flow: UserSessionFlowCoordinator) -> UUID {
+        let watch = UUID()
+        keptModalWatch = watch
+        withObservationTracking {
+            _ = flow.keepsAModalAboveTheTabs
+            _ = isRemoteLogoutShown // AGENT-PLATFORM (1.0.5, Q9 review)
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self, self.keptModalWatch == watch else { return }
+                self.keptModalWatch = nil
+                await self.showShareWaitingForKeptModal()
+            }
+        }
+        return watch
+    }
+    
+    /// AGENT-PLATFORM (1.0.5): the waiting share's sheet, once no modal is kept over the shown account's tabs. It comes
+    /// a moment after the last one goes, so that one's dismissal is over before the root presents. The delay runs
+    /// under a fresh watch: a modal that opens (and closes) meanwhile starts it again from its own close.
+    private func showShareWaitingForKeptModal() async {
+        guard shareWaitingForKeptModal != nil else { return }
+        guard let flow = userSessionFlowCoordinator else {
+            dropShareWaitingForKeptModal()
+            return
+        }
+        let watch = watchKeptModal(of: flow)
+        guard !flow.keepsAModalAboveTheTabs, !isRemoteLogoutShown else { return } // The watch calls back when it closes.
+        try? await Task.sleep(for: keptModalDismissalDelay)
+        // Something changed meanwhile (that watch's call takes over), the share was dropped, or a newer one came.
+        guard keptModalWatch == watch else { return }
+        keptModalWatch = nil
+        guard let payload = shareWaitingForKeptModal else { return }
+        shareWaitingForKeptModal = nil
+        MXLog.info("The modal over the tabs closed, showing the share that waited for it.")
+        startShareSheetFlow(for: payload, animated: true) // Waits again if the shown account keeps a modal up now.
+    }
+    
+    /// AGENT-PLATFORM (1.0.5, Q9 review): the remote logout notice is up in the root's cover, which the share sheet
+    /// can't present over. Observable.
+    private var isRemoteLogoutShown: Bool {
+        navigationRootCoordinator.fullScreenCoverCoordinator != nil
+    }
+    
+    /// AGENT-PLATFORM (1.0.5): what ends the share sheet ends a share waiting for it too, and the watch with it.
+    private func dropShareWaitingForKeptModal() {
+        keptModalWatch = nil
+        guard shareWaitingForKeptModal != nil else { return }
+        MXLog.info("Dropping the share that waited for a modal over the tabs.")
+        shareWaitingForKeptModal = nil
     }
     
     /// AGENT-PLATFORM (1.0.4, multi-account iOS-2): a live account is selected and the route kept for its flow, which
@@ -902,7 +1178,7 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
             MXLog.info("Switching to \(userID) for an app route.")
             pendingAppRoute = route
             callKeptAcrossSwitch = answeredCallRoomID
-            userSessionManager.selectAccount(userID: userID)
+            userSessionManager.selectAccount(userID: userID, animated: true)
             callKeptAcrossSwitch = nil
         } else if userSessionManager.userIDs.contains(userID) {
             waitForRestore(of: route, userID: userID)
@@ -958,7 +1234,7 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
     
     /// AGENT-PLATFORM (1.0.4, multi-account iOS-3): a call of ours ringing, connecting, live or held, or a call screen
     /// that CallKit doesn't have yet.
-    private var isInACall: Bool {
+    var isInACall: Bool {
         callKitService.hasCallInProgress
             || callKitService.ongoingCallRoomIDPublisher.value != nil
             || callKitService.heldCallPublisher.value != nil
@@ -1039,7 +1315,7 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
     }
     
     /// One toast for a route not opened: a repeat replaces it in place instead of queueing behind it.
-    private func showRouteToast(_ title: String) {
+    func showRouteToast(_ title: String) {
         userIndicatorController.submitIndicator(UserIndicator(id: routeToastID, title: title))
     }
     
@@ -1053,12 +1329,28 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
     private func stopUserSessionFlow(isAccountStillSignedIn: Bool = false, keepingCallInRoomID roomID: String? = nil) {
         actionsSubject.send(.closeSecondaryWindows)
         userIndicatorController.retractAllIndicators()
+        // AGENT-PLATFORM (Element X 26.12.3 sync): the share sheet shares with the shown account's session, so it goes
+        // when that account is removed. The stop of a switch leaves it to the route the switch carries (a push or a
+        // call for the other account), whose replay closes it in `handleUserSessionRoute`, as upstream's does.
+        if !isAccountStillSignedIn {
+            closeShareSheet()
+        }
+        dropShareWaitingForKeptModal() // AGENT-PLATFORM (1.0.5): it waits for this flow's modal, gone with the flow.
+        dropPermalink() // AGENT-PLATFORM (1.0.5, Q9): only a route or its own choice switch with it up.
         if isAccountStillSignedIn {
             userSessionFlowCoordinator?.stopShowingAccount(keepingCallInRoomID: roomID)
         } else {
             userSessionFlowCoordinator?.stop(keepingCallInRoomID: roomID)
         }
         userSessionFlowCoordinator = nil
+    }
+    
+    /// AGENT-PLATFORM (Element X 26.12.3 sync): no share continues once its account is removed or a sign-in is shown.
+    private func closeShareSheet() {
+        dropShareWaitingForKeptModal() // AGENT-PLATFORM (1.0.5)
+        guard shareSheetFlowCoordinator != nil else { return }
+        shareSheetFlowCoordinator = nil
+        navigationRootCoordinator.setSheetCoordinator(nil, animated: false)
     }
     
     private func logout(userID: String) {
@@ -1105,6 +1397,795 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
     }
 }
 
+// MARK: - A call wins over the share sheet (1.0.5)
+
+// AGENT-PLATFORM (1.0.5): the share sheet is the root's, above everything the account's flow shows, the call's ring and
+// screen included. A call needing the screen closes it, and its share waits for the call as for a kept modal.
+private extension RootFlowCoordinator {
+    /// Yields the share sheet whenever the shown account's call is about to cover the app: its in-app ring presenting,
+    /// its screen coming up or brought back full screen (a picture-in-picture restore). Posted before the ring's cover
+    /// is set, so the sheet goes in the same pass and the cover can present.
+    func observeCallsCoveringTheApp() {
+        NotificationCenter.default.publisher(for: .callScreenWillCoverTheApp)
+            .sink { [weak self] notification in
+                guard let self, let flow = userSessionFlowCoordinator, notification.object as? UserSessionFlowCoordinator === flow else { return }
+                yieldShareSheetToCall()
+                yieldPermalinkSheetToCall() // AGENT-PLATFORM (1.0.5, Q9): it waits for the call, as a share does.
+                yieldRemoteLogoutToCall()
+            }
+            .store(in: &cancellables)
+    }
+    
+    /// Closes the share sheet at once, unanimated, and keeps its payload as the share waiting for a kept modal: it shows
+    /// again, fresh, once the call goes to its bar or floating window, or ends. The picked rooms aren't kept. A share
+    /// already going out isn't kept: its send goes on, and offering it again would send it twice.
+    func yieldShareSheetToCall() {
+        guard let coordinator = shareSheetFlowCoordinator else { return }
+        let isSending = coordinator.isSending // Read before the close, which stops a preview's preparation.
+        shareSheetFlowCoordinator = nil
+        navigationRootCoordinator.setSheetCoordinator(nil, animated: false)
+        guard !isSending else {
+            MXLog.info("A call needs the screen, closing the share sheet; its send goes on.")
+            return
+        }
+        MXLog.info("A call needs the screen, the share sheet waits for it.")
+        shareWaitingForKeptModal = coordinator.payload
+        // Watched from the next pass, when the ring, the screen or its open is set; if none comes, the share shows again.
+        Task { await showShareWaitingForKeptModal() }
+    }
+}
+
+// MARK: - The way back from the page that confirms a phone number (1.0.5)
+
+// AGENT-PLATFORM (1.0.5, Brief 0088)
+private extension RootFlowCoordinator {
+    func showPhoneNumber(userID: String) {
+        handleAppRoute(.phoneNumberSettings, userID: userID, awaitsRoom: false, animated: true)
+    }
+    
+    /// Over whatever is on screen, a call and a sheet too, and long enough to be read: the
+    /// other toasts' 2.5 seconds are for a few words.
+    func showPhoneLinkRefusal(_ end: PhoneLinkEnd) {
+        let id = "\(Self.self)-PhoneLinkRefusal"
+        userIndicatorController.submitIndicator(UserIndicator(id: id, title: end.words, persistent: true))
+        phoneLinkRefusal?.cancel()
+        phoneLinkRefusal = Task { [userIndicatorController] in
+            try? await Task.sleep(for: .seconds(7))
+            guard !Task.isCancelled else { return }
+            userIndicatorController.retractIndicatorWithId(id)
+        }
+    }
+}
+
+// MARK: - A sign-out the server can't be told of (1.0.5)
+
+private extension RootFlowCoordinator {
+    /// AGENT-PLATFORM (1.0.5): the account's flow stays as it is until the manager begins to remove it
+    /// (`handleAccountWillBeRemoved`), so a person who stays loses nothing.
+    func signOutShownAccount() {
+        guard case .userSessionFlow(let userID) = stateMachine.state else {
+            MXLog.error("Not signing out, no account is shown.")
+            return
+        }
+        // A second one would take away the first one's indicator.
+        guard !isSignOutOnItsWay else { return }
+        isSignOutOnItsWay = true
+        showLoadingIndicator()
+        Task { [userSessionManager, weak self] in
+            await userSessionManager.signOut(userID: userID) { await self?.asksToLeaveAnyway(userID: userID) ?? false }
+            self?.signOutEnded()
+        }
+    }
+    
+    /// Whatever is shown by now, the closed app's notice too. Only the placeholder keeps the indicator, while the other
+    /// accounts restore: leaving it takes it away.
+    func signOutEnded() {
+        isSignOutOnItsWay = false
+        if case .loggingOut = stateMachine.state { return }
+        hideLoadingIndicator()
+    }
+    
+    func signOutShownAccountWithNoServer() {
+        guard case .userSessionFlow(let userID) = stateMachine.state else { return }
+        Task { [weak self] in
+            await self?.signOutWithNoServer(userID: userID) { [weak self] in
+                guard let self, shownUserID == userID else { return } // Another account's screen is no place to ask.
+                await userSessionFlowCoordinator?.runLogoutFlow(isOnlyDevice: true)
+            }
+        }
+    }
+    
+    /// AGENT-PLATFORM (1.0.5): without a connection nobody could sign out while it isn't known whether
+    /// this is the account's only device. The person is asked here, once: the sign-out they choose doesn't ask again.
+    /// With the server back by the time they answer, the only device's own warning isn't skipped: `warnOfTheOnlyDevice`
+    /// shows it without checking again, so a server gone once more doesn't bring this question back.
+    func signOutWithNoServer(userID: String, warnOfTheOnlyDevice: @escaping () async -> Void) async {
+        guard !isSignOutOnItsWay else { return }
+        isSignOutOnItsWay = true
+        guard await askSignOutQuestion(userID: userID, isOnlyDeviceUnknown: true),
+              let clientProxy = userSessionManager.session(for: userID)?.clientProxy else {
+            signOutEnded()
+            return
+        }
+        showLoadingIndicator()
+        userSessionManager.setRemovalExpected(true, userID: userID) // They chose to leave, whoever ends the session now.
+        if await isOnlyDevice(clientProxy) {
+            userSessionManager.setRemovalExpected(false, userID: userID)
+            signOutEnded()
+            await warnOfTheOnlyDevice()
+            return
+        }
+        await userSessionManager.logout(userID: userID)
+        signOutEnded()
+    }
+    
+    /// Whether this is known now to be the only device. It then waits a little for the recovery key's state, unknown just
+    /// after a connection comes back, so that the warning speaks of the key there is. Still unknown, the warning comes all
+    /// the same, as if there were none: warning too much costs less than chats lost.
+    private func isOnlyDevice(_ clientProxy: ClientProxyProtocol) async -> Bool {
+        guard await clientProxy.checkForOtherDevices() == .known(hasOtherVerifiedDevice: false) else { return false }
+        let recoveryState = clientProxy.secureBackupController.recoveryState
+        let end = ContinuousClock.now + recoveryStateWait
+        while recoveryState.value == .unknown, ContinuousClock.now < end {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        return true
+    }
+    
+    /// AGENT-PLATFORM (1.0.5): the question, over the account's flow.
+    func asksToLeaveAnyway(userID: String) async -> Bool {
+        hideLoadingIndicator()
+        let leavesAnyway = await askSignOutQuestion(userID: userID)
+        if leavesAnyway {
+            showLoadingIndicator()
+        } else if shownUserID == userID {
+            userSessionFlowCoordinator?.signOutWasCancelled()
+        }
+        return leavesAnyway
+    }
+    
+    func askSignOutQuestion(userID: String, isOnlyDeviceUnknown: Bool = false) async -> Bool {
+        signOutQuestionUserID = userID
+        defer { signOutQuestionUserID = nil }
+        return await signOutQuestion.leavesAnyway(userSessionManager.session(for: userID)?.clientProxy.userProfilePublisher.value,
+                                                  namesAccount: userSessionManager.userIDs.count > 1,
+                                                  isOnlyDeviceUnknown: isOnlyDeviceUnknown)
+    }
+}
+
+// MARK: - Signed out by the server (1.0.5, Q9)
+
+// AGENT-PLATFORM (1.0.5, Q9 «b», operator 2026-12-20): upstream 26.12.3 tells the person which account the server signed
+// out (another device removed this one, the session expired, an admin), where Spiral went quietly to the next account
+// or the sign-in. Upstream's flow and screen, shown as upstream does: a full screen cover over the root, after the
+// root's transition, one account after another. Spiral's root has no presented-state machine, so the cover is kept here.
+extension RootFlowCoordinator {
+    /// Shows the account the server signed out, queues it behind the one already shown, or keeps it until nothing is
+    /// presented above the root.
+    func showRemoteLogout(_ userSessionDetails: UserSessionDetails) {
+        if let remoteLogoutFlowCoordinator {
+            remoteLogoutFlowCoordinator.appendAdditionalSession(userSessionDetails)
+            return
+        }
+        remoteLogoutsWaiting.append(userSessionDetails)
+        showRemoteLogoutsWaiting()
+    }
+    
+    /// AGENT-PLATFORM (1.0.5, Q9 review): one rule. The notice waits while anything is presented above the root: a
+    /// sheet, a cover or a call screen of the shown account (at any depth, a call in its bar or floating window and one
+    /// still opening included), or the root's own share sheet. SwiftUI presents one modal at a time, so the root's cover
+    /// can't come over them, and it would hide a call's controls. Observable: it is the one thing the waiting watches.
+    var isAnythingPresentedAboveTheRoot: Bool {
+        navigationRootCoordinator.sheetCoordinator != nil
+            || navigationRootCoordinator.fullScreenCoverCoordinator != nil
+            || navigationRootCoordinator.overlayCoordinator != nil
+            || userSessionFlowCoordinator?.isOpeningACallScreen == true
+            || navigationRootCoordinator.rootCoordinator.map { coordinatorPresentsAnything($0) } ?? false
+    }
+    
+    /// AGENT-PLATFORM (1.0.5, Q9 review): the accounts waiting, in one cover, when nothing is presented above the root;
+    /// otherwise a watch tries again once that changes. The watch reads what the root shows too, so a flow replaced, a
+    /// sign-in or the closed app's notice shown, or a share sheet closed by any path all try again: the one retry.
+    func showRemoteLogoutsWaiting() {
+        guard remoteLogoutFlowCoordinator == nil, !remoteLogoutsWaiting.isEmpty else { return }
+        guard remoteLogoutDismissalHold == nil else { return } // AGENT-PLATFORM (1.0.5, hardening): its end tries again.
+        guard !isAnythingPresentedAboveTheRoot else {
+            MXLog.info("The remote logout screen waits for what is presented above the root.")
+            watchPresentationsForRemoteLogouts()
+            return
+        }
+        remoteLogoutWatch = nil
+        var waiting = remoteLogoutsWaiting
+        remoteLogoutsWaiting = []
+        
+        let rootCoordinator = NavigationRootCoordinator()
+        let coordinator = RemoteLogoutFlowCoordinator(userSessionDetails: waiting.removeFirst(), navigationRootCoordinator: rootCoordinator)
+        waiting.forEach(coordinator.appendAdditionalSession)
+        remoteLogoutCancellable = coordinator.actionsPublisher
+            .sink { [weak self] action in
+                switch action {
+                case .complete:
+                    self?.navigationRootCoordinator.setFullScreenCoverCoordinator(nil)
+                }
+            }
+        
+        remoteLogoutFlowCoordinator = coordinator
+        coordinator.start(animated: true)
+        retractPermalinkIndicator() // AGENT-PLATFORM (1.0.5, Q9): a link's lookup goes on, but never blocks the notice.
+        navigationRootCoordinator.setFullScreenCoverCoordinator(rootCoordinator) { [weak self, weak coordinator] in
+            guard let self, remoteLogoutFlowCoordinator === coordinator else { return }
+            remoteLogoutFlowCoordinator = nil
+            remoteLogoutCancellable = nil
+        }
+    }
+    
+    /// AGENT-PLATFORM (1.0.5, Q9 review): a call needing the screen closes the notice at once, unanimated, as it does
+    /// the share sheet: the ring's cover couldn't present under it. The accounts not told yet wait, the one on screen
+    /// first, and show once the call (and anything else) is gone.
+    func yieldRemoteLogoutToCall() {
+        guard let coordinator = remoteLogoutFlowCoordinator else { return }
+        MXLog.info("A call needs the screen, the remote logout screen waits for it.")
+        remoteLogoutsWaiting = coordinator.untoldUserSessionDetails + remoteLogoutsWaiting
+        remoteLogoutFlowCoordinator = nil
+        remoteLogoutCancellable = nil
+        navigationRootCoordinator.setFullScreenCoverCoordinator(nil, animated: false)
+        // The ring or the call screen is set in this pass; once it is, the watch holds the notice. Tried after the
+        // delay, so that it is.
+        retryRemoteLogoutsAfterTheDelay(watch: startRemoteLogoutWatch())
+    }
+    
+    /// AGENT-PLATFORM (1.0.5, hardening; review 2026-12-20): a sign-out closed the root's own sheet, unanimated,
+    /// and its `didRemoveAccount` can come before that dismissal is over, when a cover presented would be lost. The
+    /// notice waits the same moment as after any dismissal, then shows if nothing else is up.
+    func holdRemoteLogoutsForTheDismissal() {
+        let hold = UUID()
+        remoteLogoutDismissalHold = hold
+        Task { @MainActor [weak self, keptModalDismissalDelay] in
+            try? await Task.sleep(for: keptModalDismissalDelay)
+            guard let self, remoteLogoutDismissalHold == hold else { return }
+            remoteLogoutDismissalHold = nil
+            showRemoteLogoutsWaiting()
+        }
+    }
+    
+    /// Tries again a moment after anything presented above the root changes, so a dismissal is over before the root
+    /// presents. A newer watch ends this one.
+    private func watchPresentationsForRemoteLogouts() {
+        let watch = startRemoteLogoutWatch()
+        withObservationTracking {
+            _ = isAnythingPresentedAboveTheRoot
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.retryRemoteLogoutsAfterTheDelay(watch: watch)
+            }
+        }
+    }
+    
+    private func startRemoteLogoutWatch() -> UUID {
+        let watch = UUID()
+        remoteLogoutWatch = watch
+        return watch
+    }
+    
+    private func retryRemoteLogoutsAfterTheDelay(watch: UUID) {
+        Task { @MainActor [weak self, keptModalDismissalDelay] in
+            try? await Task.sleep(for: keptModalDismissalDelay)
+            guard let self, remoteLogoutWatch == watch else { return }
+            remoteLogoutWatch = nil
+            showRemoteLogoutsWaiting()
+        }
+    }
+}
+
+// MARK: - The closed app (1.0.5)
+
+// AGENT-PLATFORM (1.0.5, docs/DESIGNS/age-signal-check.md §§ 5, 12, 13): while the app is closed the root is the notice, and
+// nothing else opens. What closes and opens it is `AgeCheckService`. Nothing here is logged but the neutral state names.
+private extension RootFlowCoordinator {
+    var isClosed: Bool {
+        ageCheckService?.isClosed ?? false
+    }
+    
+    func observeClosedApp() {
+        ageCheckService?.closedReasonPublisher
+            .map { $0 != nil }
+            .removeDuplicates()
+            .sink { [weak self] isClosed in
+                if isClosed {
+                    self?.showNotice()
+                } else {
+                    self?.leaveNoticeIfOpen()
+                }
+            }
+            .store(in: &cancellables)
+    }
+    
+    /// The one guard: in a closed app every route is dropped, a link's, a notification's and a share's, and an answered
+    /// call ends. Only a web sign-in's answer goes on, as a person signs in there to export or delete.
+    func isDropped(_ appRoute: AppRoute) -> Bool {
+        guard isClosed else { return false }
+        switch appRoute {
+        case .oAuthCallback:
+            return false
+        case .call(let roomID, _):
+            dropCall(roomID: roomID)
+            return true
+        default:
+            return true
+        }
+    }
+    
+    func showNotice() {
+        guard stateMachine.state != .notice else { return }
+        stateMachine.tryEvent(.showNotice)
+    }
+    
+    /// Open again, the account in front is shown, or the sign-in with none. Accounts still restoring are waited for.
+    func leaveNoticeIfOpen() {
+        guard !isClosed, stateMachine.state == .notice else { return }
+        if let userID = userSessionManager.activeSession?.clientProxy.userID, !accountsBeingRemoved.contains(userID) {
+            stateMachine.tryEvent(.startUserSession(userID: userID))
+        } else if userSessionManager.userIDs.isEmpty {
+            stateMachine.tryEvent(.startAuthentication(isAddingAccount: false))
+        }
+    }
+    
+    func leave(_ state: State) {
+        cancelCallBackResolution()
+        dropPermalink() // AGENT-PLATFORM (1.0.5, Q9)
+        dropPendingAppRoute(reason: "another screen took the root")
+        switch state {
+        case .userSessionFlow(let userID):
+            stopUserSessionFlow(isAccountStillSignedIn: !accountsBeingRemoved.contains(userID))
+        case .authenticationFlow:
+            authenticationFlowCoordinator?.abandon() // Gone already when it finished by itself.
+            authenticationFlowCoordinator = nil
+            navigationRootCoordinator.setCoverCoordinator(nil)
+            targetContext.finishAuthentication()
+        case .clearingCache, .loggingOut:
+            hideLoadingIndicator()
+        case .initial, .notice:
+            break
+        }
+    }
+    
+    func startNoticeFlow() {
+        guard let ageCheckService else { return }
+        let coordinator = SpiralNoticeFlowCoordinator(ageCheckService: ageCheckService,
+                                                      userSessionManager: userSessionManager,
+                                                      navigationRootCoordinator: navigationRootCoordinator,
+                                                      userIndicatorController: userIndicatorController,
+                                                      appSettings: appSettings,
+                                                      appHooks: appHooks,
+                                                      leavesAnyway: { [weak self] userID in
+                                                          await self?.askSignOutQuestion(userID: userID) ?? false
+                                                      },
+                                                      signOutWithNoServer: { [weak self] userID, warnOfTheOnlyDevice in
+                                                          await self?.signOutWithNoServer(userID: userID, warnOfTheOnlyDevice: warnOfTheOnlyDevice)
+                                                      })
+        coordinator.actionsPublisher
+            .sink { [weak self] action in
+                switch action {
+                case .signIn:
+                    self?.stateMachine.tryEvent(.startAuthentication(isAddingAccount: true)) // With a way back to the notice.
+                }
+            }
+            .store(in: &cancellables)
+        noticeFlowCoordinator = coordinator
+        coordinator.start()
+    }
+}
+
+// MARK: - A link from outside with several accounts (1.0.5, Q9)
+
+/// AGENT-PLATFORM (1.0.5, Q9): one link from outside finding its account, or asking which. One at a time: any route,
+/// an account switch or sign-out, or the account's flow ending drops it (`dropPermalink`).
+struct PermalinkChoice {
+    /// Holds the link while a modal is kept over the tabs, finds its account, then opens it there or asks.
+    var task: Task<Void, Never>?
+    /// AGENT-PLATFORM (1.0.5, hardening): the account the lookup found, which the link waits to open in.
+    var foundUserID: String?
+    /// The loading indicator of a lookup that waits (an alias, an account restoring), which no tap gets through.
+    var indicatorID: String?
+    /// Upstream's «Choose account» sheet, the link it asks about, and its one subscription.
+    var sheet: PermalinkAccountSelectionScreenCoordinator?
+    var sheetRoute: AppRoute?
+    var sheetActions: AnyCancellable?
+    /// AGENT-PLATFORM (1.0.5, hardening): the accounts the sheet offers, live: an account stops being offered as soon as
+    /// it starts signing out, not only once it is gone. Fed from the sessions by `sheetSessionsWatch`.
+    var sheetSessions: CurrentValueSubject<[UserSessionDetails], Never>?
+    var sheetSessionsWatch: AnyCancellable?
+}
+
+// AGENT-PLATFORM (1.0.5, Q9, operator 2026-12-20 «b»): Element X 26.12.3's account choice for a link, on Spiral's root.
+// Upstream reaches it through its root's presented-screens states (`.presentPermalink`) and `PendingAppRouteService`,
+// which Spiral's root doesn't have. The sheet (`PermalinkAccountSelectionScreen`) is upstream's; the lookup is Spiral's
+// (review of `3f5bfe1e85`): it skips an account signing out, stores nothing a cancelled lookup could leave behind, and
+// asks no other account's server about an alias.
+extension RootFlowCoordinator {
+    /// Readable by tests.
+    var permalinkIndicatorID: String? {
+        permalinkChoice.indicatorID
+    }
+
+    var permalinkAccountSelectionCoordinator: PermalinkAccountSelectionScreenCoordinator? {
+        permalinkChoice.sheet
+    }
+
+    var isFindingPermalinkAccount: Bool {
+        permalinkChoice.task != nil
+    }
+
+    /// Upstream's rule (`PendingAppRouteService.shouldResolveUserSession`): a link from outside, with several accounts.
+    /// Links tapped in the app are child routes of their own account and never ask.
+    func needsAccountChoice(_ appRoute: AppRoute) -> Bool {
+        guard userSessionManager.userIDs.count > 1 else { return false }
+        return switch appRoute {
+        case .room, .roomAlias, .event, .eventOnRoomAlias, .userProfile: true
+        default: false
+        }
+    }
+
+    /// The account a link opens in, `none` when no account has its room or a chat with its person.
+    private enum PermalinkAccount {
+        case account(userID: String, appRoute: AppRoute)
+        case none
+    }
+
+    /// A link from outside that names no account. It waits while the shown account keeps a modal over its tabs
+    /// (onboarding, the invite welcome, a recovery key, a call full screen): the link neither closes it nor switches
+    /// away from it, the new account of Add account included. Then it looks its account up, for `waitForAccountRestore`
+    /// at most (`lookUpAccount`), and opens it there or asks which. A modal kept up by then holds it again.
+    func chooseAccount(forPermalink appRoute: AppRoute, animated: Bool) {
+        dropPermalink()
+        permalinkChoice.task = Task { [weak self] in
+            guard let self, await holdWhileAModalIsKept(), let found = await lookUpAccount(for: appRoute) else { return }
+            if case .account(let userID, _) = found {
+                permalinkChoice.foundUserID = userID // Its sign-out drops the link (`dropPermalink(boundTo:)`).
+            }
+            retractPermalinkIndicator() // Never over a modal that opened meanwhile, which it would block.
+            guard await holdWhileAModalIsKept() else { return }
+            endPermalinkLookup()
+            switch found {
+            case .account(let userID, let route):
+                MXLog.info("Opening a link in \(userID)")
+                handleUserSessionRoute(route, userID: userID, awaitsRoom: false, animated: animated)
+            case .none:
+                presentPermalinkAccountSelection(for: appRoute, animated: animated)
+            }
+        }
+    }
+    
+    /// Waits until the shown account keeps no modal over its tabs, then a moment for that modal's dismissal (as a
+    /// share does). `false` when cancelled, or when no account's screens are shown any more.
+    private func holdWhileAModalIsKept() async -> Bool {
+        var waited = false
+        while true {
+            guard !Task.isCancelled, case .userSessionFlow = stateMachine.state, let flow = userSessionFlowCoordinator else { return false }
+            // AGENT-PLATFORM (1.0.5, hardening): a notice about to show (waiting with nothing above the root, so its
+            // retry is due) comes first, as it came first. After the same moment for a dismissal to end, the link asks for
+            // it itself, so a retry the notice missed can't hold the link for ever; then it checks again.
+            if !remoteLogoutsWaiting.isEmpty, remoteLogoutFlowCoordinator == nil, !isAnythingPresentedAboveTheRoot {
+                waited = true
+                try? await Task.sleep(for: keptModalDismissalDelay)
+                showRemoteLogoutsWaiting()
+                continue
+            }
+            // The remote logout notice, the root's own cover, holds it too: the root's sheet can't present over it.
+            guard flow.keepsAModalAboveTheTabs || isRemoteLogoutShown else {
+                guard waited else { return true }
+                waited = false
+                try? await Task.sleep(for: keptModalDismissalDelay)
+                continue // A modal that opened meanwhile holds it again.
+            }
+            if !waited {
+                MXLog.info("A link waits for the modal over the tabs to close.")
+            }
+            waited = true
+            let changed = FirstAnswer<Bool>()
+            withObservationTracking {
+                _ = flow.keepsAModalAboveTheTabs
+                _ = isRemoteLogoutShown
+            } onChange: {
+                changed.give(true)
+            }
+            guard await withTaskCancellationHandler(operation: { await changed.value() }, onCancel: { changed.give(false) }) else {
+                return false
+            }
+        }
+    }
+    
+    /// The account a link opens in, looked up for `waitForAccountRestore` at most, counted from here. A live account
+    /// answers at once, on the phone. A lookup that has to wait (an alias to resolve, an account still restoring) shows
+    /// the modal loading indicator, so the person can't move in the app under it, and at the limit the link opens in the
+    /// shown account, as before 1.0.5: a room it hasn't joined shows its preview, a profile waits for a tap. Nothing
+    /// happens later. `nil` when cancelled.
+    private func lookUpAccount(for appRoute: AppRoute) async -> PermalinkAccount? {
+        guard !Task.isCancelled, let shownClient = userSessionManager.activeSession?.clientProxy else { return nil }
+        switch appRoute {
+        case .roomAlias, .eventOnRoomAlias:
+            break
+        default:
+            if let found = liveAccount(having: appRoute) { return found }
+            guard !restoringAccounts().isEmpty else { return PermalinkAccount.none }
+        }
+        // Shown here only, in the pass the lookup's own task checked it is still wanted: a drop either came first (the
+        // task is cancelled, nothing shows) or comes later and retracts it. Nothing else shows it, so none outlives its
+        // lookup, and none comes back over a call's ring that took it down.
+        showPermalinkIndicator()
+        
+        let atTheLimit = PermalinkAccount.account(userID: shownClient.userID, appRoute: appRoute)
+        let answer = FirstAnswer<PermalinkAccount?>()
+        let wait = waitForAccountRestore
+        let limit = Task {
+            await wait()
+            guard !Task.isCancelled else { return }
+            MXLog.info("A link's account wasn't found in time, opening it in the account shown.")
+            answer.give(atTheLimit)
+        }
+        let search = Task { [weak self] in
+            answer.give(await self?.searchAccount(for: appRoute, shownClient: shownClient))
+        }
+        let found = await withTaskCancellationHandler { await answer.value() } onCancel: { answer.give(nil) }
+        limit.cancel()
+        search.cancel()
+        guard !Task.isCancelled else { return nil }
+        return found
+    }
+    
+    /// The first account that has the link's room joined or a chat with its person: the live ones first, in the
+    /// manager's order (the most recently shown first), then the ones still restoring, as each restores; an account
+    /// signing out is skipped. An alias is resolved once, by the shown account's server as before 1.0.5, so the
+    /// alias's server doesn't learn the phone's other servers; the other accounts are checked against the room it names
+    /// on the phone. One the shown account can't resolve opens there, which says so, as before. `nil` when cancelled.
+    private func searchAccount(for appRoute: AppRoute, shownClient: ClientProxyProtocol) async -> PermalinkAccount? {
+        let target: AppRoute
+        switch appRoute {
+        case .roomAlias(let alias):
+            guard case .success(let resolved) = await shownClient.resolveRoomAlias(alias) else {
+                return Task.isCancelled ? nil : .account(userID: shownClient.userID, appRoute: appRoute)
+            }
+            target = .room(roomID: resolved.roomId, via: resolved.servers)
+        case .eventOnRoomAlias(let eventID, let alias):
+            guard case .success(let resolved) = await shownClient.resolveRoomAlias(alias) else {
+                return Task.isCancelled ? nil : .account(userID: shownClient.userID, appRoute: appRoute)
+            }
+            target = .event(eventID: eventID, roomID: resolved.roomId, via: resolved.servers)
+        default:
+            target = appRoute
+        }
+        guard !Task.isCancelled else { return nil }
+        
+        if let found = liveAccount(having: target) { return found }
+        for userID in restoringAccounts() {
+            let session = await restoredSession(of: userID)
+            guard !Task.isCancelled else { return nil }
+            guard let session, !accountsBeingRemoved.contains(userID) else { continue }
+            if Self.client(session.clientProxy, has: target) {
+                return .account(userID: userID, appRoute: target)
+            }
+        }
+        return Task.isCancelled ? nil : PermalinkAccount.none
+    }
+    
+    /// The first live account, not signing out, in the manager's order, that has the route's room or person.
+    private func liveAccount(having target: AppRoute) -> PermalinkAccount? {
+        let live = userSessionManager.sessionsPublisher.value
+        for userID in userSessionManager.userIDs where !accountsBeingRemoved.contains(userID) {
+            if let session = live.first(where: { $0.clientProxy.userID == userID }), Self.client(session.clientProxy, has: target) {
+                return .account(userID: userID, appRoute: target)
+            }
+        }
+        return nil
+    }
+    
+    /// The accounts signed in but not restored yet, not signing out, in the manager's order.
+    private func restoringAccounts() -> [String] {
+        let live = userSessionManager.sessionsPublisher.value
+        return userSessionManager.userIDs.filter { userID in
+            !accountsBeingRemoved.contains(userID) && !live.contains { $0.clientProxy.userID == userID }
+        }
+    }
+    
+    /// The account's session once it has restored; `nil` when it goes first, or on cancellation.
+    private func restoredSession(of userID: String) async -> UserSessionProtocol? {
+        // Mapped to Void, as the sessions aren't sendable: read from the publisher's current value instead.
+        for await _ in userSessionManager.sessionsPublisher.map({ _ in () }).values {
+            if let session = userSessionManager.sessionsPublisher.value.first(where: { $0.clientProxy.userID == userID }) {
+                return session
+            }
+            if !userSessionManager.userIDs.contains(userID) || accountsBeingRemoved.contains(userID) {
+                return nil
+            }
+        }
+        return nil // Cancelled.
+    }
+    
+    /// Whether the account has the room joined, or a chat with the person, as stored on the phone.
+    private static func client(_ client: ClientProxyProtocol, has appRoute: AppRoute) -> Bool {
+        switch appRoute {
+        case .room(let roomID, _), .event(_, let roomID, _):
+            return client.hasJoinedRoom(roomID)
+        case .userProfile(let userID):
+            guard case .success(.some) = client.directRoomForUserID(userID) else { return false }
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// The modal loading indicator, at once: a lookup that shows it waits, and no tap reaches the app under it. Only
+    /// `lookUpAccount` shows it, from its own task while that is still the link's.
+    private func showPermalinkIndicator() {
+        guard !Task.isCancelled, permalinkChoice.indicatorID == nil else { return }
+        let indicatorID = "\(Self.self)-Permalink-\(UUID().uuidString)"
+        permalinkChoice.indicatorID = indicatorID
+        userIndicatorController.submitIndicator(UserIndicator(id: indicatorID, type: .modal, title: L10n.commonLoading, persistent: true),
+                                                delay: nil)
+    }
+    
+    private func retractPermalinkIndicator() {
+        if let indicatorID = permalinkChoice.indicatorID {
+            userIndicatorController.retractIndicatorWithId(indicatorID)
+        }
+        permalinkChoice.indicatorID = nil
+    }
+    
+    private func endPermalinkLookup() {
+        permalinkChoice.task = nil
+        permalinkChoice.foundUserID = nil // AGENT-PLATFORM (1.0.5, hardening)
+        retractPermalinkIndicator()
+    }
+
+    /// AGENT-PLATFORM (1.0.5, hardening; review 2026-12-20): an account signing out drops only a link that needs
+    /// it: one looked up from, or asked over, its screens (the account shown: the lookup resolves an alias and opens at
+    /// its limit there), or found in it. Any other goes on, the remote logout notice coming first: the lookup skips an
+    /// account signing out, and the sheet stops offering it once it goes, as upstream's does.
+    func dropPermalink(boundTo userID: String) {
+        let isBound = userID == shownUserID
+            || userID == userSessionManager.activeSession?.clientProxy.userID
+            || userID == permalinkChoice.foundUserID
+        guard isBound else {
+            if isFindingPermalinkAccount || permalinkChoice.sheet != nil {
+                MXLog.info("Keeping a link while \(userID) signs out: it doesn't need that account.")
+            }
+            return
+        }
+        dropPermalink()
+    }
+    
+    /// Drops the link, still finding its account or asking which.
+    func dropPermalink() {
+        if let task = permalinkChoice.task {
+            MXLog.info("Dropping a link still finding its account")
+            task.cancel()
+        }
+        endPermalinkLookup()
+        closePermalinkAccountSelection()
+    }
+
+    /// Upstream's «Choose account» sheet above the shown account's screens, its open room included: nothing is closed
+    /// unless something is presented that the root's sheet can't present over, which goes as a share's route makes it
+    /// go. The switch to another account replaces those screens; Cancel leaves them as they were. An account signing
+    /// out isn't offered (a sign-out closes the sheet: `handleAccountWillBeRemoved`).
+    private func presentPermalinkAccountSelection(for appRoute: AppRoute, animated: Bool) {
+        guard case .userSessionFlow = stateMachine.state, let flow = userSessionFlowCoordinator else {
+            MXLog.info("Dropping a link, no account's screens are shown to choose an account over.")
+            return
+        }
+        let offered = offeredPermalinkSessions(userSessionManager.sessionsPublisher.value)
+        guard !offered.isEmpty else {
+            MXLog.error("Dropping a link, no account is live to choose.")
+            return
+        }
+
+        closeShareSheet() // The link replaces it, as any route does.
+        if Self.presentsAModal(navigationRootCoordinator.rootCoordinator) {
+            MXLog.info("Closing what is presented over the account's screens, which the sheet can't present over.")
+            flow.clearRoute(animated: animated)
+        }
+
+        // AGENT-PLATFORM (1.0.5, hardening): live, see `PermalinkChoice.sheetSessions`.
+        let sheetSessions = CurrentValueSubject<[UserSessionDetails], Never>(offered)
+        permalinkChoice.sheetSessions = sheetSessions
+        permalinkChoice.sheetSessionsWatch = userSessionManager.sessionsPublisher
+            .dropFirst()
+            .sink { [weak self] sessions in
+                guard let self else { return }
+                sheetSessions.send(offeredPermalinkSessions(sessions))
+            }
+        
+        let stackCoordinator = NavigationStackCoordinator()
+        let coordinator = PermalinkAccountSelectionScreenCoordinator(parameters: .init(appRoute: appRoute,
+                                                                                       availableSessionsPublisher: sheetSessions.asCurrentValuePublisher()))
+        permalinkChoice.sheetActions = coordinator.actionsPublisher
+            .sink { [weak self, weak coordinator] action in
+                guard let self, let coordinator, permalinkChoice.sheet === coordinator else { return }
+                handlePermalinkAccountSelectionAction(action, appRoute: appRoute, animated: animated)
+            }
+        coordinator.start()
+
+        permalinkChoice.sheet = coordinator
+        permalinkChoice.sheetRoute = appRoute
+        stackCoordinator.setRootCoordinator(coordinator)
+        navigationRootCoordinator.setSheetCoordinator(stackCoordinator, animated: animated) { [weak self, weak coordinator] in
+            // Swiped away; a newer sheet's end isn't this one's.
+            guard let self, permalinkChoice.sheet === coordinator else { return }
+            forgetPermalinkSheet()
+        }
+    }
+
+    /// Whether a sheet or a cover is presented anywhere in the account's screens.
+    private static func presentsAModal(_ coordinator: (any CoordinatorProtocol)?) -> Bool {
+        switch coordinator {
+        case let tabs as NavigationTabCoordinator<UserSessionFlowCoordinator.HomeTab>:
+            tabs.sheetCoordinator != nil || tabs.fullScreenCoverCoordinator != nil || tabs.tabCoordinators.contains { presentsAModal($0) }
+        case let split as NavigationSplitCoordinator:
+            split.sheetCoordinator != nil || split.fullScreenCoverCoordinator != nil
+                || presentsAModal(split.sidebarCoordinator) || presentsAModal(split.detailCoordinator)
+        case let stack as NavigationStackCoordinator:
+            stack.sheetCoordinator != nil || stack.fullScreenCoverCoordinator != nil
+                || presentsAModal(stack.rootCoordinator) || stack.stackCoordinators.contains { presentsAModal($0) }
+        default:
+            false
+        }
+    }
+
+    /// The person's answer on the «Choose account» sheet, which closes. Internal, so the tests can answer for the sheet.
+    func handlePermalinkAccountSelectionAction(_ action: PermalinkAccountSelectionScreenCoordinatorAction, appRoute: AppRoute, animated: Bool) {
+        closePermalinkAccountSelection(animated: true)
+        switch action {
+        case .confirm(let userID):
+            MXLog.info("Opening a link in the account chosen, \(userID)")
+            handleUserSessionRoute(appRoute, userID: userID, awaitsRoom: false, animated: animated)
+        case .cancel:
+            break
+        }
+    }
+
+    /// A call covers the app: the sheet closes, in the same pass, and its link waits for the call to step aside, as a
+    /// share does. A lookup still running holds itself at its end. Its indicator goes, the call is what's on screen.
+    func yieldPermalinkSheetToCall() {
+        retractPermalinkIndicator()
+        guard let appRoute = permalinkChoice.sheetRoute else { return }
+        closePermalinkAccountSelection()
+        MXLog.info("A call needs the screen, the link waits for it.")
+        permalinkChoice.task = Task { [weak self] in
+            await Task.yield() // Held from the next pass, when the ring, the screen or its open is set.
+            guard let self, await holdWhileAModalIsKept() else { return }
+            permalinkChoice.task = nil
+            presentPermalinkAccountSelection(for: appRoute, animated: true)
+        }
+    }
+
+    /// Closes the «Choose account» sheet, its link dropped.
+    func closePermalinkAccountSelection(animated: Bool = false) {
+        guard permalinkChoice.sheet != nil else { return }
+        forgetPermalinkSheet()
+        navigationRootCoordinator.setSheetCoordinator(nil, animated: animated)
+    }
+
+    /// Forgets the sheet, gone or replaced (by the share sheet).
+    func forgetPermalinkSheet() {
+        permalinkChoice.sheet = nil
+        permalinkChoice.sheetRoute = nil
+        permalinkChoice.sheetActions = nil
+        permalinkChoice.sheetSessions = nil // AGENT-PLATFORM (1.0.5, hardening)
+        permalinkChoice.sheetSessionsWatch = nil
+    }
+    
+    /// AGENT-PLATFORM (1.0.5, hardening): the live accounts the sheet may offer, none signing out.
+    private func offeredPermalinkSessions(_ sessions: [UserSessionProtocol]) -> [UserSessionDetails] {
+        sessions.filter { !accountsBeingRemoved.contains($0.clientProxy.userID) }.map(UserSessionDetails.init)
+    }
+    
+    /// AGENT-PLATFORM (1.0.5, hardening): an account starting to sign out leaves the sheet's choices at once. A sheet left
+    /// with one account stays, as upstream's does.
+    func refreshPermalinkSheetSessions() {
+        permalinkChoice.sheetSessions?.send(offeredPermalinkSessions(userSessionManager.sessionsPublisher.value))
+    }
+}
+
 // MARK: - Call backs to a bare room (1.0.4, multi-account iOS-3)
 
 extension RootFlowCoordinator {
@@ -1129,7 +2210,10 @@ extension RootFlowCoordinator {
     
     /// A call back from Recents or Siri (`AppCoordinator.callBack(for:…)`): a call to place in its account, a bare room
     /// to find the account of, or why there is none. `presence` is since its delivery, now when `nil`.
-    func handleCallBack(_ callBack: AppCoordinator.CallBack, animated: Bool, presence: CallBackPresence? = nil) {
+    ///
+    /// `asksForContactsAccess` says that there is no access to the contacts, and whether the person wants Settings; `nil` for the app's own.
+    func handleCallBack(_ callBack: AppCoordinator.CallBack, animated: Bool, presence: CallBackPresence? = nil, asksForContactsAccess: (() async -> Bool)? = nil) {
+        guard !isClosed else { return } // AGENT-PLATFORM (1.0.5): as any route.
         let presence = presence ?? CallBackPresence(appState: appMediator.appState, notificationCenter: notificationCenter)
         switch callBack {
         case .details(let details):
@@ -1145,6 +2229,24 @@ extension RootFlowCoordinator {
             MXLog.info("Not calling back: the Recents entry doesn't say which account's chat it is")
             cancelCallBackResolution()
             showRouteToast(UntranslatedL10n.screenCallBackOpenChat)
+        case .person(let personID, let accountID, let isVoiceCall): // AGENT-PLATFORM (1.0.5)
+            handleCallBack(toPerson: personID, accountID: accountID, isVoiceCall: isVoiceCall, animated: animated, presence: presence)
+        case .nobodyFound: // AGENT-PLATFORM (1.0.5)
+            MXLog.info("Not calling back: the phone book found nobody with that number")
+            cancelCallBackResolution()
+            showRouteToast(UntranslatedL10n.screenCallBackPersonNotFoundIos)
+        case .noContactsAccess(let isRefused): // AGENT-PLATFORM (1.0.5)
+            MXLog.info("Not calling back: the phone book can't be read")
+            cancelCallBackResolution()
+            guard isRefused else {
+                // Not asked for yet: Settings has no switch until the system's own question, which Calls → Contacts brings.
+                showRouteToast(UntranslatedL10n.screenContactsDeniedTitle)
+                return
+            }
+            let asks = asksForContactsAccess ?? { [appMediator] in await ContactsAccessQuestion.ask { appMediator.windowManager.mainWindow } }
+            Task { [appMediator] in
+                if await asks() { appMediator.openAppSettings() }
+            }
         }
     }
     
@@ -1158,15 +2260,53 @@ extension RootFlowCoordinator {
     private func handleCallBack(toRoom roomID: String, isVoiceCall: Bool, animated: Bool, presence: CallBackPresence) {
         cancelCallBackResolution()
         let route = AppRoute.call(roomID: roomID, isVoiceCall: isVoiceCall)
+        if !userSessionManager.userIDs.isEmpty, callBackAccountIDs.isEmpty {
+            // AGENT-PLATFORM (1.0.5): every account signed in is signing out, so none will place it: said as for a Recents
+            // entry of an account signed out, where it used to be dropped with no word (`handleRouteForAnotherAccount`).
+            MXLog.info("Not calling back in \(roomID): every account signed in is signing out")
+            showRouteToast(UntranslatedL10n.screenCallBackSignInToAccount)
+            return
+        }
         guard userSessionManager.userIDs.count > 1 else {
             // AGENT-PLATFORM (1.0.4, lane U): the one account signed in is the call back's, named so that Add account
             // is left for it (`isSignedInOnThisPhone`); elsewhere a route naming the shown account is one naming none.
             placeCallBack(route, userID: userSessionManager.userIDs.first, animated: animated, presence: presence)
             return
         }
+        let wasInACall = isInACall
+        let signingOutHasTheRoom = isJoinedInAnAccountSigningOut(roomID) // AGENT-PLATFORM (1.0.5)
+        resolveCallBack { [weak self] in
+            await self?.accountJoined(toRoom: roomID, isJoinedInAnAccountSigningOut: signingOutHasTheRoom)
+        } then: { [weak self] lookup in
+            guard let self else { return }
+            let owner: String
+            switch lookup {
+            case .account(let userID):
+                owner = userID
+            case .onlyAnAccountSigningOut:
+                // AGENT-PLATFORM (1.0.5): its account is going, as a Recents entry of an account signed out says.
+                MXLog.info("Not calling back in \(roomID): only an account signing out has it joined")
+                showRouteToast(UntranslatedL10n.screenCallBackSignInToAccount)
+                return
+            case nil:
+                MXLog.info("Not calling back in \(roomID): no single signed-in account is known to have it joined")
+                showRouteToast(UntranslatedL10n.screenCallBackOpenChat)
+                return
+            }
+            // A call screen opened by hand meanwhile counts too, though CallKit may not have its call yet.
+            guard wasInACall || !isInACall else {
+                MXLog.info("Dropping the call back in \(roomID): a call started during its lookup")
+                return
+            }
+            placeCallBack(route, userID: owner, animated: animated, presence: presence)
+        }
+    }
+    
+    /// Looks up what a call back needs, with the loading indicator after a moment, then goes on unless something dropped it
+    /// meanwhile (`cancelCallBackResolution`): the newest tap wins, and a ring or a call that starts is never dialled over.
+    func resolveCallBack<Found: Sendable>(_ lookUp: @escaping () async -> Found, then goOn: @escaping (Found) -> Void) {
         // The newest tap wins over a route still waiting for its account.
         cancelRouteAwaitingAccount()
-        let wasInACall = isInACall
         // Its own indicator, after a moment: a fast call back shows nothing, and the one it replaced can't retract it.
         let indicatorID = "\(Self.self)-CallBack-\(UUID().uuidString)"
         callBackIndicatorID = indicatorID
@@ -1179,27 +2319,17 @@ extension RootFlowCoordinator {
             .map { _ in () }
             .merge(with: callKitService.actions.filter { if case .receivedIncomingCallRequest = $0 { true } else { false } }.map { _ in () })
             .sink { [weak self] _ in
-                MXLog.info("Dropping the call back in \(roomID): a call is ringing or started")
+                MXLog.info("Dropping a call back: a call is ringing or started")
                 self?.cancelCallBackResolution()
             }
         callBackResolution = Task { [weak self] in
-            let owner = await self?.accountJoined(toRoom: roomID)
+            let found = await lookUp()
             guard !Task.isCancelled, let self else {
-                MXLog.info("Dropping the call back in \(roomID): something else happened during its lookup")
+                MXLog.info("Dropping a call back: something else happened during its lookup")
                 return
             }
             endCallBackResolution()
-            guard let owner else {
-                MXLog.info("Not calling back in \(roomID): no single signed-in account is known to have it joined")
-                showRouteToast(UntranslatedL10n.screenCallBackOpenChat)
-                return
-            }
-            // A call screen opened by hand meanwhile counts too, though CallKit may not have its call yet.
-            guard wasInACall || !isInACall else {
-                MXLog.info("Dropping the call back in \(roomID): a call started during its lookup")
-                return
-            }
-            placeCallBack(route, userID: owner, animated: animated, presence: presence)
+            goOn(found)
         }
     }
     
@@ -1219,19 +2349,35 @@ extension RootFlowCoordinator {
     }
     
     /// A call back's route, kept as a call back wherever it waits (`handleUserSessionRoute` drops it there).
-    private func placeCallBack(_ route: AppRoute, userID: String?, animated: Bool, presence: CallBackPresence) {
+    func placeCallBack(_ route: AppRoute, userID: String?, animated: Bool, presence: CallBackPresence) {
         handleAppRoute(route, userID: userID, awaitsRoom: false, animated: animated, callBack: presence)
     }
     
     /// How long a call back resolves before the loading indicator shows.
     static let callBackIndicatorDelay = Duration.milliseconds(500)
     
+    /// What a call back's room lookup found (AGENT-PLATFORM, 1.0.5).
+    private enum CallBackLookup {
+        /// The one account staying signed in that has the room joined.
+        case account(String)
+        /// None of them, but an account signing out has it joined.
+        case onlyAnAccountSigningOut
+    }
+    
+    /// The accounts a call back may be placed in: signed in and not signing out (AGENT-PLATFORM, 1.0.5). An account
+    /// stays in `userIDs` from `willRemoveAccount` to `didRemoveAccount`, and a call back placed in it was dropped silently.
+    private var callBackAccountIDs: [String] {
+        userSessionManager.userIDs.filter { !accountsBeingRemoved.contains($0) }
+    }
+    
     /// The one signed-in account that has `roomID` joined, once every account is live; `nil` for none, several, an
     /// account whose check didn't answer, accounts still restoring at the bound, or a cancelled call back.
-    private func accountJoined(toRoom roomID: String) async -> String? {
+    /// AGENT-PLATFORM (1.0.5): accounts signing out aren't looked at, but for saying so when only one of them has it.
+    /// `isJoinedInAnAccountSigningOut` is read when the call back comes (`isJoinedInAnAccountSigningOut(_:)`).
+    private func accountJoined(toRoom roomID: String, isJoinedInAnAccountSigningOut: Bool) async -> CallBackLookup? {
         guard await waitForEveryAccountToRestore(), !Task.isCancelled else { return nil }
         var owners: [String] = []
-        for userID in userSessionManager.userIDs {
+        for userID in callBackAccountIDs {
             guard !Task.isCancelled, let clientProxy = userSessionManager.session(for: userID)?.clientProxy else { return nil }
             switch await hasJoined(roomID, clientProxy: clientProxy) {
             case true?:
@@ -1243,21 +2389,39 @@ extension RootFlowCoordinator {
                 return nil
             }
         }
-        return owners.count == 1 ? owners.first : nil
+        if owners.count == 1, let owner = owners.first {
+            return .account(owner)
+        }
+        guard owners.isEmpty else { return nil }
+        return isJoinedInAnAccountSigningOut ? .onlyAnAccountSigningOut : nil
+    }
+    
+    /// AGENT-PLATFORM (1.0.5): whether an account signing out has `roomID` joined, read when the call back comes from its
+    /// room list already at hand: a lookup on a session being torn down may never answer, and its removal may end during
+    /// the checks. An account that starts signing out later cancels the call back (`handleAccountWillBeRemoved`).
+    private func isJoinedInAnAccountSigningOut(_ roomID: String) -> Bool {
+        userSessionManager.userIDs.contains { userID in
+            accountsBeingRemoved.contains(userID)
+                && userSessionManager.session(for: userID)?.clientProxy.roomSummaryForIdentifier(roomID)?.isJoined == true
+        }
     }
     
     private var everyAccountIsLive: Bool {
-        userSessionManager.userIDs.allSatisfy { userSessionManager.session(for: $0) != nil }
+        callBackAccountIDs.allSatisfy { userSessionManager.session(for: $0) != nil } // AGENT-PLATFORM (1.0.5)
     }
     
     /// Whether every signed-in account restored within `waitForAccountRestore`. A failed restore removes its account,
     /// and the rest are looked at again.
     private func waitForEveryAccountToRestore() async -> Bool {
-        let answer = FirstAnswer()
-        let restores = userSessionManager.callbacksPublisher.sink { [weak self] _ in
-            if self?.everyAccountIsLive == true { answer.give(true) }
+        await waitForRestores { [weak self] in self?.everyAccountIsLive == true }
+    }
+    
+    func waitForRestores(until areRestored: @escaping () -> Bool) async -> Bool {
+        let answer = FirstAnswer<Bool?>()
+        let restores = userSessionManager.callbacksPublisher.sink { _ in
+            if areRestored() { answer.give(true) }
         }
-        if everyAccountIsLive { answer.give(true) }
+        if areRestored() { answer.give(true) }
         let wait = waitForAccountRestore
         let bound = Task {
             await wait()
@@ -1276,15 +2440,17 @@ extension RootFlowCoordinator {
         if let summary = clientProxy.roomSummaryForIdentifier(roomID) {
             return summary.isJoined
         }
-        let answer = FirstAnswer()
-        let lookup = Task {
-            if case .joined = await clientProxy.roomForIdentifier(roomID) {
-                answer.give(true)
-            } else {
-                answer.give(false)
-            }
+        return await answer(within: callBackRoomCheckTimeout) {
+            if case .joined = await clientProxy.roomForIdentifier(roomID) { true } else { false }
         }
-        let timeout = callBackRoomCheckTimeout
+    }
+    
+    /// The check's answer, or `nil` when it doesn't come in time.
+    func answer(within timeout: Duration, to check: @escaping () async -> Bool) async -> Bool? {
+        let answer = FirstAnswer<Bool?>()
+        let lookup = Task {
+            await answer.give(check())
+        }
         let bound = Task {
             try? await Task.sleep(for: timeout)
             answer.give(nil)
@@ -1298,14 +2464,14 @@ extension RootFlowCoordinator {
 }
 
 /// AGENT-PLATFORM (1.0.4, multi-account iOS-3): the first of several answers, to one waiter, also when it came before
-/// the wait. An answer may be "unknown" (`nil`).
-private final nonisolated class FirstAnswer: @unchecked Sendable {
+/// the wait. An answer may be "unknown" (`nil`, for `Bool?`). AGENT-PLATFORM (1.0.5, Q9): of any type, for a link's lookup.
+private final nonisolated class FirstAnswer<Value: Sendable>: @unchecked Sendable {
     private let lock = NSLock()
-    private var answer: Bool??
-    private var waiter: CheckedContinuation<Bool?, Never>?
+    private var answer: Value?
+    private var waiter: CheckedContinuation<Value, Never>?
     
-    func give(_ value: Bool?) {
-        let waiter: CheckedContinuation<Bool?, Never>? = lock.withLock {
+    func give(_ value: Value) {
+        let waiter: CheckedContinuation<Value, Never>? = lock.withLock {
             guard answer == nil else { return nil }
             answer = .some(value)
             defer { self.waiter = nil }
@@ -1314,9 +2480,9 @@ private final nonisolated class FirstAnswer: @unchecked Sendable {
         waiter?.resume(returning: value)
     }
     
-    func value() async -> Bool? {
+    func value() async -> Value {
         await withCheckedContinuation { continuation in
-            let given: Bool?? = lock.withLock {
+            let given: Value? = lock.withLock {
                 if let answer { return answer }
                 waiter = continuation
                 return nil

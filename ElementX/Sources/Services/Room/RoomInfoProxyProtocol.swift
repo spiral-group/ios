@@ -30,6 +30,8 @@ nonisolated protocol RoomInfoProxyProtocol: BaseRoomInfoProxyProtocol {
     // periphery:ignore - might be useful to have
     var creators: [String] { get }
     var displayName: String? { get }
+    /// AGENT-PLATFORM (1.0.5): the ``displayName`` to begin editing from; nil for an emptied chat, shown by the app's own words.
+    var editableName: String? { get }
     // periphery:ignore - might be useful to have
     var rawName: String? { get }
     var topic: String? { get }
@@ -37,6 +39,9 @@ nonisolated protocol RoomInfoProxyProtocol: BaseRoomInfoProxyProtocol {
     var avatarURL: URL? { get }
     
     var isEncrypted: Bool { get }
+    /// AGENT-PLATFORM (1.0.5, posts in clear): the room's encryption with «not known yet» kept.
+    var encryptionState: EncryptionState { get }
+    var isKnownUnencrypted: Bool { get }
     var isDirect: Bool { get }
     var isDM: Bool { get }
     var isSpace: Bool { get }
@@ -74,7 +79,6 @@ nonisolated protocol RoomInfoProxyProtocol: BaseRoomInfoProxyProtocol {
     var unreadNotificationsCount: UInt { get }
     // periphery:ignore - might be useful to have
     var unreadMentionsCount: UInt { get }
-    var fullyReadEventID: String? { get }
     var pinnedEventIDs: Set<String> { get }
     var joinRule: JoinRule? { get }
     var historyVisibility: RoomHistoryVisibility { get }
@@ -106,6 +110,13 @@ extension BaseRoomInfoProxyProtocol {
 }
 
 extension RoomInfoProxyProtocol {
+    /// AGENT-PLATFORM (1.0.5, SDK spiral.10): whether a tap on the room's call joins it: another person is in it. With
+    /// only one's own other device or an assistant left a tap rings the room (`spiralCallStartRings`, the start's own
+    /// rule), so the screens offer the ordinary call buttons.
+    nonisolated func hasCallToJoin(ownUserID: String) -> Bool {
+        !spiralCallStartRings(isAnswer: false, participantUserIds: activeRoomCallParticipants, ownUserId: ownUserID)
+    }
+    
     /// A room might be non public but also not private given the fact that the join rule might be missing or unsupported.
     var isPrivate: Bool? {
         guard let joinRule else {

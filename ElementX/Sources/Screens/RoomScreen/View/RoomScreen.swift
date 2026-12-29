@@ -52,6 +52,8 @@ struct RoomScreen: View {
         TimelineView(timelineContext: timelineContext)
             // AGENT-PLATFORM (Brief 0083, decision 345): under VoiceOver the block is in the safe area's inset, not over the table.
             .environment(\.timelineHeaderBlockHeight, isVoiceOverEnabled ? 0 : topBlockHeight)
+            // AGENT-PLATFORM (1.0.5, SDK spiral.5): the call tile's Join hides only while this device is in the call.
+            .environment(\.isInRoomCallOnThisDevice, context.viewState.isParticipatingInOngoingCall)
             .timelineUnderComposerBar() // AGENT-PLATFORM (Brief 0083, decision 334): it scrolls under the glass composer
             .timelineUnderHeader(isEnabled: !isVoiceOverEnabled) // AGENT-PLATFORM (Brief 0083, decision 344): and under the header
             .overlay {
@@ -472,7 +474,7 @@ struct RoomScreen_Previews: PreviewProvider, TestablePreview, SpiralGatedPreview
                                                   appMediator: AppMediatorMock(.init()),
                                                   analyticsService: AnalyticsServiceMock(.init()),
                                                   emojiProvider: EmojiProvider(userSettings: .mock()),
-                                                  linkMetadataProvider: LinkMetadataProvider(),
+                                                  linkMetadataProvider: LinkMetadataProvider(userSession: UserSessionMock(.init())),
                                                   timelineControllerFactory: TimelineControllerFactoryMock(.init()))
         
         if isSelecting {

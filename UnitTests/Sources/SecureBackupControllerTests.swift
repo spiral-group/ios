@@ -21,6 +21,7 @@ struct SecureBackupControllerTests {
     init() {
         encryption.backupStateListenerListenerReturnValue = TaskHandleSDKMock()
         encryption.recoveryStateListenerListenerReturnValue = TaskHandleSDKMock()
+        encryption.recoveryStateReturnValue = .incomplete
         controller = SecureBackupController(encryption: encryption)
     }
     
@@ -165,7 +166,7 @@ struct SecureBackupControllerTests {
     @Test
     func checkingARecoveryKeyRecoversWithIt() async {
         var recoveredKey: String?
-        encryption.recoverRecoveryKeyClosure = { recoveredKey = $0 }
+        encryption.spiralRecoverRecoveryKeyClosure = { recoveredKey = $0 }
         
         let result = await controller.checkRecoveryKey("the key")
         
@@ -175,9 +176,85 @@ struct SecureBackupControllerTests {
     
     @Test
     func anIncorrectRecoveryKeyFailsTheCheck() async {
-        encryption.recoverRecoveryKeyClosure = { _ in throw TestError() }
+        encryption.spiralRecoverRecoveryKeyClosure = { _ in throw SpiralRecoveryError.KeyRefused }
         
-        #expect(await controller.checkRecoveryKey("not the key").isFailure(.failedConfirmingRecoveryKey))
+        #expect(await controller.checkRecoveryKey("not the key").isFailure(.recoveryKeyRefused))
+    }
+    
+    // AGENT-PLATFORM (1.0.5)
+    @Test("A check that didn't go through says nothing of the key")
+    func checkWithoutAnAnswer() async {
+        encryption.spiralRecoverRecoveryKeyClosure = { _ in throw SpiralRecoveryError.NotDone(errorMessage: "offline") }
+        #expect(await controller.checkRecoveryKey("the key").isFailure(.recoveryNotDone))
+        
+        encryption.spiralRecoverRecoveryKeyClosure = { _ in throw TestError() }
+        #expect(await controller.checkRecoveryKey("the key").isFailure(.recoveryNotDone))
+    }
+    
+    @Test("A key that opens the secrets is right, even if one of them is of no use")
+    func checkWithAStaleSecret() async {
+        encryption.spiralRecoverRecoveryKeyClosure = { _ in throw SpiralRecoveryError.SecretsNotImported(errorMessage: "stale") }
+        
+        #expect(await controller.checkRecoveryKey("the key").isSuccess)
+        #expect(!encryption.verificationStateCalled)
+    }
+    
+    // MARK: - Confirming with a recovery key
+    
+    @Test
+    func confirmation() async {
+        var recoveredKey: String?
+        encryption.spiralRecoverAndFixBackupRecoveryKeyClosure = { recoveredKey = $0 }
+        
+        #expect(await controller.confirmRecoveryKey("the key").isSuccess)
+        #expect(recoveredKey == "the key")
+    }
+    
+    @Test("A confirmation is under way until its outcome is known, and the recovery's state comes before its end")
+    func confirmationProgress() async {
+        var states = [SecureBackupRecoveryState]()
+        let cancellable = controller.isConfirmingRecoveryKey.dropFirst().sink { [controller] isConfirming in
+            if !isConfirming { states.append(controller.recoveryState.value) }
+        }
+        encryption.spiralRecoverAndFixBackupRecoveryKeyClosure = { [controller] _ in
+            await #expect(controller.isConfirmingRecoveryKey.value)
+            throw SpiralRecoveryError.NotDone(errorMessage: "offline")
+        }
+        #expect(!controller.isConfirmingRecoveryKey.value)
+        _ = await controller.confirmRecoveryKey("the key")
+        #expect(!controller.isConfirmingRecoveryKey.value)
+        
+        encryption.spiralRecoverAndFixBackupRecoveryKeyClosure = { _ in }
+        encryption.recoveryStateReturnValue = .enabled
+        _ = await controller.confirmRecoveryKey("the key")
+        
+        #expect(states == [.incomplete, .enabled])
+        cancellable.cancel()
+    }
+    
+    @Test("Only a refused key is reported as one")
+    func confirmationFailure() async {
+        encryption.spiralRecoverAndFixBackupRecoveryKeyClosure = { _ in throw SpiralRecoveryError.KeyRefused }
+        #expect(await controller.confirmRecoveryKey("not the key").isFailure(.recoveryKeyRefused))
+        
+        encryption.spiralRecoverAndFixBackupRecoveryKeyClosure = { _ in throw SpiralRecoveryError.NotDone(errorMessage: "offline") }
+        #expect(await controller.confirmRecoveryKey("the key").isFailure(.recoveryNotDone))
+        
+        encryption.spiralRecoverAndFixBackupRecoveryKeyClosure = { _ in throw TestError() }
+        #expect(await controller.confirmRecoveryKey("the key").isFailure(.recoveryNotDone))
+    }
+    
+    @Test("With a secret that is of no use, the device's verification says whether the key was enough")
+    func confirmationWithAStaleSecret() async {
+        encryption.spiralRecoverAndFixBackupRecoveryKeyClosure = { _ in throw SpiralRecoveryError.SecretsNotImported(errorMessage: "stale") }
+        
+        encryption.verificationStateReturnValue = .verified
+        #expect(await controller.confirmRecoveryKey("the key").isSuccess)
+        
+        for state in [VerificationState.unverified, .unknown] {
+            encryption.verificationStateReturnValue = state
+            #expect(await controller.confirmRecoveryKey("the key").isFailure(.recoveredWithoutVerification))
+        }
     }
 }
 

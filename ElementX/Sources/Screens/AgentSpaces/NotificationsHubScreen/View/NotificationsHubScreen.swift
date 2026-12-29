@@ -58,7 +58,7 @@ struct NotificationsHubScreen: View {
                     } label: {
                         needsActionRow(item, now: now)
                     }
-                    .accessibilityIdentifier(A11yIdentifiers.notificationsHubScreen.item(item.subjectID)) // AGENT-PLATFORM (decision 148)
+                    .accessibilityIdentifier(A11yIdentifiers.notificationsHubScreen.item(item.id)) // AGENT-PLATFORM (decision 148)
                 })
             }
         } header: {
@@ -72,7 +72,7 @@ struct NotificationsHubScreen: View {
     private func needsActionRow(_ item: NeedsActionListItem, now: Date) -> some View {
         VStack(alignment: .leading, spacing: CompoundDesignTokens.space1X) {
             HStack(alignment: .firstTextBaseline, spacing: CompoundDesignTokens.space2X) {
-                Text(Self.kindLabel(item.kind))
+                Text(UntranslatedL10n.screenNotificationsHubKindApproval)
                     .font(.compound.bodyMDSemibold)
                     .foregroundStyle(.compound.textPrimary)
                 Spacer(minLength: 0)
@@ -88,7 +88,7 @@ struct NotificationsHubScreen: View {
                     .lineLimit(1)
             }
 
-            Text(identifier: item.preview, isEnabled: item.preview.looksLikeMatrixIdentifier) // A verification request shows who asked.
+            Text(item.preview)
                 .font(.compound.bodyMD)
                 .foregroundStyle(.compound.textPrimary)
                 .multilineTextAlignment(.leading)
@@ -286,13 +286,6 @@ struct NotificationsHubScreen: View {
     private func relativeDate(_ date: Date, now: Date) -> String {
         AgentRelativeTime.string(for: date, now: now)
     }
-
-    static func kindLabel(_ kind: NeedsActionListItem.Kind) -> String {
-        switch kind {
-        case .approval: UntranslatedL10n.screenNotificationsHubKindApproval
-        case .verification: UntranslatedL10n.screenNotificationsHubKindVerification
-        }
-    }
 }
 
 // MARK: - Previews
@@ -354,18 +347,12 @@ struct NotificationsHubScreen_Previews: PreviewProvider, TestablePreview, Spiral
                        body: "", createdAt: PreviewClock.now.addingTimeInterval(-7230))
     ]
 
-    static let sampleNeedsAction: [NeedsActionItem] = [
-        .approval(ApprovalSummary(id: "approval-1",
-                                  agentID: "agent-1",
-                                  draftBody: "Hi Bob — thanks for reaching out! Alice is away today; can I take a message?",
-                                  targetRoomID: "!visitor:spiral.md",
-                                  createdAt: PreviewClock.now.addingTimeInterval(-300))),
-        .verification(VerificationSummary(id: "verification-1",
-                                          requesterUserID: "@alice:spiral.md",
-                                          requesterDeviceID: "IPHONE15",
-                                          state: .pendingOwner,
-                                          createdAt: PreviewClock.now.addingTimeInterval(-900),
-                                          deadlineAt: PreviewClock.now.addingTimeInterval(600)))
+    static let sampleNeedsAction: [ApprovalSummary] = [
+        ApprovalSummary(id: "approval-1",
+                        agentID: "agent-1",
+                        draftBody: "Hi Bob — thanks for reaching out! Alice is away today; can I take a message?",
+                        targetRoomID: "!visitor:spiral.md",
+                        createdAt: PreviewClock.now.addingTimeInterval(-300))
     ]
 
     static let sampleActivity: [AgentActivityEntry] = [
@@ -399,7 +386,7 @@ struct NotificationsHubScreen_Previews: PreviewProvider, TestablePreview, Spiral
                            resolvedAt: PreviewClock.now.addingTimeInterval(-86430))
     ]
 
-    static func makeViewModel(needsAction: [NeedsActionItem],
+    static func makeViewModel(needsAction: [ApprovalSummary],
                               activity: [AgentActivityEntry],
                               failsActivity: Bool = false,
                               failsNeedsAction: Bool = false,

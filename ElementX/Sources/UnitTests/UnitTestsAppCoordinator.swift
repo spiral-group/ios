@@ -32,6 +32,8 @@ class UnitTestsAppCoordinator: AppCoordinatorProtocol {
         _ = Self.targetConfiguration // Configure the target before any tests run.
         
         NativeCallTonePlayer.isOutputEnabled = false // AGENT-PLATFORM: a test run makes no sound.
+        NativeCallMicrophoneAccess.system = .granted // AGENT-PLATFORM: nor does it ask for the microphone.
+        NativeCallCameraAccess.system = .granted // AGENT-PLATFORM: nor for the camera.
     }
     
     func start() { }

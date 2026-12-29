@@ -132,7 +132,6 @@ nonisolated extension AttributeScopes {
     }
 }
 
-// periphery: ignore - required to make NSAttributedString to AttributedString conversion even if not used directly
 nonisolated extension AttributeDynamicLookup {
     subscript<T: AttributedStringKey>(dynamicMember keyPath: KeyPath<AttributeScopes.SpiralAttributes, T>) -> T { // AGENT-PLATFORM (Brief 0083 L1b)
         self[T.self]

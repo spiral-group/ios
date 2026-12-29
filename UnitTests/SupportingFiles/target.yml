@@ -66,8 +66,6 @@ targets:
         # configuration) only; Release/archive builds stay uncached.
         Debug:
           COMPILATION_CACHE_ENABLE_CACHING: YES
-      debug:
-      release:
 
     sources:
     - path: ../Sources
@@ -109,6 +107,47 @@ targets:
     # room-list-line-vectors.json), run through the Rust FFI by
     # SpiralRoomListMoveLineVectorsTests.
     - path: ../Resources/room-list-line-vectors.json
+      buildPhase: resources
+    # AGENT-PLATFORM (1.0.5): the age check's rule, run through the Rust FFI by SpiralAgeGateVectorsTests.
+    - path: ../Resources/age-gate-vectors.json
+      buildPhase: resources
+    # AGENT-PLATFORM (1.0.5, Brief 0088): phone lookup's rules, the SDK's phone-lookup.json.
+    - path: ../Resources/phone-lookup-vectors.json
+      buildPhase: resources
+    # AGENT-PLATFORM (1.0.5): what a call notification amounts to (the SDK's
+    # crates/spiral-platform/tests/vectors/call-outcome.json), run through the
+    # Rust FFI and the call tile by SpiralCallOutcomeVectorsTests.
+    - path: ../Resources/call-outcome-vectors.json
+      buildPhase: resources
+    # AGENT-PLATFORM (1.0.5, SDK spiral.5): who an account is by its Matrix ID (the SDK's
+    # crates/spiral-platform/tests/vectors/account-kind.json), run through the
+    # Rust FFI by SpiralAccountKindVectorsTests.
+    - path: ../Resources/account-kind-vectors.json
+      buildPhase: resources
+    # AGENT-PLATFORM (1.0.5, SDK spiral.10): the call's shared rules, R1-R8 and the
+    # ring rule (the SDK's crates/spiral-platform/tests/vectors), run through the
+    # Rust FFI by the SpiralCall*VectorsTests and SpiralAgentCenterVectorsTests.
+    - path: ../Resources/call-agents-vectors.json
+      buildPhase: resources
+    - path: ../Resources/voice-language-vectors.json
+      buildPhase: resources
+    - path: ../Resources/agent-state-vectors.json
+      buildPhase: resources
+    - path: ../Resources/call-tracks-vectors.json
+      buildPhase: resources
+    - path: ../Resources/call-roster-vectors.json
+      buildPhase: resources
+    - path: ../Resources/call-listening-vectors.json
+      buildPhase: resources
+    - path: ../Resources/call-translation-vectors.json
+      buildPhase: resources
+    - path: ../Resources/call-presentation-vectors.json
+      buildPhase: resources
+    - path: ../Resources/call-ring-vectors.json
+      buildPhase: resources
+    - path: ../Resources/owed-end-vectors.json
+      buildPhase: resources
+    - path: ../Resources/agent-center-vectors.json
       buildPhase: resources
     # AGENT-PLATFORM (1.0.4, posts crate P6, SDK spiral.22): a post's touches
     # and whom a write pushes (the crate's

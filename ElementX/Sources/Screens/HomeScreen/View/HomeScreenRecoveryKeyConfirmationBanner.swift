@@ -76,6 +76,7 @@ struct HomeScreenRecoveryKeyConfirmationBanner: View {
                         CompoundIcon(\.close, size: .medium, relativeTo: .compound.bodyLGSemibold)
                             .foregroundColor(.compound.iconSecondary)
                     }
+                    .accessibilityLabel(L10n.actionClose) // AGENT-PLATFORM (1.0.5): was read as the icon's name.
                 }
             }
             
